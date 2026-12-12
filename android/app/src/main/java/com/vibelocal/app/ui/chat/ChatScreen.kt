@@ -3843,23 +3843,26 @@ private fun pillowCapsulePath(size: Size, puff: Float, baseRadiusPx: Float): Pat
     // Pillow key points (fractions of w/h), clockwise from the
     // top-left valley: valleys just inside each ear, ear tips at
     // the extreme corners, gentle bulges at the edge centres.
+    // Softened 2026-12-13 (user: too many sharp edges): ears
+    // pulled in and rounded, valleys shallower, so the outline
+    // reads as a soft cushion, not a spiky one.
     val pillow = listOf(
-        Offset(0.082f, 0.072f), // top-left valley
-        Offset(0.500f, 0.032f), // top centre
-        Offset(0.918f, 0.072f), // top-right valley
-        Offset(0.988f, 0.055f), // top-right ear
-        Offset(0.976f, 0.220f), // right-upper valley
+        Offset(0.095f, 0.055f), // top-left valley
+        Offset(0.500f, 0.030f), // top centre
+        Offset(0.905f, 0.055f), // top-right valley
+        Offset(0.964f, 0.088f), // top-right ear (rounded)
+        Offset(0.984f, 0.235f), // right-upper valley
         Offset(0.994f, 0.500f), // right centre
-        Offset(0.976f, 0.780f), // right-lower valley
-        Offset(0.988f, 0.945f), // bottom-right ear
-        Offset(0.918f, 0.928f), // bottom-right valley
-        Offset(0.500f, 0.968f), // bottom centre
-        Offset(0.082f, 0.928f), // bottom-left valley
-        Offset(0.012f, 0.945f), // bottom-left ear
-        Offset(0.024f, 0.780f), // left-lower valley
+        Offset(0.984f, 0.765f), // right-lower valley
+        Offset(0.964f, 0.912f), // bottom-right ear (rounded)
+        Offset(0.905f, 0.945f), // bottom-right valley
+        Offset(0.500f, 0.970f), // bottom centre
+        Offset(0.095f, 0.945f), // bottom-left valley
+        Offset(0.036f, 0.912f), // bottom-left ear (rounded)
+        Offset(0.016f, 0.765f), // left-lower valley
         Offset(0.006f, 0.500f), // left centre
-        Offset(0.024f, 0.220f), // left-upper valley
-        Offset(0.012f, 0.055f), // top-left ear
+        Offset(0.016f, 0.235f), // left-upper valley
+        Offset(0.036f, 0.088f), // top-left ear (rounded)
     )
     // The same sixteen points on the normal rounded rect
     // (corner diagonals where the ears will grow).
@@ -3894,22 +3897,22 @@ private fun pillowCapsulePath(size: Size, puff: Float, baseRadiusPx: Float): Pat
     // ear segments dip through the valley first, so the outline
     // pinches concave before flicking out to the ear tip.
     val pillowControls = listOf(
-        Offset(0.250f, 0.040f) to Offset(0.380f, 0.032f),
-        Offset(0.620f, 0.032f) to Offset(0.750f, 0.040f),
-        Offset(0.950f, 0.090f) to Offset(0.972f, 0.058f),
-        Offset(0.988f, 0.110f) to Offset(0.978f, 0.170f),
-        Offset(0.982f, 0.360f) to Offset(0.994f, 0.420f),
-        Offset(0.994f, 0.580f) to Offset(0.982f, 0.640f),
-        Offset(0.978f, 0.830f) to Offset(0.988f, 0.890f),
-        Offset(0.972f, 0.942f) to Offset(0.950f, 0.910f),
-        Offset(0.750f, 0.960f) to Offset(0.620f, 0.968f),
-        Offset(0.380f, 0.968f) to Offset(0.250f, 0.960f),
-        Offset(0.050f, 0.910f) to Offset(0.028f, 0.942f),
-        Offset(0.012f, 0.890f) to Offset(0.022f, 0.830f),
-        Offset(0.018f, 0.640f) to Offset(0.006f, 0.580f),
-        Offset(0.006f, 0.420f) to Offset(0.018f, 0.360f),
-        Offset(0.022f, 0.170f) to Offset(0.012f, 0.110f),
-        Offset(0.028f, 0.058f) to Offset(0.050f, 0.090f),
+        Offset(0.250f, 0.038f) to Offset(0.380f, 0.030f),
+        Offset(0.620f, 0.030f) to Offset(0.750f, 0.038f),
+        Offset(0.938f, 0.062f) to Offset(0.955f, 0.072f),
+        Offset(0.975f, 0.115f) to Offset(0.982f, 0.175f),
+        Offset(0.988f, 0.360f) to Offset(0.994f, 0.420f),
+        Offset(0.994f, 0.580f) to Offset(0.988f, 0.640f),
+        Offset(0.982f, 0.825f) to Offset(0.975f, 0.885f),
+        Offset(0.955f, 0.928f) to Offset(0.938f, 0.938f),
+        Offset(0.750f, 0.962f) to Offset(0.620f, 0.970f),
+        Offset(0.380f, 0.970f) to Offset(0.250f, 0.962f),
+        Offset(0.062f, 0.938f) to Offset(0.045f, 0.928f),
+        Offset(0.025f, 0.885f) to Offset(0.018f, 0.825f),
+        Offset(0.012f, 0.640f) to Offset(0.006f, 0.580f),
+        Offset(0.006f, 0.420f) to Offset(0.012f, 0.360f),
+        Offset(0.018f, 0.175f) to Offset(0.025f, 0.115f),
+        Offset(0.045f, 0.072f) to Offset(0.062f, 0.062f),
     )
     // Matching controls on the rounded rect (straight edges and
     // quarter arcs split at the diagonals).
