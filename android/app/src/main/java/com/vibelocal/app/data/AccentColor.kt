@@ -77,6 +77,9 @@ enum class AccentColor(
     val primaryDark: Color,
     val onPrimaryDark: Color,
     val ring: Color,
+    /** Closest heart emoji to this accent — the default heart
+     * colour follows the theme (see HEART_COLOUR_THEME). */
+    val heartEmoji: String,
 ) {
     SILVER(
         bubble = Color(0xFFD9DDE2),
@@ -86,6 +89,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFD9DDE2),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFB7BFC7),
+        heartEmoji = "🤍",
     ),
     YELLOW(
         bubble = Color(0xFFFFEF7A),
@@ -95,6 +99,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFFFEF7A),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFF2D93B),
+        heartEmoji = "💛",
     ),
     ICE(
         bubble = Color(0xFFCBE5FE),
@@ -104,6 +109,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFCBE5FE),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFA8D3FD),
+        heartEmoji = "💙",
     ),
     BLACK(
         bubble = Color(0xFF000000),
@@ -113,6 +119,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFE5E5E5),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFF000000),
+        heartEmoji = "🖤",
     ),
     BEIGE(
         bubble = Color(0xFFE4DBD2),
@@ -122,6 +129,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFE4DBD2),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFD7C9BC),
+        heartEmoji = "🤎",
     ),
     OLIVE(
         bubble = Color(0xFFD9E4B8),
@@ -131,6 +139,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFD9E4B8),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFB7C98A),
+        heartEmoji = "💚",
     ),
     LAVENDER(
         bubble = Color(0xFFDBC6F1),
@@ -140,6 +149,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFDBC6F1),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFC9A9EA),
+        heartEmoji = "💜",
     ),
     PINK(
         bubble = Color(0xFFFCBADE),
@@ -149,6 +159,7 @@ enum class AccentColor(
         primaryDark = Color(0xFFFCBADE),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFFB98CE),
+        heartEmoji = "🩷",
     ),
     PEACH(
         bubble = Color(0xFFFFD9B8),
@@ -158,5 +169,6 @@ enum class AccentColor(
         primaryDark = Color(0xFFFFD9B8),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFFFC694),
+        heartEmoji = "🧡",
     ),
 }

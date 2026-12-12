@@ -4,7 +4,9 @@ import com.vibelocal.app.core.MEANING_GLOSS
 import com.vibelocal.app.core.ReactionUsage
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.decodeReactionUsage
+import com.vibelocal.app.core.HEART_COLOUR_THEME
 import com.vibelocal.app.core.displayReaction
+import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.encodeManualOrder
 import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
@@ -200,6 +202,13 @@ fun main() {
     check("display no tone", displayReaction("👍", 0, "❤️"), "👍")
     check("display heart", displayReaction("❤️", 0, "💙"), "💙")
     check("display face ignores tone", displayReaction("😂", 4, "💚"), "😂")
+    // Theme default: follows the accent heart; manual pick sticks.
+    check("heart theme resolves", resolveHeartColour(HEART_COLOUR_THEME, "💙"), "💙")
+    check("heart theme follows change", resolveHeartColour(HEART_COLOUR_THEME, "💚"), "💚")
+    check("heart manual sticks", resolveHeartColour("💜", "💙"), "💜")
+    check("heart manual red sticks", resolveHeartColour("❤️", "🤍"), "❤️")
+    check("heart unknown falls back", resolveHeartColour("junk", "💙"), "❤️")
+    check("display pink heart", displayReaction("❤️", 0, "🩷"), "🩷")
 
     // --- 8. Ordering ---
     val usage = mapOf(

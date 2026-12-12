@@ -57,7 +57,30 @@ val MEANING_GLOSS: Map<String, String> = mapOf(
 val TONEABLE_HANDS: List<String> = listOf("👍", "👏", "💪", "🤝", "👋", "🤘")
 
 /** Heart colours the heart-colour setting offers (all mean ❤️). */
-val HEART_COLOURS: List<String> = listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "🤎")
+val HEART_COLOURS: List<String> = listOf("❤️", "🧡", "💛", "💚", "💙", "💜", "🩷", "🖤", "🤍", "🤎")
+
+/**
+ * Stored heart-colour value meaning "follow the theme accent"
+ * (the default, user 2026-12-13: the heart matches the theme
+ * unless the user picks a colour by hand). Resolved to the
+ * accent's closest heart emoji at display time — see
+ * [resolveHeartColour]. A manually picked heart is stored as the
+ * emoji itself and never changes with the theme.
+ */
+const val HEART_COLOUR_THEME: String = "theme"
+
+/**
+ * The heart emoji actually shown for a stored heart-colour
+ * setting: [HEART_COLOUR_THEME] resolves to [themeHeart] (the
+ * current accent's heart, live when the theme changes), a manual
+ * pick in [HEART_COLOURS] stays itself, anything else is ❤️.
+ * Display only — the stored reaction is always ❤️.
+ */
+fun resolveHeartColour(stored: String, themeHeart: String): String = when {
+    stored == HEART_COLOUR_THEME -> themeHeart.takeIf { it in HEART_COLOURS } ?: "❤️"
+    stored in HEART_COLOURS -> stored
+    else -> "❤️"
+}
 
 /** Skin-tone modifiers U+1F3FB..U+1F3FF, index 0 = no modifier (default). */
 val SKIN_TONE_MODIFIERS: List<String> = listOf("", "🏻", "🏼", "🏽", "🏾", "🏿")

@@ -335,13 +335,25 @@ class AppPrefs(context: Context) {
         get() = sp.getInt(KEY_REACTION_SKIN_TONE, 0).coerceIn(0, 5)
         set(value) = sp.edit().putInt(KEY_REACTION_SKIN_TONE, value.coerceIn(0, 5)).apply()
 
-    /** Heart colour for ❤️ (one of the HEART_COLOURS). Display only. */
+    /**
+     * Heart colour for ❤️: HEART_COLOUR_THEME (follow the theme
+     * accent — the default) or one of the HEART_COLOURS picked by
+     * hand. Display only. A heart stored before the theme default
+     * existed was a manual pick and stays manual; no stored value
+     * means the user never picked, so the theme default applies.
+     */
     var reactionHeartColour: String
-        get() = sp.getString(KEY_REACTION_HEART_COLOUR, "❤️")
-            ?.takeIf { it in com.vibelocal.app.core.HEART_COLOURS } ?: "❤️"
+        get() = sp.getString(KEY_REACTION_HEART_COLOUR, null)
+            ?.takeIf {
+                it == com.vibelocal.app.core.HEART_COLOUR_THEME ||
+                    it in com.vibelocal.app.core.HEART_COLOURS
+            } ?: com.vibelocal.app.core.HEART_COLOUR_THEME
         set(value) = sp.edit().putString(
             KEY_REACTION_HEART_COLOUR,
-            value.takeIf { it in com.vibelocal.app.core.HEART_COLOURS } ?: "❤️",
+            value.takeIf {
+                it == com.vibelocal.app.core.HEART_COLOUR_THEME ||
+                    it in com.vibelocal.app.core.HEART_COLOURS
+            } ?: com.vibelocal.app.core.HEART_COLOUR_THEME,
         ).apply()
 
     /** Quick-row order: false = automatic by usage/recency (default),

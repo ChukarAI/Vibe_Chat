@@ -114,6 +114,8 @@ import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.SocMaker
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.HEART_COLOURS
+import com.vibelocal.app.core.HEART_COLOUR_THEME
+import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.SKIN_TONE_MODIFIERS
 import com.vibelocal.app.core.displayReaction
@@ -1100,7 +1102,7 @@ fun InterfacePage(
                     viewModel.setDoubleTapLikeEnabled(true)
                     viewModel.setDoubleTapEmoji("❤️")
                     viewModel.setReactionSkinTone(0)
-                    viewModel.setReactionHeartColour("❤️")
+                    viewModel.setReactionHeartColour(HEART_COLOUR_THEME)
                     viewModel.setReactionOrderManual(false)
                     viewModel.setAiReactionsEnabled(false)
                 }) {
@@ -1129,6 +1131,9 @@ fun InterfacePage(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    // Heart actually shown: theme accent's heart by default,
+    // the manual pick when one is stored.
+    val shownHeart = resolveHeartColour(state.reactionHeartColour, state.accentColor.heartEmoji)
     SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_reactions_title)) {
         Text(
             text = stringResource(R.string.settings_reactions_body),
@@ -1157,7 +1162,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 for (emoji in QUICK_REACTIONS) {
                     ReactionChoiceChip(
-                        emoji = displayReaction(emoji, state.reactionSkinTone, state.reactionHeartColour),
+                        emoji = displayReaction(emoji, state.reactionSkinTone, shownHeart),
                         selected = state.doubleTapEmoji == emoji,
                         onSelect = { viewModel.setDoubleTapEmoji(emoji) },
                     )
@@ -1175,7 +1180,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (tone in SKIN_TONE_MODIFIERS.indices) {
                 ReactionChoiceChip(
-                    emoji = displayReaction("👍", tone, state.reactionHeartColour),
+                    emoji = displayReaction("👍", tone, shownHeart),
                     selected = state.reactionSkinTone == tone,
                     onSelect = { viewModel.setReactionSkinTone(tone) },
                 )
@@ -1183,13 +1188,36 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         Spacer(Modifier.height(12.dp))
         Text(text = stringResource(R.string.settings_reactions_heart_colour))
-        Text(
-            text = stringResource(R.string.settings_reactions_heart_colour_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         Spacer(Modifier.height(4.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Theme (default): the heart follows the accent colour
+            // live; picking a heart below sticks until Theme is
+            // chosen again.
+            Row(
+                modifier = Modifier
+                    .height(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (state.reactionHeartColour == HEART_COLOUR_THEME) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHigh
+                        },
+                    )
+                    .clickable { viewModel.setReactionHeartColour(HEART_COLOUR_THEME) }
+                    .padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = state.accentColor.heartEmoji,
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.settings_reactions_heart_theme),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
             for (heart in HEART_COLOURS) {
                 ReactionChoiceChip(
                     emoji = heart,
@@ -1336,7 +1364,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                                 text = displayReaction(
                                     emoji,
                                     state.reactionSkinTone,
-                                    state.reactionHeartColour,
+                                    shownHeart,
                                 ),
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.size(44.dp).padding(start = 12.dp),

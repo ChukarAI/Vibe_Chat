@@ -108,8 +108,8 @@ data class SettingsUiState(
     val doubleTapEmoji: String = "❤️",
     /** Skin tone for hand emoji, 0 = none, 1..5 light..dark. */
     val reactionSkinTone: Int = 0,
-    /** Heart colour shown for ❤️. */
-    val reactionHeartColour: String = "❤️",
+    /** Stored heart-colour setting: HEART_COLOUR_THEME or a heart. */
+    val reactionHeartColour: String = com.vibelocal.app.core.HEART_COLOUR_THEME,
     /** Quick-row order: false = automatic, true = manual. */
     val reactionOrderManual: Boolean = false,
     /** The user's manual quick-row order. */
@@ -301,9 +301,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(reactionSkinTone = clean) }
     }
 
-    /** Heart colour for ❤️: one of the HEART_COLOURS; anything else ignored. */
+    /**
+     * Heart colour for ❤️: HEART_COLOUR_THEME (follow the accent,
+     * the default) or one of the HEART_COLOURS picked by hand;
+     * anything else ignored.
+     */
     fun setReactionHeartColour(heart: String) {
-        if (heart !in com.vibelocal.app.core.HEART_COLOURS) return
+        if (heart != com.vibelocal.app.core.HEART_COLOUR_THEME &&
+            heart !in com.vibelocal.app.core.HEART_COLOURS
+        ) return
         container.prefs.reactionHeartColour = heart
         _state.update { it.copy(reactionHeartColour = heart) }
     }

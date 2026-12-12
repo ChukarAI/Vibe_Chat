@@ -973,7 +973,7 @@
     <string name="settings_reactions_skin_tone">Skin tone for hand emoji</string>
     <string name="settings_reactions_skin_tone_body">Applies to 👍 👏 💪 🤝 👋 🤘 in the quick row, the picker and badges. The stored reaction is always the plain emoji.</string>
     <string name="settings_reactions_heart_colour">Heart colour</string>
-    <string name="settings_reactions_heart_colour_body">Which heart to show for ❤️. Display only — the stored reaction is always ❤️.</string>
+    <string name="settings_reactions_heart_theme">Theme</string>
     <string name="settings_reactions_order">Quick-row order</string>
     <string name="settings_reactions_order_auto">Automatic (by use)</string>
     <string name="settings_reactions_order_auto_body">Most-used first, then most recent.</string>

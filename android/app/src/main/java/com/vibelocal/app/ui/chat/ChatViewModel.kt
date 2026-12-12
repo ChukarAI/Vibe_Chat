@@ -21,6 +21,7 @@ import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.decodeReactionUsage
 import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
+import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
 import com.vibelocal.app.core.assembleReactionTurns
@@ -150,8 +151,9 @@ data class ChatUiState(
     val doubleTapEmoji: String = "❤️",
     /** Skin tone for hand emoji (0 = none, 1..5 light..dark). Display only. */
     val reactionSkinTone: Int = 0,
-    /** Heart colour for ❤️. Display only. */
-    val reactionHeartColour: String = "❤️",
+    /** Heart colour shown for ❤️, resolved: the theme accent's
+     * heart by default, the manual pick when one is stored. */
+    val reactionHeartColour: String = "🤍",
     /** Quick-row order: false = automatic by usage/recency (default). */
     val reactionOrderManual: Boolean = false,
     /** The user's manual quick-row order (fixed order when empty). */
@@ -227,7 +229,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             doubleTapLikeEnabled = container.prefs.doubleTapLikeEnabled,
             doubleTapEmoji = container.prefs.doubleTapEmoji,
             reactionSkinTone = container.prefs.reactionSkinTone,
-            reactionHeartColour = container.prefs.reactionHeartColour,
+            reactionHeartColour = resolveHeartColour(
+                container.prefs.reactionHeartColour,
+                container.accentColorFlow.value.heartEmoji,
+            ),
             reactionOrderManual = container.prefs.reactionOrderManual,
             reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
             reactionUsage = decodeReactionUsage(container.prefs.reactionUsage),
@@ -276,6 +281,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.idleTimer.idleUnloaded.collect { idle ->
                 _state.update { it.copy(idleUnloadedWake = idle) }
+            }
+        }
+        // Default heart colour follows the theme accent live; a
+        // manual pick resolves to itself whatever the accent is.
+        viewModelScope.launch {
+            container.accentColorFlow.collect { accent ->
+                _state.update {
+                    it.copy(
+                        reactionHeartColour = resolveHeartColour(
+                            container.prefs.reactionHeartColour,
+                            accent.heartEmoji,
+                        ),
+                    )
+                }
             }
         }
         // Live free-RAM reading for the optional header chip.
@@ -388,7 +407,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 doubleTapLikeEnabled = container.prefs.doubleTapLikeEnabled,
                 doubleTapEmoji = container.prefs.doubleTapEmoji,
                 reactionSkinTone = container.prefs.reactionSkinTone,
-                reactionHeartColour = container.prefs.reactionHeartColour,
+                reactionHeartColour = resolveHeartColour(
+                container.prefs.reactionHeartColour,
+                container.accentColorFlow.value.heartEmoji,
+            ),
                 reactionOrderManual = container.prefs.reactionOrderManual,
                 reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
                 reactionUsage = decodeReactionUsage(container.prefs.reactionUsage),
