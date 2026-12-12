@@ -888,15 +888,17 @@ fun ChatScreen(
                     // now (user, 2026-12-12), not the last message.
                     sleepingBreathing = wakeActive && !state.loadingModel,
                     modifier = Modifier
-                        .widthIn(max = (220 - (if (state.showMemoryUsage) 54 else 0) - (if (showTempWarning) 54 else 0)).dp)
+                        // Status discs sit left, beside the menu;
+                        // the pill only gives up the width the
+                        // empty space on the right cannot absorb
+                        // (34 dp of slack in the row).
+                        .widthIn(max = (220 - maxOf(0, (if (state.showMemoryUsage) 54 else 0) + (if (showTempWarning) 54 else 0) - 34)).dp)
                         .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
                 )
                 Spacer(Modifier.weight(1f))
                 // More (⋯): the chat-level actions live in its dropdown —
                 // a small floating card anchored to this button (photo 2),
-                // not a bottom sheet. Under it, when the device is warm,
-                // the red thermometer: a warning only, never a block —
-                // tapping it explains what is hot.
+                // not a bottom sheet.
                 Box {
                     CircleIconButton(
                         iconRes = R.drawable.ic_keyline_more_horizontal,
