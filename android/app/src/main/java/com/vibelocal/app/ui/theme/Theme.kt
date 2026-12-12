@@ -1,5 +1,6 @@
 package com.vibelocal.app.ui.theme
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -305,6 +306,12 @@ fun VibeLocalTheme(
     CompositionLocalProvider(
         LocalVibeDark provides darkTheme,
         LocalVibeAccent provides accent,
+        // No indication anywhere (user, 2026-12-13): the default
+        // state layer drew a grey rectangle around the tapped /
+        // selected row (Dark in Customization). Selected state is
+        // shown by the radio / dot / text / pill only — never a
+        // box, never a square ripple.
+        LocalIndication provides null,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,

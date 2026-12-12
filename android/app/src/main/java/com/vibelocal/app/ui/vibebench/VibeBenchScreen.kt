@@ -1,5 +1,6 @@
 package com.vibelocal.app.ui.vibebench
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -280,6 +281,8 @@ private fun ModelRow(model: ModelFile, selected: Boolean, enabled: Boolean, onSe
                 enabled = enabled,
                 role = Role.RadioButton,
                 onClick = onSelect,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
             )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,

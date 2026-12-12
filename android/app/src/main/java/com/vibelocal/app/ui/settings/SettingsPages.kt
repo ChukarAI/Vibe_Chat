@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -1766,6 +1767,8 @@ private fun ThemeOption(
                 selected = selected,
                 onClick = onSelect,
                 role = Role.RadioButton,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
             )
             .padding(vertical = VibeSpacing.rowVertical),
     ) {
@@ -1841,6 +1844,8 @@ private fun AccentColorRow(
                         selected = isSelected,
                         onClick = { onSelect(color) },
                         role = Role.RadioButton,
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
                     )
                     .semantics { contentDescription = description },
             ) {

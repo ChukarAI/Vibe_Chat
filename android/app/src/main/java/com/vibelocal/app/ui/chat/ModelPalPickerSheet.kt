@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -485,7 +484,7 @@ fun ModelPalPickerSheet(
                         .fillMaxWidth()
                         .clickable(
                             interactionSource = moreModelsInteraction,
-                            indication = LocalIndication.current,
+                            indication = null,
                             onClick = onManageModels,
                         )
                         .padding(vertical = 12.dp),
