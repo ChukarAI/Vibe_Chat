@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -124,6 +127,7 @@ import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.theme.VibeSpacing
+import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.util.DeviceProfile
@@ -1872,66 +1876,98 @@ fun PrivacyPage() {
 // --------------------------------------------------------------- Hardware
 
 /**
- * Hardware as a card grid (user, 2026-12-12): hero device and
- * operating-system cards, then inference-relevant spec cards
- * only — processor, RAM, storage, battery, screen, GPU/NPU,
- * engine. No camera card: useless for local inference. Every
- * value is read from a real Android API at page open; anything the
- * device does not report is omitted or shown as an honest dash,
- * never an invented spec.
+ * My Device as a card grid (user, 2026-12-12: "make the My
+ * Device section card-based"). Ten distinct cards in five equal
+ * pairs — Device | Brand, Processor | Operating system,
+ * RAM | Storage, Screen | Battery, GPU/NPU | Engine — each pair
+ * the same width and height, every card its own surface with a
+ * hairline edge and the app's soft shadow, never a flat merged
+ * list. Brand, processor and OS each carry their maker's logo in
+ * the same-size logo plate, theme-tinted. No camera card:
+ * useless for local inference. Every value is read from a real
+ * Android API at page open; anything the device does not report
+ * is omitted or shown as an honest dash, never an invented spec.
  */
 @Composable
 fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val context = LocalContext.current
     // Read off the main thread (the page used to hang before it
-    // appeared); skeleton cards hold the layout meanwhile.
+    // appeared); skeleton cards hold the exact grid meanwhile.
     var info by remember { mutableStateOf<HardwareInfo?>(null) }
     LaunchedEffect(Unit) {
         info = withContext(Dispatchers.IO) { readHardwareInfo(context) }
     }
     val loaded = info
-    // My Device, redone simple (user, 2026-12-12: the previous
-    // redesign was "not good at all"). Nothing About-style grid:
-    // one calm device card, then equal spec cards — small muted
-    // label + icon at the top, one big value at the bottom, lots
-    // of air, no borders, the app's soft shadow only.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (loaded == null) {
-            item { HwSkeletonCard(height = 132.dp) }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HwSkeletonCard(height = 124.dp, modifier = Modifier.weight(1f))
-                    HwSkeletonCard(height = 124.dp, modifier = Modifier.weight(1f))
+            // Skeleton pairs mirror the loaded grid row for row.
+            listOf(148.dp, 188.dp, 128.dp, 112.dp, 124.dp)
+                .forEachIndexed { index, height ->
+                    item(key = "hwSkeleton$index") {
+                        Row(
+                            modifier = Modifier.height(height),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            HwSkeletonCard(Modifier.weight(1f).fillMaxHeight())
+                            HwSkeletonCard(Modifier.weight(1f).fillMaxHeight())
+                        }
+                    }
+                }
+        } else {
+            // Device | Brand — the phone, and who made it, as two
+            // separate cards (the brand logo gets its own card,
+            // same size family as the OS/processor cards).
+            item(key = "hwDeviceBrand") {
+                HwPair(0) {
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_device),
+                        logo = HwLogoMark(
+                            R.drawable.ic_keyline_smartphone, 36.dp, 36.dp,
+                        ),
+                        value = loaded.device,
+                        detail = loaded.deviceDetail,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_brand),
+                        logo = loaded.brandLogo ?: HwLogoMark(
+                            R.drawable.ic_keyline_smartphone, 36.dp, 36.dp,
+                        ),
+                        value = loaded.brandName,
+                        detail = stringResource(
+                            R.string.settings_hw_manufacturer,
+                        ),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
                 }
             }
-            item { HwSkeletonCard(height = 112.dp) }
-            item { HwSkeletonCard(height = 112.dp) }
-        } else {
-            // Device + OS in one quiet card.
-            item {
-                HwCard(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(modifier = Modifier.weight(1f)) {
+            // Processor | Operating system — equal half cards,
+            // same-size logo plates, chip name and codename
+            // untruncated.
+            item(key = "hwProcessorOs") {
+                HwPair(1) {
+                    HwCard(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        arrangement = Arrangement.SpaceBetween,
+                    ) {
+                        HwCardLabel(
+                            stringResource(R.string.settings_hw_processor),
+                        )
+                        loaded.processorLogo?.let { HwLogoPlate(it) }
+                        Column {
                             Text(
-                                text = loaded.device,
-                                style = MaterialTheme.typography.headlineMedium,
+                                text = loaded.processor,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
+                                maxLines = 3,
                             )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = listOfNotNull(
-                                    loaded.osVersion,
-                                    loaded.deviceDetail,
-                                ).joinToString(" · "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                            )
-                            loaded.osDetail?.let {
+                            // Lowercase part number (mt6886, not
+                            // MT6886), small and faint under the
+                            // name, as the user asked.
+                            loaded.processorCodename?.let {
                                 Text(
                                     text = it,
                                     style = MaterialTheme.typography.bodySmall,
@@ -1940,114 +1976,67 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                                     maxLines = 1,
                                 )
                             }
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    MaterialTheme.colorScheme.primaryContainer,
+                            Text(
+                                text = stringResource(
+                                    R.string.settings_hw_cores_arch,
+                                    loaded.cores, loaded.arch,
                                 ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    when (loaded.osKind) {
-                                        OsKind.ANDROID -> R.drawable.ic_os_android
-                                        OsKind.IOS -> R.drawable.ic_os_ios
-                                        OsKind.HARMONY_OS ->
-                                            R.drawable.ic_os_harmonyos
-                                    },
-                                ),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                                maxLines = 2,
                             )
                         }
                     }
-                }
-            }
-            // Processor: the headline spec, full width.
-            item {
-                HwCard(Modifier.fillMaxWidth()) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        HwSpecHeader(
-                            R.drawable.ic_keyline_cpu,
-                            stringResource(R.string.settings_hw_processor),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        val makerMark = when (loaded.processorMaker) {
-                            SocMaker.MEDIATEK -> R.drawable.ic_soc_mediatek to true
-                            SocMaker.SAMSUNG -> R.drawable.ic_soc_samsung to true
-                            SocMaker.QUALCOMM -> R.drawable.ic_soc_snapdragon to false
-                            SocMaker.GOOGLE -> R.drawable.ic_soc_google to false
-                            SocMaker.APPLE -> R.drawable.ic_soc_apple to false
-                            SocMaker.HISILICON, null -> null
-                        }
-                        makerMark?.let { (res, wide) ->
-                            Icon(
-                                painter = painterResource(res),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = if (wide) {
-                                    Modifier.width(64.dp).height(26.dp)
-                                } else {
-                                    Modifier.size(28.dp)
-                                },
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_os),
+                        logo = when (loaded.osKind) {
+                            OsKind.ANDROID -> HwLogoMark(
+                                R.drawable.ic_os_android, 36.dp, 36.dp,
                             )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = loaded.processor,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                    )
-                    Text(
-                        text = listOfNotNull(
-                            loaded.processorCodename,
-                            stringResource(
-                                R.string.settings_hw_cores_arch,
-                                loaded.cores, loaded.arch,
-                            ),
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme
-                            .onSurfaceVariant.copy(alpha = 0.8f),
-                        maxLines = 1,
+                            OsKind.IOS -> HwLogoMark(
+                                R.drawable.ic_os_ios, 36.dp, 36.dp,
+                            )
+                            OsKind.HARMONY_OS -> HwLogoMark(
+                                R.drawable.ic_os_harmonyos, 36.dp, 36.dp,
+                            )
+                        },
+                        value = loaded.osVersion,
+                        detail = loaded.osDetail,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
-            // RAM + storage: usage cards with a quiet bar.
-            item {
-                HwUsageCard(
-                    iconRes = R.drawable.ic_keyline_circuit_board,
-                    label = stringResource(R.string.settings_hw_ram),
-                    value = stringResource(
-                        R.string.settings_hw_ram_value,
-                        formatBytes(loaded.ramFreeBytes),
-                        formatBytes(loaded.ramTotalBytes),
-                    ),
-                    usedFraction = loaded.ramUsedFraction,
-                )
+            // RAM | Storage — usage cards with a quiet bar.
+            item(key = "hwRamStorage") {
+                HwPair(2) {
+                    HwUsageCard(
+                        iconRes = R.drawable.ic_keyline_circuit_board,
+                        label = stringResource(R.string.settings_hw_ram),
+                        value = formatBytes(loaded.ramFreeBytes),
+                        detail = stringResource(
+                            R.string.settings_hw_free_of_total,
+                            formatBytes(loaded.ramTotalBytes),
+                        ),
+                        usedFraction = loaded.ramUsedFraction,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                    HwUsageCard(
+                        iconRes = R.drawable.ic_keyline_hard_drive,
+                        label = stringResource(R.string.settings_hw_storage),
+                        value = formatBytes(loaded.storageFreeBytes),
+                        detail = stringResource(
+                            R.string.settings_hw_free_of_total,
+                            formatBytes(loaded.storageTotalBytes),
+                        ),
+                        usedFraction = loaded.storageUsedFraction,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    )
+                }
             }
-            item {
-                HwUsageCard(
-                    iconRes = R.drawable.ic_keyline_hard_drive,
-                    label = stringResource(R.string.settings_hw_storage),
-                    value = stringResource(
-                        R.string.monitor_storage_value,
-                        formatBytes(loaded.storageFreeBytes),
-                        formatBytes(loaded.storageTotalBytes),
-                    ),
-                    usedFraction = loaded.storageUsedFraction,
-                )
-            }
-            // Equal half cards.
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Screen | Battery.
+            item(key = "hwScreenBattery") {
+                HwPair(3) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_monitor,
                         label = stringResource(R.string.settings_hw_screen),
@@ -2055,52 +2044,102 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         detail = loaded.refreshRate?.let {
                             stringResource(R.string.settings_hw_refresh, it)
                         },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_battery_medium,
                         label = stringResource(R.string.monitor_battery),
                         value = loaded.batteryPercent?.let { "$it%" } ?: "—",
                         detail = loaded.batteryDetail,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            // GPU / NPU | Engine.
+            item(key = "hwGpuEngine") {
+                HwPair(4) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_zap,
                         label = stringResource(R.string.settings_hw_gpu_npu),
                         value = loaded.npuLabel
                             ?: stringResource(R.string.settings_hw_not_detected),
                         detail = loaded.vulkanDetail,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_brain,
                         label = stringResource(R.string.monitor_engine_title),
                         value = loaded.engines,
                         detail = loaded.engineDetail,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
-            item {
-                VibePrimaryButton(
-                    onClick = onNavigateMonitor,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.settings_hw_monitor))
+            item(key = "hwMonitor") {
+                Column(modifier = hwEntrance(5)) {
+                    VibePrimaryButton(
+                        onClick = onNavigateMonitor,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.settings_hw_monitor))
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
-                Spacer(Modifier.height(16.dp))
             }
         }
     }
 }
 
+/**
+ * One row of the My Device grid: two equal cards (same width,
+ * same height — the taller card sets the row height and its
+ * pair stretches to match), rising in with a stagger.
+ */
+@Composable
+private fun HwPair(index: Int, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier = Modifier
+            .then(hwEntrance(index))
+            .height(IntrinsicSize.Max),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+/**
+ * Entrance rise + fade, staggered by row, matching the app's
+ * cascade (EaseOutQuint). Reduced motion: cards are simply
+ * there, no offset, no fade.
+ */
+@Composable
+private fun hwEntrance(index: Int): Modifier {
+    val reduced = rememberReducedMotion()
+    var shown by remember { mutableStateOf(reduced) }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            delay(index * 55L)
+            shown = true
+        }
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(420, easing = EaseOutQuint)
+        },
+        label = "hwEntrance",
+    )
+    val risePx = with(LocalDensity.current) { 14.dp.toPx() }
+    return Modifier.graphicsLayer {
+        alpha = progress
+        translationY = (1f - progress) * risePx
+    }
+}
+
 /** Pulsing placeholder holding a card's place while data loads. */
 @Composable
-private fun HwSkeletonCard(height: Dp, modifier: Modifier = Modifier) {
+private fun HwSkeletonCard(modifier: Modifier = Modifier) {
     val reduced = rememberReducedMotion()
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(
         label = "hwSkeleton",
@@ -2119,31 +2158,168 @@ private fun HwSkeletonCard(height: Dp, modifier: Modifier = Modifier) {
     )
     val alpha = if (reduced) 0.55f else breath
     val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)
-    HwCard(modifier.fillMaxWidth().height(height)) {
+    HwCard(modifier, arrangement = Arrangement.SpaceBetween) {
         Box(
-            Modifier.width(96.dp).height(12.dp).clip(CircleShape)
-                .background(bar),
-        )
-        Spacer(Modifier.height(6.dp))
-        Box(
-            Modifier.fillMaxWidth(0.72f).height(16.dp).clip(CircleShape)
+            Modifier.width(72.dp).height(12.dp).clip(CircleShape)
                 .background(bar),
         )
         Box(
-            Modifier.fillMaxWidth(0.45f).height(12.dp).clip(CircleShape)
-                .background(bar),
+            Modifier.fillMaxWidth().height(44.dp)
+                .clip(RoundedCornerShape(16.dp)).background(bar),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                Modifier.fillMaxWidth(0.78f).height(16.dp)
+                    .clip(CircleShape).background(bar),
+            )
+            Box(
+                Modifier.fillMaxWidth(0.5f).height(12.dp)
+                    .clip(CircleShape).background(bar),
+            )
+        }
+    }
+}
+
+/**
+ * A maker's logo mark and the box it is drawn in. Wordmarks
+ * (MediaTek, Samsung, Nothing…) get a wide box, symbol marks
+ * (Android, Apple, Motorola…) a square one; both sit centred in
+ * the same-size [HwLogoPlate], so brand / processor / OS logos
+ * read as one size family.
+ */
+private data class HwLogoMark(val res: Int, val width: Dp, val height: Dp)
+
+private fun hwWordmark(res: Int, height: Dp = 26.dp) =
+    HwLogoMark(res, 112.dp, height)
+private fun hwSymbol(res: Int) = HwLogoMark(res, 36.dp, 36.dp)
+
+/** Same-size theme plate every My Device logo sits in. */
+@Composable
+private fun HwLogoPlate(logo: HwLogoMark) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(logo.res),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.width(logo.width).height(logo.height),
         )
     }
 }
 
+/** Card label: small, muted, above the value. */
+@Composable
+private fun HwCardLabel(label: String) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+/** Label + logo plate + big value + detail (Device/Brand/OS). */
+@Composable
+private fun HwLogoCard(
+    label: String,
+    logo: HwLogoMark,
+    value: String,
+    detail: String?,
+    modifier: Modifier = Modifier,
+) {
+    HwCard(modifier, arrangement = Arrangement.SpaceBetween) {
+        HwCardLabel(label)
+        HwLogoPlate(logo)
+        Column {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+            )
+            detail?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+/** Icon disc + label header for the plain spec cards. */
+@Composable
+private fun HwSpecHeader(iconRes: Int, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        HwCardLabel(label)
+    }
+}
+
+/** Plain spec card: icon disc + label, big value, detail. */
+@Composable
+private fun HwSpecCard(
+    iconRes: Int,
+    label: String,
+    value: String,
+    detail: String?,
+    modifier: Modifier = Modifier,
+) {
+    HwCard(modifier, arrangement = Arrangement.SpaceBetween) {
+        HwSpecHeader(iconRes, label)
+        Column {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 3,
+            )
+            detail?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                )
+            }
+        }
+    }
+}
+
+/** Usage card (RAM / storage): header + percent, value, bar. */
 @Composable
 private fun HwUsageCard(
     iconRes: Int,
     label: String,
     value: String,
+    detail: String,
     usedFraction: Float,
+    modifier: Modifier = Modifier,
 ) {
-    HwCard(Modifier.fillMaxWidth()) {
+    HwCard(modifier, arrangement = Arrangement.SpaceBetween) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HwSpecHeader(iconRes, label)
             Spacer(Modifier.weight(1f))
@@ -2151,36 +2327,103 @@ private fun HwUsageCard(
                 text = "${(usedFraction.coerceIn(0f, 1f) * 100).roundToInt()}%",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
             )
         }
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.headlineSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
         HwUsageBar(usedFraction)
     }
 }
 
+@Composable
+private fun HwUsageBar(usedFraction: Float) {
+    val fraction = usedFraction.coerceIn(0f, 1f)
+    val reduced = rememberReducedMotion()
+    val animated by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(700, easing = EaseOutQuint)
+        },
+        label = "hwUsage",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animated)
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primary),
+        )
+    }
+}
+
 /**
- * Operating systems the Hardware card knows how to present, each
- * with its own mark. This Android build always reports
- * [ANDROID]; iOS and HarmonyOS entries are ready for future ports
- * so the card needs no redesign there.
+ * Hardware card: a distinct opaque surface against the page
+ * (white on the grey Settings page in light, the card step on
+ * the app background in dark), a hairline edge, and the same
+ * soft shadow token as the rest of the app (kimiSoftShadow —
+ * measured ~6% spot / 2.5% ambient, never the platform's heavy
+ * elevation halo).
+ */
+@Composable
+private fun HwCard(
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = modifier
+            .then(kimiSoftShadow(shape, 10.dp, strength = 0.9f))
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, hairlineColor(), shape)
+            .padding(16.dp),
+        verticalArrangement = arrangement,
+        content = content,
+    )
+}
+
+/**
+ * Operating systems the OS card knows how to present, each with
+ * its own mark. This Android build always reports [ANDROID];
+ * iOS and HarmonyOS entries are ready for future ports so the
+ * card needs no redesign there.
  */
 private enum class OsKind { ANDROID, IOS, HARMONY_OS }
 
 private data class HardwareInfo(
     val device: String,
     val deviceDetail: String?,
+    val brandName: String,
+    val brandLogo: HwLogoMark?,
     val osKind: OsKind,
     val osVersion: String,
     val osDetail: String?,
     val processor: String,
     val processorCodename: String?,
-    val processorMaker: SocMaker?,
+    val processorLogo: HwLogoMark?,
     val cores: Int,
     val arch: String,
     val screen: String?,
@@ -2208,6 +2451,58 @@ private data class HardwareInfo(
         } else {
             0f
         }
+}
+
+/**
+ * Phone-brand logo for the Brand card, matched on the reported
+ * manufacturer/brand strings (Build.MANUFACTURER / Build.BRAND —
+ * e.g. "Nothing", "samsung", "Google", "Xiaomi", "OnePlus").
+ * Marks are Simple Icons CC0 paths, except Nothing and Realme,
+ * which the set does not carry and come from Wikimedia Commons
+ * (see THIRD_PARTY_NOTICES.md). An unknown brand shows no logo:
+ * the card falls back to the device icon, never an invented mark.
+ */
+private fun brandLogoMark(manufacturer: String, brand: String): HwLogoMark? {
+    val key = "$manufacturer $brand".lowercase()
+    fun has(vararg names: String) = names.any { key.contains(it) }
+    return when {
+        has("nothing", "cmf") ->
+            HwLogoMark(R.drawable.ic_brand_nothing, 112.dp, 20.dp)
+        has("samsung") -> hwWordmark(R.drawable.ic_brand_samsung)
+        has("google", "pixel") -> hwSymbol(R.drawable.ic_brand_google)
+        has("xiaomi", "redmi", "poco") -> hwSymbol(R.drawable.ic_brand_xiaomi)
+        has("oneplus") -> hwSymbol(R.drawable.ic_brand_oneplus)
+        has("apple") -> hwSymbol(R.drawable.ic_brand_apple)
+        has("motorola", "moto") -> hwSymbol(R.drawable.ic_brand_motorola)
+        has("sony") -> hwWordmark(R.drawable.ic_brand_sony)
+        has("asus", "rog") -> hwWordmark(R.drawable.ic_brand_asus)
+        has("honor") -> hwWordmark(R.drawable.ic_brand_honor)
+        has("oppo") -> hwWordmark(R.drawable.ic_brand_oppo)
+        has("vivo", "iqoo") -> hwWordmark(R.drawable.ic_brand_vivo)
+        has("realme") -> HwLogoMark(R.drawable.ic_brand_realme, 104.dp, 31.dp)
+        has("huawei") -> hwSymbol(R.drawable.ic_brand_huawei)
+        has("lg") -> HwLogoMark(R.drawable.ic_brand_lg, 82.dp, 36.dp)
+        has("nokia", "hmd") -> hwWordmark(R.drawable.ic_brand_nokia)
+        has("htc") -> HwLogoMark(R.drawable.ic_brand_htc, 96.dp, 32.dp)
+        has("lenovo") -> HwLogoMark(R.drawable.ic_brand_lenovo, 96.dp, 32.dp)
+        has("meizu") -> HwLogoMark(R.drawable.ic_brand_meizu, 64.dp, 36.dp)
+        has("fairphone") -> hwWordmark(R.drawable.ic_brand_fairphone)
+        has("blackberry") -> HwLogoMark(R.drawable.ic_brand_blackberry, 50.dp, 36.dp)
+        has("sharp") -> hwSymbol(R.drawable.ic_brand_sharp)
+        has("razer") -> hwSymbol(R.drawable.ic_brand_razer)
+        has("purism", "librem") -> hwSymbol(R.drawable.ic_brand_purism)
+        else -> null
+    }
+}
+
+/** Chip-maker logo for the Processor card, same plate size. */
+private fun processorLogoMark(maker: SocMaker?): HwLogoMark? = when (maker) {
+    SocMaker.MEDIATEK -> hwWordmark(R.drawable.ic_soc_mediatek)
+    SocMaker.SAMSUNG -> hwWordmark(R.drawable.ic_soc_samsung)
+    SocMaker.QUALCOMM -> hwSymbol(R.drawable.ic_soc_snapdragon)
+    SocMaker.GOOGLE -> hwSymbol(R.drawable.ic_soc_google)
+    SocMaker.APPLE -> hwSymbol(R.drawable.ic_soc_apple)
+    SocMaker.HISILICON, null -> null
 }
 
 private fun readHardwareInfo(context: Context): HardwareInfo {
@@ -2277,17 +2572,20 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
 
     return HardwareInfo(
         device = DeviceProfile.deviceLabel,
-        // Brand + board codename under the device name, from
-        // Build fields only; dropped when they would just
-        // repeat the name above.
-        deviceDetail = listOfNotNull(
-            Build.BRAND?.takeIf { it.isNotBlank() }
-                ?.replaceFirstChar { it.uppercase() },
-            Build.DEVICE?.takeIf { it.isNotBlank() }?.lowercase(),
-        ).distinct()
-            .filter { !DeviceProfile.deviceLabel.contains(it, ignoreCase = true) }
-            .joinToString(" · ")
-            .ifBlank { null },
+        // Board codename under the device name, from Build
+        // fields only; dropped when it would just repeat the
+        // name above (the brand has its own card now).
+        deviceDetail = Build.DEVICE?.takeIf { it.isNotBlank() }?.lowercase()
+            ?.takeIf { !DeviceProfile.deviceLabel.contains(it, ignoreCase = true) },
+        // Brand as reported, first letter raised ("samsung" ->
+        // "Samsung"); "Nothing" already arrives capitalised.
+        brandName = (Build.MANUFACTURER?.takeIf { it.isNotBlank() }
+            ?: Build.BRAND?.takeIf { it.isNotBlank() }
+            ?: "—").replaceFirstChar { it.uppercase() },
+        brandLogo = brandLogoMark(
+            Build.MANUFACTURER.orEmpty(),
+            Build.BRAND.orEmpty(),
+        ),
         osKind = OsKind.ANDROID,
         osVersion = "Android ${Build.VERSION.RELEASE}",
         osDetail = listOfNotNull(
@@ -2300,7 +2598,7 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         // Lowercase part number (mt6886, not MT6886) as the
         // user asked; it sits small and faint under the name.
         processorCodename = soc.codename?.lowercase(),
-        processorMaker = soc.maker,
+        processorLogo = processorLogoMark(soc.maker),
         cores = Runtime.getRuntime().availableProcessors(),
         arch = Build.SUPPORTED_ABIS.firstOrNull()
             ?: System.getProperty("os.arch")
@@ -2340,113 +2638,6 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
             null
         },
     )
-}
-
-/**
- * Hardware card: opaque surface, hairline edge, and the same
- * soft shadow token as the rest of the app (kimiSoftShadow —
- * measured ~6% spot / 2.5% ambient). The old raw
- * shadow(10.dp) used the platform's much heavier black alphas
- * and ringed every card in a hard grey halo (user,
- * 2026-12-12: shadows too much, match the rest of the app).
- * Opaque surface too: the 92% alpha washed the card into the
- * grey page and left a hard inner rectangle in his screenshot.
- */
-@Composable
-private fun HwCard(
-    modifier: Modifier = Modifier,
-    contentPadding: Dp = VibeSpacing.cardPadding,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val shape = RoundedCornerShape(28.dp)
-    Column(
-        modifier = modifier
-            .then(kimiSoftShadow(shape, 10.dp))
-            .clip(shape)
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(VibeSpacing.cardContentGap),
-        content = content,
-    )
-}
-
-@Composable
-private fun HwSpecHeader(iconRes: Int, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-@Composable
-private fun HwSpecCard(
-    iconRes: Int,
-    label: String,
-    value: String,
-    detail: String?,
-    modifier: Modifier = Modifier,
-) {
-    // Balanced half-card: one fixed height for every spec card
-    // so rows line up, sized to the content (header + value +
-    // detail + gaps + padding) instead of the old 132 dp with
-    // a dead empty middle.
-    HwCard(
-        modifier.height(124.dp),
-        contentPadding = 18.dp,
-    ) {
-        HwSpecHeader(iconRes, label)
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = value,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        detail?.let {
-            Text(
-                text = it,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-            )
-        }
-    }
-}
-
-@Composable
-private fun HwUsageBar(usedFraction: Float) {
-    val fraction = usedFraction.coerceIn(0f, 1f)
-    val animated by animateFloatAsState(
-        targetValue = fraction,
-        animationSpec = tween(700, easing = EaseOutQuint),
-        label = "hwUsage",
-    )
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(animated)
-                .height(6.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-        )
-    }
 }
 
 // -------------------------------------------------------------- Extensions

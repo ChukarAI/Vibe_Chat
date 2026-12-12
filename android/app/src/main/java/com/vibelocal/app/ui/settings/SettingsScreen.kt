@@ -3,6 +3,7 @@ package com.vibelocal.app.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +58,7 @@ import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
+import com.vibelocal.app.ui.theme.kimiSoftShadow
 
 /**
  * Settings (parity spec §2.5): a landing page plus one sub-page per
@@ -657,11 +659,18 @@ private fun TopCard(
     modifier: Modifier = Modifier,
     visual: @Composable () -> Unit,
 ) {
+    // A real card, like the My Device grid it opens: distinct
+    // surface, hairline edge, the app's soft shadow token —
+    // not the platform's heavier elevation halo.
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        modifier = modifier
+            .then(kimiSoftShadow(shape, 10.dp, strength = 0.9f))
+            .clickable(onClick = onClick),
+        shape = shape,
         color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 2.dp,
+        border = BorderStroke(1.dp, hairlineColor()),
+        shadowElevation = 0.dp,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Phone brand mark via Simple Icons (CC0 set; trademark of its owner, nominative identification only — see THIRD_PARTY_NOTICES.md). Monochrome; tinted by theme at use site. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="24" android:viewportHeight="24">
+    <path android:pathData="M24 19.588H0V4.412h24zM2.824 16.765h18.352v-9.53H2.824Z" android:fillColor="#FF000000" />
+</vector>

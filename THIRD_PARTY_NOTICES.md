@@ -191,6 +191,17 @@ owner; no endorsement is implied. Fetched 2026-12-12:
 - Operating-system marks in the Hardware OS card (Android, iOS,
   HarmonyOS) — same Simple Icons CC0 route, monochrome and
   theme-tinted, nominative identification only (`ic_os_*.xml`).
+- Phone-brand marks in the My Device Brand card (Samsung, Google,
+  Xiaomi, OnePlus, Apple, Motorola, Sony, ASUS, Honor, OPPO,
+  vivo, Huawei, LG, Nokia, HTC, Lenovo, Meizu, Fairphone,
+  BlackBerry, Sharp, Razer, Purism) — same Simple Icons CC0
+  route, monochrome and theme-tinted, nominative identification
+  only (`ic_brand_*.xml`). Nothing and Realme are not in Simple
+  Icons; their wordmarks come from Wikimedia Commons
+  (File:Nothing.svg, File:Realme logo SVG.svg, the latter with
+  its backing rectangle dropped), likewise monochrome,
+  theme-tinted and nominative only. An unknown brand shows no
+  logo.
 - Google — Google's official multicolour "G" from Google's own
   branding CDN (gstatic.com, googleg_standard_color_128dp),
   resized to 96 px PNG.

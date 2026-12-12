@@ -1040,6 +1040,9 @@
     <string name="settings_hw_vulkan">Vulkan available</string>
     <string name="settings_hw_htp_libs">Hexagon libraries packaged (%1$d)</string>
     <string name="settings_hw_os">Operating system</string>
+    <string name="settings_hw_brand">Brand</string>
+    <string name="settings_hw_manufacturer">Manufacturer</string>
+    <string name="settings_hw_free_of_total">free of %1$s</string>
     <string name="settings_hw_os_api">API %1$d</string>
     <string name="settings_ext_builtin">llama.cpp engine</string>
     <string name="settings_ext_builtin_body">Built in — provides local GGUF inference.</string>
