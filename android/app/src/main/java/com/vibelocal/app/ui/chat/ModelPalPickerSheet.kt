@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -38,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +51,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -62,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.ui.common.EaseOutExpo
@@ -104,6 +110,15 @@ private val HALO_START_DP = 48.dp
 private val HALO_END_DP = 320.dp
 
 /**
+ * Swipe-up dismiss: releasing past this much upward drag (or a
+ * fast upward fling) sends the card away; less settles back.
+ */
+private val SWIPE_DISMISS_DP = 96.dp
+
+/** Upward fling speed (px/s) that dismisses from a shorter drag. */
+private const val SWIPE_FLING_PX_PER_SEC = 1000f
+
+/**
  * Model picker as a card that descends from the top, Kimi style — a
  * floating rounded card, not a bottom sheet. Model rows carry name +
  * a one-line description built only from real metadata (maker, size,
@@ -124,7 +139,10 @@ private val HALO_END_DP = 320.dp
  * layer is transparent (tap outside still dismisses, as does
  * back). There is also no Close button, as in Kimi — a flagged,
  * vetoable change. Exit reverses the sheet only (200 ms); the
- * halo does not return.
+ * halo does not return. Swiping up on the card also dismisses
+ * (user, 2026-12-12): the card follows the finger once the inner
+ * list has no more to scroll, and releasing past the threshold
+ * — or flinging up — sends it back up to the chat page.
  */
 @Composable
 fun ModelPalPickerSheet(
@@ -143,15 +161,94 @@ fun ModelPalPickerSheet(
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
     val progress = remember { Animatable(0f) }
     val halo = remember { Animatable(0f) }
     var closing by remember { mutableStateOf(false) }
+    // Swipe-up drag offset (px, <= 0): how far the card has been
+    // pulled up past its resting place. Added to the enter/exit
+    // translation, so a dismiss from mid-drag continues from
+    // exactly where the finger left the card.
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var settleJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun dismiss() {
         if (closing) return
         closing = true
         scope.launch {
-            progress.animateTo(0f, tween(SHEET_EXIT_MS, easing = FastOutSlowInEasing))
+            if (reducedMotion) {
+                progress.snapTo(0f)
+            } else {
+                progress.animateTo(0f, tween(SHEET_EXIT_MS, easing = FastOutSlowInEasing))
+            }
             onDismiss()
+        }
+    }
+    fun settleBack() {
+        if (dragOffsetY == 0f) return
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            if (reducedMotion) {
+                dragOffsetY = 0f
+            } else {
+                animate(
+                    initialValue = dragOffsetY,
+                    targetValue = 0f,
+                    animationSpec = tween(SHEET_EXIT_MS, easing = FastOutSlowInEasing),
+                ) { value, _ -> dragOffsetY = value }
+            }
+        }
+    }
+    // Swipe-up dismiss through nested scroll, so it composes with
+    // the card's own list instead of fighting it: a swipe up first
+    // scrolls the list (long model lists stay reachable); only the
+    // movement the list cannot take — a short list, or the list
+    // already at its bottom — pulls the card itself up, following
+    // the finger. Swiping back down returns the card before the
+    // list scrolls again. Taps are untouched: rows, the Load/
+    // Unload disc, the Thinking toggle and the context row all
+    // keep their clicks, since nested scroll only sees drags.
+    val swipeDismiss = object : NestedScrollConnection {
+        override fun onPreScroll(
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            if (closing || dragOffsetY >= 0f || available.y <= 0f) {
+                return Offset.Zero
+            }
+            // Finger moving down while the card is pulled up:
+            // give the card back its place first.
+            settleJob?.cancel()
+            val consumed = minOf(available.y, -dragOffsetY)
+            dragOffsetY += consumed
+            return Offset(0f, consumed)
+        }
+
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            if (closing || available.y >= 0f) return Offset.Zero
+            // Leftover upward movement the list could not
+            // scroll: the card follows the finger up.
+            settleJob?.cancel()
+            dragOffsetY += available.y
+            return Offset(0f, available.y)
+        }
+
+        override suspend fun onPreFling(available: Velocity): Velocity {
+            if (closing || dragOffsetY >= 0f) return Velocity.Zero
+            val dismissPx = with(density) { SWIPE_DISMISS_DP.toPx() }
+            if (dragOffsetY <= -dismissPx ||
+                available.y <= -SWIPE_FLING_PX_PER_SEC
+            ) {
+                dismiss()
+            } else {
+                settleBack()
+            }
+            // The card took the gesture; the list must not
+            // fling on top of the settle/dismiss.
+            return Velocity(0f, available.y)
         }
     }
     LaunchedEffect(Unit) {
@@ -191,7 +288,8 @@ fun ModelPalPickerSheet(
                 .padding(top = 24.dp)
                 .heightIn(max = maxHeight * 0.78f)
                 .graphicsLayer {
-                    translationY = -(1f - progress.value) * sheetHeightPx
+                    translationY =
+                        -(1f - progress.value) * sheetHeightPx + dragOffsetY
                     alpha = progress.value
                 }
                 .onGloballyPositioned { sheetHeightPx = it.size.height }
@@ -208,6 +306,7 @@ fun ModelPalPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .nestedScroll(swipeDismiss)
                     .verticalScroll(rememberScrollState())
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.
@@ -369,7 +468,6 @@ fun ModelPalPickerSheet(
                 // back on release.
                 val moreModelsInteraction = remember { MutableInteractionSource() }
                 val moreModelsPressed by moreModelsInteraction.collectIsPressedAsState()
-                val reducedMotion = rememberReducedMotion()
                 val chevronShift by animateFloatAsState(
                     targetValue = if (moreModelsPressed) 4f else 0f,
                     animationSpec = if (reducedMotion) {
@@ -503,8 +601,8 @@ fun ModelPalPickerSheet(
                     )
                 }
 
-                // No Close button: Kimi has none. Tap outside or
-                // back dismisses. Flagged as a vetoable change.
+                // No Close button: Kimi has none. Tap outside,
+                // back, or swipe up dismisses.
             }
         }
         // The halo: a soft accent-tinted glow expanding from the pill
