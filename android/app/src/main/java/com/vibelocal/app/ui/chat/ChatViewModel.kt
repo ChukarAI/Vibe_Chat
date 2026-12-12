@@ -139,6 +139,8 @@ data class ChatUiState(
     val attachedVideos: List<AttachedVideo> = emptyList(),
     /** Text files picked from the attachment panel; sent as quoted blocks. */
     val attachedTextFiles: List<AttachedTextFile> = emptyList(),
+    /** Image-count limit per message (Settings → Attachments); 0 = unlimited. */
+    val attachmentImageLimit: Int = 5,
     /** Live free RAM (MB) from the memory guard; null until the first poll. */
     val availMb: Long? = null,
     /** Show the live RAM chip in the chat header (Settings toggle). */
@@ -258,6 +260,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             previousModelPath = container.prefs.lastLoadedModelPath,
             onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
             autoCompress = container.prefs.autoCompress,
+            attachmentImageLimit = container.prefs.attachmentImageLimit,
             activeSttModelPath = container.prefs.activeSttModelPath,
         ),
     )
@@ -437,6 +440,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 previousModelPath = container.prefs.lastLoadedModelPath,
                 onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
                 activeSttModelPath = container.prefs.activeSttModelPath,
+                attachmentImageLimit = container.prefs.attachmentImageLimit,
             )
         }
     }
@@ -1280,11 +1284,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     // ------------------------------------------------------------- attachments
 
-    /** All attachments together share one cap of 5. */
-    private fun totalAttachments(): Int =
-        _state.value.attachedImages.size +
-            _state.value.attachedVideos.size +
-            _state.value.attachedTextFiles.size
+    /**
+     * Remaining image slots under the user's image limit
+     * (Settings → Attachments: 5/10/20, or 0 = unlimited).
+     * Read fresh from prefs so a settings change applies to
+     * the next pick without restarting the chat.
+     */
+    private fun remainingImageSlots(): Int {
+        val limit = container.prefs.attachmentImageLimit
+        if (limit == 0) return Int.MAX_VALUE
+        return (limit - _state.value.attachedImages.size).coerceAtLeast(0)
+    }
+
+    /** Videos + text files keep their shared cap of 5. */
+    private fun remainingOtherSlots(): Int =
+        (MAX_ATTACHMENTS -
+            _state.value.attachedVideos.size -
+            _state.value.attachedTextFiles.size).coerceAtLeast(0)
 
     /** Display name of a picked document, or its last path segment. */
     private fun displayName(uri: Uri): String? = runCatching {
@@ -1304,14 +1320,19 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         } ?: uri.lastPathSegment
     }.getOrNull()
 
-    /** Downscales picked images (max 5) and attaches them to the next turn. */
+    /**
+     * Attaches picked images to the next turn, up to the user's
+     * image limit; resized to 1024 px unless that setting is off
+     * (then original dimensions are sent).
+     */
     fun attachImages(uris: List<Uri>) {
-        val remaining = MAX_ATTACHMENTS - totalAttachments()
+        val remaining = remainingImageSlots()
         if (remaining <= 0) return
+        val maxDim = if (container.prefs.attachmentResizeEnabled) 1024 else null
         viewModelScope.launch {
             val added = mutableListOf<AttachedImage>()
             for (uri in uris.take(remaining)) {
-                val dataUrl = imageToDataUrl(container.appContext, uri)
+                val dataUrl = imageToDataUrl(container.appContext, uri, maxDim)
                 if (dataUrl != null) {
                     val name = dataUrl.hashCode().toString()
                     added += AttachedImage(name, dataUrl)
@@ -1327,7 +1348,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * model cannot see videos yet, so sending stays blocked while one
      * is attached (the composer says so). */
     fun attachVideos(uris: List<Uri>) {
-        val remaining = MAX_ATTACHMENTS - totalAttachments()
+        val remaining = remainingOtherSlots()
         if (remaining <= 0) return
         val added = uris.take(remaining).mapNotNull { uri ->
             val name = displayName(uri) ?: return@mapNotNull null
@@ -1343,7 +1364,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * the UI already rejected (too large, wrong type) never reach
      * here — a null read is skipped, never faked. */
     fun attachTextFiles(uris: List<Uri>) {
-        val remaining = MAX_ATTACHMENTS - totalAttachments()
+        val remaining = remainingOtherSlots()
         if (remaining <= 0) return
         viewModelScope.launch {
             val added = mutableListOf<AttachedTextFile>()

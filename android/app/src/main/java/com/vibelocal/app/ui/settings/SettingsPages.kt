@@ -661,6 +661,83 @@ fun AttachmentsPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                Spacer(Modifier.height(VibeSpacing.rowVertical))
+                Text(text = stringResource(R.string.settings_attachments_limit))
+                Spacer(Modifier.height(VibeSpacing.rowVertical))
+                Row(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // 0 = unlimited (AppPrefs.ATTACHMENT_IMAGE_LIMITS).
+                    for (limit in listOf(5, 10, 20, 0)) {
+                        val selected = state.attachmentImageLimit == limit
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (selected) {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(40.dp)
+                                .selectable(
+                                    selected = selected,
+                                    onClick = { viewModel.setAttachmentImageLimit(limit) },
+                                    role = Role.RadioButton,
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = if (limit == 0) {
+                                        stringResource(R.string.settings_attachments_unlimited)
+                                    } else {
+                                        limit.toString()
+                                    },
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.onSecondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(VibeSpacing.rowVertical))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.settings_attachments_resize),
+                        modifier = Modifier.weight(1f),
+                    )
+                    VibeSwitch(
+                        checked = state.attachmentResizeEnabled,
+                        onCheckedChange = viewModel::setAttachmentResizeEnabled,
+                    )
+                }
+                Text(
+                    text = when {
+                        state.attachmentImageLimit == 0 && state.attachmentResizeEnabled ->
+                            stringResource(R.string.settings_attachments_summary_unlimited_resize)
+                        state.attachmentImageLimit == 0 ->
+                            stringResource(R.string.settings_attachments_summary_unlimited_original)
+                        state.attachmentResizeEnabled ->
+                            stringResource(
+                                R.string.settings_attachments_summary_limit_resize,
+                                state.attachmentImageLimit,
+                            )
+                        else ->
+                            stringResource(
+                                R.string.settings_attachments_summary_limit_original,
+                                state.attachmentImageLimit,
+                            )
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

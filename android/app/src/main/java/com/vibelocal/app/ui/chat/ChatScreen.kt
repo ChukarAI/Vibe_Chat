@@ -301,7 +301,7 @@ private fun lighten(color: Color, fraction: Float): Color =
  * the more sheet holds the chat-level actions (read aloud, auto-read,
  * export, share, context limit). Generation and model settings live
  * in Settings, and rename / pin / archive / export / delete live in
- * the Chats long-press menu. Image attach (up to 5) sends the images
+ * the Chats long-press menu. Image attach (limit in Settings → Attachments) sends the images
  * as content parts to a vision-capable model (mmproj loaded); without
  * one the engine answers from text only.
  */
@@ -658,10 +658,37 @@ fun ChatScreen(
         onDispose { recognizer?.destroy() }
     }
 
-    val photoPicker = rememberLauncherForActivityResult(
+    // One picker per selectable image limit (Settings →
+    // Attachments: 5/10/20/unlimited); a launcher's contract is
+    // fixed at registration, so the limit picks the launcher.
+    // Unlimited uses 100 per pick (the system picker's own
+    // ceiling) — picking again adds more, the ViewModel cap
+    // is what actually enforces the limit.
+    val photoPicker5 = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
     ) { uris ->
         if (uris.isNotEmpty()) viewModel.attachImages(uris)
+    }
+    val photoPicker10 = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10),
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+    }
+    val photoPicker20 = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+    }
+    val photoPickerUnlimited = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(maxItems = 100),
+    ) { uris ->
+        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+    }
+    val photoPicker = when (state.attachmentImageLimit) {
+        10 -> photoPicker10
+        20 -> photoPicker20
+        0 -> photoPickerUnlimited
+        else -> photoPicker5
     }
 
     // Attachment panel (Camera / Photos / Videos / Files): the + button

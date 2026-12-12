@@ -205,6 +205,28 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_ATTACHMENTS_ENABLED, value).apply()
 
     /**
+     * Image-count limit per message (Settings → Attachments):
+     * 5 (default), 10, 20, or 0 = unlimited. Only images count
+     * against it; videos/text files keep their own cap of 5.
+     */
+    var attachmentImageLimit: Int
+        get() = sp.getInt(KEY_ATTACHMENT_IMAGE_LIMIT, 5)
+            .takeIf { it in ATTACHMENT_IMAGE_LIMITS } ?: 5
+        set(value) = sp.edit().putInt(
+            KEY_ATTACHMENT_IMAGE_LIMIT,
+            value.takeIf { it in ATTACHMENT_IMAGE_LIMITS } ?: 5,
+        ).apply()
+
+    /**
+     * Resize attached images to 1024 px before sending
+     * (Settings → Attachments, default ON). OFF sends the
+     * original dimensions.
+     */
+    var attachmentResizeEnabled: Boolean
+        get() = sp.getBoolean(KEY_ATTACHMENT_RESIZE, true)
+        set(value) = sp.edit().putBoolean(KEY_ATTACHMENT_RESIZE, value).apply()
+
+    /**
      * Path of the selected local voice model (a Piper .onnx in the
      * models folder's `voice/` subfolder), null = none selected. The
      * local Piper engine is not wired yet (see VoiceReader), so the
@@ -522,6 +544,11 @@ class AppPrefs(context: Context) {
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
         private const val KEY_TEMP_RING_CEILING = "temp_ring_ceiling_celsius"
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
+        private const val KEY_ATTACHMENT_IMAGE_LIMIT = "attachment_image_limit"
+        private const val KEY_ATTACHMENT_RESIZE = "attachment_resize_enabled"
+
+        /** Selectable image limits; 0 = unlimited. */
+        val ATTACHMENT_IMAGE_LIMITS = listOf(5, 10, 20, 0)
         private const val KEY_VOICE_MODEL = "voice_model_path"
         private const val KEY_VOICE_AUTO_READ = "voice_auto_read"
         private const val KEY_AUTO_COMPRESS = "auto_compress"

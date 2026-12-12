@@ -918,7 +918,14 @@
     <string name="settings_provider_detail_other">Other providers are desktop-only and do not apply on Android.</string>
     <string name="settings_provider_detail_defaults">Model defaults</string>
     <string name="settings_attachments_enable">Allow image attachments</string>
-    <string name="settings_attachments_body">Images attached to a chat are sent to a vision-capable model (mmproj loaded). At most 5 images, resized to 1024 px.</string>
+    <string name="settings_attachments_body">Images attached to a chat are sent to a vision-capable model (mmproj loaded).</string>
+    <string name="settings_attachments_limit">Image limit per message</string>
+    <string name="settings_attachments_unlimited">Unlimited</string>
+    <string name="settings_attachments_resize">Resize images to 1024 px</string>
+    <string name="settings_attachments_summary_limit_resize">At most %1$d images per message, resized to 1024 px before sending.</string>
+    <string name="settings_attachments_summary_limit_original">At most %1$d images per message, sent at their original size.</string>
+    <string name="settings_attachments_summary_unlimited_resize">No image limit per message; images are resized to 1024 px before sending.</string>
+    <string name="settings_attachments_summary_unlimited_original">No image limit per message; images are sent at their original size.</string>
     <string name="settings_voice_unavailable">Voice input is not available on this phone yet. No speech model or transcription engine is installed, so there is nothing to configure here.</string>
     <string name="settings_voice_engine_title">Voice engine</string>
     <string name="settings_voice_engine_system">Read-aloud uses the Android system voice for now. The local Piper engine is not wired yet — it needs the Sherpa-ONNX runtime, the espeak-ng data files, and model checks that only a CI build can verify.</string>

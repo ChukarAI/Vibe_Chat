@@ -10,12 +10,15 @@ import android.util.Base64
 import java.io.ByteArrayOutputStream
 
 /**
- * Downscales an image picked from the gallery to a JPEG data URL suitable
- * for a multimodal chat turn (max 1024 px on the long edge, quality 85).
- * The EXIF orientation is applied, so a portrait photo does not arrive
- * sideways at the model. Returns null when the image cannot be decoded.
+ * Converts an image picked from the gallery to a JPEG data URL suitable
+ * for a multimodal chat turn. With [maxDim] set (default 1024 px on the
+ * long edge, quality 85) the image is downscaled first; with
+ * [maxDim] null it is sent at its original dimensions (still JPEG
+ * re-encoded so EXIF orientation is baked in — a portrait photo does
+ * not arrive sideways at the model). Returns null when the image
+ * cannot be decoded.
  */
-fun imageToDataUrl(context: Context, uri: Uri, maxDim: Int = 1024): String? {
+fun imageToDataUrl(context: Context, uri: Uri, maxDim: Int? = 1024): String? {
     return try {
         val resolver = context.contentResolver
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -24,7 +27,9 @@ fun imageToDataUrl(context: Context, uri: Uri, maxDim: Int = 1024): String? {
         val height = bounds.outHeight
         if (width <= 0 || height <= 0) return null
         var sample = 1
-        while (width / sample > maxDim || height / sample > maxDim) sample *= 2
+        if (maxDim != null) {
+            while (width / sample > maxDim || height / sample > maxDim) sample *= 2
+        }
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?: return null
