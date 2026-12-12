@@ -131,6 +131,9 @@ fun MakerIcon(
     val needsLightBacking = maker in setOf(
         Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
         Maker.UNDI95, Maker.APPLE, Maker.MOONSHOT_AI,
+        // Dark marks whose baked white square was removed
+        // 2026-12-12 (user: white square behind some logos).
+        Maker.XAI, Maker.REKA_AI, Maker.SAKANA_AI, Maker.SK_TELECOM,
     )
     if (needsLightBacking && LocalVibeDark.current) {
         Box(
