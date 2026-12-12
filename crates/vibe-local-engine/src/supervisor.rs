@@ -81,8 +81,9 @@ pub struct LoadRequest {
     /// exceed `n_batch` when both are set. None = llama-server default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_ubatch: Option<u32>,
-    /// CPU threads for prompt processing (`--threads`, 1..=256).
-    /// None = llama-server default (all cores).
+    /// CPU threads for decode (`--threads`, 1..=256). None = half
+    /// the cores (2..=6), reserving the rest for the UI; an explicit
+    /// value is capped at cores-1. See `resolve_threads`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_threads: Option<u32>,
     /// Lock the model in RAM (`--mlock`). None = llama-server default
@@ -1388,10 +1389,55 @@ fn unload_model(loaded: &mut Option<LoadedModel>) {
     }
 }
 
+/// Decode threads when the user set none. llama-server's own default
+/// uses every core, which starves the UI thread while a reply
+/// generates (menus/settings drop to a crawl on the phone). Decode
+/// is memory-bandwidth bound, so half the cores (2..=6) loses
+/// little speed and leaves the other half for the interface. An
+/// explicit user setting is honoured but capped at cores-1 so one
+/// core always stays free for the UI.
+fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
+    let cores = cores.max(1);
+    match requested {
+        Some(n) => n.clamp(1, cores.saturating_sub(1).max(1)),
+        None => (cores / 2).clamp(2.min(cores), 6),
+    }
+}
+
+/// Prompt-processing (batch) threads: prompt ingestion is compute
+/// bound and brief, so it may use more cores than decode — still
+/// leaving two free. Only widened on the default path; an explicit
+/// user thread setting applies to both phases.
+fn resolve_batch_threads(requested: Option<u32>, cores: u32) -> u32 {
+    match requested {
+        Some(_) => resolve_threads(requested, cores),
+        None => cores.saturating_sub(2).clamp(2.min(cores.max(1)), 8),
+    }
+}
+
+fn host_cores() -> u32 {
+    std::thread::available_parallelism()
+        .map(|n| n.get() as u32)
+        .unwrap_or(4)
+}
+
+/// Lower the engine child's scheduling priority a little so the
+/// foreground UI wins contested cores while a reply generates.
+/// Best-effort: a refused setpriority (odd sandbox/SELinux) must
+/// never fail the load.
+#[cfg(unix)]
+fn deprioritise_child(child: &Child) {
+    // SAFETY: plain libc call with the child's pid; result ignored.
+    unsafe {
+        libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, 5);
+    }
+}
+#[cfg(not(unix))]
+fn deprioritise_child(_child: &Child) {}
+
 /// Build the llama-server command-line arguments for a load. Pure, so
-/// tests can assert the forwarding without spawning a server. A request
-/// with no advanced fields set produces exactly today's argument list.
-fn server_args(req: &LoadRequest, internal_port: u16) -> Vec<String> {
+/// tests can assert the forwarding without spawning a server.
+fn server_args(req: &LoadRequest, internal_port: u16, cores: u32) -> Vec<String> {
     let mut args = vec![
         "-m".to_string(),
         req.path.clone(),
@@ -1414,10 +1460,12 @@ fn server_args(req: &LoadRequest, internal_port: u16) -> Vec<String> {
         args.push("--ubatch-size".into());
         args.push(n.to_string());
     }
-    if let Some(n) = req.n_threads {
-        args.push("--threads".into());
-        args.push(n.to_string());
-    }
+    // Always explicit: the server default saturates every core and
+    // the UI stutters while generating (see resolve_threads).
+    args.push("--threads".into());
+    args.push(resolve_threads(req.n_threads, cores).to_string());
+    args.push("--threads-batch".into());
+    args.push(resolve_batch_threads(req.n_threads, cores).to_string());
     if req.use_mlock == Some(true) {
         args.push("--mlock".into());
     }
@@ -1579,7 +1627,7 @@ fn spawn_llama_server(
         effective.ngl = 99;
     }
     let mut cmd = Command::new(binary);
-    for arg in server_args(&effective, config.internal_port) {
+    for arg in server_args(&effective, config.internal_port, host_cores()) {
         cmd.arg(arg);
     }
     if use_hexagon {
@@ -1603,6 +1651,7 @@ fn spawn_llama_server(
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn llama-server: {e}"))?;
+    deprioritise_child(&child);
     let stderr_tail = capture_stderr(&mut child);
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
@@ -1677,13 +1726,19 @@ fn load_bitnet_model(
     #[cfg(unix)]
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
-    for arg in crate::bitnet::server_args(&req.path, config.internal_port, req.ctx, req.n_threads) {
+    for arg in crate::bitnet::server_args(
+        &req.path,
+        config.internal_port,
+        req.ctx,
+        Some(resolve_threads(req.n_threads, host_cores())),
+    ) {
         cmd.arg(arg);
     }
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn bitnet.cpp server: {e}"))?;
+    deprioritise_child(&child);
     let stderr_tail = capture_stderr(&mut child);
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
@@ -3458,8 +3513,22 @@ mod tests {
     }
 
     #[test]
-    fn server_args_defaults_match_today() {
-        let args = server_args(&req_for(4096, 99, "cpu"), 20129);
+    fn resolve_threads_reserves_ui_cores() {
+        assert_eq!(resolve_threads(None, 8), 4);
+        assert_eq!(resolve_threads(None, 4), 2);
+        assert_eq!(resolve_threads(None, 16), 6);
+        assert_eq!(resolve_threads(None, 1), 1);
+        assert_eq!(resolve_threads(Some(8), 8), 7, "explicit capped at cores-1");
+        assert_eq!(resolve_threads(Some(3), 8), 3);
+        assert_eq!(resolve_batch_threads(None, 8), 6);
+        assert_eq!(resolve_batch_threads(Some(8), 8), 7);
+    }
+
+    #[test]
+    fn server_args_defaults_reserve_ui_cores() {
+        // 8-core phone: decode on half the cores, prompt batch on
+        // cores-2 — never all 8, or the UI stutters while generating.
+        let args = server_args(&req_for(4096, 99, "cpu"), 20129, 8);
         assert_eq!(
             args,
             vec![
@@ -3475,8 +3544,12 @@ mod tests {
                 "4096",
                 "-np",
                 "1",
+                "--threads",
+                "4",
+                "--threads-batch",
+                "6",
             ],
-            "no advanced fields set must produce exactly today's args"
+            "default load must reserve UI cores"
         );
     }
 
@@ -3492,11 +3565,12 @@ mod tests {
         req.cache_type_k = Some("q8_0".into());
         req.cache_type_v = Some("q4_0".into());
         req.pooling = Some("mean".into());
-        let args = server_args(&req, 20129);
+        let args = server_args(&req, 20129, 8);
         let joined = args.join(" ");
         assert!(joined.contains("--batch-size 1024"), "{joined}");
         assert!(joined.contains("--ubatch-size 512"), "{joined}");
         assert!(joined.contains("--threads 4"), "{joined}");
+        assert!(joined.contains("--threads-batch 4"), "{joined}");
         assert!(joined.contains("--mlock"), "{joined}");
         assert!(joined.contains("--no-mmap"), "{joined}");
         assert!(joined.contains("--flash-attn on"), "{joined}");
@@ -3507,7 +3581,7 @@ mod tests {
         let mut req2 = req_for(4096, 0, "cpu");
         req2.use_mlock = Some(false);
         req2.use_mmap = Some(true);
-        let joined2 = server_args(&req2, 20129).join(" ");
+        let joined2 = server_args(&req2, 20129, 8).join(" ");
         assert!(!joined2.contains("--mlock"), "{joined2}");
         assert!(!joined2.contains("--no-mmap"), "{joined2}");
     }

@@ -734,10 +734,14 @@ fun LavaOrbDisc(
     LaunchedEffect(reduced, resumed) {
         if (reduced || !resumed) return@LaunchedEffect
         var startMs = -1L
+        var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
+                // ~30 fps: slow drift; full-refresh redraws compete with generation.
+                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
+                lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
         }
@@ -899,10 +903,14 @@ fun RisingParticles(
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L
+        var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
+                // ~20 fps: rises over 80-250 s; full-refresh redraws are pure waste.
+                if (lastMs >= 0L && frameMs - lastMs < 50L) return@withFrameMillis
+                lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
         }
@@ -960,10 +968,14 @@ fun WakeZParticles(
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L
+        var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
+                // ~20 fps: rises slowly; full-refresh redraws are pure waste.
+                if (lastMs >= 0L && frameMs - lastMs < 50L) return@withFrameMillis
+                lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
         }
@@ -1090,10 +1102,14 @@ fun WakeZzz(
     LaunchedEffect(reduced, resumed, loading) {
         if (reduced || !resumed || loading) return@LaunchedEffect
         var startMs = -1L
+        var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
+                // ~30 fps: gentle float; no need for full-refresh redraws.
+                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
+                lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
         }

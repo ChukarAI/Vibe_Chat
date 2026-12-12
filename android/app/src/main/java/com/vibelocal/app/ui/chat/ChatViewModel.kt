@@ -322,14 +322,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // Live free-RAM reading for the optional header chip.
         viewModelScope.launch {
             container.memoryGuard.state.collect { mem ->
-                _state.update { it.copy(availMb = mem.availMb) }
+                // Only publish meaningful changes: free RAM jitters
+                // every 2 s poll and each publish recomposes every
+                // state reader (drawer included).
+                val current = _state.value.availMb
+                if (current == null || kotlin.math.abs(mem.availMb - current) >= 16L) {
+                    _state.update { it.copy(availMb = mem.availMb) }
+                }
             }
         }
         // Keep the engine status card fresh while the app is in use.
         viewModelScope.launch {
             while (isActive) {
                 refreshStatus()
-                delay(STATUS_POLL_MS)
+                // While a reply generates the engine is saturated;
+                // a status request every 5 s only competes with it
+                // (and with the UI). Poll slower until it finishes.
+                delay(if (_state.value.sending) STATUS_POLL_GENERATING_MS else STATUS_POLL_MS)
             }
         }
         viewModelScope.launch {
@@ -1983,6 +1992,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private const val STATUS_POLL_MS = 5_000L
+        private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5
 
         /** Text files larger than this are refused by the picker (see ChatScreen). */

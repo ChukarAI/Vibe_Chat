@@ -18,6 +18,9 @@ vibe-local-embedding.workspace = true
 vibe-local-sampling.workspace = true
 vibe-local-types.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
 

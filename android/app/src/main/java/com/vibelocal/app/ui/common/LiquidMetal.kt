@@ -289,6 +289,11 @@ fun Modifier.liquidMetalRing(
         var lastMs = -1L
         while (true) {
             withFrameMillis { frameMs ->
+                // ~30 fps is plenty for a slow metal flow and
+                // halves-to-quarters the redraw cost on 90/120 Hz
+                // panels — several rings can be composed at once,
+                // and while a reply generates every frame counts.
+                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
                 if (lastMs >= 0L) {
                     val dt = (frameMs - lastMs) / 1000f
                     val rate = 0.35f + (1.55f - 0.35f) * energy.value

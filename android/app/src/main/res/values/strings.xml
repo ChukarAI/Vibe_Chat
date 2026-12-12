@@ -1084,7 +1084,7 @@
     <string name="settings_n_ubatch">Physical batch size</string>
     <string name="settings_n_ubatch_hint">Micro-batch size (1–4096). Must not exceed the batch size.</string>
     <string name="settings_n_threads">CPU threads</string>
-    <string name="settings_n_threads_hint">Threads for prompt processing (1–256). Blank means all cores.</string>
+    <string name="settings_n_threads_hint">Threads for generation (1–256). Blank reserves half the cores for the interface; the maximum leaves one core free.</string>
     <string name="settings_mlock">Lock model in RAM (mlock)</string>
     <string name="settings_mmap">Memory-map model file (mmap)</string>
     <string name="settings_flash_attn">Flash attention</string>

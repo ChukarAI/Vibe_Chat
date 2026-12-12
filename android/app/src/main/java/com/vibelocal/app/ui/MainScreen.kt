@@ -98,7 +98,6 @@ import com.vibelocal.app.data.format
 import com.vibelocal.app.ui.api.ApiServerScreen
 import com.vibelocal.app.ui.api.ApiServerViewModel
 import com.vibelocal.app.ui.chat.ChatScreen
-import com.vibelocal.app.ui.chat.ChatUiState
 import com.vibelocal.app.ui.chat.ChatViewModel
 import com.vibelocal.app.ui.chats.ChatHistoryThreadRow
 import com.vibelocal.app.ui.chats.sortedChatSessions
@@ -233,7 +232,11 @@ fun MainScreen() {
     // state — one sampler, not two. The screen below gets
     // this same instance.
     val monitorVm: SystemMonitorViewModel = viewModel(factory = SystemMonitorViewModel.Factory)
-    val monitorState by monitorVm.state.collectAsStateWithLifecycle()
+    // Deliberately NOT collected here: the drawer reads monitor/chat
+    // state inside its own subtree (like projectsVm), so the 2-5 s
+    // polls recompose only the drawer — collecting at this root
+    // recomposed the whole page (Settings included) on every poll,
+    // which stuttered badly while a reply was generating.
     val connectorsVm: ConnectorsViewModel = viewModel(factory = ConnectorsViewModel.Factory)
     val skillsVm: SkillsViewModel = viewModel(factory = SkillsViewModel.Factory)
 
@@ -273,8 +276,6 @@ fun MainScreen() {
             )
         }
     }
-    val chatState by chatVm.state.collectAsStateWithLifecycle()
-
     // First run: one welcome screen, then never again.
     var showOnboarding by rememberSaveable { mutableStateOf(!container.prefs.onboardingDone) }
 
@@ -521,9 +522,9 @@ fun MainScreen() {
             // The New chat capsule's liquid-metal ring animates
             // only while the drawer is actually visible.
             visible = progress > 0.01f,
-            monitorState = monitorState,
+            monitorVm = monitorVm,
             destination = destination,
-            chatState = chatState,
+            chatVm = chatVm,
             projectsVm = projectsVm,
             chatSearchQuery = chatSearchQuery,
             onChatSearchQueryChange = { chatSearchQuery = it },
@@ -854,9 +855,9 @@ private fun SafetyBanners(container: AppContainer) {
 @Composable
 private fun DrawerContent(
     visible: Boolean,
-    monitorState: MonitorUiState,
+    monitorVm: SystemMonitorViewModel,
     destination: VibeDestination,
-    chatState: ChatUiState,
+    chatVm: ChatViewModel,
     projectsVm: ProjectsViewModel,
     chatSearchQuery: String,
     onChatSearchQueryChange: (String) -> Unit,
@@ -899,8 +900,10 @@ private fun DrawerContent(
     var deleteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSelectedPending by rememberSaveable { mutableStateOf(false) }
     var renameText by rememberSaveable { mutableStateOf("") }
-    // The projects list, read here (not in MainScreen) so its changes
-    // recompose only the drawer subtree.
+    // Chat/monitor/projects state, read here (not in MainScreen) so
+    // poll updates recompose only the drawer subtree.
+    val chatState by chatVm.state.collectAsStateWithLifecycle()
+    val monitorState by monitorVm.state.collectAsStateWithLifecycle()
     val projectsState by projectsVm.state.collectAsStateWithLifecycle()
     val drawerListState = rememberLazyListState()
 
