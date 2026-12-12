@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.border
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -64,13 +66,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
@@ -79,6 +77,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -1891,24 +1890,30 @@ fun PrivacyPage() {
 // --------------------------------------------------------------- Hardware
 
 /**
- * My Device as a bento grid (user, 2026-12-13, from his
- * inspiration images: "the form/shape like these, overall theme
- * like our app"). Interlocking tiles of varied sizes with tight
- * 8 dp gutters and notched (concave) corners where tiles meet,
- * in our silver/theme colours, Poppins, flat with only a whisper
- * of the app's soft shadow. Composition: a large device+brand
- * hero beside a stacked battery/screen column; processor and
- * operating system as equal cards with equal logos (his earlier
- * rule); wide RAM beside storage; GPU beside a wider engine
- * tile. No camera card: useless for local inference. Every
- * value is read from a real Android API at page open; anything
- * the device does not report is omitted or an honest dash.
+ * My Device: a calm card grid with one clear job per card.
+ * The three maker logos the user asked for — phone brand,
+ * chip maker, operating system — each get their own card and
+ * the same large logo box ([HwLogoBox], 136 x 56 dp, aspect
+ * preserved, onSurface tint straight on the card: no pastel
+ * plate washing them out, no small corner mark). Brand is a
+ * separate card beside a slightly wider Device card;
+ * Processor and Operating system are exactly equal cards
+ * with equal logo boxes (his standing rule); then RAM wide
+ * beside Storage, Screen beside Battery, GPU / NPU beside a
+ * wider Engine. Uniform 26 dp corners and 10 dp gutters
+ * everywhere — the notched bento outline is gone, it read as
+ * clutter — with the app's soft shadow. No camera card:
+ * useless for local inference. Every value is read from a
+ * real Android API at page open; anything the device does
+ * not report is omitted or an honest dash, and an unknown
+ * brand / chip maker shows a plain fallback icon in the
+ * logo box, never an invented mark.
  */
 @Composable
 fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val context = LocalContext.current
     // Read off the main thread (the page used to hang before it
-    // appeared); skeleton tiles hold the exact bento shape.
+    // appeared); skeleton cards hold the exact grid shape.
     var info by remember { mutableStateOf<HardwareInfo?>(null) }
     LaunchedEffect(Unit) {
         info = withContext(Dispatchers.IO) { readHardwareInfo(context) }
@@ -1916,173 +1921,143 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val loaded = info
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (loaded == null) {
-            item(key = "hwSkeletonHero") {
-                Row(
-                    modifier = Modifier.height(164.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    HwSkeletonCard(
-                        Modifier.weight(2.05f).fillMaxHeight(),
-                        BentoShape(br = 12.dp, notch = NotchCorner.BOTTOM_RIGHT),
-                    )
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        HwSkeletonCard(
-                            Modifier.weight(1f).fillMaxWidth(),
-                            BentoShape(tl = 12.dp, bl = 12.dp),
-                        )
-                        HwSkeletonCard(
-                            Modifier.weight(1f).fillMaxWidth(),
-                            BentoShape(tl = 12.dp, bl = 12.dp),
-                        )
-                    }
-                }
-            }
-            listOf(196.dp, 132.dp, 118.dp).forEachIndexed { index, height ->
+            // Same five rows, same heights and weights as the
+            // loaded grid, so nothing jumps when data lands.
+            val skeletonRows = listOf(
+                Triple(156.dp, 1.1f, true),
+                Triple(222.dp, 1f, true),
+                Triple(138.dp, 1.55f, false),
+                Triple(124.dp, 1.2f, false),
+                Triple(142.dp, 1f / 1.35f, false),
+            )
+            skeletonRows.forEachIndexed { index, (height, firstWeight, logo) ->
                 item(key = "hwSkeleton$index") {
                     Row(
                         modifier = Modifier.height(height),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         HwSkeletonCard(
-                            Modifier.weight(if (index == 0) 1f else 1.4f)
-                                .fillMaxHeight(),
-                            BentoShape(tr = 12.dp, br = 12.dp),
+                            Modifier.weight(firstWeight).fillMaxHeight(),
+                            // Logo cards: Brand (row 0, second
+                            // card), Processor + OS (row 1).
+                            logoBlock = logo && index == 1,
                         )
                         HwSkeletonCard(
                             Modifier.weight(1f).fillMaxHeight(),
-                            BentoShape(tl = 12.dp, bl = 12.dp),
+                            logoBlock = logo,
                         )
                     }
                 }
             }
         } else {
-            // Hero: device + brand in one large tile, battery and
-            // screen stacked beside it.
-            item(key = "hwHero") {
-                Row(
-                    modifier = Modifier.then(hwEntrance(0)).height(164.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            // Device (slightly wider) | Brand in its own card,
+            // logo large and centred like the other two.
+            item(key = "hwDeviceBrand") {
+                HwPair(0, height = 156.dp) {
                     HwCard(
-                        modifier = Modifier.weight(2.05f).fillMaxHeight(),
-                        arrangement = Arrangement.SpaceBetween,
-                        shape = BentoShape(
-                            br = 12.dp, notch = NotchCorner.BOTTOM_RIGHT,
-                        ),
-                        containerColor = MaterialTheme.colorScheme
-                            .primaryContainer,
+                        modifier = Modifier.weight(1.1f).fillMaxHeight(),
+                        arrangement = Arrangement.Top,
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            HwCardLabel(
-                                stringResource(R.string.settings_hw_device),
-                            )
-                            Spacer(Modifier.weight(1f))
-                            loaded.brandLogo?.let { logo ->
-                                Icon(
-                                    painter = painterResource(logo.res),
-                                    contentDescription = loaded.brandName,
-                                    tint = MaterialTheme.colorScheme
-                                        .onPrimaryContainer,
-                                    modifier = Modifier
-                                        .width(logo.width)
-                                        .height(logo.height),
-                                )
-                            }
-                        }
-                        Column {
+                        HwSpecHeader(
+                            iconRes = R.drawable.ic_keyline_smartphone,
+                            label = stringResource(R.string.settings_hw_device),
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = loaded.device,
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                        )
+                        loaded.deviceDetail?.let {
                             Text(
-                                text = loaded.device,
-                                style = MaterialTheme.typography
-                                    .headlineMedium,
-                                color = MaterialTheme.colorScheme
-                                    .onPrimaryContainer,
-                                maxLines = 2,
-                            )
-                            Text(
-                                text = listOfNotNull(
-                                    loaded.brandName, loaded.deviceDetail,
-                                ).joinToString(" · "),
+                                text = it,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme
-                                    .onPrimaryContainer.copy(alpha = 0.75f),
-                                maxLines = 2,
+                                    .onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
                             )
                         }
                     }
-                    Column(
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_brand),
+                        logoRes = loaded.brandLogo,
+                        fallbackRes = R.drawable.ic_keyline_smartphone,
+                        logoDescription = loaded.brandName,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_battery_medium,
-                            label = stringResource(R.string.monitor_battery),
-                            value = loaded.batteryPercent?.let { "$it%" }
-                                ?: "—",
-                            detail = loaded.batteryDetail,
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            shape = BentoShape(tl = 12.dp, bl = 12.dp),
-                            compact = true,
-                        )
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_monitor,
-                            label = stringResource(R.string.settings_hw_screen),
-                            value = loaded.screen ?: "—",
-                            detail = loaded.refreshRate?.let {
-                                stringResource(R.string.settings_hw_refresh, it)
-                            },
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            shape = BentoShape(tl = 12.dp, bl = 12.dp),
-                            compact = true,
+                        Text(
+                            text = loaded.brandName,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
             // Processor | Operating system — equal cards, equal
-            // logos, notched where they meet the row below.
+            // logo boxes, logos on the same baseline.
             item(key = "hwProcessorOs") {
-                HwPair(1, height = 196.dp) {
-                    HwCard(
+                HwPair(1, height = 222.dp) {
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_processor),
+                        logoRes = loaded.processorLogo,
+                        fallbackRes = R.drawable.ic_keyline_cpu,
+                        logoDescription = loaded.processor,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        arrangement = Arrangement.SpaceBetween,
-                        shape = BentoShape(
-                            tr = 12.dp, notch = NotchCorner.BOTTOM_RIGHT,
-                        ),
                     ) {
-                        HwCardLabel(
-                            stringResource(R.string.settings_hw_processor),
+                        Text(
+                            text = loaded.processor,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 3,
                         )
-                        loaded.processorLogo?.let { HwLogoPlate(it) }
-                        Column {
+                        // Lowercase part number (mt6886, not
+                        // MT6886), small and faint under the name.
+                        loaded.processorCodename?.let {
                             Text(
-                                text = loaded.processor,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 3,
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant.copy(alpha = 0.75f),
+                                maxLines = 1,
                             )
-                            // Lowercase part number (mt6886, not
-                            // MT6886), small and faint under the name.
-                            loaded.processorCodename?.let {
-                                Text(
-                                    text = it,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant.copy(alpha = 0.75f),
-                                    maxLines = 1,
-                                )
-                            }
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.settings_hw_cores_arch,
+                                loaded.cores, loaded.arch,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    HwLogoCard(
+                        label = stringResource(R.string.settings_hw_os),
+                        logoRes = when (loaded.osKind) {
+                            OsKind.ANDROID -> R.drawable.ic_os_android
+                            OsKind.IOS -> R.drawable.ic_os_ios
+                            OsKind.HARMONY_OS -> R.drawable.ic_os_harmonyos
+                        },
+                        fallbackRes = R.drawable.ic_keyline_smartphone,
+                        logoDescription = loaded.osVersion,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                    ) {
+                        Text(
+                            text = loaded.osVersion,
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                        )
+                        loaded.osDetail?.let {
                             Text(
-                                text = stringResource(
-                                    R.string.settings_hw_cores_arch,
-                                    loaded.cores, loaded.arch,
-                                ),
+                                text = it,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme
                                     .onSurfaceVariant,
@@ -2090,31 +2065,11 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                             )
                         }
                     }
-                    HwLogoCard(
-                        label = stringResource(R.string.settings_hw_os),
-                        logo = when (loaded.osKind) {
-                            OsKind.ANDROID -> HwLogoMark(
-                                R.drawable.ic_os_android, 36.dp, 36.dp,
-                            )
-                            OsKind.IOS -> HwLogoMark(
-                                R.drawable.ic_os_ios, 36.dp, 36.dp,
-                            )
-                            OsKind.HARMONY_OS -> HwLogoMark(
-                                R.drawable.ic_os_harmonyos, 36.dp, 36.dp,
-                            )
-                        },
-                        value = loaded.osVersion,
-                        detail = loaded.osDetail,
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = BentoShape(
-                            tl = 12.dp, notch = NotchCorner.BOTTOM_LEFT,
-                        ),
-                    )
                 }
             }
             // RAM wide | Storage.
             item(key = "hwRamStorage") {
-                HwPair(2, height = 132.dp) {
+                HwPair(2, height = 138.dp) {
                     HwUsageCard(
                         iconRes = R.drawable.ic_keyline_circuit_board,
                         label = stringResource(R.string.settings_hw_ram),
@@ -2125,9 +2080,6 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         ),
                         usedFraction = loaded.ramUsedFraction,
                         modifier = Modifier.weight(1.55f).fillMaxHeight(),
-                        shape = BentoShape(
-                            tr = 12.dp, notch = NotchCorner.TOP_RIGHT,
-                        ),
                     )
                     HwUsageCard(
                         iconRes = R.drawable.ic_keyline_hard_drive,
@@ -2139,13 +2091,34 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         ),
                         usedFraction = loaded.storageUsedFraction,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = BentoShape(tl = 12.dp, bl = 12.dp),
+                    )
+                }
+            }
+            // Screen (wider: the resolution needs the room) |
+            // Battery.
+            item(key = "hwScreenBattery") {
+                HwPair(3, height = 124.dp) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_monitor,
+                        label = stringResource(R.string.settings_hw_screen),
+                        value = loaded.screen ?: "—",
+                        detail = loaded.refreshRate?.let {
+                            stringResource(R.string.settings_hw_refresh, it)
+                        },
+                        modifier = Modifier.weight(1.2f).fillMaxHeight(),
+                    )
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_battery_medium,
+                        label = stringResource(R.string.monitor_battery),
+                        value = loaded.batteryPercent?.let { "$it%" } ?: "—",
+                        detail = loaded.batteryDetail,
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                 }
             }
             // GPU / NPU | Engine wide.
             item(key = "hwGpuEngine") {
-                HwPair(3, height = 118.dp) {
+                HwPair(4, height = 142.dp) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_zap,
                         label = stringResource(R.string.settings_hw_gpu_npu),
@@ -2153,7 +2126,6 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                             ?: stringResource(R.string.settings_hw_not_detected),
                         detail = loaded.vulkanDetail,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
-                        shape = BentoShape(tr = 12.dp, br = 12.dp),
                     )
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_brain,
@@ -2161,14 +2133,11 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         value = loaded.engines,
                         detail = loaded.engineDetail,
                         modifier = Modifier.weight(1.35f).fillMaxHeight(),
-                        shape = BentoShape(
-                            tl = 12.dp, notch = NotchCorner.TOP_LEFT,
-                        ),
                     )
                 }
             }
             item(key = "hwMonitor") {
-                Column(modifier = hwEntrance(4)) {
+                Column(modifier = hwEntrance(5)) {
                     VibePrimaryButton(
                         onClick = onNavigateMonitor,
                         modifier = Modifier.fillMaxWidth(),
@@ -2182,79 +2151,9 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
     }
 }
 
-private enum class NotchCorner {
-    TOP_LEFT, TOP_RIGHT, BOTTOM_RIGHT, BOTTOM_LEFT,
-}
-
 /**
- * Bento tile outline: generous 28 dp outer corners, tighter
- * 12 dp corners where tiles meet, and optionally one concave
- * notch cut into a meeting corner so neighbouring tiles read
- * as interlocking, like the user's bento references. The notch
- * is a true concave quarter-arc (centred on the corner itself),
- * not a clipped diagonal.
- */
-private class BentoShape(
-    private val tl: Dp = 28.dp,
-    private val tr: Dp = 28.dp,
-    private val br: Dp = 28.dp,
-    private val bl: Dp = 28.dp,
-    private val notch: NotchCorner? = null,
-    private val notchRadius: Dp = 20.dp,
-) : Shape {
-    override fun createOutline(
-        size: Size,
-        layoutDirection: LayoutDirection,
-        density: Density,
-    ): Outline {
-        val w = size.width
-        val h = size.height
-        fun Dp.px() = with(density) { toPx() }
-        val n = notchRadius.px()
-        val path = Path().apply {
-            // Top edge, left to right.
-            if (notch == NotchCorner.TOP_LEFT) moveTo(n, 0f)
-            else moveTo(tl.px(), 0f)
-            if (notch == NotchCorner.TOP_RIGHT) {
-                lineTo(w - n, 0f)
-                arcTo(Rect(w - n, -n, w + n, n), 180f, -90f, false)
-            } else {
-                lineTo(w - tr.px(), 0f)
-                quadraticBezierTo(w, 0f, w, tr.px())
-            }
-            // Right edge, top to bottom.
-            if (notch == NotchCorner.BOTTOM_RIGHT) {
-                lineTo(w, h - n)
-                arcTo(Rect(w - n, h - n, w + n, h + n), -90f, -90f, false)
-            } else {
-                lineTo(w, h - br.px())
-                quadraticBezierTo(w, h, w - br.px(), h)
-            }
-            // Bottom edge, right to left.
-            if (notch == NotchCorner.BOTTOM_LEFT) {
-                lineTo(n, h)
-                arcTo(Rect(-n, h - n, n, h + n), 0f, -90f, false)
-            } else {
-                lineTo(bl.px(), h)
-                quadraticBezierTo(0f, h, 0f, h - bl.px())
-            }
-            // Left edge, bottom to top.
-            if (notch == NotchCorner.TOP_LEFT) {
-                lineTo(0f, n)
-                arcTo(Rect(-n, -n, n, n), 90f, -90f, false)
-            } else {
-                lineTo(0f, tl.px())
-                quadraticBezierTo(0f, 0f, tl.px(), 0f)
-            }
-            close()
-        }
-        return Outline.Generic(path)
-    }
-}
-
-/**
- * One bento row of My Device: fixed height, tight 8 dp gutter,
- * tiles weighted by the caller, rising in with a stagger.
+ * One row of My Device: fixed height, 10 dp gutter, cards
+ * weighted by the caller, rising in with a stagger.
  */
 @Composable
 private fun HwPair(
@@ -2266,7 +2165,7 @@ private fun HwPair(
         modifier = Modifier
             .then(hwEntrance(index))
             .height(height),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
         content = content,
     )
 }
@@ -2306,7 +2205,7 @@ private fun hwEntrance(index: Int): Modifier {
 @Composable
 private fun HwSkeletonCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    logoBlock: Boolean = false,
 ) {
     val reduced = rememberReducedMotion()
     val transition = androidx.compose.animation.core.rememberInfiniteTransition(
@@ -2326,13 +2225,15 @@ private fun HwSkeletonCard(
     )
     val alpha = if (reduced) 0.55f else breath
     val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)
-    HwCard(modifier, Arrangement.SpaceBetween, shape) {
+    HwCard(modifier, Arrangement.SpaceBetween) {
         Box(
             Modifier.width(72.dp).height(12.dp).clip(CircleShape)
                 .background(bar),
         )
+        // Logo rows reserve the real 56 dp logo box height.
         Box(
-            Modifier.fillMaxWidth().height(44.dp)
+            Modifier.fillMaxWidth()
+                .height(if (logoBlock) 56.dp else 40.dp)
                 .clip(RoundedCornerShape(16.dp)).background(bar),
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2349,35 +2250,46 @@ private fun HwSkeletonCard(
 }
 
 /**
- * A maker's logo mark and the box it is drawn in. Wordmarks
- * (MediaTek, Samsung, Nothing…) get a wide box, symbol marks
- * (Android, Apple, Motorola…) a square one; both sit centred in
- * the same-size [HwLogoPlate], so brand / processor / OS logos
- * read as one size family.
+ * The one logo box every My Device maker mark sits in:
+ * 136 x 56 dp, centred in its card, the mark fitted inside
+ * with its aspect preserved (a wide wordmark fills the
+ * width, a square symbol fills the height — neither is
+ * stretched) and tinted onSurface straight on the card, so
+ * it reads black on the light card and white on the dark
+ * one at full strength. No plate behind it. An unknown
+ * maker gets a plain fallback icon in the same box, never
+ * an invented logo. On a narrower phone the box is coerced
+ * to the card's inner width and the mark scales down with
+ * it, still centred and undistorted.
  */
-private data class HwLogoMark(val res: Int, val width: Dp, val height: Dp)
-
-private fun hwWordmark(res: Int, height: Dp = 26.dp) =
-    HwLogoMark(res, 112.dp, height)
-private fun hwSymbol(res: Int) = HwLogoMark(res, 36.dp, 36.dp)
-
-/** Same-size theme plate every My Device logo sits in. */
 @Composable
-private fun HwLogoPlate(logo: HwLogoMark) {
+private fun HwLogoBox(
+    logoRes: Int?,
+    fallbackRes: Int,
+    contentDescription: String?,
+) {
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth().height(56.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            painter = painterResource(logo.res),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-            modifier = Modifier.width(logo.width).height(logo.height),
-        )
+        if (logoRes != null) {
+            Image(
+                painter = painterResource(logoRes),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(
+                    MaterialTheme.colorScheme.onSurface,
+                ),
+                modifier = Modifier.width(136.dp).height(56.dp),
+            )
+        } else {
+            Icon(
+                painter = painterResource(fallbackRes),
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(44.dp),
+            )
+        }
     }
 }
 
@@ -2393,34 +2305,35 @@ private fun HwCardLabel(label: String) {
     )
 }
 
-/** Label + logo plate + big value + detail (Device/Brand/OS). */
+/**
+ * Label, then the large centred logo, then the value block
+ * pinned to the card's bottom edge — so in a pair of logo
+ * cards the logos sit on one line and the values on
+ * another, whatever each value wraps to.
+ */
 @Composable
 private fun HwLogoCard(
     label: String,
-    logo: HwLogoMark,
-    value: String,
-    detail: String?,
+    logoRes: Int?,
+    fallbackRes: Int,
+    logoDescription: String?,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
+    value: @Composable ColumnScope.() -> Unit,
 ) {
-    HwCard(modifier, Arrangement.SpaceBetween, shape) {
+    HwCard(
+        modifier = modifier,
+        arrangement = Arrangement.Top,
+        // 14 dp sides: at 390 dp wide the Brand card's inner
+        // width then still fits the full 136 dp logo box.
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 16.dp),
+    ) {
         HwCardLabel(label)
-        HwLogoPlate(logo)
-        Column {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-            )
-            detail?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
-            }
+        Spacer(Modifier.height(8.dp))
+        HwLogoBox(logoRes, fallbackRes, logoDescription)
+        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            value()
         }
     }
 }
@@ -2448,7 +2361,7 @@ private fun HwSpecHeader(iconRes: Int, label: String) {
     }
 }
 
-/** Plain spec card: icon disc + label, big value, detail. */
+/** Plain spec card: icon disc + label, value at the bottom. */
 @Composable
 private fun HwSpecCard(
     iconRes: Int,
@@ -2456,22 +2369,15 @@ private fun HwSpecCard(
     value: String,
     detail: String?,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
-    compact: Boolean = false,
 ) {
-    HwCard(
-        modifier, Arrangement.SpaceBetween, shape,
-        contentPadding = if (compact) 12.dp else 16.dp,
-    ) {
-        if (compact) HwCardLabel(label) else HwSpecHeader(iconRes, label)
-        Column {
+    HwCard(modifier, Arrangement.Top) {
+        HwSpecHeader(iconRes, label)
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = value,
-                style = if (compact) {
-                    MaterialTheme.typography.titleMedium
-                } else {
-                    MaterialTheme.typography.headlineSmall
-                },
+                style = MaterialTheme.typography.headlineSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 3,
             )
@@ -2496,9 +2402,8 @@ private fun HwUsageCard(
     detail: String,
     usedFraction: Float,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(24.dp),
 ) {
-    HwCard(modifier, Arrangement.SpaceBetween, shape) {
+    HwCard(modifier, Arrangement.Top) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             HwSpecHeader(iconRes, label)
             Spacer(Modifier.weight(1f))
@@ -2509,6 +2414,8 @@ private fun HwUsageCard(
                 maxLines = 1,
             )
         }
+        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.weight(1f))
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = value,
@@ -2523,6 +2430,7 @@ private fun HwUsageCard(
                 maxLines = 1,
             )
         }
+        Spacer(Modifier.height(10.dp))
         HwUsageBar(usedFraction)
     }
 }
@@ -2557,6 +2465,9 @@ private fun HwUsageBar(usedFraction: Float) {
     }
 }
 
+/** Uniform My Device card corner, every card, every row. */
+private val HwCardShape = RoundedCornerShape(26.dp)
+
 /**
  * Hardware card: a distinct opaque surface against the page
  * (white on the grey Settings page in light, the card step on
@@ -2569,17 +2480,15 @@ private fun HwUsageBar(usedFraction: Float) {
 private fun HwCard(
     modifier: Modifier = Modifier,
     arrangement: Arrangement.Vertical = Arrangement.spacedBy(8.dp),
-    shape: Shape = RoundedCornerShape(24.dp),
-    containerColor: Color? = null,
-    contentPadding: Dp = 16.dp,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(
         modifier = modifier
-            .then(kimiSoftShadow(shape, 10.dp, strength = 0.45f))
-            .clip(shape)
-            .background(containerColor ?: MaterialTheme.colorScheme.surface)
-            .border(1.dp, hairlineColor(), shape)
+            .then(kimiSoftShadow(HwCardShape, 10.dp, strength = 0.45f))
+            .clip(HwCardShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, hairlineColor(), HwCardShape)
             .padding(contentPadding),
         verticalArrangement = arrangement,
         content = content,
@@ -2598,13 +2507,13 @@ private data class HardwareInfo(
     val device: String,
     val deviceDetail: String?,
     val brandName: String,
-    val brandLogo: HwLogoMark?,
+    val brandLogo: Int?,
     val osKind: OsKind,
     val osVersion: String,
     val osDetail: String?,
     val processor: String,
     val processorCodename: String?,
-    val processorLogo: HwLogoMark?,
+    val processorLogo: Int?,
     val cores: Int,
     val arch: String,
     val screen: String?,
@@ -2640,49 +2549,50 @@ private data class HardwareInfo(
  * e.g. "Nothing", "samsung", "Google", "Xiaomi", "OnePlus").
  * Marks are Simple Icons CC0 paths, except Nothing and Realme,
  * which the set does not carry and come from Wikimedia Commons
- * (see THIRD_PARTY_NOTICES.md). An unknown brand shows no logo:
- * the card falls back to the device icon, never an invented mark.
+ * (see THIRD_PARTY_NOTICES.md). Every mark is drawn in the
+ * same [HwLogoBox], fitted to its own aspect; no per-brand
+ * size table. An unknown brand returns null: the card shows
+ * the fallback icon, never an invented mark.
  */
-private fun brandLogoMark(manufacturer: String, brand: String): HwLogoMark? {
+private fun brandLogoMark(manufacturer: String, brand: String): Int? {
     val key = "$manufacturer $brand".lowercase()
     fun has(vararg names: String) = names.any { key.contains(it) }
     return when {
-        has("nothing", "cmf") ->
-            HwLogoMark(R.drawable.ic_brand_nothing, 112.dp, 20.dp)
-        has("samsung") -> hwWordmark(R.drawable.ic_brand_samsung)
-        has("google", "pixel") -> hwSymbol(R.drawable.ic_brand_google)
-        has("xiaomi", "redmi", "poco") -> hwSymbol(R.drawable.ic_brand_xiaomi)
-        has("oneplus") -> hwSymbol(R.drawable.ic_brand_oneplus)
-        has("apple") -> hwSymbol(R.drawable.ic_brand_apple)
-        has("motorola", "moto") -> hwSymbol(R.drawable.ic_brand_motorola)
-        has("sony") -> hwWordmark(R.drawable.ic_brand_sony)
-        has("asus", "rog") -> hwWordmark(R.drawable.ic_brand_asus)
-        has("honor") -> hwWordmark(R.drawable.ic_brand_honor)
-        has("oppo") -> hwWordmark(R.drawable.ic_brand_oppo)
-        has("vivo", "iqoo") -> hwWordmark(R.drawable.ic_brand_vivo)
-        has("realme") -> HwLogoMark(R.drawable.ic_brand_realme, 104.dp, 31.dp)
-        has("huawei") -> hwSymbol(R.drawable.ic_brand_huawei)
-        has("lg") -> HwLogoMark(R.drawable.ic_brand_lg, 82.dp, 36.dp)
-        has("nokia", "hmd") -> hwWordmark(R.drawable.ic_brand_nokia)
-        has("htc") -> HwLogoMark(R.drawable.ic_brand_htc, 96.dp, 32.dp)
-        has("lenovo") -> HwLogoMark(R.drawable.ic_brand_lenovo, 96.dp, 32.dp)
-        has("meizu") -> HwLogoMark(R.drawable.ic_brand_meizu, 64.dp, 36.dp)
-        has("fairphone") -> hwWordmark(R.drawable.ic_brand_fairphone)
-        has("blackberry") -> HwLogoMark(R.drawable.ic_brand_blackberry, 50.dp, 36.dp)
-        has("sharp") -> hwSymbol(R.drawable.ic_brand_sharp)
-        has("razer") -> hwSymbol(R.drawable.ic_brand_razer)
-        has("purism", "librem") -> hwSymbol(R.drawable.ic_brand_purism)
+        has("nothing", "cmf") -> R.drawable.ic_brand_nothing
+        has("samsung") -> R.drawable.ic_brand_samsung
+        has("google", "pixel") -> R.drawable.ic_brand_google
+        has("xiaomi", "redmi", "poco") -> R.drawable.ic_brand_xiaomi
+        has("oneplus") -> R.drawable.ic_brand_oneplus
+        has("apple") -> R.drawable.ic_brand_apple
+        has("motorola", "moto") -> R.drawable.ic_brand_motorola
+        has("sony") -> R.drawable.ic_brand_sony
+        has("asus", "rog") -> R.drawable.ic_brand_asus
+        has("honor") -> R.drawable.ic_brand_honor
+        has("oppo") -> R.drawable.ic_brand_oppo
+        has("vivo", "iqoo") -> R.drawable.ic_brand_vivo
+        has("realme") -> R.drawable.ic_brand_realme
+        has("huawei") -> R.drawable.ic_brand_huawei
+        has("lg") -> R.drawable.ic_brand_lg
+        has("nokia", "hmd") -> R.drawable.ic_brand_nokia
+        has("htc") -> R.drawable.ic_brand_htc
+        has("lenovo") -> R.drawable.ic_brand_lenovo
+        has("meizu") -> R.drawable.ic_brand_meizu
+        has("fairphone") -> R.drawable.ic_brand_fairphone
+        has("blackberry") -> R.drawable.ic_brand_blackberry
+        has("sharp") -> R.drawable.ic_brand_sharp
+        has("razer") -> R.drawable.ic_brand_razer
+        has("purism", "librem") -> R.drawable.ic_brand_purism
         else -> null
     }
 }
 
-/** Chip-maker logo for the Processor card, same plate size. */
-private fun processorLogoMark(maker: SocMaker?): HwLogoMark? = when (maker) {
-    SocMaker.MEDIATEK -> hwWordmark(R.drawable.ic_soc_mediatek)
-    SocMaker.SAMSUNG -> hwWordmark(R.drawable.ic_soc_samsung)
-    SocMaker.QUALCOMM -> hwSymbol(R.drawable.ic_soc_snapdragon)
-    SocMaker.GOOGLE -> hwSymbol(R.drawable.ic_soc_google)
-    SocMaker.APPLE -> hwSymbol(R.drawable.ic_soc_apple)
+/** Chip-maker logo for the Processor card, same logo box. */
+private fun processorLogoMark(maker: SocMaker?): Int? = when (maker) {
+    SocMaker.MEDIATEK -> R.drawable.ic_soc_mediatek
+    SocMaker.SAMSUNG -> R.drawable.ic_soc_samsung
+    SocMaker.QUALCOMM -> R.drawable.ic_soc_snapdragon
+    SocMaker.GOOGLE -> R.drawable.ic_soc_google
+    SocMaker.APPLE -> R.drawable.ic_soc_apple
     SocMaker.HISILICON, null -> null
 }
 
