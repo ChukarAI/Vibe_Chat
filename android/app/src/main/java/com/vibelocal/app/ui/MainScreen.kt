@@ -421,18 +421,26 @@ fun MainScreen() {
 
         // Left-edge swipe-to-open that lets clean taps through
         // (user, 2026-12-12: tapping the hamburger did nothing
-        // unless he hit its right edge — the 36 dp edge strip sits
-        // over the left ~20 dp of the 44 dp disc at 16 dp inset,
-        // and detectHorizontalDragGestures consumed the down, so
-        // the disc under it never saw the tap; same for every
-        // back button at the left edge). This observer watches in
-        // the Initial pass and consumes NOTHING until the finger
-        // has moved right past touch slop, more horizontally than
-        // vertically — a clean tap (or a vertical scroll) reaches
-        // the page untouched, and only a real edge swipe is
-        // claimed, cancelling the press under it.
+        // unless he hit its right edge). First fix (877a18c) made
+        // the 36 dp edge strip an Initial-pass observer that
+        // consumed nothing — and it STILL ate the tap, because
+        // the strip was a sibling OVERLAY on top of the page:
+        // Compose hit-testing gives the pointer to the topmost
+        // hit sibling, so the page (and the disc on it) was
+        // never in the hit path at all, consumed or not. Only
+        // the disc's right edge, outside the strip, answered.
+        // The detector therefore lives on the page Box itself —
+        // an ANCESTOR of the hamburger/back discs — where
+        // Initial-pass observation really does see the same
+        // pointer the disc sees. It claims only a down that
+        // started inside the 36 dp edge zone (inside chat's
+        // 40 dp swipe-to-reply reserve) and then moved right
+        // past touch slop, more horizontally than vertically;
+        // a clean tap anywhere on the disc, and vertical
+        // scrolls, reach the page untouched.
         val edgeSwipeOpen = Modifier.pointerInput(drawerWidthPx) {
             val touchSlop = viewConfiguration.touchSlop
+            val edgeWidthPx = 36.dp.toPx()
             awaitPointerEventScope {
                 while (true) {
                     val down = awaitPointerEvent(PointerEventPass.Initial)
@@ -458,8 +466,10 @@ fun MainScreen() {
                         if (!claimed) {
                             val totalDx = change.position.x - startX
                             val totalDy = change.position.y - startY
-                            if (totalDx > touchSlop &&
-                                totalDx > kotlin.math.abs(totalDy)
+                            if (shouldClaimEdgeSwipe(
+                                    startX, totalDx, totalDy,
+                                    touchSlop, edgeWidthPx,
+                                )
                             ) {
                                 claimed = true
                                 // A real edge swipe is opening the
@@ -564,6 +574,11 @@ fun MainScreen() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                // Edge-swipe observer on the page itself (ancestor
+                // of every top-bar disc) — see edgeSwipeOpen. Off
+                // while the drawer is open: the peek/drawer drag
+                // detectors own closing.
+                .then(if (!drawerOpenTarget) edgeSwipeOpen else Modifier)
                 .graphicsLayer {
                     translationX = drawerWidthPx * progress
                     scaleY = 1f - 0.042f * progress
@@ -707,21 +722,6 @@ fun MainScreen() {
             )
         }
 
-        // Left-edge swipe to open, from every screen. 36 dp wide:
-        // inside chat's 40 dp swipe-to-reply edge reserve, so a
-        // reply swipe (which ignores starts in that strip) and the
-        // drawer swipe never compete for the same touch. Uses
-        // edgeSwipeOpen (tap-transparent), NOT drawerDrag: this
-        // strip overlays the hamburger/back discs, and a plain
-        // drag detector here ate their taps.
-        if (!drawerOpenTarget) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .width(36.dp)
-                    .then(edgeSwipeOpen),
-            )
-        }
     }
 }
 
@@ -1828,3 +1828,22 @@ private fun thermalStatusRes(status: Int): Int = when (status) {
     PowerManager.THERMAL_STATUS_SHUTDOWN -> R.string.thermal_status_shutdown
     else -> R.string.thermal_status_none
 }
+
+/**
+ * Pure claim rule for the left-edge drawer swipe, extracted so it
+ * can be checked without a device: the down must start inside the
+ * edge zone, and the finger must have moved right past touch slop,
+ * more horizontally than vertically. A clean tap on the hamburger
+ * (dx ~ 0) never claims, wherever on the disc it lands; a vertical
+ * scroll starting at the edge never claims either.
+ */
+internal fun shouldClaimEdgeSwipe(
+    startXPx: Float,
+    totalDxPx: Float,
+    totalDyPx: Float,
+    touchSlopPx: Float,
+    edgeWidthPx: Float,
+): Boolean =
+    startXPx <= edgeWidthPx &&
+        totalDxPx > touchSlopPx &&
+        totalDxPx > kotlin.math.abs(totalDyPx)
