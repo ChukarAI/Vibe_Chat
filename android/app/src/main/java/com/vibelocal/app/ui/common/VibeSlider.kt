@@ -119,9 +119,13 @@ fun VibeSlider(
         }
     }
 
-    val activeColor = MaterialTheme.colorScheme.primary
+    // Fill and thumb are EXACTLY the theme bubble pastel — not the
+    // darkened primary, not lighter (user, 2026-12-12). The deep
+    // primary survives only as readable glyphs on top: stop dots
+    // and the thumb's thin defining outline.
+    val activeColor = MaterialTheme.colorScheme.primaryContainer
+    val glyphColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.surfaceContainerHighest
-    val dotOnActive = MaterialTheme.colorScheme.onPrimary
     val fraction = if (valueRange.endInclusive > valueRange.start) {
         ((display - valueRange.start) /
             (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
@@ -247,9 +251,9 @@ fun VibeSlider(
                     if (abs(x - thumbX) < gap) continue
                     drawCircle(
                         color = if (x < thumbX) {
-                            dotOnActive.copy(alpha = 0.85f * alpha)
+                            glyphColor.copy(alpha = 0.85f * alpha)
                         } else {
-                            activeColor.copy(alpha = 0.45f * alpha)
+                            glyphColor.copy(alpha = 0.45f * alpha)
                         },
                         radius = 2.dp.toPx(),
                         center = Offset(x, centreY),
@@ -268,6 +272,18 @@ fun VibeSlider(
                 ),
                 size = Size(thumbWidth, thumbHeight),
                 cornerRadius = CornerRadius(thumbWidth / 2f),
+            )
+            drawRoundRect(
+                color = glyphColor.copy(alpha = 0.55f * alpha),
+                topLeft = Offset(
+                    thumbX - thumbWidth / 2f,
+                    centreY - thumbHeight / 2f,
+                ),
+                size = Size(thumbWidth, thumbHeight),
+                cornerRadius = CornerRadius(thumbWidth / 2f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 1.dp.toPx(),
+                ),
             )
         }
     }
