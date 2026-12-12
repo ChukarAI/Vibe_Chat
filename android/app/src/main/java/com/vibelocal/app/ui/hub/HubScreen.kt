@@ -403,7 +403,6 @@ fun HubScreen(
                                     entry = entry,
                                     downloaded = downloaded,
                                     download = download,
-                                    freeRamMb = state.freeRamMb,
                                     expanded = expandedCatalogId == entry.id,
                                     onToggleDetail = {
                                         expandedCatalogId =
@@ -915,6 +914,9 @@ private fun CatalogDetailCard(
                 entry.badges.forEach { CapabilityChip(it) }
             }
         }
+        // Fit verdict lives in the detail, not on the card face
+        // (user, 2026-12-13: card stays uncluttered).
+        runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
         Text(
             text = stringResource(R.string.onboarding_download_size, formatSize(entry.sizeBytes)),
             style = MaterialTheme.typography.bodySmall,
@@ -1454,17 +1456,20 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
  * slightly up on its neutral disc, name with small params · maker
  * under it, a full-width quant-select pill (expands the existing
  * inline detail with description + download options), then the
- * Download pill in the exact theme bubble pastel — or Downloading
+ * Download pill (40 dp, like the component button) in the exact
+ * theme bubble pastel — or Downloading
  * with progress + Cancel/Pause, Resume when paused, Retry when
- * failed, Load when already on the device. Margins: 14 dp card
- * padding, 12 dp grid gutter, 16 dp page margin.
+ * failed, Load when already on the device. Card face stays
+ * uncluttered — tag, size, logo, name, params, quant, download
+ * only; verdict/badges/description live in the expanded detail.
+ * Margins: 15 dp card padding (the component's), 12 dp grid
+ * gutter, 16 dp page margin; 12 dp card radius, flat.
  */
 @Composable
 private fun CatalogCard(
     entry: MobileCatalogEntry,
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
-    freeRamMb: Long,
     expanded: Boolean,
     onToggleDetail: () -> Unit,
     onDownload: () -> Unit,
@@ -1481,19 +1486,19 @@ private fun CatalogCard(
         catalogCardParams(entry),
         maker?.displayName,
     ).joinToString(" · ")
-    val cardShape = RoundedCornerShape(20.dp)
+    val cardShape = RoundedCornerShape(12.dp)
     Surface(
         shape = cardShape,
         // Lighter than the Figma grey (user, 2026-12-13): the soft
         // surface token (#F7F7F7 light / #2A2A2A dark) on the page.
         color = kimiSoftSurfaceColor(),
-        border = BorderStroke(0.5.dp, hairlineColor()),
+        // Flat like the component: no border, no shadow.
         shadowElevation = 0.dp,
-        modifier = modifier.then(kimiSoftShadow(cardShape, 10.dp, strength = 0.6f)),
+        modifier = modifier,
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxHeight().padding(14.dp),
+            modifier = Modifier.fillMaxHeight().padding(15.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1509,14 +1514,14 @@ private fun CatalogCard(
                         Text(
                             text = tag,
                             style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Light,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal,
                             ),
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             maxLines = 1,
                             modifier = Modifier.padding(
-                                horizontal = 9.dp,
-                                vertical = 4.dp,
+                                horizontal = 12.dp,
+                                vertical = 6.dp,
                             ),
                         )
                     }
@@ -1532,9 +1537,9 @@ private fun CatalogCard(
             Spacer(Modifier.height(12.dp))
             // Maker logo centred, slightly up, on the neutral disc.
             if (maker != null) {
-                MakerDisc(maker = maker, discSize = 56.dp, iconSize = 34.dp)
+                MakerDisc(maker = maker, discSize = 64.dp, iconSize = 40.dp)
             } else {
-                FallbackMakerDisc(discSize = 56.dp, iconSize = 34.dp)
+                FallbackMakerDisc(discSize = 64.dp, iconSize = 40.dp)
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -1559,13 +1564,7 @@ private fun CatalogCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            // Fit verdict, reserved height so rows stay even.
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.height(30.dp),
-            ) {
-                runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
-            }
+            Spacer(Modifier.height(14.dp))
             Spacer(Modifier.weight(1f))
             // Quant-select pill: full width, white on the light
             // card, chevron down (up while the detail is open).
@@ -1575,7 +1574,7 @@ private fun CatalogCard(
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(0.5.dp, hairlineColor()),
                 shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth().height(36.dp),
+                modifier = Modifier.fillMaxWidth().height(40.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1717,7 +1716,7 @@ private fun ModelsPillButton(
     modifier: Modifier = Modifier,
     metalRing: Boolean = false,
     fill: Color? = null,
-    height: androidx.compose.ui.unit.Dp = 44.dp,
+    height: androidx.compose.ui.unit.Dp = 40.dp,
 ) {
     Surface(
         onClick = onClick,
