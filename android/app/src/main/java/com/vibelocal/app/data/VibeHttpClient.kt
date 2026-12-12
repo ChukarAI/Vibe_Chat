@@ -48,10 +48,15 @@ class VibeHttpClient {
             val url = URL(base.trimEnd('/') + path)
             conn = url.openConnection() as HttpURLConnection
             conn.connectTimeout = CONNECT_TIMEOUT_MS
-            // Benchmarks and chat can legitimately take a long time.
-            conn.readTimeout =
-                if (path.startsWith("/api/vibemark") || path.startsWith("/v1/chat")) LONG_READ_TIMEOUT_MS
-                else READ_TIMEOUT_MS
+            // Chat generation on a phone can legitimately take many
+            // minutes (thinking, image prompts): no read cap, the
+            // connect timeout still fails fast on a dead server and
+            // the user can stop generation. Benchmarks keep a cap.
+            conn.readTimeout = when {
+                path.startsWith("/v1/chat") -> 0 // infinite
+                path.startsWith("/api/vibemark") -> LONG_READ_TIMEOUT_MS
+                else -> READ_TIMEOUT_MS
+            }
             conn.requestMethod = method
             conn.setRequestProperty("Accept", "application/json")
             token?.takeIf { it.isNotBlank() }?.let {

@@ -923,6 +923,24 @@ impl Engine {
             .map_err(|_| anyhow::anyhow!("engine request timed out"))?
     }
 
+    /// Like [`Engine::call`] but with no total cap: on-device
+    /// generation (thinking, image prompt processing, a slow phone)
+    /// legitimately takes many minutes, and a cap only turns a slow
+    /// answer into a lost one. A dead worker still errors at once —
+    /// the channel disconnects. The user can always stop generation.
+    fn call_unbounded<T>(
+        &self,
+        make: impl FnOnce(SyncSender<anyhow::Result<T>>) -> EngineCommand,
+    ) -> anyhow::Result<T> {
+        let (resp_tx, resp_rx) = sync_channel(1);
+        self.tx
+            .send(make(resp_tx))
+            .map_err(|_| anyhow::anyhow!("engine worker is not running"))?;
+        resp_rx
+            .recv()
+            .map_err(|_| anyhow::anyhow!("engine worker stopped during the request"))?
+    }
+
     pub fn load(&self, req: LoadRequest) -> anyhow::Result<()> {
         self.call(|tx| EngineCommand::Load(req, tx), Duration::from_secs(180))
     }
@@ -1020,16 +1038,13 @@ impl Engine {
             );
         }
         sampling.validate()?;
-        self.call(
-            |tx| EngineCommand::Chat {
-                messages,
-                strip,
-                max_tokens,
-                sampling,
-                resp: tx,
-            },
-            Duration::from_secs(300),
-        )
+        self.call_unbounded(|tx| EngineCommand::Chat {
+            messages,
+            strip,
+            max_tokens,
+            sampling,
+            resp: tx,
+        })
     }
 
     /// Embed a batch of texts with the loaded model. llama-server serves
@@ -1755,8 +1770,10 @@ fn chat_with(
             .and_then(|s| s.to_str())
             .unwrap_or(model.req.path.as_str());
         let body = chat_completions_body(messages, max_tokens, sampling, model_id);
+        // No total/read cap: generation on a phone can take many
+        // minutes. Connect still fails fast if the server is dead.
         let resp = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(240))
+            .timeout_connect(Duration::from_secs(10))
             .build()
             .post(&url)
             .send_json(body);
