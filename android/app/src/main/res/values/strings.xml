@@ -168,6 +168,7 @@
     <string name="chat_loading_model">Loading model…</string>
     <string name="chat_load_blocked_memory">Load blocked: only %1$d MB free; this model needs %2$d MB plus a 512 MB safety margin.</string>
     <string name="chat_load_failed">Load failed: %1$s</string>
+    <string name="chat_unload_failed">Unload failed: %1$s</string>
     <string name="chat_pick_model">Pick a downloaded .gguf</string>
     <string name="chat_paused_thermal">Inference is paused by the thermal governor. Let the device cool down.</string>
     <string name="chat_ctx">Context length</string>
@@ -333,6 +334,7 @@
     <string name="chat_manage">Manage</string>
     <string name="chat_unload">Unload</string>
     <string name="picker_loading">Loading…</string>
+    <string name="picker_unloading">Unloading…</string>
     <string name="chat_thinking">Thinking...</string>
     <string name="chat_status_line">Model: %1$s · Backend: %2$s · Engine: %3$s</string>
     <string name="chat_no_model_loaded">none loaded</string>

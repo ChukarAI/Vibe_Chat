@@ -399,16 +399,18 @@ fun ModelPalPickerSheet(
                         // the spinner lands on that row honestly.
                         val isLoading = state.loadingModel &&
                             model.path == state.selectedPath
+                        val isUnloading = state.unloadingModel && isLoaded
                         ModelPickerRow(
                             modelName = model.name,
                             maker = state.makers[model.path],
                             loaded = isLoaded,
                             loading = isLoading,
+                            unloading = isUnloading,
                             // The single action slot: only this row
                             // may show an icon, every other row's
                             // slot stays empty.
                             showAction = actionPath == model.path,
-                            loadEnabled = !state.loadingModel,
+                            loadEnabled = !state.loadingModel && !state.unloadingModel,
                             onClick = {
                                 // Two-step, deliberate: tapping the
                                 // row only moves the single action
@@ -418,7 +420,7 @@ fun ModelPalPickerSheet(
                                 // load is running row taps are
                                 // ignored, so the spinner stays the
                                 // one visible action.
-                                if (!state.loadingModel) {
+                                if (!state.loadingModel && !state.unloadingModel) {
                                     actionPath = model.path
                                     onSelectModel(model.path)
                                 }
@@ -672,6 +674,7 @@ private fun ModelPickerRow(
     maker: String?,
     loaded: Boolean,
     loading: Boolean,
+    unloading: Boolean,
     showAction: Boolean,
     loadEnabled: Boolean,
     onClick: () -> Unit,
@@ -763,10 +766,15 @@ private fun ModelPickerRow(
             modifier = Modifier.size(44.dp),
         ) {
             when {
-                loading -> {
-                    // Same disc as Load/Unload while loading, so the
-                    // slot never changes style family mid-action.
-                    val loadingLabel = stringResource(R.string.picker_loading)
+                loading || unloading -> {
+                    // Same disc as Load/Unload while loading or
+                    // unloading, so the slot never changes style
+                    // family mid-action — and an unload tap always
+                    // answers with motion (user, 2026-12-12).
+                    val loadingLabel = stringResource(
+                        if (unloading) R.string.picker_unloading
+                        else R.string.picker_loading,
+                    )
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,

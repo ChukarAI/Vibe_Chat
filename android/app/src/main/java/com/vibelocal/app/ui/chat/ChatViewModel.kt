@@ -90,6 +90,11 @@ data class ChatUiState(
     val mmprojPath: String? = null,
     val embedding: Boolean = false,
     val loadingModel: Boolean = false,
+    /** An unload is in flight: the picker disc spins until the
+     * engine confirms, so the tap never looks dead (user,
+     * 2026-12-12: "Unload button doesn't work" — it gave no
+     * feedback at all and its result was ignored). */
+    val unloadingModel: Boolean = false,
     val loadError: String? = null,
     val idleTimeoutSecs: Int = 300,
     // sessions
@@ -1138,10 +1143,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun unload() {
+        val s = _state.value
+        if (s.unloadingModel || s.loadingModel) return
+        // Unloading mid-generation stops the turn first; the
+        // engine worker is serial, so the unload itself lands
+        // when the in-flight generation returns — the picker
+        // spinner shows that wait honestly instead of a dead disc.
+        if (s.sending) stop()
+        _state.update { it.copy(unloadingModel = true, loadError = null) }
         viewModelScope.launch {
-            container.repository.unloadModel()
+            val result = container.repository.unloadModel()
             container.idleTimer.disarm()
+            result.onFailure { e ->
+                _state.update {
+                    it.copy(
+                        loadError = container.appContext.getString(
+                            R.string.chat_unload_failed,
+                            e.message ?: "?",
+                        ),
+                    )
+                }
+            }
             refreshStatus()
+            _state.update { it.copy(unloadingModel = false) }
         }
     }
 
