@@ -972,7 +972,9 @@ fun WakeZParticles(
     LaunchedEffect(loading, reduced) {
         if (loading && !reduced) {
             fall.snapTo(0f)
-            kotlinx.coroutines.delay(200)
+            // Hang ~1 s after the shake shock before pouring
+            // down (user, 2026-12-13), in step with the big Zzz.
+            kotlinx.coroutines.delay(1000)
             fall.animateTo(1f, tween(1400, easing = androidx.compose.animation.core.LinearEasing))
         } else if (!loading) {
             fall.snapTo(0f)
@@ -1066,10 +1068,14 @@ fun WakeZParticles(
  * field read as a grey square over the messages, user
  * screenshot 2026-12-12). Tapping the Zzz reloads the previous
  * model (the accessibility path — shake is never the only way;
- * no dismiss X, user 2026-12-12). While [loading], the Zzz
- * does a small startled hop, then holds dimmed and taps are
- * inert — the capsule hint carries the "waking up" words.
- * Reduced motion: static Zzz.
+ * no dismiss X, user 2026-12-12). When the wake fires
+ * ([loading] starts: shake or tap) the Zzz gives a small
+ * startled hop, hangs ~1 s, then pours down tumbling and
+ * fading like the background z field while the model loads
+ * (user, 2026-12-13); taps are inert meanwhile — the capsule
+ * hint carries the "waking up" words. If loading ends without
+ * a model (failure) the Zzz returns to its perch. Reduced
+ * motion: no hop or fall, just a fade after the same beat.
  */
 @Composable
 fun WakeZzz(
@@ -1092,15 +1098,36 @@ fun WakeZzz(
             }
         }
     }
-    // Startled hop when the wake fires (shake or tap), settling
-    // back while the model loads. Reduced motion: no hop.
+    // Wake shock, then the fall (user, 2026-12-13): a small
+    // startled hop the moment the shake/tap lands, a ~1 s hang,
+    // then each Z pours down tumbling and fading, in step with
+    // the background z field, while the model loads. Reduced
+    // motion keeps the beat but only fades — no hop, no fall.
+    val shock = remember { Animatable(0f) }
     val fall = remember { Animatable(0f) }
     LaunchedEffect(loading, reduced) {
-        if (loading && !reduced) {
+        if (loading) {
+            shock.snapTo(0f)
             fall.snapTo(0f)
-            kotlinx.coroutines.delay(200)
-            fall.animateTo(1f, tween(1150, easing = androidx.compose.animation.core.LinearEasing))
-        } else if (!loading) {
+            if (reduced) {
+                kotlinx.coroutines.delay(1000)
+                fall.animateTo(
+                    1f,
+                    tween(600, easing = androidx.compose.animation.core.LinearEasing),
+                )
+            } else {
+                shock.animateTo(
+                    1f,
+                    tween(350, easing = androidx.compose.animation.core.LinearEasing),
+                )
+                kotlinx.coroutines.delay(650)
+                fall.animateTo(
+                    1f,
+                    tween(1150, easing = androidx.compose.animation.core.LinearEasing),
+                )
+            }
+        } else {
+            shock.snapTo(0f)
             fall.snapTo(0f)
         }
     }
@@ -1114,7 +1141,6 @@ fun WakeZzz(
         Box(
             modifier = Modifier
                 .size(width = 68.dp, height = 76.dp)
-                .alpha(if (loading) 0.45f else 1f)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     // No indication: a bounded ripple/state layer
@@ -1140,19 +1166,48 @@ fun WakeZzz(
                 } else {
                     sin(timeState.floatValue * 1.6f + index * 1.1f) * 2.5f
                 }
-                val hop = sin(fall.value * PI.toFloat()) *
-                    (1f - fall.value)
+                val hop = sin(shock.value * PI.toFloat()) *
+                    (1f - shock.value)
+                // Per-letter fall, staggered like the field: the
+                // largest Z drops first, each tumbling its own
+                // way, gravity-squared so it pours, fading out
+                // over the last half of the drop. Reduced motion
+                // fades in place instead.
+                val localFall = ((fall.value - index * 0.08f) / 0.84f)
+                    .coerceIn(0f, 1f)
+                val dropDp = if (reduced) {
+                    0f
+                } else {
+                    localFall * localFall * (150f + index * 18f)
+                }
+                val scatterDp = if (reduced) {
+                    0f
+                } else {
+                    (index - 1) * 14f * localFall
+                }
+                val tumble = if (reduced) {
+                    0f
+                } else {
+                    localFall * listOf(-70f, 95f, -120f)[index]
+                }
+                val fallFade = 1f - ((localFall - 0.45f) / 0.55f)
+                    .coerceIn(0f, 1f)
                 Text(
                     text = "Z",
                     style = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = fontSize,
                         fontWeight = FontWeight.Light,
                     ),
-                    color = ink.copy(alpha = 0.95f - index * 0.15f),
+                    color = ink.copy(
+                        alpha = (0.95f - index * 0.15f) * fallFade,
+                    ),
                     modifier = Modifier
-                        .offset(x = x, y = y + bob.dp - (hop * 4f).dp)
+                        .offset(
+                            x = x + scatterDp.dp,
+                            y = y + bob.dp - (hop * 4f).dp + dropDp.dp,
+                        )
                         .graphicsLayer {
-                            rotationZ = -hop * (5f + index * 3f)
+                            rotationZ = -hop * (5f + index * 3f) + tumble
                         },
                 )
             }

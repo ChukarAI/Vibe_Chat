@@ -405,6 +405,23 @@ fun ChatScreen(
     val previousModel = state.models.firstOrNull { it.path == state.previousModelPath }
     val wakeActive = state.idleUnloadedWake && previousModel != null &&
         state.status?.loadedModel == null
+    // The big Zzz hangs ~1 s after the wake shock, then pours
+    // down while the model loads (user, 2026-12-13). If the load
+    // finishes first, wakeActive drops and would cut the fall
+    // mid-air — so the overlay lingers until the fall is done.
+    // A failed load (wakeActive back, not loading) ends the
+    // linger at once and the Zzz returns to its perch.
+    var zzzFallLinger by remember { mutableStateOf(false) }
+    LaunchedEffect(wakeActive, state.loadingModel) {
+        when {
+            wakeActive && state.loadingModel -> zzzFallLinger = true
+            wakeActive && !state.loadingModel -> zzzFallLinger = false
+            !wakeActive && zzzFallLinger -> {
+                delay(2300)
+                zzzFallLinger = false
+            }
+        }
+    }
     rememberShakeToWake(
         enabled = wakeActive && !state.loadingModel,
         onShake = viewModel::wakePreviousModel,
@@ -1269,7 +1286,7 @@ fun ChatScreen(
         // rising-z field is behind the chat (above); this
         // overlay is only the Zzz. Tap Zzz / capsule / shake
         // wakes; once loaded everything returns to place.
-        if (wakeActive) {
+        if (wakeActive || zzzFallLinger) {
             val density = LocalDensity.current
             val bounds = composerBounds
             if (bounds != null && chatBoxSize.width > 0) {
@@ -1291,7 +1308,9 @@ fun ChatScreen(
                     )
                 }
                 WakeZzz(
-                    loading = state.loadingModel,
+                    // Linger counts as loading so the fall is not
+                    // reset when the model lands mid-fall.
+                    loading = state.loadingModel || zzzFallLinger,
                     wakeContentDescription = stringResource(
                         R.string.chat_wake_reload,
                         previousModel?.name?.let(::shortModelName) ?: "",
