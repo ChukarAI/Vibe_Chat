@@ -113,7 +113,70 @@ fun reactionNote(emoji: String, assistantText: String): String {
     return "$core. Read it as a soft hint about how the user felt: a negative reaction " +
         "means they disagreed or did not like it, a positive one means they liked or " +
         "agreed. It is a weak signal — the user's own words always carry more weight " +
-        "than a reaction — and you may refer to it only very lightly, now and then."
+        "than a reaction — and you may refer to it only very lightly, now and then. " +
+        "If the user asks about their reactions, answer directly and name the emoji they used."
+}
+
+/** One history turn as [assembleReactionTurns] sees it. */
+data class ReactionTurn(
+    val role: String,
+    val content: String,
+    val reaction: String? = null,
+)
+
+/**
+ * Assembles the model payload turns from chat history.
+ *
+ * A reaction note must NEVER be its own user turn: that puts two
+ * user turns in a row (note, then the user's real message), which
+ * strict chat templates reject or merge unpredictably — on-device
+ * (2026-12-12) the turn after a ❤️ reaction failed outright with a
+ * generic error, so the model never answered "which emoji did I
+ * react with?". Instead each note is prepended, bracketed as a
+ * reaction note, to the NEXT user turn, so roles strictly
+ * alternate. Notes are rebuilt from the stored reactions on every
+ * send, so past reactions stay in context on later turns too
+ * (asking about them minutes later still works), while never
+ * entering visible text, storage, or export. Consecutive same-role
+ * turns (multi-message follow-ups) are merged for the same
+ * template-safety reason. A reaction with no following user turn
+ * (history ends on the reacted assistant message) becomes one
+ * trailing user turn carrying just the note.
+ */
+fun assembleReactionTurns(turns: List<ReactionTurn>): List<Pair<String, String>> {
+    val out = mutableListOf<Pair<String, String>>()
+    val pendingNotes = mutableListOf<String>()
+    fun appendTurn(role: String, content: String) {
+        val last = out.lastOrNull()
+        if (last != null && last.first == role && (role == "user" || role == "assistant")) {
+            out[out.lastIndex] = role to (last.second + "\n\n" + content)
+        } else {
+            out += role to content
+        }
+    }
+    for (turn in turns) {
+        when (turn.role) {
+            "user" -> {
+                val content = if (pendingNotes.isEmpty()) {
+                    turn.content
+                } else {
+                    pendingNotes.joinToString("\n") { "[Reaction note: $it]" } +
+                        "\n\n" + turn.content
+                }
+                pendingNotes.clear()
+                appendTurn("user", content)
+            }
+            "assistant" -> {
+                appendTurn("assistant", turn.content)
+                turn.reaction?.let { pendingNotes += reactionNote(it, turn.content) }
+            }
+            else -> appendTurn(turn.role, turn.content)
+        }
+    }
+    if (pendingNotes.isNotEmpty()) {
+        appendTurn("user", pendingNotes.joinToString("\n") { "[Reaction note: $it]" })
+    }
+    return out
 }
 
 /**

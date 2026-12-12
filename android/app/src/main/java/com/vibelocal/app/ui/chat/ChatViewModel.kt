@@ -13,6 +13,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.ChatRoles
+import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.ReplyReference
 import com.vibelocal.app.core.AI_REACTION_INVITE
 import com.vibelocal.app.core.ReactionUsage
@@ -22,7 +23,7 @@ import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
-import com.vibelocal.app.core.reactionNote
+import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.LanWorkerController
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.ServerStatus
@@ -832,10 +833,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * The engine payload for [history]. Two reaction rules live here,
      * and nowhere else:
      *
-     * 1. User reactions: after every assistant message carrying a
-     *    reaction, a user-role note is inserted —
+     * 1. User reactions: the note for every assistant message
+     *    carrying a reaction is prepended to the next user turn
+     *    (never its own turn — see [assembleReactionTurns]) —
      *    `User reacted ❤️ (like / agreement / appreciation) to your message: '<text>'`
-     *    (see [reactionNote] for the exact format and the 200-char
+     *    (see reactionNote in core/Reactions.kt for the exact format and the 200-char
      *    truncation; extra picker emoji carry no gloss). The note is
      *    built fresh from the stored reactions on every send, so it
      *    is never stored, never shown, and never exported — and a
@@ -860,11 +862,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (systemContent.isNotBlank()) {
             arr.put(JSONObject().put("role", ChatRoles.SYSTEM).put("content", systemContent))
         }
-        val turns = history.filter { !it.isError }
-        for ((index, m) in turns.withIndex()) {
-            if (index == turns.lastIndex && m.role == ChatRoles.USER && images.isNotEmpty()) {
+        // Reaction notes ride INSIDE the next user turn (see
+        // assembleReactionTurns): a note as its own user turn puts
+        // two user turns in a row, which strict chat templates
+        // reject — the model then never answers at all.
+        val turns = assembleReactionTurns(
+            history.filter { !it.isError }.map {
+                ReactionTurn(it.role, it.content, it.reaction)
+            },
+        )
+        for ((index, turn) in turns.withIndex()) {
+            val (role, content) = turn
+            if (index == turns.lastIndex && role == ChatRoles.USER && images.isNotEmpty()) {
                 val parts = JSONArray()
-                parts.put(JSONObject().put("type", "text").put("text", m.content))
+                parts.put(JSONObject().put("type", "text").put("text", content))
                 for (img in images) {
                     parts.put(
                         JSONObject()
@@ -872,18 +883,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             .put("image_url", JSONObject().put("url", img.dataUrl)),
                     )
                 }
-                arr.put(JSONObject().put("role", m.role).put("content", parts))
+                arr.put(JSONObject().put("role", role).put("content", parts))
             } else {
-                arr.put(JSONObject().put("role", m.role).put("content", m.content))
-            }
-            // The reaction note rides directly behind the message it
-            // refers to, as its own user-role turn.
-            if (m.role == ChatRoles.ASSISTANT && m.reaction != null) {
-                arr.put(
-                    JSONObject()
-                        .put("role", ChatRoles.USER)
-                        .put("content", reactionNote(m.reaction, m.content)),
-                )
+                arr.put(JSONObject().put("role", role).put("content", content))
             }
         }
         return arr
@@ -896,19 +898,33 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * One short line for a failed turn. The engine's error text is a
-     * nested blob (its anyhow chain joined with ": ", URL included) —
-     * it must never reach the chat; the raw text is in logcat instead.
+     * One short line for a failed turn, with the cleaned real cause
+     * in parentheses. The engine's raw error text is a nested blob
+     * (anyhow chain, URL, stderr tail); only its message reaches the
+     * chat, the raw text stays in logcat.
      */
     private fun friendlyChatError(e: Throwable): String {
         val raw = e.message.orEmpty()
-        return if (raw.contains("timed out", ignoreCase = true) ||
+        if (raw.contains("timed out", ignoreCase = true) ||
             raw.contains("timeout", ignoreCase = true)
         ) {
-            container.appContext.getString(R.string.chat_error_timeout)
-        } else {
-            container.appContext.getString(R.string.chat_error_send_failed)
+            return container.appContext.getString(R.string.chat_error_timeout)
         }
+        // Show the real cause, cleaned: the engine error is a nested
+        // blob (anyhow chain, URL, stderr tail) — keep the server's
+        // own message, drop URLs/paths, cap the length. A bare
+        // "Couldn't get a reply" hid why a reacted-to turn failed.
+        val detail = raw
+            .substringAfter("chat request failed", raw)
+            .substringAfter(": ", "")
+            .ifBlank { raw }
+            .replace(Regex("https?://\\S+"), "")
+            .replace(Regex("/\\S+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(240)
+        val base = container.appContext.getString(R.string.chat_error_send_failed)
+        return if (detail.isBlank() || detail == base) base else "$base ($detail)"
     }
 
     fun toggleStripThink() {

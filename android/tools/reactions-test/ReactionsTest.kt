@@ -10,6 +10,8 @@ import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.ReactionTurn
+import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.reactionNote
 
 /**
@@ -50,7 +52,8 @@ fun main() {
     val noteSuffix = ". Read it as a soft hint about how the user felt: a negative reaction " +
         "means they disagreed or did not like it, a positive one means they liked or " +
         "agreed. It is a weak signal — the user's own words always carry more weight " +
-        "than a reaction — and you may refer to it only very lightly, now and then."
+        "than a reaction — and you may refer to it only very lightly, now and then. " +
+        "If the user asks about their reactions, answer directly and name the emoji they used."
 
     // --- 1. The note format, quoted exactly ---
     check(
@@ -275,6 +278,65 @@ fun main() {
         AI_REACTION_INVITE.contains("never comment on it unless the user asks about it"),
         false,
     )
+
+
+    // --- 11. Payload assembly: notes ride inside the next user turn ---
+    // The on-device failure (2026-12-12): note as its own user turn
+    // put two user turns in a row and the turn after a ❤️ reaction
+    // errored with no reply. Roles must strictly alternate, both
+    // reactions must be in context, and the question turn itself
+    // must carry the ❤️ note so the model can answer it.
+    val payload = assembleReactionTurns(
+        listOf(
+            ReactionTurn("user", "Hi"),
+            ReactionTurn("assistant", "Hey there!", "🔥"),
+            ReactionTurn("user", "React on my messages with emojis"),
+            ReactionTurn("assistant", "Absolutely!", "❤️"),
+            ReactionTurn("user", "which emoji i reacted to you ?"),
+        ),
+    )
+    check(
+        "payload roles alternate",
+        payload.map { it.first },
+        listOf("user", "assistant", "user", "assistant", "user"),
+    )
+    check("payload fire note in next user turn", payload[2].second.contains("🔥"), true)
+    check("payload fire note keeps user words", payload[2].second.contains("React on my messages"), true)
+    check("payload heart note in question turn", payload[4].second.contains("❤️"), true)
+    check("payload question kept", payload[4].second.contains("which emoji"), true)
+    check(
+        "payload note says answer directly",
+        payload[4].second.contains("answer directly and name the emoji"),
+        true,
+    )
+    // Past reactions stay in context on a later, unrelated turn.
+    val later = assembleReactionTurns(
+        listOf(
+            ReactionTurn("user", "Hi"),
+            ReactionTurn("assistant", "Hey there!", "🔥"),
+            ReactionTurn("user", "ok"),
+            ReactionTurn("assistant", "sure"),
+            ReactionTurn("user", "what did I react earlier?"),
+        ),
+    )
+    check("payload past reaction still in context", later.any { it.second.contains("🔥") }, true)
+    // Consecutive user follow-ups merge into one turn.
+    val followUps = assembleReactionTurns(
+        listOf(
+            ReactionTurn("user", "first"),
+            ReactionTurn("user", "second"),
+        ),
+    )
+    check("payload follow-ups merge", followUps, listOf("user" to "first\n\nsecond"))
+    // Reaction with no following user turn: one trailing user note.
+    val trailing = assembleReactionTurns(
+        listOf(
+            ReactionTurn("user", "Hi"),
+            ReactionTurn("assistant", "Hey!", "👍"),
+        ),
+    )
+    check("payload trailing roles", trailing.map { it.first }, listOf("user", "assistant", "user"))
+    check("payload trailing note", trailing[2].second.contains("👍"), true)
 
     println("reactions-check: $passed passed, $failed failed")
     if (failed > 0) throw IllegalStateException("$failed reaction check(s) failed")
