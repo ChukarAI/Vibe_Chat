@@ -1063,6 +1063,7 @@
     <string name="info_logo_desc">Vibe Local logo</string>
     <string name="info_version_copy">Copy version</string>
     <string name="info_version_copied">Copied to clipboard.</string>
+    <string name="info_about_title">About</string>
     <string name="info_about">Zero-cloud local GGUF inference on your phone: hardware-aware model matching, a 10-pillar benchmark, a LAN worker, and Vibe Grid distributed compute. Models run on-device; nothing is sent to a server unless you enable the LAN worker or point the app at a remote host.</string>
     <string name="info_links_title">Links</string>
     <string name="info_link_repo">Source code (ChukarAI / Vibe_Local)</string>
