@@ -139,6 +139,8 @@ import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -418,8 +420,16 @@ fun ChatScreen(
     // A .gguf dropped into the models folder while the app runs only
     // shows up when the list is re-read — the picker sheet used to open
     // on the stale init-time list.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     LaunchedEffect(pickerSheet) {
         if (pickerSheet) {
+            // Opening the picker leaves chat mode like opening
+            // the drawer does: composer focus and keyboard go
+            // away (draft preserved), and dismissing the picker
+            // does not bring them back.
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
             viewModel.refreshModels()
             viewModel.refreshModelMakers()
         }

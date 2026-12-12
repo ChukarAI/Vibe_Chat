@@ -67,6 +67,8 @@ import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.LocalContext
@@ -193,6 +195,21 @@ fun MainScreen() {
     val context = LocalContext.current
     val container = (context.applicationContext as VibeLocalApp).container
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    // Leaving the composer means leaving chat mode (user,
+    // 2026-12-12: tapping the menu means he no longer wants to
+    // chat, yet the keyboard stayed up over the drawer). Opening
+    // or closing the drawer and every destination change clear
+    // focus and hide the keyboard; the draft text itself is
+    // untouched, and nothing re-focuses the composer afterwards,
+    // so closing the drawer never brings the keyboard back —
+    // tapping the composer again does.
+    fun dismissKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     val scanVm: ScanViewModel = viewModel(factory = ScanViewModel.Factory)
     val leaderboardVm: LeaderboardViewModel = viewModel(factory = LeaderboardViewModel.Factory)
@@ -241,6 +258,9 @@ fun MainScreen() {
     val drawerProgress = remember { Animatable(0f) }
     var drawerOpenTarget by rememberSaveable { mutableStateOf(false) }
     fun setDrawerOpen(open: Boolean) {
+        // Both ways: opening drops the composer's keyboard,
+        // closing drops the drawer search field's.
+        dismissKeyboard()
         drawerOpenTarget = open
         scope.launch {
             drawerProgress.animateTo(
@@ -293,6 +313,10 @@ fun MainScreen() {
     // edited on another screen (Settings, Models) must not stay stale.
     // (Chat refreshes itself in ChatScreen; it is not listed here.)
     LaunchedEffect(destination) {
+        // Navigating anywhere (including the direct destination
+        // assignments that bypass navigateTo, e.g. chat -> Models)
+        // leaves the previous screen's text field behind.
+        dismissKeyboard()
         // A drawer project tap pre-selects its detail; once we leave
         // Projects the pre-selection is spent, so arriving from
         // Settings later shows the plain list.
@@ -378,6 +402,10 @@ fun MainScreen() {
         // untouched — this detector only claims horizontal drags).
         val drawerDrag = Modifier.pointerInput(drawerWidthPx) {
             detectHorizontalDragGestures(
+                // Dragging the drawer/peek closed also drops the
+                // search keyboard as the drag starts, not only
+                // when it settles.
+                onDragStart = { dismissKeyboard() },
                 onDragEnd = {
                     setDrawerOpen(drawerProgress.value > 0.5f)
                 },
@@ -435,6 +463,11 @@ fun MainScreen() {
                                 totalDx > kotlin.math.abs(totalDy)
                             ) {
                                 claimed = true
+                                // A real edge swipe is opening the
+                                // drawer: drop the keyboard now, as
+                                // the page starts sliding, instead of
+                                // leaving it up over the drawer.
+                                dismissKeyboard()
                                 change.consume()
                                 val next = (drawerProgress.value +
                                     totalDx / drawerWidthPx).coerceIn(0f, 1f)
