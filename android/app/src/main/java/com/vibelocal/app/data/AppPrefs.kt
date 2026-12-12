@@ -218,13 +218,24 @@ class AppPrefs(context: Context) {
         ).apply()
 
     /**
-     * Resize attached images to 1024 px before sending
-     * (Settings → Attachments, default ON). OFF sends the
-     * original dimensions.
+     * Maximum long-edge size (px) for attached images before sending
+     * (Settings → Attachments): 480, 720, 1024 (default), 2048,
+     * 4096 (4K), or 0 = unlimited (original dimensions). A cap only:
+     * smaller images are never upscaled. Migrates the old resize
+     * toggle: OFF → unlimited, ON/absent → 1024.
      */
-    var attachmentResizeEnabled: Boolean
-        get() = sp.getBoolean(KEY_ATTACHMENT_RESIZE, true)
-        set(value) = sp.edit().putBoolean(KEY_ATTACHMENT_RESIZE, value).apply()
+    var attachmentResizeMaxDim: Int
+        get() {
+            if (!sp.contains(KEY_ATTACHMENT_RESIZE_MAX_DIM)) {
+                return if (sp.getBoolean(KEY_ATTACHMENT_RESIZE, true)) 1024 else 0
+            }
+            return sp.getInt(KEY_ATTACHMENT_RESIZE_MAX_DIM, 1024)
+                .takeIf { it in ATTACHMENT_RESIZE_MAX_DIMS } ?: 1024
+        }
+        set(value) = sp.edit().putInt(
+            KEY_ATTACHMENT_RESIZE_MAX_DIM,
+            value.takeIf { it in ATTACHMENT_RESIZE_MAX_DIMS } ?: 1024,
+        ).apply()
 
     /**
      * Path of the selected local voice model (a Piper .onnx in the
@@ -546,6 +557,10 @@ class AppPrefs(context: Context) {
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
         private const val KEY_ATTACHMENT_IMAGE_LIMIT = "attachment_image_limit"
         private const val KEY_ATTACHMENT_RESIZE = "attachment_resize_enabled"
+        private const val KEY_ATTACHMENT_RESIZE_MAX_DIM = "attachment_resize_max_dim"
+
+        /** Selectable resize caps (long edge, px); 0 = unlimited. */
+        val ATTACHMENT_RESIZE_MAX_DIMS = listOf(480, 720, 1024, 2048, 4096, 0)
 
         /** Selectable image limits; 0 = unlimited. */
         val ATTACHMENT_IMAGE_LIMITS = listOf(5, 10, 20, 0)

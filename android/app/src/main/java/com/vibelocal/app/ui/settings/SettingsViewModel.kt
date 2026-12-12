@@ -77,8 +77,8 @@ data class SettingsUiState(
     val attachmentsEnabled: Boolean = true,
     /** Image-count limit per message; 0 = unlimited. */
     val attachmentImageLimit: Int = 5,
-    /** Resize attached images to 1024 px (default ON). */
-    val attachmentResizeEnabled: Boolean = true,
+    /** Resize cap for attached images (long edge px); 0 = unlimited. */
+    val attachmentResizeMaxDim: Int = 1024,
     val proxyUrl: String = "",
     /** Load the last used model on startup (Settings → General). */
     val preloadLastModel: Boolean = false,
@@ -158,7 +158,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             appVersion = readAppVersion(container),
             attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
-            attachmentResizeEnabled = container.prefs.attachmentResizeEnabled,
+            attachmentResizeMaxDim = container.prefs.attachmentResizeMaxDim,
             proxyUrl = container.prefs.proxyUrl,
             preloadLastModel = container.prefs.preloadLastModel,
             nativeAvailable = container.repository.nativeAvailable,
@@ -263,7 +263,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
-            attachmentResizeEnabled = container.prefs.attachmentResizeEnabled,
+            attachmentResizeMaxDim = container.prefs.attachmentResizeMaxDim,
                 proxyUrl = container.prefs.proxyUrl,
                 preloadLastModel = container.prefs.preloadLastModel,
                 nativeAvailable = container.repository.nativeAvailable,
@@ -474,9 +474,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(attachmentImageLimit = container.prefs.attachmentImageLimit) }
     }
 
-    fun setAttachmentResizeEnabled(enabled: Boolean) {
-        container.prefs.attachmentResizeEnabled = enabled
-        _state.update { it.copy(attachmentResizeEnabled = enabled) }
+    fun setAttachmentResizeMaxDim(maxDim: Int) {
+        container.prefs.attachmentResizeMaxDim = maxDim
+        _state.update { it.copy(attachmentResizeMaxDim = container.prefs.attachmentResizeMaxDim) }
     }
 
     fun setProxyUrl(url: String) {

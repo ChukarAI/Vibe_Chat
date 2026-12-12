@@ -710,26 +710,74 @@ fun AttachmentsPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     }
                 }
                 Spacer(Modifier.height(VibeSpacing.rowVertical))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.settings_attachments_resize),
-                        modifier = Modifier.weight(1f),
-                    )
-                    VibeSwitch(
-                        checked = state.attachmentResizeEnabled,
-                        onCheckedChange = viewModel::setAttachmentResizeEnabled,
-                    )
+                Text(text = stringResource(R.string.settings_attachments_resize))
+                Spacer(Modifier.height(VibeSpacing.rowVertical))
+                // Resize caps (long edge px); 0 = unlimited/original.
+                // Two rows of three, same chip family as the limit above.
+                Column(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    for (rowCaps in listOf(listOf(480, 720, 1024), listOf(2048, 4096, 0))) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            for (cap in rowCaps) {
+                                val selected = state.attachmentResizeMaxDim == cap
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(40.dp)
+                                        .selectable(
+                                            selected = selected,
+                                            onClick = { viewModel.setAttachmentResizeMaxDim(cap) },
+                                            role = Role.RadioButton,
+                                            indication = null,
+                                            interactionSource = remember { MutableInteractionSource() },
+                                        ),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Text(
+                                            text = when (cap) {
+                                                0 -> stringResource(R.string.settings_attachments_unlimited)
+                                                4096 -> stringResource(R.string.settings_attachments_resize_4k)
+                                                else -> cap.toString()
+                                            },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(VibeSpacing.rowVertical))
                 Text(
                     text = when {
-                        state.attachmentImageLimit == 0 && state.attachmentResizeEnabled ->
-                            stringResource(R.string.settings_attachments_summary_unlimited_resize)
+                        state.attachmentImageLimit == 0 && state.attachmentResizeMaxDim > 0 ->
+                            stringResource(
+                                R.string.settings_attachments_summary_unlimited_resize,
+                                state.attachmentResizeMaxDim,
+                            )
                         state.attachmentImageLimit == 0 ->
                             stringResource(R.string.settings_attachments_summary_unlimited_original)
-                        state.attachmentResizeEnabled ->
+                        state.attachmentResizeMaxDim > 0 ->
                             stringResource(
                                 R.string.settings_attachments_summary_limit_resize,
                                 state.attachmentImageLimit,
+                                state.attachmentResizeMaxDim,
                             )
                         else ->
                             stringResource(

@@ -12,7 +12,8 @@ import java.io.ByteArrayOutputStream
 /**
  * Converts an image picked from the gallery to a JPEG data URL suitable
  * for a multimodal chat turn. With [maxDim] set (default 1024 px on the
- * long edge, quality 85) the image is downscaled first; with
+ * long edge, quality 85) the image is downscaled to that cap first —
+ * a cap only, never an upscale: a 300 px image stays 300 px. With
  * [maxDim] null it is sent at its original dimensions (still JPEG
  * re-encoded so EXIF orientation is baked in — a portrait photo does
  * not arrive sideways at the model). Returns null when the image
@@ -28,13 +29,17 @@ fun imageToDataUrl(context: Context, uri: Uri, maxDim: Int? = 1024): String? {
         if (width <= 0 || height <= 0) return null
         var sample = 1
         if (maxDim != null) {
-            while (width / sample > maxDim || height / sample > maxDim) sample *= 2
+            // Coarse power-of-two decode, stopping before it would
+            // drop below the cap; the exact cap is applied after.
+            while (width / (sample * 2) >= maxDim || height / (sample * 2) >= maxDim) sample *= 2
         }
         val opts = BitmapFactory.Options().apply { inSampleSize = sample }
         val decoded = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
             ?: return null
-        val bitmap = decoded.oriented(resolver, uri) ?: decoded
-        if (bitmap !== decoded) decoded.recycle()
+        val oriented = decoded.oriented(resolver, uri) ?: decoded
+        if (oriented !== decoded) decoded.recycle()
+        val bitmap = if (maxDim != null) oriented.cappedAt(maxDim) else oriented
+        if (bitmap !== oriented) oriented.recycle()
         val out = ByteArrayOutputStream()
         val ok = bitmap.compress(Bitmap.CompressFormat.JPEG, 85, out)
         runCatching { bitmap.recycle() }
@@ -71,4 +76,20 @@ private fun Bitmap.oriented(resolver: android.content.ContentResolver, uri: Uri)
     return runCatching {
         Bitmap.createBitmap(this, 0, 0, width, height, matrix, true)
     }.getOrNull()
+}
+
+/**
+ * Scales [this] down so its long edge is at most [maxDim] px,
+ * preserving aspect ratio. Already-smaller images are returned
+ * unchanged — the cap never upscales.
+ */
+private fun Bitmap.cappedAt(maxDim: Int): Bitmap {
+    val longEdge = maxOf(width, height)
+    if (longEdge <= maxDim) return this
+    val scale = maxDim.toFloat() / longEdge
+    val newWidth = (width * scale).toInt().coerceAtLeast(1)
+    val newHeight = (height * scale).toInt().coerceAtLeast(1)
+    return runCatching {
+        Bitmap.createScaledBitmap(this, newWidth, newHeight, true)
+    }.getOrDefault(this)
 }

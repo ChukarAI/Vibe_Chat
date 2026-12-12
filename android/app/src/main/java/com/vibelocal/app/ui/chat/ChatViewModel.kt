@@ -1322,13 +1322,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Attaches picked images to the next turn, up to the user's
-     * image limit; resized to 1024 px unless that setting is off
-     * (then original dimensions are sent).
+     * image limit; downscaled to the user's resize cap (never
+     * upscaled), or original dimensions when the cap is unlimited.
      */
     fun attachImages(uris: List<Uri>) {
         val remaining = remainingImageSlots()
         if (remaining <= 0) return
-        val maxDim = if (container.prefs.attachmentResizeEnabled) 1024 else null
+        val maxDim = container.prefs.attachmentResizeMaxDim.takeIf { it > 0 }
         viewModelScope.launch {
             val added = mutableListOf<AttachedImage>()
             for (uri in uris.take(remaining)) {
