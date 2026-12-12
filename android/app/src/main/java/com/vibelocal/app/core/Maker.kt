@@ -1,24 +1,21 @@
 package com.vibelocal.app.core
 
 /**
- * Model makers we have a real, sourced brand icon for (user,
- * 2026-12-12: "search the internet and put their icon next to the
- * model, like this" — maker mark before the name in the chat pill
- * and beside each model in the list).
- *
- * The set is derived from the app's own catalog
- * (MOBILE_CATALOG_ANDROID: LiquidAI LFM, Google Gemma, Qwen,
- * Hugging Face SmolLM, Prism ML Bonsai) plus the common GGUF
- * `general.organization` values for models a user may already have
- * on the device (Meta, Mistral AI, Microsoft, DeepSeek, NVIDIA,
- * IBM). Icon sources + licence notes: THIRD_PARTY_NOTICES.md.
+ * Model makers and finetuners we have a real, sourced brand icon
+ * for (user, 2026-12-12: "search the internet and put their icon
+ * next to the model, like this"; expanded the same day to every
+ * open-weight maker and finetuner we could verify — Dolphin,
+ * Prism ML and the like). Icon sources + licence notes:
+ * THIRD_PARTY_NOTICES.md.
  *
  * Identification is from real metadata only: the GGUF
  * `general.organization` when known, otherwise the well-known
- * model-family prefix in the file/catalog name (LFM is Liquid AI's
- * family, Gemma is Google's, …). Anything else is null — the UI
- * shows the generic robot mark there (user, 2026-12-12), never an
- * invented or guessed brand.
+ * family/finetune name in the file or catalog name (Hermes is
+ * Nous Research's finetune family, Dolphin is Cognitive
+ * Computations'/dphn's, …). Finetune markers win over the base
+ * family, so "Hermes-3-Llama-3.1" is Nous, not Meta. Anything
+ * else is null — the UI shows the generic robot mark there,
+ * never an invented or guessed brand.
  */
 enum class Maker(val displayName: String) {
     LIQUID_AI("Liquid AI"),
@@ -32,54 +29,289 @@ enum class Maker(val displayName: String) {
     IBM("IBM"),
     HUGGING_FACE("Hugging Face"),
     PRISM_ML("Prism ML"),
+    DOLPHIN("Dolphin"),
+    NOUS_RESEARCH("Nous Research"),
+    TEKNIUM("Teknium"),
+    OPENCHAT("OpenChat"),
+    ALLEN_AI("Allen AI"),
+    ELEUTHERAI("EleutherAI"),
+    STABILITY_AI("Stability AI"),
+    TII("TII"),
+    COHERE("Cohere"),
+    XAI("xAI"),
+    MOONSHOT_AI("Moonshot AI"),
+    ZHIPU_AI("Zhipu AI"),
+    MINIMAX("MiniMax"),
+    BAIDU("Baidu"),
+    TENCENT("Tencent"),
+    BYTEDANCE("ByteDance"),
+    YI_01AI("01.AI"),
+    INTERNLM("InternLM"),
+    OPENBMB("OpenBMB"),
+    WIZARDLM("WizardLM"),
+    LMSYS("LMSYS"),
+    UNSLOTH("Unsloth"),
+    ARCEE_AI("Arcee AI"),
+    SAKANA_AI("Sakana AI"),
+    REKA_AI("Reka AI"),
+    AI21("AI21"),
+    DATABRICKS("Databricks"),
+    SNOWFLAKE("Snowflake"),
+    APPLE("Apple"),
+    SAMSUNG("Samsung"),
+    LG_AI("LG AI Research"),
+    NAVER("NAVER"),
+    KAKAO("Kakao"),
+    UPSTAGE("Upstage"),
+    WRITER("Writer"),
+    GRYPHE("Gryphe"),
+    SAO10K("Sao10K"),
+    NEVERSLEEP("NeverSleep"),
+    UNDI95("Undi95"),
+    DAVIDAU("DavidAU"),
+    OPENORCA("OpenOrca"),
+    PYGMALION("Pygmalion"),
+    BARTOWSKI("bartowski"),
+    THEBLOKE("TheBloke"),
+    NEXA_AI("Nexa AI"),
+    BERKELEY_NEST("Berkeley Nest"),
+    OPENAI("OpenAI"),
+    H2O_AI("H2O.ai"),
+    DECI_AI("Deci AI"),
+    JETBRAINS("JetBrains"),
+    SALESFORCE("Salesforce"),
+    BIGCODE("BigCode"),
+    TNG_TECH("TNG"),
+    STEPFUN("StepFun"),
+    SKYWORK("Skywork"),
+    XIAOMI("Xiaomi"),
+    MEITUAN_LONGCAT("Meituan LongCat"),
+    INCLUSION_AI("inclusionAI"),
+    SWISS_AI("Swiss AI"),
+    UTTER("UTTER"),
+    AI_SINGAPORE("AI Singapore"),
+    KOBOLDAI("KoboldAI"),
+    INFERMATIC("Infermatic"),
+    ALIGNMENT_LAB("Alignment Lab"),
+    BEAVERAI("BeaverAI"),
+    LEWDICULOUS("Lewdiculous"),
+    PRIME_INTELLECT("Prime Intellect"),
+    QCRI("QCRI"),
+    SILMA_AI("SILMA AI"),
+    RAKUTEN("Rakuten"),
+    SB_INTUITIONS("SB Intuitions"),
+    SK_TELECOM("SK Telecom"),
+    SERVICENOW("ServiceNow"),
+    OPENGVLAB("OpenGVLab"),
 }
+
+private fun String.hasAny(vararg needles: String): Boolean =
+    needles.any { contains(it) }
+
+private fun String.startsAny(vararg prefixes: String): Boolean =
+    prefixes.any { startsWith(it) }
 
 /** Maker from a GGUF `general.organization` value, or null. */
 fun makerFromOrganization(organization: String?): Maker? {
-    val org = organization?.lowercase()?.replace(Regex("[^a-z]"), "") ?: return null
+    val org = organization?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: return null
     // JSON null read through JSONObject.optString arrives as the
     // literal string "null" — that is unknown, not a maker (the
     // picker showed "null · 1.7B · Q4_K_M", user report 2026-12-12).
     if (org.isEmpty() || org == "null") return null
     return when {
-        org.contains("liquidai") || org == "liquid" -> Maker.LIQUID_AI
-        org.contains("qwen") || org.contains("alibaba") -> Maker.QWEN
-        org.contains("google") -> Maker.GOOGLE
-        org.contains("meta") -> Maker.META
-        org.contains("mistral") -> Maker.MISTRAL_AI
-        org.contains("microsoft") -> Maker.MICROSOFT
-        org.contains("deepseek") -> Maker.DEEPSEEK
-        org.contains("nvidia") -> Maker.NVIDIA
-        org.contains("ibm") -> Maker.IBM
-        org.contains("huggingface") -> Maker.HUGGING_FACE
-        org.contains("prism") -> Maker.PRISM_ML
+        // Finetuners / quantizers first: their names can embed the
+        // base maker's name (e.g. an org string with "llama" in it).
+        org.hasAny("dolphin", "cognitivecomputations", "dphn", "quixi") -> Maker.DOLPHIN
+        org.hasAny("nous") -> Maker.NOUS_RESEARCH
+        org.hasAny("teknium") -> Maker.TEKNIUM
+        org.hasAny("openchat") -> Maker.OPENCHAT
+        org.hasAny("wizardlm") -> Maker.WIZARDLM
+        org.hasAny("lmsys") -> Maker.LMSYS
+        org.hasAny("unsloth") -> Maker.UNSLOTH
+        org.hasAny("gryphe") -> Maker.GRYPHE
+        org.hasAny("sao10k") -> Maker.SAO10K
+        org.hasAny("neversleep") -> Maker.NEVERSLEEP
+        org.hasAny("undi95") -> Maker.UNDI95
+        org.hasAny("davidau") -> Maker.DAVIDAU
+        org.hasAny("openorca", "openaccess") -> Maker.OPENORCA
+        org.hasAny("pygmalion") -> Maker.PYGMALION
+        org.hasAny("bartowski") -> Maker.BARTOWSKI
+        org.hasAny("thebloke") -> Maker.THEBLOKE
+        org.hasAny("kobold") -> Maker.KOBOLDAI
+        org.hasAny("infermatic") -> Maker.INFERMATIC
+        org.hasAny("alignmentlab") -> Maker.ALIGNMENT_LAB
+        org.hasAny("beaverai") -> Maker.BEAVERAI
+        org.hasAny("lewdiculous") -> Maker.LEWDICULOUS
+        org.hasAny("arcee") -> Maker.ARCEE_AI
+        org.hasAny("nexa") -> Maker.NEXA_AI
+        org.hasAny("berkeleynest", "berkeley") -> Maker.BERKELEY_NEST
+        org.hasAny("tngtech") -> Maker.TNG_TECH
+        // Base-model makers.
+        org.hasAny("liquidai") || org == "liquid" -> Maker.LIQUID_AI
+        org.hasAny("qwen", "alibaba") -> Maker.QWEN
+        org.hasAny("google") -> Maker.GOOGLE
+        org.hasAny("meta") -> Maker.META
+        org.hasAny("mistral") -> Maker.MISTRAL_AI
+        org.hasAny("microsoft") -> Maker.MICROSOFT
+        org.hasAny("deepseek") -> Maker.DEEPSEEK
+        org.hasAny("nvidia") -> Maker.NVIDIA
+        org.hasAny("ibm") -> Maker.IBM
+        org.hasAny("huggingface") -> Maker.HUGGING_FACE
+        org.hasAny("prism") -> Maker.PRISM_ML
+        org.hasAny("allenai", "alleninstitute", "ai2") -> Maker.ALLEN_AI
+        org.hasAny("eleuther") -> Maker.ELEUTHERAI
+        org.hasAny("stability") -> Maker.STABILITY_AI
+        org.hasAny("tiiuae", "technologyinnovationinstitute") -> Maker.TII
+        org.hasAny("cohere") -> Maker.COHERE
+        org.hasAny("xai") -> Maker.XAI
+        org.hasAny("moonshot") -> Maker.MOONSHOT_AI
+        org.hasAny("zhipu", "thudm", "zai") -> Maker.ZHIPU_AI
+        org.hasAny("minimax") -> Maker.MINIMAX
+        org.hasAny("baidu") -> Maker.BAIDU
+        org.hasAny("tencent") -> Maker.TENCENT
+        org.hasAny("bytedance") -> Maker.BYTEDANCE
+        org.hasAny("01ai", "lingyiwanwu") -> Maker.YI_01AI
+        org.hasAny("opengvlab") -> Maker.OPENGVLAB
+        org.hasAny("internlm", "shanghaiailab") -> Maker.INTERNLM
+        org.hasAny("openbmb", "modelbest") -> Maker.OPENBMB
+        org.hasAny("sakana") -> Maker.SAKANA_AI
+        org.hasAny("reka") -> Maker.REKA_AI
+        org.hasAny("ai21") -> Maker.AI21
+        org.hasAny("databricks") -> Maker.DATABRICKS
+        org.hasAny("snowflake") -> Maker.SNOWFLAKE
+        org.hasAny("apple") -> Maker.APPLE
+        org.hasAny("samsung") -> Maker.SAMSUNG
+        org.hasAny("lgai", "lgairesearch") -> Maker.LG_AI
+        org.hasAny("naver") -> Maker.NAVER
+        org.hasAny("kakao") -> Maker.KAKAO
+        org.hasAny("upstage") -> Maker.UPSTAGE
+        org.hasAny("writer") -> Maker.WRITER
+        org.hasAny("openai") -> Maker.OPENAI
+        org.hasAny("h2o") -> Maker.H2O_AI
+        org.hasAny("deci") -> Maker.DECI_AI
+        org.hasAny("jetbrains") -> Maker.JETBRAINS
+        org.hasAny("salesforce") -> Maker.SALESFORCE
+        org.hasAny("bigcode") -> Maker.BIGCODE
+        org.hasAny("stepfun") -> Maker.STEPFUN
+        org.hasAny("skywork", "kunlun") -> Maker.SKYWORK
+        org.hasAny("xiaomi") -> Maker.XIAOMI
+        org.hasAny("meituan", "longcat") -> Maker.MEITUAN_LONGCAT
+        org.hasAny("inclusionai", "antgroup") -> Maker.INCLUSION_AI
+        org.hasAny("swissai") -> Maker.SWISS_AI
+        org.hasAny("utter") -> Maker.UTTER
+        org.hasAny("aisingapore") -> Maker.AI_SINGAPORE
+        org.hasAny("primeintellect") -> Maker.PRIME_INTELLECT
+        org.hasAny("qcri") -> Maker.QCRI
+        org.hasAny("silma") -> Maker.SILMA_AI
+        org.hasAny("rakuten") -> Maker.RAKUTEN
+        org.hasAny("sbintuitions", "softbank") -> Maker.SB_INTUITIONS
+        org.hasAny("sktelecom", "skt") -> Maker.SK_TELECOM
+        org.hasAny("servicenow") -> Maker.SERVICENOW
         else -> null
     }
 }
 
 /**
- * Maker from a model/catalog name via its family prefix. Only
- * unambiguous, well-known family→maker pairs; a name that matches
- * none returns null (the UI shows the generic robot mark).
+ * Maker from a model/catalog name. Finetune markers anywhere in
+ * the name win over the base family (Hermes-3-Llama is Nous);
+ * otherwise the well-known family prefix decides. A name that
+ * matches none returns null (the UI shows the generic robot).
  */
 fun makerFromModelName(name: String?): Maker? {
     val n = name?.lowercase()?.substringAfterLast('/')?.trim() ?: return null
     return when {
-        n.startsWith("lfm") -> Maker.LIQUID_AI
-        n.startsWith("qwen") -> Maker.QWEN
-        n.startsWith("gemma") -> Maker.GOOGLE
-        n.startsWith("llama") -> Maker.META
-        n.startsWith("mistral") || n.startsWith("mixtral") ||
-            n.startsWith("ministral") || n.startsWith("codestral") -> Maker.MISTRAL_AI
-        n.startsWith("phi") -> Maker.MICROSOFT
+        // Finetune / distill / merge families.
+        n.hasAny("dolphin", "samantha") -> Maker.DOLPHIN
+        n.hasAny("openhermes", "teknium") -> Maker.TEKNIUM
+        n.hasAny("hermes", "nous", "capybara") -> Maker.NOUS_RESEARCH
+        n.hasAny("openchat") -> Maker.OPENCHAT
+        n.hasAny("wizardlm", "wizardcoder", "wizardmath") -> Maker.WIZARDLM
+        n.hasAny("vicuna") -> Maker.LMSYS
+        n.hasAny("mythomax", "gryphe") -> Maker.GRYPHE
+        n.hasAny("fimbulvetr", "sao10k") -> Maker.SAO10K
+        n.hasAny("noromaid", "neversleep") -> Maker.NEVERSLEEP
+        n.hasAny("undi95") -> Maker.UNDI95
+        n.hasAny("davidau") -> Maker.DAVIDAU
+        n.hasAny("openorca", "slimorca", "llongorca", "mistralorca") -> Maker.OPENORCA
+        n.hasAny("pygmalion") -> Maker.PYGMALION
+        n.hasAny("starling") -> Maker.BERKELEY_NEST
+        n.hasAny("kobold") -> Maker.KOBOLDAI
+        n.hasAny("lewdiculous") -> Maker.LEWDICULOUS
+        n.hasAny("infermatic") -> Maker.INFERMATIC
+        n.hasAny("alignmentlab") -> Maker.ALIGNMENT_LAB
+        n.hasAny("beaverai") -> Maker.BEAVERAI
+        n.hasAny("bartowski") -> Maker.BARTOWSKI
+        n.hasAny("thebloke") -> Maker.THEBLOKE
+        n.hasAny("unsloth") -> Maker.UNSLOTH
+        n.hasAny("arcee", "virtuoso") -> Maker.ARCEE_AI
+        n.hasAny("nexa") -> Maker.NEXA_AI
+        n.hasAny("chimera") -> Maker.TNG_TECH
+        n.hasAny("zephyr") -> Maker.HUGGING_FACE
+        // Base families.
+        n.startsAny("lfm") -> Maker.LIQUID_AI
+        n.startsAny("qwen", "qwq", "qvq") -> Maker.QWEN
+        n.startsAny("gemma") -> Maker.GOOGLE
+        n.startsAny("llama") -> Maker.META
+        n.startsAny(
+            "mistral", "mixtral", "ministral", "codestral",
+            "devstral", "magistral",
+        ) -> Maker.MISTRAL_AI
+        Regex("^phi[-_.0-9]").containsMatchIn(n) -> Maker.MICROSOFT
+        n.startsAny("orca-") -> Maker.MICROSOFT
         // BitNet is Microsoft's family; its official GGUF ships as
         // ggml-model-i2_s.gguf with no organization metadata.
-        n.contains("bitnet") || n.contains("i2_s") -> Maker.MICROSOFT
-        n.startsWith("deepseek") -> Maker.DEEPSEEK
-        n.startsWith("nemotron") -> Maker.NVIDIA
-        n.startsWith("granite") -> Maker.IBM
-        n.startsWith("smollm") || n.startsWith("smolvlm") -> Maker.HUGGING_FACE
-        n.contains("bonsai") -> Maker.PRISM_ML
+        n.hasAny("bitnet", "i2_s") -> Maker.MICROSOFT
+        n.startsAny("deepseek") -> Maker.DEEPSEEK
+        n.startsAny("nemotron") -> Maker.NVIDIA
+        n.startsAny("granite") -> Maker.IBM
+        n.startsAny("smollm", "smolvlm") -> Maker.HUGGING_FACE
+        n.hasAny("bonsai") -> Maker.PRISM_ML
+        n.startsAny("olmo") -> Maker.ALLEN_AI
+        n.startsAny("pythia", "gpt-neox", "gpt-j") -> Maker.ELEUTHERAI
+        n.startsAny("stablelm", "stable-code") -> Maker.STABILITY_AI
+        n.startsAny("falcon") -> Maker.TII
+        n.startsAny("command") -> Maker.COHERE
+        n.startsAny("grok") -> Maker.XAI
+        n.hasAny("kimi") -> Maker.MOONSHOT_AI
+        n.startsAny("glm", "chatglm", "codegeex") -> Maker.ZHIPU_AI
+        n.startsAny("minimax", "abab") -> Maker.MINIMAX
+        n.startsAny("ernie") -> Maker.BAIDU
+        n.startsAny("hunyuan") -> Maker.TENCENT
+        n.startsAny("seed-", "seed_", "doubao") -> Maker.BYTEDANCE
+        Regex("^yi[-_.0-9]").containsMatchIn(n) -> Maker.YI_01AI
+        n.startsAny("internvl") -> Maker.OPENGVLAB
+        n.startsAny("internlm") -> Maker.INTERNLM
+        n.startsAny("minicpm") -> Maker.OPENBMB
+        n.startsAny("reka") -> Maker.REKA_AI
+        n.startsAny("jamba") -> Maker.AI21
+        n.startsAny("dbrx") -> Maker.DATABRICKS
+        n.startsAny("arctic") -> Maker.SNOWFLAKE
+        n.startsAny("openelm") -> Maker.APPLE
+        n.hasAny("gauss") -> Maker.SAMSUNG
+        n.startsAny("exaone") -> Maker.LG_AI
+        n.hasAny("hyperclova", "clova") -> Maker.NAVER
+        n.hasAny("kanana") -> Maker.KAKAO
+        n.startsAny("solar") -> Maker.UPSTAGE
+        n.startsAny("palmyra") -> Maker.WRITER
+        n.startsAny("gpt-oss") -> Maker.OPENAI
+        n.startsAny("danube", "h2o") -> Maker.H2O_AI
+        n.startsAny("deci") -> Maker.DECI_AI
+        n.hasAny("mellum") -> Maker.JETBRAINS
+        n.hasAny("xlam") -> Maker.SALESFORCE
+        n.startsAny("starcoder") -> Maker.BIGCODE
+        Regex("^step[-_.0-9]").containsMatchIn(n) -> Maker.STEPFUN
+        n.startsAny("skywork") -> Maker.SKYWORK
+        n.hasAny("mimo") -> Maker.XIAOMI
+        n.hasAny("longcat") -> Maker.MEITUAN_LONGCAT
+        Regex("(^|[-_.])ling[-_.0-9]").containsMatchIn(n) -> Maker.INCLUSION_AI
+        n.hasAny("apertus") -> Maker.SWISS_AI
+        n.hasAny("eurollm") -> Maker.UTTER
+        n.hasAny("sea-lion", "sealion") -> Maker.AI_SINGAPORE
+        n.hasAny("fanar") -> Maker.QCRI
+        n.hasAny("silma") -> Maker.SILMA_AI
+        n.hasAny("rakuten") -> Maker.RAKUTEN
+        n.hasAny("sarashina") -> Maker.SB_INTUITIONS
+        n.startsAny("a.x") -> Maker.SK_TELECOM
         else -> null
     }
 }

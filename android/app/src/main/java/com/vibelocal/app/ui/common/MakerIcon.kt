@@ -27,9 +27,10 @@ import com.vibelocal.app.ui.theme.hairlineColor
  * clean one exists (Simple Icons), 96 px PNG otherwise (official
  * HF org avatars; Google's own multicolour G).
  *
- * Visibility, checked on light + dark surfaces: every mark reads
- * on both except Prism ML's dark-navy mark, which vanishes on
- * dark — it alone gets a subtle light disc backing in dark theme.
+ * Visibility, checked on light + dark surfaces (contact sheet,
+ * 2026-12-12): most marks carry their own background and read on
+ * both. The dark-on-transparent ones below vanish on dark, so
+ * they alone get a subtle light disc backing in dark theme.
  * Liquid AI's avatar already carries its white disc. Unknown
  * maker = the generic robot mark below (user, 2026-12-12:
  * "اگه مدلی لوگوش نبود، یک لوگو رندوم یا ربات بزار").
@@ -52,8 +53,86 @@ fun MakerIcon(
         Maker.IBM -> R.drawable.ic_maker_ibm
         Maker.HUGGING_FACE -> R.drawable.ic_maker_huggingface
         Maker.PRISM_ML -> R.drawable.ic_maker_prismml
+        Maker.DOLPHIN -> R.drawable.ic_maker_dolphin
+        Maker.NOUS_RESEARCH -> R.drawable.ic_maker_nousresearch
+        Maker.TEKNIUM -> R.drawable.ic_maker_teknium
+        Maker.OPENCHAT -> R.drawable.ic_maker_openchat
+        Maker.ALLEN_AI -> R.drawable.ic_maker_allenai
+        Maker.ELEUTHERAI -> R.drawable.ic_maker_eleutherai
+        Maker.STABILITY_AI -> R.drawable.ic_maker_stabilityai
+        Maker.TII -> R.drawable.ic_maker_tii
+        Maker.COHERE -> R.drawable.ic_maker_cohere
+        Maker.XAI -> R.drawable.ic_maker_xai
+        Maker.MOONSHOT_AI -> R.drawable.ic_maker_moonshotai
+        Maker.ZHIPU_AI -> R.drawable.ic_maker_zhipuai
+        Maker.MINIMAX -> R.drawable.ic_maker_minimax
+        Maker.BAIDU -> R.drawable.ic_maker_baidu
+        Maker.TENCENT -> R.drawable.ic_maker_tencent
+        Maker.BYTEDANCE -> R.drawable.ic_maker_bytedance
+        Maker.YI_01AI -> R.drawable.ic_maker_01ai
+        Maker.INTERNLM -> R.drawable.ic_maker_internlm
+        Maker.OPENBMB -> R.drawable.ic_maker_openbmb
+        Maker.WIZARDLM -> R.drawable.ic_maker_wizardlm
+        Maker.LMSYS -> R.drawable.ic_maker_lmsys
+        Maker.UNSLOTH -> R.drawable.ic_maker_unsloth
+        Maker.ARCEE_AI -> R.drawable.ic_maker_arceai
+        Maker.SAKANA_AI -> R.drawable.ic_maker_sakanaai
+        Maker.REKA_AI -> R.drawable.ic_maker_rekaai
+        Maker.AI21 -> R.drawable.ic_maker_ai21
+        Maker.DATABRICKS -> R.drawable.ic_maker_databricks
+        Maker.SNOWFLAKE -> R.drawable.ic_maker_snowflake
+        Maker.APPLE -> R.drawable.ic_maker_apple
+        Maker.SAMSUNG -> R.drawable.ic_maker_samsung
+        Maker.LG_AI -> R.drawable.ic_maker_lgai
+        Maker.NAVER -> R.drawable.ic_maker_naver
+        Maker.KAKAO -> R.drawable.ic_maker_kakao
+        Maker.UPSTAGE -> R.drawable.ic_maker_upstage
+        Maker.WRITER -> R.drawable.ic_maker_writer
+        Maker.GRYPHE -> R.drawable.ic_maker_gryphe
+        Maker.SAO10K -> R.drawable.ic_maker_sao10k
+        Maker.NEVERSLEEP -> R.drawable.ic_maker_neversleep
+        Maker.UNDI95 -> R.drawable.ic_maker_undi95
+        Maker.DAVIDAU -> R.drawable.ic_maker_davidau
+        Maker.OPENORCA -> R.drawable.ic_maker_openorca
+        Maker.PYGMALION -> R.drawable.ic_maker_pygmalion
+        Maker.BARTOWSKI -> R.drawable.ic_maker_bartowski
+        Maker.THEBLOKE -> R.drawable.ic_maker_thebloke
+        Maker.NEXA_AI -> R.drawable.ic_maker_nexaai
+        Maker.BERKELEY_NEST -> R.drawable.ic_maker_berkeleynest
+        Maker.OPENAI -> R.drawable.ic_maker_openai
+        Maker.H2O_AI -> R.drawable.ic_maker_h2oai
+        Maker.DECI_AI -> R.drawable.ic_maker_deciai
+        Maker.JETBRAINS -> R.drawable.ic_maker_jetbrains
+        Maker.SALESFORCE -> R.drawable.ic_maker_salesforce
+        Maker.BIGCODE -> R.drawable.ic_maker_bigcode
+        Maker.TNG_TECH -> R.drawable.ic_maker_tngtech
+        Maker.STEPFUN -> R.drawable.ic_maker_stepfun
+        Maker.SKYWORK -> R.drawable.ic_maker_skywork
+        Maker.XIAOMI -> R.drawable.ic_maker_xiaomi
+        Maker.MEITUAN_LONGCAT -> R.drawable.ic_maker_longcat
+        Maker.INCLUSION_AI -> R.drawable.ic_maker_inclusionai
+        Maker.SWISS_AI -> R.drawable.ic_maker_swissai
+        Maker.UTTER -> R.drawable.ic_maker_utter
+        Maker.AI_SINGAPORE -> R.drawable.ic_maker_aisingapore
+        Maker.KOBOLDAI -> R.drawable.ic_maker_koboldai
+        Maker.INFERMATIC -> R.drawable.ic_maker_infermatic
+        Maker.ALIGNMENT_LAB -> R.drawable.ic_maker_alignmentlab
+        Maker.BEAVERAI -> R.drawable.ic_maker_beaverai
+        Maker.LEWDICULOUS -> R.drawable.ic_maker_lewdiculous
+        Maker.PRIME_INTELLECT -> R.drawable.ic_maker_primeintellect
+        Maker.QCRI -> R.drawable.ic_maker_qcri
+        Maker.SILMA_AI -> R.drawable.ic_maker_silmaai
+        Maker.RAKUTEN -> R.drawable.ic_maker_rakuten
+        Maker.SB_INTUITIONS -> R.drawable.ic_maker_sbintuitions
+        Maker.SK_TELECOM -> R.drawable.ic_maker_sktelecom
+        Maker.SERVICENOW -> R.drawable.ic_maker_servicenow
+        Maker.OPENGVLAB -> R.drawable.ic_maker_opengvlab
     }
-    if (maker == Maker.PRISM_ML && LocalVibeDark.current) {
+    val needsLightBacking = maker in setOf(
+        Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
+        Maker.UNDI95, Maker.APPLE, Maker.MOONSHOT_AI,
+    )
+    if (needsLightBacking && LocalVibeDark.current) {
         Box(
             modifier = modifier
                 .size(size)
