@@ -22,6 +22,7 @@ import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -3306,6 +3307,7 @@ private fun Composer(
     }
     var fadingAttachmentKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var composerBoxWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    var composerBoxHeightPx by remember { mutableStateOf(0) }
     var attachmentRowWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     LaunchedEffect(images, videos, textFiles) {
         val entries = attachmentEntries(images, videos, textFiles)
@@ -3325,6 +3327,12 @@ private fun Composer(
         seenAttachmentKeys.retainAll(currentKeys)
         seenAttachmentKeys.addAll(currentKeys)
         flyingAttachments = flyingAttachments.filter { it.key in currentKeys }
+        if (currentKeys.isEmpty()) {
+            // No row on screen: forget its position so the next
+            // flight waits for a fresh measurement instead of
+            // aiming at where the row used to be.
+            attachmentRowWindow = androidx.compose.ui.geometry.Offset.Zero
+        }
     }
     // Pillow morph: puff 0 = the normal capsule, 1 = asleep
     // pillow. Animated both ways (reduced motion snaps), so
@@ -3344,7 +3352,8 @@ private fun Composer(
     )
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
-            .onGloballyPositioned { composerBoxWindow = it.positionInWindow() },
+            .onGloballyPositioned { composerBoxWindow = it.positionInWindow() }
+            .onSizeChanged { composerBoxHeightPx = it.height },
     ) {
     val sideInset by animateDpAsState(
         targetValue = when {
@@ -3664,7 +3673,15 @@ private fun Composer(
     // the real thumbnail (hidden until now) takes over in place.
     // Typing and sending are never blocked by a flight.
     val rowOffset = attachmentRowWindow - composerBoxWindow
-    flyingAttachments.forEach { flying ->
+    // Only fly once the slot row has actually been measured.
+    // Before that the offset is garbage (row at window origin
+    // minus a composer near the bottom of the phone), and the
+    // old code burned the first frames of the flight aiming
+    // off-screen. The real thumbnail stays hidden meanwhile.
+    val slotMeasured = attachmentRowWindow != androidx.compose.ui.geometry.Offset.Zero &&
+        composerBoxWindow != androidx.compose.ui.geometry.Offset.Zero &&
+        composerBoxHeightPx > 0
+    if (slotMeasured) flyingAttachments.forEach { flying ->
         key(flying.key) {
             FlyingAttachmentThumb(
                 flying = flying,
@@ -3672,6 +3689,19 @@ private fun Composer(
                     x = (rowOffset.x + with(density) { (flying.slotIndex * 80).dp.toPx() }).roundToInt(),
                     y = rowOffset.y.roundToInt(),
                 ),
+                // Start just below the bottom edge of the phone:
+                // from the slot down past the composer box (which
+                // sits at the bottom, 12 dp of page padding under
+                // it) plus the thumbnail's own height, so the
+                // whole flight is on screen. The old fixed 480 dp
+                // start put most of the flight below the phone,
+                // and with a front-loaded ease-out the visible
+                // part was over before the capsule had even
+                // finished expanding — the user never saw it.
+                startDistancePx = (
+                    composerBoxHeightPx - rowOffset.y +
+                        with(density) { 96.dp.toPx() }
+                    ).coerceAtLeast(with(density) { 180.dp.toPx() }),
                 startCenterX = with(density) { maxWidth.toPx() } / 2f,
                 onRemove = {
                     when (flying.kind) {
@@ -4172,14 +4202,20 @@ private fun attachmentEntries(
  * The flying copy of a just-added attachment: jumps from the
  * bottom of the phone in a soft arc (bowed sideways, slight
  * tilt, growing as it comes) and settles into its slot over
- * 560 ms ease-out-quint, staggered 80 ms per file when several
- * arrive together. On landing it hands over to the real
+ * 780 ms, staggered 90 ms per file when several arrive
+ * together. The easing is a gentle decelerate, NOT the
+ * front-loaded ease-out-quint: with quint most of the travel
+ * happened in the first fifth of the duration, so combined
+ * with the old 480 dp off-screen start the flight was
+ * effectively invisible (user, 2026-12-12: the effect was
+ * never seen). On landing it hands over to the real
  * thumbnail already laid out underneath — no layout jump.
  */
 @Composable
 private fun FlyingAttachmentThumb(
     flying: FlyingAttachment,
     slotOffset: IntOffset,
+    startDistancePx: Float,
     startCenterX: Float,
     onRemove: () -> Unit,
     onLanded: () -> Unit,
@@ -4187,8 +4223,11 @@ private fun FlyingAttachmentThumb(
     val density = LocalDensity.current
     val progress = remember { Animatable(0f) }
     LaunchedEffect(flying.key) {
-        delay(flying.stagger * 80L)
-        progress.animateTo(1f, tween(560, easing = EaseOutQuint))
+        delay(flying.stagger * 90L)
+        progress.animateTo(
+            1f,
+            tween(780, easing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)),
+        )
         onLanded()
     }
     val label = if (flying.kind == AttachmentKind.IMAGE) {
@@ -4206,13 +4245,16 @@ private fun FlyingAttachmentThumb(
                 val startX = startCenterX - slotOffset.x -
                     with(density) { 36.dp.toPx() }
                 translationX = startX * (1f - p) - arc * with(density) { 24.dp.toPx() }
-                translationY = with(density) { 480.dp.toPx() } * (1f - p) -
+                translationY = startDistancePx * (1f - p) -
                     arc * with(density) { 18.dp.toPx() }
-                val scale = 0.55f + 0.45f * p + arc * 0.05f
+                val scale = 0.7f + 0.3f * p + arc * 0.05f
                 scaleX = scale
                 scaleY = scale
                 rotationZ = (1f - p) * -9f
-                alpha = (p * 4f).coerceAtMost(1f)
+                // Fully opaque from the first frame: it enters
+                // from below the bottom edge, so no fade is
+                // needed to hide the start.
+                alpha = 1f
                 shadowElevation = (1f - p) * with(density) { 18.dp.toPx() }
             },
     ) {
