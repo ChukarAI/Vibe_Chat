@@ -1045,6 +1045,7 @@
     <string name="settings_hw_cores_arch">%1$d cores · %2$s</string>
     <string name="settings_hw_screen">Screen</string>
     <string name="settings_hw_refresh">%1$d Hz</string>
+    <string name="display_refresh_max_now">%1$d Hz max · %2$d Hz now</string>
     <string name="settings_hw_ram">RAM</string>
     <string name="settings_hw_ram_value">%1$s free of %2$s</string>
     <string name="settings_hw_storage">Storage</string>

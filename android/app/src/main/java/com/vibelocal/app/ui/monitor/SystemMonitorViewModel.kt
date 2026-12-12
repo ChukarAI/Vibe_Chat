@@ -30,6 +30,8 @@ import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.TemperatureUnit
+import com.vibelocal.app.util.DisplayRefreshRates
+import com.vibelocal.app.util.readDisplayRefreshRates
 import javax.microedition.khronos.egl.EGL10
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.egl.EGLContext
@@ -60,7 +62,7 @@ data class MonitorUiState(
     val cpuCores: Int = 0,
     /** "1080 × 2400" from the real display metrics; null when unreadable. */
     val displaySize: String? = null,
-    val refreshRateHz: Float? = null,
+    val refreshRates: DisplayRefreshRates? = null,
     /** Vibe Grid coordinator URL from AppPrefs (default port 7900). */
     val gridCoordinator: String = "",
     /** NPU detection label ("Hexagon") or null when no NPU is
@@ -303,7 +305,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
                 batteryTempCelsius = snapshot.batteryTempCelsius,
                 batteryHealth = snapshot.batteryHealth,
                 displaySize = snapshot.displaySize ?: it.displaySize,
-                refreshRateHz = snapshot.refreshRateHz ?: it.refreshRateHz,
+                refreshRates = snapshot.refreshRates ?: it.refreshRates,
                 wifiEnabled = snapshot.wifiEnabled,
                 wifiSsid = snapshot.wifiSsid,
                 wifiSsidPermissionNeeded = snapshot.wifiSsidPermissionNeeded,
@@ -367,9 +369,10 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             }.getOrNull()
         }
         val displaySize = metrics?.let { "${it.widthPixels} × ${it.heightPixels}" }
-        val refreshRateHz = display?.let {
-            runCatching { it.refreshRate }.getOrNull()
-        }
+        // Supported max + current rate (see DisplayRefresh.kt):
+        // the current rate alone reads 90 Hz on a capped 120 Hz
+        // panel.
+        val refreshRates = readDisplayRefreshRates(context)
 
         val wifi = readWifi(context)
         val bluetooth = readBluetooth(context)
@@ -386,7 +389,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             batteryTempCelsius = if (tempTenths >= 0) tempTenths / 10.0 else null,
             batteryHealth = batteryHealthName(health).takeIf { it != "unknown" },
             displaySize = displaySize,
-            refreshRateHz = refreshRateHz,
+            refreshRates = refreshRates,
             wifiEnabled = wifi.enabled,
             wifiSsid = wifi.ssid,
             wifiSsidPermissionNeeded = wifi.ssidPermissionNeeded,
@@ -733,7 +736,7 @@ private data class MonitorSample(
     val batteryTempCelsius: Double?,
     val batteryHealth: String?,
     val displaySize: String?,
-    val refreshRateHz: Float?,
+    val refreshRates: DisplayRefreshRates?,
     val wifiEnabled: Boolean,
     val wifiSsid: String?,
     val wifiSsidPermissionNeeded: Boolean,

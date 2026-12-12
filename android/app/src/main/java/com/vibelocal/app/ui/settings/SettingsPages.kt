@@ -119,6 +119,8 @@ import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.SKIN_TONE_MODIFIERS
 import com.vibelocal.app.core.displayReaction
+import com.vibelocal.app.util.DisplayRefreshRates
+import com.vibelocal.app.util.readDisplayRefreshRates
 import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.AvatarSize
@@ -2286,8 +2288,24 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         iconRes = R.drawable.ic_keyline_monitor,
                         label = stringResource(R.string.settings_hw_screen),
                         value = loaded.screen ?: "—",
-                        detail = loaded.refreshRate?.let {
-                            stringResource(R.string.settings_hw_refresh, it)
+                        detail = loaded.refreshRates?.let { rates ->
+                            val maxHz = rates.maxHz?.roundToInt()
+                            val currentHz = rates.currentHz?.roundToInt()
+                            when {
+                                maxHz != null && currentHz != null &&
+                                    maxHz > currentHz ->
+                                    stringResource(
+                                        R.string.display_refresh_max_now,
+                                        maxHz, currentHz,
+                                    )
+                                maxHz != null -> stringResource(
+                                    R.string.settings_hw_refresh, maxHz,
+                                )
+                                currentHz != null -> stringResource(
+                                    R.string.settings_hw_refresh, currentHz,
+                                )
+                                else -> null
+                            }
                         },
                         modifier = Modifier.weight(1.2f).fillMaxHeight(),
                     )
@@ -2701,7 +2719,7 @@ private data class HardwareInfo(
     val cores: Int,
     val arch: String,
     val screen: String?,
-    val refreshRate: Int?,
+    val refreshRates: DisplayRefreshRates?,
     val ramTotalBytes: Long,
     val ramFreeBytes: Long,
     val storageTotalBytes: Long,
@@ -2884,9 +2902,10 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
             ?: context.resources.displayMetrics.let {
                 "${it.widthPixels} × ${it.heightPixels}"
             },
-        refreshRate = display?.let {
-            runCatching { it.refreshRate.roundToInt() }.getOrNull()
-        }?.takeIf { it > 0 },
+        // Supported max + current rate: display.refreshRate alone
+        // is only the rate right now (90 Hz on a 120 Hz panel when
+        // the system setting caps it), which undersold the screen.
+        refreshRates = readDisplayRefreshRates(context),
         ramTotalBytes = mem.totalMem,
         ramFreeBytes = mem.availMem,
         storageTotalBytes = stat?.let { it.blockCountLong * it.blockSizeLong } ?: 0L,

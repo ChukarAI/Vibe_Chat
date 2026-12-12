@@ -21,6 +21,7 @@ import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.util.formatBytes
+import kotlin.math.roundToInt
 
 /**
  * System Monitor (parity spec §2.12, route `/system-monitor`): the
@@ -84,11 +85,25 @@ fun SystemMonitorScreen(
                     displaySize,
                 )
             }
-            state.refreshRateHz?.let { refreshRateHz ->
-                KeyValueRow(
-                    stringResource(R.string.monitor_refresh),
-                    "%.0f Hz".format(refreshRateHz),
-                )
+            state.refreshRates?.let { rates ->
+                val maxHz = rates.maxHz?.roundToInt()
+                val currentHz = rates.currentHz?.roundToInt()
+                val value = when {
+                    maxHz != null && currentHz != null && maxHz > currentHz ->
+                        stringResource(
+                            R.string.display_refresh_max_now,
+                            maxHz, currentHz,
+                        )
+                    maxHz != null -> "$maxHz Hz"
+                    currentHz != null -> "$currentHz Hz"
+                    else -> null
+                }
+                value?.let {
+                    KeyValueRow(
+                        stringResource(R.string.monitor_refresh),
+                        it,
+                    )
+                }
             }
             KeyValueRow(
                 stringResource(R.string.monitor_thermal),
