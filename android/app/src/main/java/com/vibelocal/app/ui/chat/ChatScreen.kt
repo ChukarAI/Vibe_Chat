@@ -131,6 +131,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -3380,6 +3381,20 @@ private fun Composer(
         },
         label = "composerPillowPuff",
     )
+    // The asleep pillow is taller than the 80 dp capsule
+    // (user reference, 2026-12-13: a near-rectangular cushion,
+    // not a wide lens). Height rides the same 650 ms morph as
+    // the puff; typing flips pillowAsleep off and it settles
+    // back to the normal 80 dp row.
+    val singleRowHeight by animateDpAsState(
+        targetValue = if (pillowAsleep) 108.dp else 80.dp,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(650, easing = FastOutSlowInEasing)
+        },
+        label = "composerPillowHeight",
+    )
     // Corner radius rides the same 280 ms morph as the width
     // inset and animateContentSize, so pill <-> tall form is
     // one smooth motion, not a corner snap (reduced motion
@@ -3404,13 +3419,18 @@ private fun Composer(
     ) {
     val sideInset by animateDpAsState(
         targetValue = when {
-            // Wake hint ("Shake it to Wake it") needs
-            // the grown width to read in full, as pictured.
+            // Asleep pillow: a little narrower than the grown
+            // capsule so its taller body reads as a cushion
+            // (the wake hint still fits in full).
+            pillowAsleep -> maxWidth * 0.09f
             expanded || keyboardOpen || hintOverride != null -> maxWidth * 0.049f
             else -> maxWidth * 0.15f
         },
         animationSpec = if (reducedMotion) {
             snap()
+        } else if (hintOverride != null) {
+            // Width settles with the 650 ms pillow morph.
+            tween(650, easing = FastOutSlowInEasing)
         } else {
             tween(280, easing = FastOutSlowInEasing)
         },
@@ -3430,13 +3450,12 @@ private fun Composer(
                     tween(280, easing = FastOutSlowInEasing)
                 },
             )
-            // Soft, deep shadow under the capsule so it clearly
-            // floats (user, 2026-12-12, twice: first a soft
-            // low-opacity shadow, then — still too subtle in
-            // his screenshot — noticeably stronger). 24 dp
-            // elevation at 2.4x the design-system shadow alphas:
-            // a wide soft pool under the capsule, not a hard ring.
-            .then(kimiSoftShadow(composerShape, 24.dp, strength = 2.4f)),
+            // Soft shadow under the capsule so it floats
+            // (user, 2026-12-13: the pool under it was too much
+            // — reduced for both the normal capsule and the
+            // pillow; the pillow's volume now comes from inner
+            // shading, not a heavy outer shadow).
+            .then(kimiSoftShadow(composerShape, 14.dp, strength = 1.1f)),
         shape = composerShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
         shadowElevation = 0.dp,
@@ -3483,47 +3502,97 @@ private fun Composer(
                     shape = composerShape,
                 ),
         ) {
-        // Pillow seam: an inset echo of the outline plus short
-        // corner creases, fading in with the puff. Pure
-        // decoration over the glass, under the content; never
-        // intercepts touches.
+        // Pillow volume (user, 2026-12-13: shadow INSIDE the
+        // pillow so its puff reads; the outer shadow was
+        // reduced instead): a soft centre highlight, inner
+        // shadow pooling along the edges — deepest at the
+        // bottom and around the pinched corner ears — plus the
+        // seam echo and corner creases. All clipped to the
+        // pillow outline, over the glass, under the content;
+        // never intercepts touches. Fades in with the puff.
         if (pillowPuff > 0.01f) {
             val seamColor = MaterialTheme.colorScheme.onSurface
+            val dark = LocalVibeDark.current
             Canvas(modifier = Modifier.matchParentSize()) {
-                val seam = pillowCapsulePath(
+                val outline = pillowCapsulePath(
                     size = size,
                     puff = pillowPuff,
                     baseRadiusPx = composerRadius.toPx(),
                 )
-                scale(scaleX = 0.965f, scaleY = 0.80f) {
-                    drawPath(
-                        path = seam,
-                        color = seamColor.copy(alpha = 0.10f * pillowPuff),
-                        style = Stroke(width = 1.dp.toPx()),
+                clipPath(outline) {
+                    // Centre highlight: the puffy middle catches
+                    // the light, edges fall away.
+                    drawOval(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                Color.White.copy(
+                                    alpha = (if (dark) 0.10f else 0.42f) * pillowPuff,
+                                ),
+                                Color.Transparent,
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.42f),
+                            radius = size.width * 0.52f,
+                        ),
+                        topLeft = Offset(-size.width * 0.08f, -size.height * 0.55f),
+                        size = Size(size.width * 1.16f, size.height * 1.9f),
                     )
-                }
-                // Corner creases: short soft strokes pulled in
-                // from each pinched corner.
-                val crease = seamColor.copy(alpha = 0.16f * pillowPuff)
-                val cx = size.width * 0.018f
-                val cy = size.height * 0.15f
-                val len = size.height * 0.16f
-                listOf(
-                    Offset(cx, cy) to Offset(cx + len, cy + len * 0.45f),
-                    Offset(size.width - cx, cy) to
-                        Offset(size.width - cx - len, cy + len * 0.45f),
-                    Offset(cx, size.height - cy) to
-                        Offset(cx + len, size.height - cy - len * 0.45f),
-                    Offset(size.width - cx, size.height - cy) to
-                        Offset(size.width - cx - len, size.height - cy - len * 0.45f),
-                ).forEach { (from, to) ->
-                    drawLine(
-                        color = crease,
-                        start = from,
-                        end = to,
-                        strokeWidth = 1.5.dp.toPx(),
-                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    // Inner shadow: stacked inset strokes of the
+                    // outline, strongest nearest the edge, so the
+                    // shading hugs the pillow form (ears too).
+                    listOf(
+                        0.985f to 0.90f,
+                        0.965f to 0.80f,
+                        0.94f to 0.70f,
+                    ).forEachIndexed { index, (sx, sy) ->
+                        scale(scaleX = sx, scaleY = sy) {
+                            drawPath(
+                                path = outline,
+                                color = seamColor.copy(
+                                    alpha = (0.060f - index * 0.016f) * pillowPuff,
+                                ),
+                                style = Stroke(width = (6 - index * 2).dp.toPx()),
+                            )
+                        }
+                    }
+                    // Bottom pooling: gravity shade under the puff.
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.55f to Color.Transparent,
+                                1f to seamColor.copy(alpha = 0.13f * pillowPuff),
+                            ),
+                        ),
                     )
+                    // Seam: inset echo of the outline.
+                    scale(scaleX = 0.955f, scaleY = 0.85f) {
+                        drawPath(
+                            path = outline,
+                            color = seamColor.copy(alpha = 0.09f * pillowPuff),
+                            style = Stroke(width = 1.dp.toPx()),
+                        )
+                    }
+                    // Corner creases pulled in from each ear pinch.
+                    val crease = seamColor.copy(alpha = 0.12f * pillowPuff)
+                    val cx = size.width * 0.035f
+                    val cy = size.height * 0.13f
+                    val len = size.height * 0.20f
+                    listOf(
+                        Offset(cx, cy) to Offset(cx + len, cy + len * 0.38f),
+                        Offset(size.width - cx, cy) to
+                            Offset(size.width - cx - len, cy + len * 0.38f),
+                        Offset(cx, size.height - cy) to
+                            Offset(cx + len, size.height - cy - len * 0.38f),
+                        Offset(size.width - cx, size.height - cy) to
+                            Offset(size.width - cx - len, size.height - cy - len * 0.38f),
+                    ).forEach { (from, to) ->
+                        drawLine(
+                            color = crease,
+                            start = from,
+                            end = to,
+                            strokeWidth = 1.5.dp.toPx(),
+                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                        )
+                    }
                 }
             }
         }
@@ -3638,13 +3707,14 @@ private fun Composer(
                 }
             }
         } else {
-            // Single-row Gemini capsule: 80 dp tall. + touch box
+            // Single-row Gemini capsule: 80 dp tall (104 dp as the
+            // asleep pillow). + touch box
             // 48 dp starting 15 dp in (glyph centre 39 dp, as
             // measured), hint at 72 dp (15 + 48 + 9), then the
             // plain mic and the 40 dp send disc 20 dp from the
             // right edge, mic centre ~85 dp from that edge.
             Row(
-                modifier = Modifier.fillMaxWidth().height(80.dp)
+                modifier = Modifier.fillMaxWidth().height(singleRowHeight)
                     .padding(start = 15.dp, end = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3851,13 +3921,17 @@ private fun VoiceInputSection(
 
 /**
  * Composer outline that morphs between the normal capsule
- * ([puff] 0: rounded rect, [baseRadius] corners) and a soft
- * pillow ([puff] 1, user 2026-12-12: while the model sleeps
- * the whole capsule becomes a pillow — bulging top/bottom/
- * sides, corners pinched in like a cushion's seams). One
- * parametric path for every puff, so the morph is a smooth
- * settle in and out; glass, border and shadow all ride the
- * same shape. On wake the puff animates back to 0 and the
+ * ([puff] 0: rounded rect, [baseRadius] corners) and a pillow
+ * ([puff] 1, user reference 2026-12-13: a near-rectangular
+ * cushion — top/bottom/sides only slightly bulging, corners
+ * pinched into small ears with concave valleys just inside
+ * them, like the outline icon he sent; NOT the wide lens the
+ * first version read as). The asleep row is also taller
+ * (108 dp) so the body has cushion proportions. One parametric
+ * path: sixteen cubic segments whose points interpolate
+ * between the rounded rect and the pillow, so the morph is a
+ * smooth settle in and out; glass, border and shadow all ride
+ * the same shape. On wake the puff animates back to 0 and the
  * capsule is exactly the normal one again.
  */
 private class PillowCapsuleShape(
@@ -3881,49 +3955,119 @@ private fun pillowCapsulePath(size: Size, puff: Float, baseRadiusPx: Float): Pat
     val w = size.width
     val h = size.height
     val p = puff.coerceIn(0f, 1f)
-    // Corner radius melts away as the pinch takes over.
-    val r = (baseRadiusPx * (1f - p)).coerceAtMost(h / 2f)
-    val pinchX = w * 0.018f * p
-    val pinchY = h * 0.15f * p
-    val k = 0.5523f // quarter-circle cubic constant
+    val r = baseRadiusPx.coerceAtMost(h / 2f)
+    // Pillow key points (fractions of w/h), clockwise from the
+    // top-left valley: valleys just inside each ear, ear tips at
+    // the extreme corners, gentle bulges at the edge centres.
+    val pillow = listOf(
+        Offset(0.082f, 0.072f), // top-left valley
+        Offset(0.500f, 0.032f), // top centre
+        Offset(0.918f, 0.072f), // top-right valley
+        Offset(0.988f, 0.055f), // top-right ear
+        Offset(0.976f, 0.220f), // right-upper valley
+        Offset(0.994f, 0.500f), // right centre
+        Offset(0.976f, 0.780f), // right-lower valley
+        Offset(0.988f, 0.945f), // bottom-right ear
+        Offset(0.918f, 0.928f), // bottom-right valley
+        Offset(0.500f, 0.968f), // bottom centre
+        Offset(0.082f, 0.928f), // bottom-left valley
+        Offset(0.012f, 0.945f), // bottom-left ear
+        Offset(0.024f, 0.780f), // left-lower valley
+        Offset(0.006f, 0.500f), // left centre
+        Offset(0.024f, 0.220f), // left-upper valley
+        Offset(0.012f, 0.055f), // top-left ear
+    )
+    // The same sixteen points on the normal rounded rect
+    // (corner diagonals where the ears will grow).
+    val diag = r * 0.293f
+    val normal = listOf(
+        Offset(r, 0f),
+        Offset(w * 0.5f, 0f),
+        Offset(w - r, 0f),
+        Offset(w - diag, diag),
+        Offset(w, r),
+        Offset(w, h * 0.5f),
+        Offset(w, h - r),
+        Offset(w - diag, h - diag),
+        Offset(w - r, h),
+        Offset(w * 0.5f, h),
+        Offset(r, h),
+        Offset(diag, h - diag),
+        Offset(0f, h - r),
+        Offset(0f, h * 0.5f),
+        Offset(0f, r),
+        Offset(diag, diag),
+    )
+    fun point(index: Int): Offset {
+        val from = normal[index]
+        val to = Offset(pillow[index].x * w, pillow[index].y * h)
+        return Offset(
+            from.x + (to.x - from.x) * p,
+            from.y + (to.y - from.y) * p,
+        )
+    }
+    // Cubic controls per segment (fractions), pillow side. The
+    // ear segments dip through the valley first, so the outline
+    // pinches concave before flicking out to the ear tip.
+    val pillowControls = listOf(
+        Offset(0.250f, 0.040f) to Offset(0.380f, 0.032f),
+        Offset(0.620f, 0.032f) to Offset(0.750f, 0.040f),
+        Offset(0.950f, 0.090f) to Offset(0.972f, 0.058f),
+        Offset(0.988f, 0.110f) to Offset(0.978f, 0.170f),
+        Offset(0.982f, 0.360f) to Offset(0.994f, 0.420f),
+        Offset(0.994f, 0.580f) to Offset(0.982f, 0.640f),
+        Offset(0.978f, 0.830f) to Offset(0.988f, 0.890f),
+        Offset(0.972f, 0.942f) to Offset(0.950f, 0.910f),
+        Offset(0.750f, 0.960f) to Offset(0.620f, 0.968f),
+        Offset(0.380f, 0.968f) to Offset(0.250f, 0.960f),
+        Offset(0.050f, 0.910f) to Offset(0.028f, 0.942f),
+        Offset(0.012f, 0.890f) to Offset(0.022f, 0.830f),
+        Offset(0.018f, 0.640f) to Offset(0.006f, 0.580f),
+        Offset(0.006f, 0.420f) to Offset(0.018f, 0.360f),
+        Offset(0.022f, 0.170f) to Offset(0.012f, 0.110f),
+        Offset(0.028f, 0.058f) to Offset(0.050f, 0.090f),
+    )
+    // Matching controls on the rounded rect (straight edges and
+    // quarter arcs split at the diagonals).
+    val k = 0.5523f
+    val normalControls = listOf(
+        Offset(w * 0.30f, 0f) to Offset(w * 0.40f, 0f),
+        Offset(w * 0.60f, 0f) to Offset(w * 0.70f, 0f),
+        Offset(w - r + r * k, 0f) to Offset(w - r * 0.08f, r * 0.10f),
+        Offset(w - r * 0.02f, r * 0.55f) to Offset(w, r - r * 0.45f),
+        Offset(w, h * 0.42f) to Offset(w, h * 0.46f),
+        Offset(w, h * 0.54f) to Offset(w, h * 0.58f),
+        Offset(w, h - r + r * 0.45f) to Offset(w - r * 0.02f, h - r * 0.55f),
+        Offset(w - r * 0.08f, h - r * 0.10f) to Offset(w - r + r * k, h),
+        Offset(w * 0.70f, h) to Offset(w * 0.60f, h),
+        Offset(w * 0.40f, h) to Offset(w * 0.30f, h),
+        Offset(r - r * k, h) to Offset(r * 0.08f, h - r * 0.10f),
+        Offset(r * 0.02f, h - r * 0.55f) to Offset(0f, h - r + r * 0.45f),
+        Offset(0f, h * 0.58f) to Offset(0f, h * 0.54f),
+        Offset(0f, h * 0.46f) to Offset(0f, h * 0.42f),
+        Offset(0f, r - r * 0.45f) to Offset(r * 0.02f, r * 0.55f),
+        Offset(r * 0.08f, r * 0.10f) to Offset(r - r * k, 0f),
+    )
+    fun control(segment: Int, second: Boolean): Offset {
+        val from = if (second) normalControls[segment].second
+        else normalControls[segment].first
+        val frac = if (second) pillowControls[segment].second
+        else pillowControls[segment].first
+        val to = Offset(frac.x * w, frac.y * h)
+        return Offset(
+            from.x + (to.x - from.x) * p,
+            from.y + (to.y - from.y) * p,
+        )
+    }
     return Path().apply {
-        // Top edge: pinched corners, bulging centre.
-        moveTo(r + pinchX, pinchY)
-        cubicTo(w * 0.30f, pinchY * 0.15f, w * 0.40f, 0f, w / 2f, 0f)
-        cubicTo(w * 0.60f, 0f, w * 0.70f, pinchY * 0.15f, w - r - pinchX, pinchY)
-        // Top-right corner (arc at puff 0, pinched point at 1).
-        cubicTo(
-            w - pinchX - r * (1f - k), pinchY,
-            w - pinchX, pinchY + r * (1f - k),
-            w - pinchX, r + pinchY,
-        )
-        // Right edge bulge.
-        cubicTo(w - pinchX * 0.15f, h * 0.32f, w, h * 0.40f, w, h / 2f)
-        cubicTo(w, h * 0.60f, w - pinchX * 0.15f, h * 0.68f, w - pinchX, h - r - pinchY)
-        // Bottom-right corner.
-        cubicTo(
-            w - pinchX, h - pinchY - r * (1f - k),
-            w - pinchX - r * (1f - k), h - pinchY,
-            w - r - pinchX, h - pinchY,
-        )
-        // Bottom edge bulge.
-        cubicTo(w * 0.70f, h - pinchY * 0.15f, w * 0.60f, h, w / 2f, h)
-        cubicTo(w * 0.40f, h, w * 0.30f, h - pinchY * 0.15f, r + pinchX, h - pinchY)
-        // Bottom-left corner.
-        cubicTo(
-            pinchX + r * (1f - k), h - pinchY,
-            pinchX, h - pinchY - r * (1f - k),
-            pinchX, h - r - pinchY,
-        )
-        // Left edge bulge.
-        cubicTo(pinchX * 0.15f, h * 0.68f, 0f, h * 0.60f, 0f, h / 2f)
-        cubicTo(0f, h * 0.40f, pinchX * 0.15f, h * 0.32f, pinchX, r + pinchY)
-        // Top-left corner.
-        cubicTo(
-            pinchX, pinchY + r * (1f - k),
-            pinchX + r * (1f - k), pinchY,
-            r + pinchX, pinchY,
-        )
+        val start = point(0)
+        moveTo(start.x, start.y)
+        for (segment in 0 until 16) {
+            val c1 = control(segment, second = false)
+            val c2 = control(segment, second = true)
+            val end = point((segment + 1) % 16)
+            cubicTo(c1.x, c1.y, c2.x, c2.y, end.x, end.y)
+        }
         close()
     }
 }
