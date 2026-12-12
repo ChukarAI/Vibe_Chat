@@ -440,6 +440,7 @@ fun ChatScreen(
     }
     val showTempWarning = state.tempWarningEnabled && tempWarnVisible
     var tempDialog by remember { mutableStateOf(false) }
+    var ramDialog by remember { mutableStateOf(false) }
 
     // Reply: the message being replied to, shown as a chip inside the
     // composer and prepended to the next send as a `> quote` block (the
@@ -838,6 +839,23 @@ fun ChatScreen(
                     // so the two rows align exactly.
                     size = 46.dp,
                 )
+                // Status discs beside the menu button (user,
+                // 2026-12-13): RAM only when its Settings toggle
+                // is on, temperature only while the warning is
+                // active. Same 46 dp disc as the top buttons.
+                if (state.showMemoryUsage) {
+                    Spacer(Modifier.width(8.dp))
+                    CircleIconButton(
+                        iconRes = R.drawable.ic_keyline_cpu,
+                        contentDescription = stringResource(R.string.chat_ram_free_desc),
+                        onClick = { ramDialog = true },
+                        size = 46.dp,
+                    )
+                }
+                if (showTempWarning) {
+                    Spacer(Modifier.width(8.dp))
+                    TempWarningButton(onClick = { tempDialog = true })
+                }
                 Spacer(Modifier.width(12.dp))
                 val pillModel = state.models.firstOrNull {
                     it.path == state.status?.loadedModel
@@ -866,7 +884,7 @@ fun ChatScreen(
                     // now (user, 2026-12-12), not the last message.
                     sleepingBreathing = wakeActive && !state.loadingModel,
                     modifier = Modifier
-                        .widthIn(max = 220.dp)
+                        .widthIn(max = (220 - (if (state.showMemoryUsage) 54 else 0) - (if (showTempWarning) 54 else 0)).dp)
                         .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
                 )
                 Spacer(Modifier.weight(1f))
@@ -876,18 +894,12 @@ fun ChatScreen(
                 // the red thermometer: a warning only, never a block —
                 // tapping it explains what is hot.
                 Box {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircleIconButton(
-                            iconRes = R.drawable.ic_keyline_more_horizontal,
-                            contentDescription = stringResource(R.string.chat_more),
-                            onClick = { moreMenu = true },
-                            size = 46.dp,
-                        )
-                        if (showTempWarning) {
-                            Spacer(Modifier.height(8.dp))
-                            TempWarningButton(onClick = { tempDialog = true })
-                        }
-                    }
+                    CircleIconButton(
+                        iconRes = R.drawable.ic_keyline_more_horizontal,
+                        contentDescription = stringResource(R.string.chat_more),
+                        onClick = { moreMenu = true },
+                        size = 46.dp,
+                    )
                     if (moreMenu) {
                         MoreMenu(
                             speaking = speaking,
@@ -933,19 +945,6 @@ fun ChatScreen(
             // (user, 2026-12-13). Assistant functionality stays in
             // Settings / My Assistant; strings chat_pal_active /
             // chat_pal_clear kept for an easy restore.
-
-            // Live RAM chip (Settings toggle "Show memory usage"). The memory
-            // guard already polls this; the chip only makes it visible.
-            if (state.showMemoryUsage) {
-                state.availMb?.let { mb ->
-                    Text(
-                        text = stringResource(R.string.chat_ram_free, mb),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                    )
-                }
-            }
 
             // No model card, no model bar, no status line in this column:
             // the reference layout keeps the empty state clean and centred,
@@ -1323,6 +1322,32 @@ fun ChatScreen(
                 onDismiss = { pickerSheet = false },
             )
         }
+    }
+
+    if (ramDialog) {
+        AlertDialog(
+            onDismissRequest = { ramDialog = false },
+            icon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_cpu),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+            },
+            title = { Text(stringResource(R.string.chat_ram_free_title)) },
+            text = {
+                Text(
+                    state.availMb?.let { stringResource(R.string.chat_ram_free, it) }
+                        ?: stringResource(R.string.chat_ram_free_unknown),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { ramDialog = false }) {
+                    Text(stringResource(R.string.common_got_it))
+                }
+            },
+        )
     }
 
     if (tempDialog) {
@@ -2300,8 +2325,8 @@ private fun formatSamplingNumber(value: Double): String =
 
 /**
  * The temperature warning button: a red thermometer in the same
- * 44 dp bordered circle as the menu button, sitting under the ⋯
- * button at the top-right. The icon pulses gently (alpha only, no
+ * 44 dp bordered circle as the menu button, beside the menu
+ * button at the top-left. The icon pulses gently (alpha only, no
  * layout work, and only composed while the warning is visible, so
  * nothing animates at rest); the red colour is the static cue, so
  * the warning still reads with motion off.
@@ -2320,7 +2345,7 @@ private fun TempWarningButton(onClick: () -> Unit, modifier: Modifier = Modifier
     )
     Surface(
         onClick = onClick,
-        modifier = modifier.size(44.dp),
+        modifier = modifier.size(46.dp),
         shape = CircleShape,
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
