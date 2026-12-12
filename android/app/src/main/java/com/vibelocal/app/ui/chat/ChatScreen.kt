@@ -2278,7 +2278,9 @@ private fun ReplyQuoteCard(
 /** The small line under a tapped bubble: date/time, model name,
  * token speed, token usage, reply duration, thinking tokens and the
  * sampling settings — only what is actually known. User messages
- * show date/time + model only: there is no per-user-message token
+ * show date/time only (never the model name — the user is not
+ * the model, user 2026-12-12); assistant messages keep it. There
+ * is no per-user-message token
  * count in the data, so none is shown rather than invented. Token
  * usage is the turn's total (prompt + generated + thinking when
  * known); it is shown only when both prompt and completion counts
@@ -2293,7 +2295,9 @@ private fun messageDetailsLine(message: ChatMessage): String {
     }
     val parts = mutableListOf<String>()
     message.createdAtMs?.let { parts += dateFormat.format(Date(it)) }
-    message.modelName?.let { parts += shortModelName(it) }
+    if (message.role == ChatRoles.ASSISTANT) {
+        message.modelName?.let { parts += shortModelName(it) }
+    }
     if (message.role == ChatRoles.ASSISTANT) {
         message.tokensPerSec?.takeIf { it > 0.0 }?.let {
             parts += stringResource(R.string.chat_details_speed, it)
