@@ -747,14 +747,23 @@ fun ChatScreen(
     val fontScale = state.chatFontSizeSp / ChatFontSize.MEDIUM.bodySp
 
     val listState = rememberLazyListState()
-    LaunchedEffect(state.messages.size) {
+    // Opening a chat lands at its newest message (bottom), not the
+    // top of its history.
+    LaunchedEffect(state.currentSessionId) {
         if (state.messages.isNotEmpty()) {
-            // Follow new messages only when the user is already near the
-            // bottom; scrolling up to read history must not yank them down.
+            listState.scrollToItem(state.messages.lastIndex)
+        }
+    }
+    LaunchedEffect(state.messages.size, state.sending) {
+        if (state.messages.isNotEmpty()) {
+            // Follow new messages (and the Thinking indicator) only
+            // when the user is already near the bottom; scrolling up
+            // to read history must not yank them down.
+            val target = state.messages.lastIndex + if (state.sending) 1 else 0
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            val atBottom = lastVisible == null || lastVisible >= state.messages.lastIndex - 1
+            val atBottom = lastVisible == null || lastVisible >= target - 1
             if (atBottom) {
-                listState.animateScrollToItem(state.messages.lastIndex)
+                listState.animateScrollToItem(target)
             }
         }
     }
@@ -949,7 +958,13 @@ fun ChatScreen(
                 // group-ending bubble (below) restores the 12 dp gap
                 // between groups and before the composer
                 // (breathing-space step, 2026-12-12; was 2/6/8).
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                // Bottom-anchored (user, 2026-12-12): a short chat
+                // starts at the bottom and stacks upward with each
+                // message, like Telegram/WhatsApp; a long chat
+                // scrolls normally. Arrangement.Bottom only aligns
+                // content shorter than the viewport — indices,
+                // grouping, Zzz anchor and breathing are untouched.
+                verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
             ) {
                 if (state.messages.isEmpty()) {
                     // Home empty state: the centered greeting fills the list
