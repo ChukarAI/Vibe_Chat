@@ -25,7 +25,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +56,7 @@ import com.vibelocal.app.ui.theme.statusOkColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeCheckbox
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.VibeSlider
 
 @Composable
 fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
@@ -205,7 +205,7 @@ private fun WorkerCard(state: GridUiState, vm: GridViewModel) {
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurface,
         )
-        Slider(
+        VibeSlider(
             value = state.workers.toFloat(),
             onValueChange = { vm.setWorkers(it.toInt()) },
             valueRange = 1f..16f,
@@ -535,7 +535,7 @@ private fun SubmitCard(state: GridUiState, vm: GridViewModel) {
             Text(stringResource(R.string.grid_replicate), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(stringResource(R.string.grid_priority, priority.toInt()), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Slider(value = priority, onValueChange = { priority = it }, valueRange = 0f..10f, steps = 9)
+        VibeSlider(value = priority, onValueChange = { priority = it }, valueRange = 0f..10f, steps = 9)
         VibePrimaryButton(
             onClick = { vm.submitJob(kind, params, input, verify, replicate, priority.toInt()) },
             enabled = !state.busy,

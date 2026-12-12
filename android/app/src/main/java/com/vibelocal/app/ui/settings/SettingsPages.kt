@@ -48,7 +48,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -120,6 +119,7 @@ import java.util.Locale
 import com.vibelocal.app.data.VoiceModel
 import com.vibelocal.app.ui.chat.GenerationSettingsSheet
 import com.vibelocal.app.ui.common.EaseOutQuint
+import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
@@ -199,7 +199,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
         item {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_idle_title)) {
                 Text(stringResource(R.string.settings_idle_body, state.idleTimeoutSecs / 60))
-                Slider(
+                VibeSlider(
                     value = state.idleTimeoutSecs.toFloat(),
                     onValueChange = { viewModel.setIdleTimeout(it.toInt()) },
                     valueRange = 60f..1800f,
@@ -1037,7 +1037,7 @@ fun InterfacePage(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Slider(
+                VibeSlider(
                     value = state.tempRingCeilingCelsius.toFloat(),
                     onValueChange = { viewModel.setTempRingCeilingCelsius(it.roundToInt()) },
                     valueRange = 35f..70f,
@@ -1697,15 +1697,21 @@ private fun FontSizeSlider(
             )
         }
     }
-    Slider(
+    // Latest previewed stop, tracked locally so a tap animation
+    // settles (persists) the stop it landed on even before the
+    // preview state has recomposed this slider.
+    var latestIndex by remember { mutableStateOf(index) }
+    LaunchedEffect(index) { latestIndex = index }
+    VibeSlider(
         value = index.toFloat(),
         onValueChange = { value ->
             val snapped = value.roundToInt().coerceIn(stops.indices)
+            latestIndex = snapped
             onPreview(stops[snapped].bodySp)
         },
         valueRange = 0f..(stops.size - 1).toFloat(),
         steps = stops.size - 2,
-        onValueChangeFinished = { onSettled(ChatFontSize.nearest(bodySp).bodySp) },
+        onValueChangeFinished = { onSettled(stops[latestIndex].bodySp) },
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
