@@ -45,7 +45,10 @@ import androidx.compose.ui.graphics.Color
  *   barely distinguishable from the #121212 background (1.2:1);
  *   its text still reads 20.12:1. Any near-black has this in dark.
  * - BEIGE 14.48 / 5.05 / 13.70
- * - SKY 13.79 / 5.06 / 13.05
+ * - OLIVE 14.84 / 5.11 / 14.04 — pastel olive green (user,
+ *   2026-12-13: two blues was one too many; SKY became OLIVE,
+ *   ICE stays the one blue. A stored SKY choice migrates to
+ *   OLIVE in [AppPrefs].)
  * - LAVENDER 12.60 / 5.04 / 11.92
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
@@ -120,14 +123,14 @@ enum class AccentColor(
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFD7C9BC),
     ),
-    SKY(
-        bubble = Color(0xFFB9DBFE),
+    OLIVE(
+        bubble = Color(0xFFD9E4B8),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF036CD9),
+        primaryLight = Color(0xFF64751F),
         onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFB9DBFE),
+        primaryDark = Color(0xFFD9E4B8),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFF96C9FD),
+        ring = Color(0xFFB7C98A),
     ),
     LAVENDER(
         bubble = Color(0xFFDBC6F1),

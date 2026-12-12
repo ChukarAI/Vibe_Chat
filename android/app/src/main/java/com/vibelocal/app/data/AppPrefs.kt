@@ -163,8 +163,14 @@ class AppPrefs(context: Context) {
      * stay as they are. A stored name from the retired saturated
      * set fails `valueOf` and falls back to SILVER. */
     var accentColor: AccentColor
-        get() = runCatching { AccentColor.valueOf(sp.getString(KEY_ACCENT_COLOR, null) ?: "SILVER") }
-            .getOrDefault(AccentColor.SILVER)
+        get() = when (val stored = sp.getString(KEY_ACCENT_COLOR, null)) {
+            // SKY (sky blue) became OLIVE (pastel olive green)
+            // 2026-12-13 — a stored SKY choice lands on OLIVE,
+            // not back on the SILVER default.
+            "SKY" -> AccentColor.OLIVE
+            else -> runCatching { AccentColor.valueOf(stored ?: "SILVER") }
+                .getOrDefault(AccentColor.SILVER)
+        }
         set(value) = sp.edit().putString(KEY_ACCENT_COLOR, value.name).apply()
 
     /** Temperature display unit (Settings → Customization). Celsius is

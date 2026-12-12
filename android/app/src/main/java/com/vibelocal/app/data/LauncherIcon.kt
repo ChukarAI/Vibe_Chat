@@ -52,8 +52,14 @@ object LauncherIcon {
      * only at zero. Main thread only (lifecycle callbacks). */
     private var startedCount = 0
 
-    /** Alias class name; must match AndroidManifest. */
+    /** Alias class name; must match AndroidManifest. OLIVE
+     * keeps the old MainActivitySky component name — renaming
+     * it would orphan the persisted enabled-state of users
+     * whose launcher entry it already is. */
     private fun aliasName(accent: AccentColor): String {
+        if (accent == AccentColor.OLIVE) {
+            return "com.vibelocal.app.MainActivitySky"
+        }
         val name = accent.name.lowercase()
             .replaceFirstChar { it.uppercase() }
         return "com.vibelocal.app.MainActivity$name"

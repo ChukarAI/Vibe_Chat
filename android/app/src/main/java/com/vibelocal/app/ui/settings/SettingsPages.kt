@@ -1941,7 +1941,7 @@ private fun accentName(color: AccentColor): String = stringResource(
         AccentColor.ICE -> R.string.accent_ice
         AccentColor.BLACK -> R.string.accent_black
         AccentColor.BEIGE -> R.string.accent_beige
-        AccentColor.SKY -> R.string.accent_sky
+        AccentColor.OLIVE -> R.string.accent_olive
         AccentColor.LAVENDER -> R.string.accent_lavender
         AccentColor.PINK -> R.string.accent_pink
         AccentColor.PEACH -> R.string.accent_peach

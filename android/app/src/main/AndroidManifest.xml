@@ -126,13 +126,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
+        <!-- Component name stays MainActivitySky (the accent was
+             SKY before it became OLIVE): renaming the component
+             would orphan the persisted enabled-state of users who
+             had it as their launcher entry. Only the icon moved. -->
         <activity-alias
             android:name=".MainActivitySky"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_sky"
+            android:icon="@mipmap/ic_launcher_olive"
             android:label="@string/app_name"
-            android:roundIcon="@mipmap/ic_launcher_sky_round"
+            android:roundIcon="@mipmap/ic_launcher_olive_round"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
