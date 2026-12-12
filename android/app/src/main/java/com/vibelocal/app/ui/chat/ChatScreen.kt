@@ -204,7 +204,6 @@ import kotlin.math.sin
 import kotlin.math.roundToInt
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
-import com.vibelocal.app.data.Pal
 import com.vibelocal.app.data.format
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -218,7 +217,6 @@ import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.FallbackMakerIcon
 import com.vibelocal.app.ui.common.MakerIcon
-import com.vibelocal.app.ui.common.PalColorDot
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.theme.PoppinsBody
@@ -929,13 +927,10 @@ fun ChatScreen(
             // mode is marked under the centre greeting on the empty
             // home instead (see HomeGreeting).
 
-            state.activePal?.let { pal ->
-                PalChip(
-                    pal = pal,
-                    onClear = { viewModel.setPal(null) },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                )
-            }
+            // Assistant row ("Assistant: … / Clear") removed for now
+            // (user, 2026-12-13). Assistant functionality stays in
+            // Settings / My Assistant; strings chat_pal_active /
+            // chat_pal_clear kept for an easy restore.
 
             // Live RAM chip (Settings toggle "Show memory usage"). The memory
             // guard already polls this; the chip only makes it visible.
@@ -1428,24 +1423,6 @@ private fun openAllFilesSettings(context: Context) {
         runCatching {
             context.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
         }
-    }
-}
-
-@Composable
-private fun PalChip(pal: Pal, onClear: () -> Unit, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PalColorDot(colorHex = pal.colorHex)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = stringResource(R.string.chat_pal_active, pal.name),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(onClick = onClear) { Text(stringResource(R.string.chat_pal_clear)) }
     }
 }
 
