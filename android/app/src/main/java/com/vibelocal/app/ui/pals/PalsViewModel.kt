@@ -18,6 +18,8 @@ import kotlinx.coroutines.launch
 
 data class PalsUiState(
     val pals: List<Pal> = emptyList(),
+    /** Assistant new chats start with (AppPrefs.activeAssistantId). */
+    val activeId: String? = null,
     val models: List<ModelFile> = emptyList(),
     val editing: Pal? = null,
 )
@@ -34,8 +36,17 @@ class PalsViewModel(private val container: AppContainer) : ViewModel() {
     fun refresh() {
         viewModelScope.launch {
             val pals = container.pals.list()
+            val active = pals.firstOrNull { it.id == container.prefs.activeAssistantId }
+                ?: pals.firstOrNull()
+            if (active != null && container.prefs.activeAssistantId != active.id) {
+                container.prefs.activeAssistantId = active.id
+            }
             _state.update {
-                it.copy(pals = pals, models = container.repository.listModels())
+                it.copy(
+                    pals = pals,
+                    activeId = active?.id,
+                    models = container.repository.listModels(),
+                )
             }
         }
     }
@@ -86,9 +97,26 @@ class PalsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Makes [pal] the assistant new chats start with. */
+    fun setActive(pal: Pal) {
+        container.prefs.activeAssistantId = pal.id
+        _state.update { it.copy(activeId = pal.id) }
+    }
+
+    /** Copies [pal] under a new id ("<name> copy"), same personality. */
+    fun duplicate(pal: Pal, copyName: String) {
+        viewModelScope.launch {
+            container.pals.save(pal.copy(id = container.pals.newId(), name = copyName))
+            refresh()
+        }
+    }
+
     fun delete(pal: Pal) {
         viewModelScope.launch {
             container.pals.delete(pal.id)
+            if (container.prefs.activeAssistantId == pal.id) {
+                container.prefs.activeAssistantId = null
+            }
             refresh()
         }
     }

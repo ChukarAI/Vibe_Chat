@@ -1,0 +1,353 @@
+package com.vibelocal.app.ui.settings
+
+import android.Manifest
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import com.vibelocal.app.R
+import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.data.UserProfile
+import com.vibelocal.app.ui.common.SectionCard
+import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.VibeSwitch
+import com.vibelocal.app.ui.theme.VibeSpacing
+import java.io.File
+import kotlinx.coroutines.launch
+
+/**
+ * "My Profile" (user, 2026-12-12): the person themselves — photo,
+ * name, what to call them, about/interests/notes. The model reads
+ * it as system-prompt context (ChatViewModel) so it knows who it
+ * is talking to; the photo is shared only with the toggle on and
+ * only to a vision-capable loaded model. Everything is stored in
+ * the app-private data directory, never uploaded.
+ */
+@Composable
+fun ProfilePage() {
+    val context = LocalContext.current
+    val container = remember {
+        (context.applicationContext as VibeLocalApp).container
+    }
+    val scope = rememberCoroutineScope()
+    var profile by remember { mutableStateOf<UserProfile?>(null) }
+    var photoVersion by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(Unit) {
+        profile = container.profile.load()
+    }
+
+    fun importPhoto(uri: Uri) {
+        scope.launch {
+            val ok = container.profile.importPhoto(uri)
+            if (ok) {
+                photoVersion++
+                profile = container.profile.load()
+            } else {
+                Toast.makeText(
+                    context,
+                    R.string.profile_photo_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia(),
+    ) { uri -> if (uri != null) importPhoto(uri) }
+
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    val cameraCapture = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val uri = cameraUri
+        if (success && uri != null) importPhoto(uri)
+        cameraUri = null
+    }
+    fun launchCamera() {
+        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(dir, "profile-capture.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        cameraUri = uri
+        cameraCapture.launch(uri)
+    }
+    val cameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted -> if (granted) launchCamera() }
+
+    val current = profile
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
+    ) {
+        item {
+            SectionCard(shape = RoundedCornerShape(24.dp)) {
+                Text(
+                    text = stringResource(R.string.profile_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (current != null) {
+            item {
+                SectionCard(shape = RoundedCornerShape(24.dp)) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        ProfileAvatar(
+                            photoPath = container.profile.photoPath(),
+                            photoVersion = photoVersion,
+                            displayName = current.displayName,
+                            size = 104.dp,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            VibePrimaryButton(
+                                onClick = {
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(
+                                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                        ),
+                                    )
+                                },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (current.hasPhoto) {
+                                            R.string.profile_photo_change
+                                        } else {
+                                            R.string.profile_photo_add
+                                        },
+                                    ),
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    cameraPermission.launch(Manifest.permission.CAMERA)
+                                },
+                            ) {
+                                Text(stringResource(R.string.profile_photo_camera))
+                            }
+                            if (current.hasPhoto) {
+                                TextButton(
+                                    onClick = {
+                                        scope.launch {
+                                            container.profile.removePhoto()
+                                            photoVersion++
+                                            profile = container.profile.load()
+                                        }
+                                    },
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.profile_photo_remove),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            item {
+                ProfileFields(
+                    initial = current,
+                    onSave = { edited ->
+                        scope.launch {
+                            profile = container.profile.save(edited)
+                            Toast.makeText(
+                                context,
+                                R.string.profile_saved,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+            }
+        }
+        item { Spacer(Modifier.height(16.dp)) }
+    }
+}
+
+@Composable
+private fun ProfileFields(
+    initial: UserProfile,
+    onSave: (UserProfile) -> Unit,
+) {
+    var name by remember(initial) { mutableStateOf(initial.name) }
+    var callName by remember(initial) { mutableStateOf(initial.callName) }
+    var about by remember(initial) { mutableStateOf(initial.about) }
+    var interests by remember(initial) { mutableStateOf(initial.interests) }
+    var notes by remember(initial) { mutableStateOf(initial.notes) }
+    var sharePhoto by remember(initial) {
+        mutableStateOf(initial.sharePhotoWithModel)
+    }
+
+    SectionCard(shape = RoundedCornerShape(24.dp)) {
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.profile_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = callName,
+            onValueChange = { callName = it },
+            label = { Text(stringResource(R.string.profile_call_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = about,
+            onValueChange = { about = it },
+            label = { Text(stringResource(R.string.profile_about)) },
+            placeholder = { Text(stringResource(R.string.profile_about_hint)) },
+            minLines = 3,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = interests,
+            onValueChange = { interests = it },
+            label = { Text(stringResource(R.string.profile_interests)) },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text(stringResource(R.string.profile_notes)) },
+            placeholder = { Text(stringResource(R.string.profile_notes_hint)) },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.profile_share_photo),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.profile_share_photo_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            VibeSwitch(
+                checked = sharePhoto,
+                onCheckedChange = { sharePhoto = it },
+            )
+        }
+        VibePrimaryButton(
+            onClick = {
+                onSave(
+                    initial.copy(
+                        name = name,
+                        callName = callName,
+                        about = about,
+                        interests = interests,
+                        notes = notes,
+                        sharePhotoWithModel = sharePhoto,
+                    ),
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.common_save))
+        }
+    }
+}
+
+/**
+ * Circular profile avatar: the stored photo when set, else the
+ * person's initial on the theme pastel, else a person icon.
+ */
+@Composable
+fun ProfileAvatar(
+    photoPath: String?,
+    photoVersion: Int = 0,
+    displayName: String = "",
+    size: androidx.compose.ui.unit.Dp = 56.dp,
+    modifier: Modifier = Modifier,
+) {
+    val bitmap = remember(photoPath, photoVersion) {
+        photoPath?.let { path ->
+            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
+        }
+    }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            bitmap != null -> Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = stringResource(R.string.profile_photo),
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            displayName.isNotBlank() -> Text(
+                text = displayName.trim().first().uppercase(),
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            else -> Icon(
+                painter = painterResource(R.drawable.ic_keyline_users),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(size * 0.5f),
+            )
+        }
+    }
+}

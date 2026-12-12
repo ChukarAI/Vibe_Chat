@@ -678,6 +678,11 @@ fun MainScreen() {
                         )
                         VibeDestination.SETTINGS -> SettingsScreen(
                             onNavigateAssistants = { destination = VibeDestination.PALS },
+                            onStartAssistantChat = { pal ->
+                                chatVm.newChat()
+                                chatVm.setPal(pal)
+                                destination = VibeDestination.CHAT
+                            },
                             onNavigateConnectors = { destination = VibeDestination.CONNECTORS },
                             onNavigateSkills = { destination = VibeDestination.SKILLS },
                             onNavigateApi = { destination = VibeDestination.LOCAL_API },

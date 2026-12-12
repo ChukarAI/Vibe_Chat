@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,11 +32,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -43,7 +46,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
+import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.UserProfile
+import com.vibelocal.app.ui.pals.AssistantDisc
+import com.vibelocal.app.ui.pals.AssistantListContent
+import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -66,13 +75,15 @@ import com.vibelocal.app.ui.theme.hairlineColor
  * General; show-RAM → Customization.
  */
 enum class SettingsPage {
-    GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA, INTERFACE, PRIVACY,
-    HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN, ARCHIVED,
+    PROFILE, ASSISTANT, GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA,
+    INTERFACE, PRIVACY, HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN,
+    ARCHIVED,
 }
 
 @Composable
 fun SettingsScreen(
     onNavigateAssistants: () -> Unit = {},
+    onStartAssistantChat: (Pal) -> Unit = {},
     onNavigateConnectors: () -> Unit = {},
     onNavigateSkills: () -> Unit = {},
     onNavigateApi: () -> Unit = {},
@@ -145,7 +156,6 @@ fun SettingsScreen(
                     LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { page = SettingsPage.GENERAL }),
                     LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { page = SettingsPage.ATTACHMENTS }),
                     LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { page = SettingsPage.INTERFACE }),
-                    LandingRow(R.drawable.ic_keyline_cpu, R.string.settings_page_hardware, onClick = { page = SettingsPage.HARDWARE }),
                 ),
             ),
             LandingSection(
@@ -166,7 +176,6 @@ fun SettingsScreen(
             LandingSection(
                 titleRes = R.string.settings_group_workspace,
                 rows = listOf(
-                    LandingRow(R.drawable.ic_keyline_bot, R.string.settings_page_assistant, onNavigateAssistants),
                     LandingRow(R.drawable.ic_keyline_plug, R.string.settings_page_connectors, onNavigateConnectors),
                     LandingRow(R.drawable.ic_keyline_sparkles, R.string.settings_page_skills, onNavigateSkills),
                     LandingRow(R.drawable.ic_keyline_folder, R.string.tab_projects, onNavigateProjects),
@@ -231,6 +240,22 @@ fun SettingsScreen(
                 }
             }
         }
+        // Top three (user, 2026-12-12): My Profile / My Assistant /
+        // My Device, above every other section. Reloaded whenever
+        // the landing shows so edits on the sub-pages reflect here.
+        val context = LocalContext.current
+        val container = remember(context) {
+            (context.applicationContext as VibeLocalApp).container
+        }
+        var topProfile by remember { mutableStateOf<UserProfile?>(null) }
+        var topAssistant by remember { mutableStateOf<Pal?>(null) }
+        LaunchedEffect(Unit) {
+            topProfile = container.profile.load()
+            val pals = container.pals.list()
+            topAssistant = pals.firstOrNull {
+                it.id == container.prefs.activeAssistantId
+            } ?: pals.firstOrNull()
+        }
         Box(
             modifier = modifier
                 .fillMaxSize()
@@ -249,6 +274,18 @@ fun SettingsScreen(
             ) {
                 item {
                     SettingsTopBar(onBack = onBack)
+                }
+                if (query.isBlank()) {
+                    item {
+                        SettingsTopThree(
+                            profile = topProfile,
+                            photoPath = container.profile.photoPath(),
+                            assistant = topAssistant,
+                            onProfile = { page = SettingsPage.PROFILE },
+                            onAssistant = { page = SettingsPage.ASSISTANT },
+                            onDevice = { page = SettingsPage.HARDWARE },
+                        )
+                    }
                 }
                 if (filteredSections.isEmpty()) {
                     item {
@@ -328,6 +365,7 @@ fun SettingsScreen(
             viewModel = viewModel,
             onBack = { if (providerDetail) providerDetail = false else page = null },
             onNavigateMonitor = onNavigateMonitor,
+            onStartAssistantChat = onStartAssistantChat,
             onNavigatePage = { page = it },
             providerDetail = providerDetail,
             onOpenProviderDetail = { providerDetail = true },
@@ -453,6 +491,7 @@ private fun SettingsSubPage(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onNavigateMonitor: () -> Unit,
+    onStartAssistantChat: (Pal) -> Unit = {},
     onNavigatePage: (SettingsPage) -> Unit = {},
     providerDetail: Boolean = false,
     onOpenProviderDetail: () -> Unit = {},
@@ -488,6 +527,10 @@ private fun SettingsSubPage(
         Spacer(Modifier.height(VibeSpacing.headerGap))
         Box(modifier = Modifier.weight(1f)) {
             when (page) {
+                SettingsPage.PROFILE -> ProfilePage()
+                SettingsPage.ASSISTANT -> AssistantListContent(
+                    onStartChat = onStartAssistantChat,
+                )
                 SettingsPage.GENERAL -> GeneralPage(state, viewModel)
                 SettingsPage.PROVIDERS ->
                     if (providerDetail) ProviderDetailPage(state)
@@ -508,6 +551,8 @@ private fun SettingsSubPage(
 }
 
 private fun pageTitleRes(page: SettingsPage): Int = when (page) {
+    SettingsPage.PROFILE -> R.string.settings_my_profile
+    SettingsPage.ASSISTANT -> R.string.settings_page_assistant
     SettingsPage.GENERAL -> R.string.settings_page_general
     SettingsPage.PROVIDERS -> R.string.settings_page_providers
     SettingsPage.ATTACHMENTS -> R.string.settings_page_attachments
@@ -520,4 +565,125 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
     SettingsPage.HTTPS_PROXY -> R.string.settings_page_proxy
     SettingsPage.REMOTE_LAN -> R.string.settings_page_remote_lan
     SettingsPage.ARCHIVED -> R.string.settings_archived_title
+}
+
+/**
+ * The three prominent cards at the top of Settings (user,
+ * 2026-12-12): My Profile (the person, with their photo), My
+ * Assistant (the robot's personality, active one named) and My
+ * Device (the hardware page). One row of three equal cards.
+ */
+@Composable
+private fun SettingsTopThree(
+    profile: UserProfile?,
+    photoPath: String?,
+    assistant: Pal?,
+    onProfile: () -> Unit,
+    onAssistant: () -> Unit,
+    onDevice: () -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp, bottom = 4.dp),
+    ) {
+        TopCard(
+            title = stringResource(R.string.settings_my_profile),
+            subtitle = profile?.displayName?.takeIf { it.isNotBlank() }
+                ?: stringResource(R.string.settings_my_profile_sub),
+            onClick = onProfile,
+            modifier = Modifier.weight(1f),
+        ) {
+            ProfileAvatar(
+                photoPath = photoPath,
+                displayName = profile?.displayName.orEmpty(),
+                size = 52.dp,
+            )
+        }
+        TopCard(
+            title = stringResource(R.string.settings_page_assistant),
+            subtitle = assistant?.let {
+                stringResource(R.string.settings_my_assistant_sub, it.name)
+            } ?: stringResource(R.string.pals_create),
+            onClick = onAssistant,
+            modifier = Modifier.weight(1f),
+        ) {
+            if (assistant != null) {
+                AssistantDisc(assistant, size = 52.dp)
+            } else {
+                TopCardIcon(R.drawable.ic_keyline_bot)
+            }
+        }
+        TopCard(
+            title = stringResource(R.string.settings_page_hardware),
+            subtitle = stringResource(
+                R.string.settings_my_device_sub,
+                DeviceProfile.deviceLabel,
+            ),
+            onClick = onDevice,
+            modifier = Modifier.weight(1f),
+        ) {
+            TopCardIcon(R.drawable.ic_keyline_smartphone)
+        }
+    }
+}
+
+@Composable
+private fun TopCardIcon(iconRes: Int) {
+    Box(
+        modifier = Modifier
+            .size(52.dp)
+            .background(
+                MaterialTheme.colorScheme.primaryContainer,
+                CircleShape,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(26.dp),
+        )
+    }
+}
+
+@Composable
+private fun TopCard(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    visual: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 2.dp,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 16.dp),
+        ) {
+            visual()
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+            )
+        }
+    }
 }
