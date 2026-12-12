@@ -118,9 +118,13 @@ fun VibeSwitch(
     val reduced = rememberReducedMotion()
     val dark = LocalVibeDark.current
     val accent = MaterialTheme.colorScheme.primary
+    // Fill = bubble pastel (user, 2026-12-12): primary surfaces
+    // share the chat bubble's colour family; the darkened
+    // primaryLight is foreground only (dot, text, icons).
+    val bubble = MaterialTheme.colorScheme.primaryContainer
     val trackColor by animateColorAsState(
         targetValue = when {
-            checked -> accent
+            checked -> bubble
             dark -> Color(0xFF2A2A2A)
             else -> Color(0xFFE7EAED)
         },
@@ -336,7 +340,7 @@ fun VibePrimaryButton(
     )
     val accent = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
-    val onAccent = MaterialTheme.colorScheme.onPrimary
+    val onAccent = MaterialTheme.colorScheme.onPrimaryContainer
     val dark = LocalVibeDark.current
     val disabledFill = if (dark) Color(0xFF333333) else Color(0xFFE0E0E0)
     Surface(
@@ -344,7 +348,7 @@ fun VibePrimaryButton(
         enabled = enabled,
         interactionSource = interaction,
         shape = CircleShape,
-        color = if (enabled) accent else disabledFill,
+        color = if (enabled) bubble else disabledFill,
         modifier = modifier
             .heightIn(min = 44.dp)
             .graphicsLayer {
@@ -361,11 +365,11 @@ fun VibePrimaryButton(
                     val cx = size.width * (0.52f - 0.04f * blobTighten)
                     val cy = size.height * 0.58f
                     val radius = size.width * (0.42f - 0.13f * blobTighten)
-                    val blobBase = if (dark) Color(0xFF67707A) else bubble
+                    val blobBase = if (dark) Color(0xFF67707A) else accent
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                blobBase.copy(alpha = 0.38f),
+                                blobBase.copy(alpha = 0.22f),
                                 blobBase.copy(alpha = 0f),
                             ),
                             center = Offset(cx, cy),
@@ -449,7 +453,7 @@ fun LavaOrbDisc(
         onClick = onClick,
         enabled = enabled,
         shape = CircleShape,
-        color = accent,
+        color = bubble,
         modifier = modifier
             .size(40.dp)
             .liquidMetalRing(CircleShape, animated = true)
@@ -482,13 +486,13 @@ fun LavaOrbDisc(
                                     index == 1 -> Color.White.copy(alpha = 0.8f)
                                     dark ->
                                         Color(0xFF67707A).copy(alpha = 0.55f)
-                                    else -> bubble.copy(alpha = 0.85f)
+                                    else -> accent.copy(alpha = 0.45f)
                                 },
                                 1f to when {
                                     index == 1 -> Color.White.copy(alpha = 0f)
                                     dark ->
                                         Color(0xFF67707A).copy(alpha = 0f)
-                                    else -> bubble.copy(alpha = 0f)
+                                    else -> accent.copy(alpha = 0f)
                                 },
                             ),
                             center = blobCentre,

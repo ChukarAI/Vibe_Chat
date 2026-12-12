@@ -1578,7 +1578,8 @@ private fun CatalogCard(
                 else -> {
                     ModelsPillButton(
                         label = stringResource(R.string.common_download),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
                         onClick = onDownload,
                         // Liquid-metal ring on the Download pill
                         // (the card's primary action) only — Load /
@@ -1600,11 +1601,14 @@ private fun ModelsPillButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     metalRing: Boolean = false,
+    fill: Color? = null,
 ) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = kimiSoftSurfaceColor(),
+        // Download (primary action) takes the bubble pastel;
+        // Load/Cancel/Pause/Resume stay soft neutral.
+        color = fill ?: kimiSoftSurfaceColor(),
         shadowElevation = 0.dp,
         modifier = modifier.height(44.dp)
             .liquidMetalRing(CircleShape, active = metalRing),

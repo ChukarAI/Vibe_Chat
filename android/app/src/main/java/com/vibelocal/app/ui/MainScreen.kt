@@ -1426,9 +1426,9 @@ private fun DrawerTopDisc(
  * The drawer-top New chat capsule (user, 2026-12-12): fills the
  * rest of the top row beside the Temporary chat disc, 46 dp tall
  * (Kimi's pill/disc height; was a 52 dp full-width slab stacked
- * over a second pill). Theme-following primary fill — silver-grey
- * #67707A with white text under the default SILVER theme
- * (5.03:1), light silver with dark text in dark. Label Regular
+ * over a second pill). Bubble-pastel fill (user, 2026-12-12:
+ * buttons share the chat bubble's colour family, not the
+ * darkened primaryLight) with on-bubble text. Label Regular
  * 14.5 sp Light, icon 19 dp, centred.
  */
 @Composable
@@ -1442,7 +1442,9 @@ private fun DrawerTopCapsule(
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(23.dp),
-        color = MaterialTheme.colorScheme.primary,
+        // Bubble pastel fill, same family as the chat bubble
+        // (user, 2026-12-12) — not the darkened primaryLight.
+        color = MaterialTheme.colorScheme.primaryContainer,
         shadowElevation = 0.dp,
         // Liquid-metal ring (silver, thin); animation pauses
         // while the drawer is closed under the page.
@@ -1456,14 +1458,14 @@ private fun DrawerTopCapsule(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(19.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

@@ -265,10 +265,14 @@ fun VibeLocalTheme(
     // stays the neutral reference palette, and the yellow-bird logo
     // and brand marks are drawables, untouched by the theme:
     // - primary: the accent foreground (deep in light so it reads
-    //   on white, light in dark so it reads on #121212). Icons,
-    //   highlights, buttons and the strip ring arcs.
-    // - primaryContainer: the accent bubble fill. The user chat
-    //   bubble (and only that surface) takes this colour.
+    //   on white, light in dark so it reads on #121212). Text,
+    //   icons, highlights and ring arcs only — never a fill: the
+    //   darkened primaryLight turned buttons orange-brown under
+    //   PEACH while the bubble stayed pastel (user, 2026-12-12).
+    // - primaryContainer: the accent bubble pastel. Every primary
+    //   fill takes it — user bubble, New chat capsule, primary
+    //   buttons, send/lava discs, switch track, Download pill —
+    //   so buttons and chat share one colour family.
     // - onPrimary / onPrimaryContainer: the matching readable text.
     val colorScheme = (if (darkTheme) RefDarkScheme else RefLightScheme).copy(
         primary = if (darkTheme) accent.primaryDark else accent.primaryLight,

@@ -3629,13 +3629,13 @@ private fun VoiceInputSection(
                 modifier = Modifier.size(40.dp)
                     .liquidMetalRing(CircleShape),
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary,
+                color = MaterialTheme.colorScheme.primaryContainer,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_check),
                         contentDescription = stringResource(R.string.chat_voice_stop),
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -3725,7 +3725,7 @@ private fun ComposerTrailing(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_arrow_up),
                     contentDescription = stringResource(R.string.chat_send),
-                    tint = MaterialTheme.colorScheme.onPrimary,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(24.dp),
                 )
             }
@@ -3736,7 +3736,7 @@ private fun ComposerTrailing(
                     modifier = Modifier
                         .size(12.dp)
                         .background(
-                            MaterialTheme.colorScheme.onPrimary,
+                            MaterialTheme.colorScheme.onPrimaryContainer,
                             RoundedCornerShape(3.dp),
                         )
                         .semantics { contentDescription = stopDescription },
@@ -3798,7 +3798,8 @@ private fun ComposerSendDisc(
             ),
         shape = CircleShape,
         color = if (accent) {
-            MaterialTheme.colorScheme.primary
+            // Bubble pastel, same family as the user bubble.
+            MaterialTheme.colorScheme.primaryContainer
         } else {
             geminiSendDiscColor()
         },
@@ -3808,7 +3809,7 @@ private fun ComposerSendDisc(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
                 tint = if (accent) {
-                    MaterialTheme.colorScheme.onPrimary
+                    MaterialTheme.colorScheme.onPrimaryContainer
                 } else {
                     geminiSendArrowColor()
                 },
