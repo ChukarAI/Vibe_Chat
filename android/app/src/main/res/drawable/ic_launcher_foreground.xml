@@ -6,8 +6,9 @@
     android:viewportHeight="1000">
     <!-- C1A1 app icon (chosen 2026-12-12): the VL ligature mark in
          black, larger (scale 0.71, ~86% of the visible 72dp), over
-         the rendered silver-gradient + soft yellow blob background
-         (drawable-xxxhdpi/ic_launcher_background.png, exact C1A1
+         the rendered silver-gradient + soft accent halo background
+         (grey by default; lemon only with the yellow theme)
+         (drawable-xxxhdpi/ic_launcher_background_<accent>_<pos>.png,
          values from the Figma frame). Optically centred by visual
          mass (centroid ~1% up-right, artwork shifted down-left).
          No yellow bar. -->

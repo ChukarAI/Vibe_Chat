@@ -300,10 +300,17 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
         val radius = min(w, h) * 0.78f
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(
-                    halo.copy(alpha = haloAlpha),
-                    halo.copy(alpha = haloAlpha * 0.45f),
-                    Color.Transparent,
+                // Fade to the SAME hue at alpha 0, never
+                // Color.Transparent: transparent is transparent
+                // BLACK, and interpolating toward it in sRGB
+                // dragged blue/purple halos dark and dirty at
+                // the edge (user, 2026-12-12). Smooth multi-stop
+                // falloff keeps the fade light and clean.
+                colorStops = arrayOf(
+                    0f to halo.copy(alpha = haloAlpha),
+                    0.45f to halo.copy(alpha = haloAlpha * 0.55f),
+                    0.75f to halo.copy(alpha = haloAlpha * 0.18f),
+                    1f to halo.copy(alpha = 0f),
                 ),
                 center = Offset(cx, cy),
                 radius = radius,

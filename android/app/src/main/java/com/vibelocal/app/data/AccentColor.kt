@@ -49,13 +49,17 @@ import androidx.compose.ui.graphics.Color
  * - LAVENDER 12.60 / 5.04 / 11.92
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
+ * - YELLOW 16.86 / 5.50 / 15.95 — lemon (user, 2026-12-12);
+ *   pickable only, SILVER stays the grey default.
  * Worst text pair overall is 5.03:1 (PINK light primary on white).
  * Light primaries are also ≥ 5.0:1 against white and dark primaries
  * ≥ 11.8:1 against #121212, so accent icons and ring arcs stay
  * visible in both themes for every colour.
  *
- * Migration: the old saturated set (YELLOW/BLUE/RED/GREEN/GREY/
+ * Migration: the old saturated set (BLUE/RED/GREEN/GREY/
  * ORANGE/PURPLE) is gone. A stored old name fails `valueOf` and
+ * (YELLOW now names the lemon accent above, so a stored old
+ * explicit yellow choice lands on lemon instead of SILVER.)
  * [AppPrefs] falls back to SILVER — no crash, no stale accent.
  * When SILVER became the default, only a never-explicitly-chosen
  * default was filled in as SILVER (the old PEACH default was never
@@ -79,6 +83,15 @@ enum class AccentColor(
         primaryDark = Color(0xFFD9DDE2),
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFB7BFC7),
+    ),
+    YELLOW(
+        bubble = Color(0xFFFFEF7A),
+        onBubble = Color(0xFF0A0A0A),
+        primaryLight = Color(0xFF806600),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFFFEF7A),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFFF2D93B),
     ),
     ICE(
         bubble = Color(0xFFCBE5FE),

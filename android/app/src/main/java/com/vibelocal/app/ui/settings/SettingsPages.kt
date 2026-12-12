@@ -1787,16 +1787,15 @@ private fun ThemeOption(
  * state via the RadioButton role.
  *
  * Sizing is set by the 390 px width: the row gets 326 dp (page
- * 16 dp + card 16 dp padding each side), so with eight colours
- * (SILVER added 2026-12-12) the dots are 34 dp, the Muse
- * reference's own ~34 dp footprint. The row is SpaceBetween —
- * first and last dots flush with the card content edges, like
- * the Mode rows and the Font size stop labels below — so the
- * left and right margins are equal (16 dp from the card edge)
- * and the leftover width spreads evenly between the dots
- * ((326 - 8 x 34) / 7 = ~7.7 dp gaps at 390 dp; the old fixed
- * 6 dp gaps left all 12 dp of slack on the right). Selected:
- * 34 dp total, 2 dp ring, 26 dp dot, so a 2 dp gap shows the
+ * 16 dp + card 16 dp padding each side), so with nine colours
+ * (lemon YELLOW added 2026-12-12) the dots are 32 dp. The row
+ * is SpaceBetween — first and last dots flush with the card
+ * content edges, like the Mode rows and the Font size stop
+ * labels below — so the left and right margins are equal
+ * (16 dp from the card edge) and the leftover width spreads
+ * evenly between the dots ((326 - 9 x 32) / 8 = 4.75 dp gaps
+ * at 390 dp). Selected: 32 dp total, 2 dp ring, 24 dp dot,
+ * so a 2 dp gap shows the
  * card surface between ring and dot.
  */
 @Composable
@@ -1818,7 +1817,7 @@ private fun AccentColorRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(34.dp)
+                    .size(32.dp)
                     .clip(CircleShape)
                     .then(
                         if (isSelected) {
@@ -1840,7 +1839,7 @@ private fun AccentColorRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(if (isSelected) 26.dp else 34.dp)
+                        .size(if (isSelected) 24.dp else 32.dp)
                         .clip(CircleShape)
                         .background(color.bubble),
                 )
@@ -1853,6 +1852,7 @@ private fun AccentColorRow(
 private fun accentName(color: AccentColor): String = stringResource(
     when (color) {
         AccentColor.SILVER -> R.string.accent_silver
+        AccentColor.YELLOW -> R.string.accent_yellow
         AccentColor.ICE -> R.string.accent_ice
         AccentColor.BLACK -> R.string.accent_black
         AccentColor.BEIGE -> R.string.accent_beige

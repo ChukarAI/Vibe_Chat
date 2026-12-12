@@ -471,17 +471,22 @@ fun LavaOrbStopDisc(
                     val radius = (size.width * 0.42f * blobScale).coerceAtLeast(1f)
                     drawCircle(
                         brush = Brush.radialGradient(
-                            colors = listOf(
-                                when {
+                            // Fade to same hue alpha 0 — fading
+                            // to Color.Transparent (transparent
+                            // black) darkens coloured blobs.
+                            colorStops = arrayOf(
+                                0f to when {
                                     index == 1 -> Color.White.copy(alpha = 0.8f)
-                                    // Dark accent is the pastel
-                                    // bubble: blobs go deep silver
-                                    // so they still move visibly.
                                     dark ->
                                         Color(0xFF67707A).copy(alpha = 0.55f)
                                     else -> bubble.copy(alpha = 0.85f)
                                 },
-                                Color.Transparent,
+                                1f to when {
+                                    index == 1 -> Color.White.copy(alpha = 0f)
+                                    dark ->
+                                        Color(0xFF67707A).copy(alpha = 0f)
+                                    else -> bubble.copy(alpha = 0f)
+                                },
                             ),
                             center = blobCentre,
                             radius = radius,

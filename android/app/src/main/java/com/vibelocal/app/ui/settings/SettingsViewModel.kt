@@ -430,7 +430,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.prefs.accentColor = color
         container.accentColorFlow.value = color
         // Launcher icon halo follows the accent (reset passes
-        // SILVER through here too, restoring the C1A1 icon).
+        // SILVER through here too, restoring the grey SILVER icon).
         LauncherIcon.apply(container.appContext, color)
         _state.update { it.copy(accentColor = color) }
     }
