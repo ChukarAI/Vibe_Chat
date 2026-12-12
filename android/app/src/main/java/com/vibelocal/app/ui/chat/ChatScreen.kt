@@ -118,6 +118,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -174,6 +175,7 @@ import com.vibelocal.app.ui.common.WakeZzz
 import com.vibelocal.app.ui.common.rememberShakeToWake
 import com.vibelocal.app.ui.common.wakeCaptionBorder
 import com.vibelocal.app.ui.common.liquidMetalRing
+import com.vibelocal.app.ui.common.EaseInOutSoft
 import com.vibelocal.app.ui.common.rememberCascadeElapsedMs
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rmsToLevel
@@ -956,6 +958,13 @@ fun ChatScreen(
                         )
                     }
                 }
+                // Sleeping breathing (user, 2026-12-12): while the
+                // wake state shows, the last assistant message
+                // breathes slowly in its sleep. Zzz stays anchored
+                // to the last message's corner as before.
+                val lastAssistantIndex = state.messages.indexOfLast {
+                    it.role == ChatRoles.ASSISTANT && !it.isError
+                }
                 itemsIndexed(state.messages) { index, message ->
                     val isEditing = editingIndex == index
                     // Grouped-bubble position: a run is maximal consecutive
@@ -1029,6 +1038,8 @@ fun ChatScreen(
                         heartColour = state.reactionHeartColour,
                         onSetReaction = { emoji -> viewModel.setReaction(index, emoji) },
                         onDoubleTapLike = { viewModel.doubleTapLike(index) },
+                        sleepingBreathing = wakeActive && !state.loadingModel &&
+                            index == lastAssistantIndex,
                         onBubbleBounds = if (index == state.messages.lastIndex) {
                             { bounds -> lastBubbleBounds = bounds }
                         } else {
@@ -1195,7 +1206,7 @@ fun ChatScreen(
                 // never the only path.
                 hintOverride = when {
                     wakeActive && state.loadingModel ->
-                        stringResource(R.string.chat_loading_model)
+                        stringResource(R.string.chat_waking_up)
                     wakeActive -> stringResource(R.string.chat_wake_hint)
                     else -> null
                 },
@@ -1268,7 +1279,7 @@ fun ChatScreen(
                     ) {
                         Text(
                             text = if (state.loadingModel) {
-                                stringResource(R.string.chat_loading_model)
+                                stringResource(R.string.chat_waking_up)
                             } else {
                                 stringResource(R.string.chat_wake_caption)
                             },
@@ -1624,6 +1635,8 @@ private fun MessageBubble(
     // Wake anchor: only the last message reports its bubble bounds
     // (window) so the Zzz can sit on its top-right corner.
     onBubbleBounds: ((Rect) -> Unit)? = null,
+    // Wake/asleep: this bubble breathes slowly (sleeping model).
+    sleepingBreathing: Boolean = false,
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
     var emojiPicker by remember { mutableStateOf(false) }
@@ -1653,6 +1666,28 @@ private fun MessageBubble(
         }
     }
     val isUser = message.role == ChatRoles.USER
+    // Sleeping breathing: slow gentle scale loop while the wake
+    // state shows (1.0 <-> 1.015, ~3.5 s in-out). Stops smoothly
+    // back to 1.0 when waking/dismissed/loaded; reduced motion
+    // stays static. Graphics-layer only — no layout work.
+    val reducedMotion = rememberReducedMotion()
+    val breathScale = remember { Animatable(1f) }
+    LaunchedEffect(sleepingBreathing, reducedMotion) {
+        if (sleepingBreathing && !reducedMotion) {
+            while (true) {
+                breathScale.animateTo(
+                    1.015f,
+                    tween(durationMillis = 1750, easing = EaseInOutSoft),
+                )
+                breathScale.animateTo(
+                    1f,
+                    tween(durationMillis = 1750, easing = EaseInOutSoft),
+                )
+            }
+        } else if (breathScale.value != 1f) {
+            breathScale.animateTo(1f, tween(durationMillis = 300))
+        }
+    }
 
     // Editing stays full-width: the bubble would cramp the editor.
     if (isEditing) {
@@ -1800,6 +1835,15 @@ private fun MessageBubble(
                     // so colour alone would not mark the bubble.
                     Box(
                         modifier = Modifier
+                            .graphicsLayer {
+                                val scale = breathScale.value
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(
+                                    pivotFractionX = if (isUser) 1f else 0f,
+                                    pivotFractionY = 0.5f,
+                                )
+                            }
                             .clip(bubbleShape)
                             .background(bubbleColor)
                             .then(

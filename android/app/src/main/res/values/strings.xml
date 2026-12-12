@@ -407,6 +407,7 @@
     <string name="chat_wake_caption">Model unloaded while you were away</string>
     <string name="chat_wake_reload">Model asleep. Shake your device, or tap here, to reload %1$s</string>
     <string name="chat_wake_dismiss">Dismiss wake reminder</string>
+    <string name="chat_waking_up">waking up</string>
     <string name="chat_home_greeting">Hi, what\'s in your mind today?</string>
     <string name="chat_select_model">Select Model</string>
     <string name="chat_voice_input">Voice input</string>

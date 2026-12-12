@@ -68,6 +68,8 @@ import com.vibelocal.app.ui.theme.hairlineColor
  */
 val EaseOutQuint = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 val EaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+/** Gentle in-out for slow loops (sleeping-message breathing). */
+val EaseInOutSoft = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
 /** True when the system animator duration scale is 0 (reduced motion). */
 @Composable
