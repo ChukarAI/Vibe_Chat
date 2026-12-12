@@ -1180,9 +1180,9 @@ private enum class ModelsTab { CATALOG, INSTALLED, REMOTE }
 /**
  * Catalog / Installed / Remote segmented control, reference-style:
  * a soft pill track, the selected segment a raised pill that
- * slides between tabs (250 ms ease-out-quint). Light: #F2F2F2
- * track, white selected; dark: soft surface track, lighter
- * selected — derived from our surfaces, not inverted.
+ * slides between tabs (250 ms ease-out-quint). Soft track; the
+ * selected pill is the exact theme bubble (2026-12-12 sweep —
+ * was white/grey) with on-bubble text.
  */
 @Composable
 private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
@@ -1214,7 +1214,7 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                 .width(segmentWidth)
                 .height(36.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.surface),
+                .background(MaterialTheme.colorScheme.primaryContainer),
         )
         Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             labels.forEach { (value, labelRes) ->
@@ -1238,8 +1238,11 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                             fontWeight = if (selected) FontWeight.Normal
                             else FontWeight.Light,
                         ),
-                        color = if (selected) MaterialTheme.colorScheme.onSurface
-                        else kimiMutedTextColor(),
+                        color = if (selected) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            kimiMutedTextColor()
+                        },
                     )
                 }
             }
@@ -1265,7 +1268,7 @@ private fun ModelsSearchField(value: String, onValueChange: (String) -> Unit) {
                 fontSize = 13.5.sp,
                 color = MaterialTheme.colorScheme.onSurface,
             ),
-            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             decorationBox = { inner ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1367,11 +1370,11 @@ private fun VerdictChip(verdict: RunVerdict) {
 /** Capability tag chip (thinking/vision/… from real catalog badges). */
 @Composable
 private fun CapabilityChip(label: String) {
-    val (fg, bg) = when (label) {
-        "thinking" -> Color(0xFF5B4BC4) to Color(0xFFE7E3FA)
-        "vision" -> Color(0xFF14708C) to Color(0xFFDFF0F5)
-        else -> kimiMutedTextColor() to kimiSoftSurfaceColor()
-    }
+    // Theme-colour sweep (2026-12-12): capability chips were
+    // fixed purple/teal; now every chip is the exact theme
+    // bubble with the readable accent shade as its text.
+    val fg = MaterialTheme.colorScheme.primary
+    val bg = MaterialTheme.colorScheme.primaryContainer
     Surface(shape = CircleShape, color = bg, shadowElevation = 0.dp) {
         Text(
             text = label,

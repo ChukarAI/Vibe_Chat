@@ -1110,11 +1110,11 @@ fun ChatScreen(
                                     DecodeText(
                                         label = stringResource(R.string.chat_thinking),
                                         style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.primary,
                                     )
                                     Spacer(Modifier.height(12.dp))
                                     SkeletonLines(
-                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
@@ -3422,7 +3422,7 @@ private fun Composer(
                     minLines = 3,
                     maxLines = 8,
                     textStyle = inputStyle,
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { innerTextField ->
                         Box {
                             if (input.isEmpty()) {
@@ -3521,7 +3521,7 @@ private fun Composer(
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     maxLines = 5,
                     textStyle = inputStyle,
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { innerTextField ->
                         Box {
                             if (input.isEmpty()) {
@@ -4382,7 +4382,9 @@ private fun ContextLimitSection(
                         .fillMaxWidth(fraction)
                         .height(8.dp)
                         .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.primary),
+                        // Exact theme bubble, like the Hardware
+                        // usage bars (2026-12-12 sweep).
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                 )
             }
             Spacer(Modifier.height(6.dp))

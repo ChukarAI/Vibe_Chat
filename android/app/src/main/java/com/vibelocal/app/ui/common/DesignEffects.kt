@@ -69,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.R
+import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiDividerColor
@@ -138,9 +139,10 @@ fun VibeSwitch(
     )
     val dotColor by animateColorAsState(
         targetValue = if (checked) {
-            // Dark accent is the pastel bubble; the dot goes deep
-            // silver so it still reads on the white thumb.
-            if (dark) Color(0xFF67707A) else accent
+            // Dark accent is the pastel bubble; the dot goes the
+            // accent's deep shade so it still reads on the white
+            // thumb (theme sweep 2026-12-12 — was fixed silver).
+            if (dark) LocalVibeAccent.current.primaryLight else accent
         } else if (dark) {
             Color(0xFF555555)
         } else {
@@ -442,6 +444,7 @@ fun VibePrimaryButton(
         label = "vibeButtonBlob",
     )
     val accent = MaterialTheme.colorScheme.primary
+    val deepAccent = LocalVibeAccent.current.primaryLight
     val bubble = MaterialTheme.colorScheme.primaryContainer
     val onAccent = MaterialTheme.colorScheme.onPrimaryContainer
     val dark = LocalVibeDark.current
@@ -468,7 +471,7 @@ fun VibePrimaryButton(
                     val cx = size.width * (0.52f - 0.04f * blobTighten)
                     val cy = size.height * 0.58f
                     val radius = size.width * (0.42f - 0.13f * blobTighten)
-                    val blobBase = if (dark) Color(0xFF67707A) else accent
+                    val blobBase = if (dark) deepAccent else accent
                     drawRect(
                         brush = Brush.radialGradient(
                             colors = listOf(
@@ -550,6 +553,7 @@ fun LavaOrbDisc(
         }
     }
     val accent = MaterialTheme.colorScheme.primary
+    val deepAccent = LocalVibeAccent.current.primaryLight
     val bubble = MaterialTheme.colorScheme.primaryContainer
     val dark = LocalVibeDark.current
     Surface(
@@ -588,13 +592,13 @@ fun LavaOrbDisc(
                                 0f to when {
                                     index == 1 -> Color.White.copy(alpha = 0.8f)
                                     dark ->
-                                        Color(0xFF67707A).copy(alpha = 0.55f)
+                                        deepAccent.copy(alpha = 0.55f)
                                     else -> accent.copy(alpha = 0.45f)
                                 },
                                 1f to when {
                                     index == 1 -> Color.White.copy(alpha = 0f)
                                     dark ->
-                                        Color(0xFF67707A).copy(alpha = 0f)
+                                        deepAccent.copy(alpha = 0f)
                                     else -> accent.copy(alpha = 0f)
                                 },
                             ),

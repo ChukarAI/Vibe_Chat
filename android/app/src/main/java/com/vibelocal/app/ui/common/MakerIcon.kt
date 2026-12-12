@@ -19,7 +19,6 @@ import com.vibelocal.app.R
 import com.vibelocal.app.core.Maker
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
-import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 
 /**
  * A maker's real brand mark, shown next to the model name (chat
@@ -76,12 +75,12 @@ fun MakerIcon(
 }
 
 /**
- * The maker mark on our own soft silver disc — the model-list
+ * The maker mark on our own theme-bubble disc — the model-list
  * signature (user, 2026-12-12: the list had become very similar
- * to Atomic, change it a little). The disc is the Kimi soft
- * surface (#F7F7F7 light, #222222 dark) with the 0.5 dp
- * hairline edge, the same fill as the composer discs, so the
- * mark reads as ours at a glance while
+ * to Atomic, change it a little). The disc is the exact theme
+ * bubble (2026-12-12 theme-colour sweep — was the Kimi soft
+ * surface) with the 0.5 dp hairline edge, so the mark reads
+ * as ours at a glance while
  * the row layout he approved does not move. Used in the picker
  * rows and the Models-page cards; the chat pill keeps the bare
  * mark (too tight for a disc).
@@ -97,7 +96,7 @@ fun MakerDisc(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(kimiSoftSurfaceColor(), CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         MakerIcon(maker = maker, size = iconSize)
@@ -122,7 +121,7 @@ fun FallbackMakerIcon(
     )
 }
 
-/** The robot fallback on the same soft silver disc as [MakerDisc]. */
+/** The robot fallback on the same theme-bubble disc as [MakerDisc]. */
 @Composable
 fun FallbackMakerDisc(
     modifier: Modifier = Modifier,
@@ -133,7 +132,7 @@ fun FallbackMakerDisc(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(kimiSoftSurfaceColor(), CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         FallbackMakerIcon(size = iconSize)

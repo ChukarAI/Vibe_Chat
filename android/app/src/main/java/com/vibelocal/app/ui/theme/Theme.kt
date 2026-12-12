@@ -138,12 +138,17 @@ fun kimiSoftShadow(shape: Shape, elevation: Dp, strength: Float = 1f): Modifier 
 fun ringTrackColor(): Color =
     if (LocalVibeDark.current) RefRingTrackDark else RefRingTrackLight
 
-/** Status-ring arc colour: monochrome, not the theme accent.
- * Light #6B6B6B (4.89:1 on the sheet), dark #9A9A9A (6.37:1) —
- * lightened 2026-12-12 from the ring reference's #2D2D2D. */
+/** Status-ring arc colour: the theme accent's readable shade
+ * (primary — primaryLight in light, the bubble pastel in dark).
+ * Was monochrome grey (#6B6B6B / #9A9A9A); the 2026-12-12
+ * theme-colour sweep ("every colour set with the theme, except
+ * where readability would suffer") moved it to the theme. The
+ * exact bubble pastel is too faint as a 1.2 dp arc on the sheet
+ * (pink measures ~1.4:1 there), so the arc is a documented
+ * readability exception. SILVER is near-identical to before
+ * (#67707A vs #6B6B6B). */
 @Composable
-fun ringArcColor(): Color =
-    if (LocalVibeDark.current) RefRingArcDark else RefRingArcLight
+fun ringArcColor(): Color = MaterialTheme.colorScheme.primary
 
 /** Drawer (sidebar) tokens (§3.2). */
 @Composable
@@ -284,6 +289,18 @@ fun VibeLocalTheme(
         onPrimary = if (darkTheme) accent.onPrimaryDark else accent.onPrimaryLight,
         primaryContainer = accent.bubble,
         onPrimaryContainer = accent.onBubble,
+        // Theme-colour sweep (user, 2026-12-12: every colour set
+        // with the theme, except where readability would suffer):
+        // the secondary/tertiary container slots are Material's
+        // selected-state fills (FilterChips app-wide), so they
+        // carry the exact bubble pastel too — no grey selected
+        // chips under a coloured theme. surfaceTint tints raised
+        // surfaces, so it follows the bubble as well.
+        secondaryContainer = accent.bubble,
+        onSecondaryContainer = accent.onBubble,
+        tertiaryContainer = accent.bubble,
+        onTertiaryContainer = accent.onBubble,
+        surfaceTint = accent.bubble,
     )
     CompositionLocalProvider(
         LocalVibeDark provides darkTheme,
