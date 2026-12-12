@@ -126,6 +126,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalTextToolbar
@@ -150,6 +151,7 @@ import java.util.Locale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -309,6 +311,11 @@ fun ChatScreen(
     // centred by layout, not by a constant.
     var pillCenterWindow by remember { mutableStateOf(Offset.Zero) }
     var chatBoxTopLeft by remember { mutableStateOf(Offset.Zero) }
+    var chatBoxSize by remember { mutableStateOf(IntSize.Zero) }
+    // Last message bubble bounds (window): the wake Zzz anchors to
+    // its top-right corner and follows it as the list scrolls
+    // (onGloballyPositioned re-fires on scroll position changes).
+    var lastBubbleBounds by remember { mutableStateOf<Rect?>(null) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -750,7 +757,8 @@ fun ChatScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .onGloballyPositioned { chatBoxTopLeft = it.positionInWindow() },
+            .onGloballyPositioned { chatBoxTopLeft = it.positionInWindow() }
+            .onSizeChanged { chatBoxSize = it },
     ) {
         // Empty-home rising silver particles (Figma frame 10):
         // behind everything, only before the chat starts; they
@@ -1021,6 +1029,11 @@ fun ChatScreen(
                         heartColour = state.reactionHeartColour,
                         onSetReaction = { emoji -> viewModel.setReaction(index, emoji) },
                         onDoubleTapLike = { viewModel.doubleTapLike(index) },
+                        onBubbleBounds = if (index == state.messages.lastIndex) {
+                            { bounds -> lastBubbleBounds = bounds }
+                        } else {
+                            null
+                        },
                     )
                 }
                 if (state.sending) {
@@ -1194,44 +1207,89 @@ fun ChatScreen(
             )
         }
 
-        // Wake overlay: Zzz top-right of the last message (below
-        // the top bar, clear of the more disc), caption pill
-        // under it. Each piece is only its own size, so message
-        // taps elsewhere are never blocked.
+        // Wake overlay: the big Zzz sits on the top-right corner
+        // of the LAST message bubble (user, 2026-12-12: it drifted
+        // to the screen corner — pretty, but the wrong place), and
+        // follows that bubble as the list scrolls via its measured
+        // bounds. The caption pill rides above the Zzz; the words
+        // "Shake it to Wake it" themselves live in the composer
+        // hint. No messages: anchored right of the greeting. Last
+        // bubble scrolled out of view: overlay hides with it (the
+        // composer hint + tap path remain). Each piece is only its
+        // own size, so message taps elsewhere are never blocked.
         if (wakeActive) {
-            Column(
-                horizontalAlignment = Alignment.End,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 12.dp, top = 72.dp),
-            ) {
-                WakeZzz(
-                    loading = state.loadingModel,
-                    wakeContentDescription = stringResource(
-                        R.string.chat_wake_reload,
-                        previousModel?.name?.let(::shortModelName) ?: "",
-                    ),
-                    dismissContentDescription = stringResource(R.string.chat_wake_dismiss),
-                    onWake = viewModel::wakePreviousModel,
-                    onDismiss = { wakeShown = false },
-                )
-                Spacer(Modifier.height(4.dp))
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                    border = wakeCaptionBorder(),
+            val density = LocalDensity.current
+            val bounds = lastBubbleBounds
+            val bubbleTop = bounds?.let { it.top - chatBoxTopLeft.y }
+            val bubbleRight = bounds?.let { it.right - chatBoxTopLeft.x }
+            val anchored = state.messages.isNotEmpty() && bubbleTop != null &&
+                bubbleRight != null && chatBoxSize.height > 0 &&
+                bubbleTop > -with(density) { 40.dp.toPx() } &&
+                bubbleTop < chatBoxSize.height - with(density) { 120.dp.toPx() }
+            if (state.messages.isEmpty() || anchored) {
+                // Column is 176 dp wide (148 dp z-field + dismiss
+                // disc); the largest Z sits at its lower-left, so
+                // offsetting the column by (-30, -128) dp from the
+                // bubble's top-right corner puts that Z right on
+                // the corner, smaller Z's drifting up and away.
+                val columnOffset = with(density) {
+                    if (anchored) {
+                        IntOffset(
+                            x = (bubbleRight!! - 30.dp.toPx())
+                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 184.dp.toPx())
+                                .roundToInt(),
+                            y = (bubbleTop!! - 128.dp.toPx())
+                                .coerceIn(76.dp.toPx(), chatBoxSize.height - 188.dp.toPx())
+                                .roundToInt(),
+                        )
+                    } else {
+                        IntOffset(
+                            x = (chatBoxSize.width - 200.dp.toPx()).roundToInt()
+                                .coerceAtLeast(8.dp.toPx().roundToInt()),
+                            y = (chatBoxSize.height / 2 - 170.dp.toPx()).roundToInt()
+                                .coerceAtLeast(76.dp.toPx().roundToInt()),
+                        )
+                    }
+                }
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .offset { columnOffset }
+                        .width(176.dp),
                 ) {
-                    Text(
-                        text = if (state.loadingModel) {
-                            stringResource(R.string.chat_loading_model)
-                        } else {
-                            stringResource(R.string.chat_wake_caption)
-                        },
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Light,
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+                        border = wakeCaptionBorder(),
+                        // Wider than the column: extends left over
+                        // empty space, never over the bubble text.
+                        modifier = Modifier.offset(x = (-64).dp),
+                    ) {
+                        Text(
+                            text = if (state.loadingModel) {
+                                stringResource(R.string.chat_loading_model)
+                            } else {
+                                stringResource(R.string.chat_wake_caption)
+                            },
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = FontWeight.Light,
+                            ),
+                            color = kimiMutedTextColor(),
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    WakeZzz(
+                        loading = state.loadingModel,
+                        wakeContentDescription = stringResource(
+                            R.string.chat_wake_reload,
+                            previousModel?.name?.let(::shortModelName) ?: "",
                         ),
-                        color = kimiMutedTextColor(),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        dismissContentDescription = stringResource(R.string.chat_wake_dismiss),
+                        onWake = viewModel::wakePreviousModel,
+                        onDismiss = { wakeShown = false },
                     )
                 }
             }
@@ -1563,6 +1621,9 @@ private fun MessageBubble(
     heartColour: String = "❤️",
     onSetReaction: (String?) -> Unit = {},
     onDoubleTapLike: () -> Unit = {},
+    // Wake anchor: only the last message reports its bubble bounds
+    // (window) so the Zzz can sit on its top-right corner.
+    onBubbleBounds: ((Rect) -> Unit)? = null,
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
     var emojiPicker by remember { mutableStateOf(false) }
@@ -1865,7 +1926,10 @@ private fun MessageBubble(
                                     }
                                 }
                             }
-                            .onGloballyPositioned { bubbleWindowX = it.positionInWindow().x }
+                            .onGloballyPositioned {
+                                bubbleWindowX = it.positionInWindow().x
+                                onBubbleBounds?.invoke(it.boundsInWindow())
+                            }
                             .offset {
                                 val nudge = if (isUser) {
                                     minOf(swipeOffset.value, swipeNudgePx)

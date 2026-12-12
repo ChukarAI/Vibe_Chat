@@ -558,14 +558,16 @@ private val WAKE_Z_SEEDS: List<ParticleSeed> = run {
         state = state * 1103515245 + 12345
         return ((state ushr 16) and 0x7FFF) / 32767f
     }
-    List(9) {
+    List(16) {
         ParticleSeed(
             xFraction = next(),
-            speed = 0.020f + next() * 0.025f,
+            // Slow drift, like the home dots (full rise ~30-70 s
+            // across the wake field).
+            speed = 0.014f + next() * 0.020f,
             phase = next(),
             // radiusDp slot carries the letter size in sp here.
-            radiusDp = 7f + next() * 6f,
-            alpha = 0.12f + next() * 0.28f,
+            radiusDp = 8f + next() * 7f,
+            alpha = 0.20f + next() * 0.30f,
             sway = 1.5f + next() * 3.5f,
         )
     }
@@ -692,7 +694,11 @@ fun WakeZzz(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 64.dp, height = 76.dp)
+                // Wide field: the small rising z's spread across
+                // the whole wake area around the bubble corner
+                // (user, 2026-12-12: the tiny rising dots should
+                // come too, as z's), not just beside the big Z.
+                .size(width = 148.dp, height = 136.dp)
                 // Full strength through the freeze, dimming as
                 // the z's fall, then the honest dimmed hold.
                 .alpha(
@@ -781,12 +787,13 @@ fun WakeZzz(
                     }
                 }
             }
-            // Largest Z lowest-left, smallest highest-right, each
+            // Largest Z lowest-left (it lands on the bubble's
+            // top-right corner), smallest highest-right, each
             // bobbing on its own phase — floating up and away.
             val zs = listOf(
-                Triple(28.sp, 0.dp, 34.dp),
-                Triple(20.sp, 26.dp, 16.dp),
-                Triple(14.sp, 44.dp, 2.dp),
+                Triple(28.sp, 12.dp, 92.dp),
+                Triple(20.sp, 40.dp, 70.dp),
+                Triple(14.sp, 60.dp, 52.dp),
             )
             zs.forEachIndexed { index, (fontSize, x, y) ->
                 val bob = if (reduced || loading) {
@@ -823,7 +830,7 @@ fun WakeZzz(
             color = MaterialTheme.colorScheme.surface,
             border = androidx.compose.foundation.BorderStroke(0.5.dp, kimiDividerColor()),
             modifier = Modifier
-                .padding(top = 40.dp)
+                .padding(top = 84.dp)
                 .size(28.dp)
                 .then(kimiSoftShadow(CircleShape, 6.dp)),
         ) {
