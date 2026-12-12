@@ -24,7 +24,6 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -54,14 +53,16 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  * - API 33+: animated AGSL [RuntimeShader] ring. Shader creation
  *   and uniform updates are wrapped in runCatching; any failure
  *   falls back to the static gradient ring.
- * - Below API 33, or under reduced motion
- *   ([rememberReducedMotion]): a static sweep-gradient ring
- *   in the same palette — same read, no motion.
+ * - Below API 33, or if the shader is rejected: the same sweep
+ *   gradient with phase-shifted stops — still flowing.
+ * - Under reduced motion ([rememberReducedMotion]): a static
+ *   sweep-gradient ring in the same palette — same read, no
+ *   motion.
  * - [active] = false: no ring at all (the plain current look),
  *   e.g. the disabled send disc or the closed drawer.
- * - Animation pauses when the element leaves composition /
- *   detaches, when the lifecycle drops below RESUMED, and when
- *   [active] is false. The clock state is read in the draw phase
+ * - Animation pauses when the element leaves composition, when
+ *   the lifecycle drops below RESUMED, and when [active] is
+ *   false. The clock state is read in the draw phase
  *   only, so frames invalidate drawing, never recomposition.
  *
  * Applied tastefully to primary actions only: the active send
@@ -93,8 +94,10 @@ internal fun rememberLifecycleResumed(): Boolean {
  * Our own AGSL liquid-metal ring shader. Angular flow: two slow
  * sine waves around the element centre mix the accent's deep tone
  * into its mid tone, and a highlight band drifts around the ring.
- * Periods are long (tens of seconds) — the motion is a sheen,
- * not a spinner.
+ * The highlight band completes a revolution in about seven
+ * seconds — clearly moving while the model thinks (the first
+ * version's tens-of-seconds sheen read as static, user
+ * 2026-12-12), still a flow, not a spinner.
  */
 private const val LIQUID_METAL_AGSL = """
 uniform float2 resolution;
@@ -112,18 +115,18 @@ half4 main(float2 fragCoord) {
     float3 mid = midColor;
     float3 light = lightColor;
 
-    float flow = 0.5 + 0.5 * sin(angle * 2.0 - time * 0.45
-        + 1.3 * sin(angle * 3.0 + time * 0.22));
+    float flow = 0.5 + 0.5 * sin(angle * 2.0 - time * 1.15
+        + 1.3 * sin(angle * 3.0 + time * 0.55));
     float band = pow(
-        0.5 + 0.5 * sin(angle - time * 0.30
-            + 0.8 * sin(angle * 2.0 - time * 0.18)),
-        6.0
+        0.5 + 0.5 * sin(angle - time * 0.90
+            + 0.8 * sin(angle * 2.0 - time * 0.45)),
+        4.0
     );
     float sheen = 0.5 - p.y;
 
     float3 col = mix(deep, mid, smoothstep(0.15, 0.85, flow));
-    col = mix(col, light, band * 0.85);
-    col = mix(col, float3(1.0), band * sheen * 0.35);
+    col = mix(col, light, band * 0.95);
+    col = mix(col, float3(1.0), band * sheen * 0.55);
     return half4(col, 1.0);
 }
 """
@@ -179,6 +182,47 @@ private fun staticMetalBrush(palette: MetalPalette, center: Offset): Brush =
     )
 
 /**
+ * The same sweep with its stops phase-shifted by [timeSeconds] —
+ * the animated ring when no shader is available (below API 33 or
+ * a driver that rejected it), so "animated" never silently means
+ * frozen. One revolution in about seven seconds, matching the
+ * shader's band.
+ */
+private fun animatedMetalBrush(
+    palette: MetalPalette,
+    center: Offset,
+    timeSeconds: Float,
+): Brush {
+    val base = listOf(
+        0f to palette.deep,
+        0.25f to palette.light,
+        0.4f to Color.White,
+        0.65f to palette.mid,
+        1f to palette.deep,
+    )
+    fun colorAt(t: Float): Color {
+        val wrapped = ((t % 1f) + 1f) % 1f
+        for (i in 0 until base.lastIndex) {
+            val (p0, c0) = base[i]
+            val (p1, c1) = base[i + 1]
+            if (wrapped in p0..p1) {
+                val f = if (p1 > p0) (wrapped - p0) / (p1 - p0) else 0f
+                return lerp(c0, c1, f)
+            }
+        }
+        return palette.deep
+    }
+    val phase = ((timeSeconds * 0.14f) % 1f + 1f) % 1f
+    val stops = mutableListOf(0f to colorAt(-phase))
+    base.dropLast(1)
+        .map { (pos, color) -> ((pos + phase) % 1f) to color }
+        .sortedBy { it.first }
+        .forEach { stops += it }
+    stops += 1f to colorAt(1f - phase)
+    return Brush.sweepGradient(colorStops = stops.toTypedArray(), center = center)
+}
+
+/**
  * Draws the liquid-metal ring just inside this element's edge,
  * following [shape]. Place after size/height in the modifier
  * chain; the ring is drawn over the element's own background but
@@ -201,11 +245,10 @@ fun Modifier.liquidMetalRing(
     val palette = metalPalette(accent, dark, muted)
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
-    val visibleState = remember { mutableStateOf(false) }
     val timeState = remember { mutableFloatStateOf(0f) }
 
     // Shader creation can fail on odd drivers; never let it take
-    // the screen down — null means the static gradient ring.
+    // the screen down — null means the animated sweep ring.
     val shader = remember {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             runCatching { createLiquidMetalShader() }.getOrNull()
@@ -214,13 +257,15 @@ fun Modifier.liquidMetalRing(
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
-    val animate = active && animated && !muted && shader != null && !reduced
+    val animate = active && animated && !muted && !reduced
 
-    // Frame clock: runs only while the ring is active, attached,
-    // and the app is resumed. Reading/writing the state object
-    // (not a delegate) keeps frames in the draw phase.
-    LaunchedEffect(animate, resumed, visibleState.value) {
-        if (!animate || !resumed || !visibleState.value) return@LaunchedEffect
+    // Frame clock: runs only while the ring is active and the app
+    // is resumed; leaving composition cancels it. Reading/writing
+    // the state object (not a delegate) keeps frames in the draw
+    // phase. No attached-visibility gate: that extra condition
+    // could stick false and freeze a ring that should flow.
+    LaunchedEffect(animate, resumed) {
+        if (!animate || !resumed) return@LaunchedEffect
         var startMs = -1L
         val baseSeconds = timeState.floatValue
         while (true) {
@@ -232,73 +277,76 @@ fun Modifier.liquidMetalRing(
         }
     }
 
-    return this
-        .onGloballyPositioned { visibleState.value = it.isAttached }
-        .drawWithContent {
-            drawContent()
-            if (!active) return@drawWithContent
-            val ringPx = ringWidth.toPx()
-            val inset = ringPx / 2f
-            val outlineSize = Size(
-                width = (size.width - ringPx).coerceAtLeast(1f),
-                height = (size.height - ringPx).coerceAtLeast(1f),
-            )
-            val outline = shape.createOutline(outlineSize, layoutDirection, this)
-            val brush: Brush = if (animated && !muted && shader != null && shaderBrush != null && !reduced) {
-                val ok = runCatching {
-                    shader.setFloatUniform("resolution", size.width, size.height)
-                    shader.setFloatUniform("time", timeState.floatValue)
-                    shader.setFloatUniform(
-                        "deepColor",
-                        palette.deep.red, palette.deep.green, palette.deep.blue,
-                    )
-                    shader.setFloatUniform(
-                        "midColor",
-                        palette.mid.red, palette.mid.green, palette.mid.blue,
-                    )
-                    shader.setFloatUniform(
-                        "lightColor",
-                        palette.light.red, palette.light.green, palette.light.blue,
-                    )
-                }.isSuccess
-                if (ok) {
-                    shaderBrush
-                } else {
-                    staticMetalBrush(palette, Offset(size.width / 2f, size.height / 2f))
-                }
+    return this.drawWithContent {
+        drawContent()
+        if (!active) return@drawWithContent
+        val ringPx = ringWidth.toPx()
+        val inset = ringPx / 2f
+        val outlineSize = Size(
+            width = (size.width - ringPx).coerceAtLeast(1f),
+            height = (size.height - ringPx).coerceAtLeast(1f),
+        )
+        val outline = shape.createOutline(outlineSize, layoutDirection, this)
+        val center = Offset(size.width / 2f, size.height / 2f)
+        val brush: Brush = if (animated && !muted && shader != null && shaderBrush != null && !reduced) {
+            val ok = runCatching {
+                shader.setFloatUniform("resolution", size.width, size.height)
+                shader.setFloatUniform("time", timeState.floatValue)
+                shader.setFloatUniform(
+                    "deepColor",
+                    palette.deep.red, palette.deep.green, palette.deep.blue,
+                )
+                shader.setFloatUniform(
+                    "midColor",
+                    palette.mid.red, palette.mid.green, palette.mid.blue,
+                )
+                shader.setFloatUniform(
+                    "lightColor",
+                    palette.light.red, palette.light.green, palette.light.blue,
+                )
+            }.isSuccess
+            if (ok) {
+                shaderBrush
             } else {
-                staticMetalBrush(palette, Offset(size.width / 2f, size.height / 2f))
+                animatedMetalBrush(palette, center, timeState.floatValue)
             }
-            withTransform({ translate(inset, inset) }) {
-                // No DrawScope.drawOutline in this Compose version;
-                // stroke the outline by kind instead.
-                val stroke = Stroke(width = ringPx)
-                when (outline) {
-                    is Outline.Rectangle -> drawRect(
-                        brush = brush,
-                        topLeft = outline.rect.topLeft,
-                        size = outline.rect.size,
-                        style = stroke,
-                    )
-                    is Outline.Rounded -> drawRoundRect(
-                        brush = brush,
-                        topLeft = Offset(
-                            outline.roundRect.left,
-                            outline.roundRect.top,
-                        ),
-                        size = Size(
-                            outline.roundRect.width,
-                            outline.roundRect.height,
-                        ),
-                        cornerRadius = outline.roundRect.topLeftCornerRadius,
-                        style = stroke,
-                    )
-                    is Outline.Generic -> drawPath(
-                        path = outline.path,
-                        brush = brush,
-                        style = stroke,
-                    )
-                }
+        } else if (animated && !muted && !reduced) {
+            // No shader (old API / rejected): the phase-shifted
+            // sweep still flows — animated never means frozen.
+            animatedMetalBrush(palette, center, timeState.floatValue)
+        } else {
+            staticMetalBrush(palette, center)
+        }
+        withTransform({ translate(inset, inset) }) {
+            // No DrawScope.drawOutline in this Compose version;
+            // stroke the outline by kind instead.
+            val stroke = Stroke(width = ringPx)
+            when (outline) {
+                is Outline.Rectangle -> drawRect(
+                    brush = brush,
+                    topLeft = outline.rect.topLeft,
+                    size = outline.rect.size,
+                    style = stroke,
+                )
+                is Outline.Rounded -> drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(
+                        outline.roundRect.left,
+                        outline.roundRect.top,
+                    ),
+                    size = Size(
+                        outline.roundRect.width,
+                        outline.roundRect.height,
+                    ),
+                    cornerRadius = outline.roundRect.topLeftCornerRadius,
+                    style = stroke,
+                )
+                is Outline.Generic -> drawPath(
+                    path = outline.path,
+                    brush = brush,
+                    style = stroke,
+                )
             }
         }
+    }
 }
