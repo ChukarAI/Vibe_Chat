@@ -111,6 +111,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
@@ -2651,19 +2652,27 @@ private fun MessageActionsMenu(
     }
 }
 
-/** The assistant avatar: our yellow-bird mark in a circle. The logo
- * vector is a yellow field with the bird, so clipping it to a circle
- * is the avatar — no mascot is borrowed from anywhere else. */
+/** The assistant avatar: the VL mark in a circle, theme-matched —
+ * accent bubble ground, mark in the on-bubble colour — so it
+ * follows the user's accent instead of a fixed brand field. */
 @Composable
 private fun AssistantAvatar(size: Dp, modifier: Modifier = Modifier) {
-    Image(
-        painter = painterResource(R.drawable.vibe_local_logo),
-        contentDescription = null,
-        contentScale = ContentScale.Crop,
+    Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape),
-    )
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = null,
+            colorFilter = ColorFilter.tint(
+                MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            modifier = Modifier.size(size * 1.25f),
+        )
+    }
 }
 
 /** Renders plain text with ``` fenced code blocks kept as monospace blocks. */

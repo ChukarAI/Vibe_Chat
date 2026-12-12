@@ -3,6 +3,9 @@ package com.vibelocal.app.ui.onboarding
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -174,13 +177,25 @@ private fun WelcomeStep(
             .padding(top = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Image(
-            painter = painterResource(R.drawable.vibe_local_logo),
-            contentDescription = null,
+        // Theme-matched logo tile: accent bubble ground + VL mark
+        // in the accent colour, so the welcome follows the user's
+        // theme instead of a fixed brand field.
+        Box(
             modifier = Modifier
                 .size(96.dp)
-                .clip(RoundedCornerShape(16.dp)),
-        )
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(
+                    MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier.size(120.dp),
+            )
+        }
         Spacer(Modifier.height(24.dp))
         Text(
             text = stringResource(R.string.onboarding_title),
