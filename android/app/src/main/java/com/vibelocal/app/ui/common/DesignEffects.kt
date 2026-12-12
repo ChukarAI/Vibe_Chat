@@ -656,7 +656,11 @@ private val PARTICLE_SEEDS: List<ParticleSeed> = run {
  * dots, but each particle is a small letter "z" in the dots'
  * silver style (user, 2026-12-12: asleep model gets particles
  * too, "جای دایره های ریز ، بکنش z ، ولی با استایل اون دایره ها").
- * Fewer and a touch larger so the letter reads; rise stays slow.
+ * Spread across the WHOLE page like the home dots — the earlier
+ * small boxed field around the Zzz read as a grey square stuck
+ * over the messages (user screenshot, 2026-12-12), so there is
+ * no box and no background: just z's drifting up the full
+ * screen behind the chat. Rise stays slow, like the dots.
  */
 private val WAKE_Z_SEEDS: List<ParticleSeed> = run {
     var state = 0x51AB3
@@ -664,17 +668,17 @@ private val WAKE_Z_SEEDS: List<ParticleSeed> = run {
         state = state * 1103515245 + 12345
         return ((state ushr 16) and 0x7FFF) / 32767f
     }
-    List(16) {
+    List(44) {
         ParticleSeed(
             xFraction = next(),
-            // Slow drift, like the home dots (full rise ~30-70 s
-            // across the wake field).
-            speed = 0.014f + next() * 0.020f,
+            // Slow drift, like the home dots (full rise ~80-250 s
+            // across the page).
+            speed = 0.004f + next() * 0.008f,
             phase = next(),
             // radiusDp slot carries the letter size in sp here.
-            radiusDp = 8f + next() * 7f,
-            alpha = 0.20f + next() * 0.30f,
-            sway = 1.5f + next() * 3.5f,
+            radiusDp = 9f + next() * 8f,
+            alpha = 0.14f + next() * 0.26f,
+            sway = 2f + next() * 6f,
         )
     }
 }
@@ -739,18 +743,140 @@ fun RisingParticles(
     }
 }
 
+
+/**
+ * Full-page wake "z" field: small silver z letters rising slowly
+ * across the whole chat page behind the messages, exactly like
+ * the empty-home dot field but with letters. No box, no
+ * background, pointer-transparent (a Canvas takes no clicks, so
+ * message taps and scrolling are never blocked). On shake /
+ * tap-to-wake ([loading] starts) the field freezes, hangs a
+ * beat, then every z tumbles down with a little scatter, one
+ * soft bounce at the bottom and a fade — the model is waking.
+ * If loading ends without a model (failure), the field rises
+ * again from where it froze. Reduced motion: one static faint
+ * field, dimmed while loading, no fall. [paused] (drawer /
+ * picker open) freezes the clock in place.
+ */
+@Composable
+fun WakeZParticles(
+    loading: Boolean,
+    paused: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion()
+    val resumed = rememberLifecycleResumed()
+    val timeState = remember { mutableFloatStateOf(0f) }
+    val running = !paused && !reduced && resumed && !loading
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var startMs = -1L
+        val base = timeState.floatValue
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (startMs < 0L) startMs = frameMs
+                timeState.floatValue = base + (frameMs - startMs) / 1000f
+            }
+        }
+    }
+    val fall = remember { Animatable(0f) }
+    LaunchedEffect(loading, reduced) {
+        if (loading && !reduced) {
+            fall.snapTo(0f)
+            kotlinx.coroutines.delay(200)
+            fall.animateTo(1f, tween(1400, easing = androidx.compose.animation.core.LinearEasing))
+        } else if (!loading) {
+            fall.snapTo(0f)
+        }
+    }
+    val zTint = MaterialTheme.colorScheme.primary
+    val zBubble = MaterialTheme.colorScheme.primaryContainer
+    val zPaint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            typeface = android.graphics.Typeface.create(
+                "sans-serif-light",
+                android.graphics.Typeface.NORMAL,
+            )
+            textAlign = android.graphics.Paint.Align.CENTER
+        }
+    }
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val t = if (reduced) 0f else timeState.floatValue
+        // Fall clock: 0 while rising/frozen, then seconds of
+        // falling (the Animatable spans 1.4 s over the full page).
+        val fallT = fall.value * 1.4f
+        val floorY = size.height - 6.dp.toPx()
+        val gravity = 1500.dp.toPx() // px/s^2 over a full page
+        val holdDim = if (loading && reduced) 0.45f else 1f
+        WAKE_Z_SEEDS.forEachIndexed { index, seed ->
+            val rise = (seed.phase + seed.speed * t) % 1f
+            val startY = size.height * (1f - rise)
+            var x = size.width * seed.xFraction +
+                sin((t * 0.25f + seed.phase * 6.28f)) *
+                seed.sway.dp.toPx() * 0.4f
+            var y = startY
+            var rotation = 0f
+            var fallFade = 1f
+            if (fallT > 0f) {
+                // Each z drops from where it froze, slight
+                // per-seed delay so they don't fall in lockstep,
+                // tumbling and scattering a little, one soft
+                // bounce on the floor, fading out as it lands.
+                val localT = (fallT - seed.phase * 0.15f)
+                    .coerceAtLeast(0f)
+                val drop = 0.5f * gravity * localT * localT
+                val room = (floorY - startY).coerceAtLeast(0f)
+                y = if (drop <= room) {
+                    startY + drop
+                } else {
+                    val hitT = sqrt(2f * room / gravity)
+                    val after = localT - hitT
+                    val bounce = room * 0.10f *
+                        kotlin.math.exp(-3.2f * after) *
+                        kotlin.math.abs(sin(after * 11f))
+                    floorY - bounce
+                }
+                val scatterDir = (seed.xFraction - 0.5f) * 2f
+                x += scatterDir * drop.coerceAtMost(room) * 0.10f
+                rotation = scatterDir * localT * 160f +
+                    (if (index % 2 == 0) 1f else -1f) * localT * 60f
+                fallFade = (1f - (fall.value - 0.45f) / 0.55f)
+                    .coerceIn(0f, 1f)
+            }
+            val edgeFade = (rise * 6f).coerceAtMost(1f) *
+                ((1f - rise) * 6f).coerceAtMost(1f)
+            zPaint.textSize = seed.radiusDp.sp.toPx()
+            zPaint.color = (if (index % 3 == 0) zBubble else zTint)
+                .copy(alpha = seed.alpha * edgeFade * fallFade * holdDim)
+                .toArgb()
+            val native = drawContext.canvas.nativeCanvas
+            if (rotation != 0f) {
+                native.save()
+                native.rotate(rotation, x, y)
+                native.drawText("z", x, y, zPaint)
+                native.restore()
+            } else {
+                native.drawText("z", x, y, zPaint)
+            }
+        }
+    }
+}
+
 // ------------------------------------------------------------------ wake
 
 /**
- * Wake Zzz (Figma frame 08): three Z's floating up and to the
- * right, shrinking as they rise, top-right of the last message,
- * over a slow field of small rising "z" particles in the home
- * dots' silver style.
- * Tapping the Zzz reloads the previous model (the accessibility
- * path — shake is never the only way); the small disc beside it
- * dismisses. While [loading], the Zzz holds still and dimmed
- * and taps are inert — an honest loading state, with the
- * capsule hint carrying the words. Reduced motion: static Zzz.
+ * Wake Zzz: three clean Z letters floating up and to the right,
+ * shrinking as they rise, anchored top-right of the last
+ * message — no box, no background (the rising-z field is the
+ * full-page [WakeZParticles] behind the chat now; the old boxed
+ * field read as a grey square over the messages, user
+ * screenshot 2026-12-12). Tapping the Zzz reloads the previous
+ * model (the accessibility path — shake is never the only way);
+ * the small disc beside it dismisses. While [loading], the Zzz
+ * does a small startled hop, then holds dimmed and taps are
+ * inert — the capsule hint carries the "waking up" words.
+ * Reduced motion: static Zzz.
  */
 @Composable
 fun WakeZzz(
@@ -775,14 +901,8 @@ fun WakeZzz(
             }
         }
     }
-    // Shake feedback (user, 2026-12-12): when the wake fires and
-    // loading starts, the rising z's freeze where they are (the
-    // clock above stops), hang for a beat, then tumble down with
-    // a little scatter and bounce while the model loads — a bit
-    // of fun, still silver and soft. Tap-to-wake gets the same
-    // feedback. Reduced motion: no fall, just the dimmed hold.
-    // If loading ends without a model (failure), the fall resets
-    // and the field rises again from where it froze.
+    // Startled hop when the wake fires (shake or tap), settling
+    // back while the model loads. Reduced motion: no hop.
     val fall = remember { Animatable(0f) }
     LaunchedEffect(loading, reduced) {
         if (loading && !reduced) {
@@ -800,118 +920,33 @@ fun WakeZzz(
     ) {
         Box(
             modifier = Modifier
-                // Wide field: the small rising z's spread across
-                // the whole wake area around the bubble corner
-                // (user, 2026-12-12: the tiny rising dots should
-                // come too, as z's), not just beside the big Z.
-                .size(width = 148.dp, height = 136.dp)
-                // Full strength through the freeze, dimming as
-                // the z's fall, then the honest dimmed hold.
-                .alpha(
-                    when {
-                        !loading -> 1f
-                        reduced -> 0.45f
-                        else -> 1f - 0.55f * fall.value
-                    },
+                .size(width = 68.dp, height = 76.dp)
+                .alpha(if (loading) 0.45f else 1f)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    // No indication: a bounded ripple/state layer
+                    // is what painted the grey square around the
+                    // old field.
+                    indication = null,
+                    enabled = !loading,
+                    onClick = onWake,
                 )
-                .clickable(enabled = !loading, onClick = onWake)
                 .semantics { contentDescription = wakeContentDescription },
         ) {
-            // Rising "z" particles behind the Zzz, same silver
-            // style and slow drift as the home dot field. The
-            // shared clock already freezes under reduced motion
-            // and while loading, so this renders one static
-            // field then — no separate handling needed.
-            val zTint = MaterialTheme.colorScheme.primary
-            val zBubble = MaterialTheme.colorScheme.primaryContainer
-            val zPaint = remember {
-                android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    typeface = android.graphics.Typeface.create(
-                        "sans-serif-light",
-                        android.graphics.Typeface.NORMAL,
-                    )
-                    textAlign = android.graphics.Paint.Align.CENTER
-                }
-            }
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val t = timeState.floatValue
-                // Fall clock: 0 while rising/frozen, then seconds
-                // of falling (the Animatable spans 1.15 s).
-                val fallT = fall.value * 1.15f
-                val floorY = size.height - 3.dp.toPx()
-                val gravity = 620.dp.toPx() // px/s^2, playful not harsh
-                WAKE_Z_SEEDS.forEachIndexed { index, seed ->
-                    val rise = (seed.phase + seed.speed * t) % 1f
-                    val startY = size.height * (1f - rise)
-                    var x = size.width * seed.xFraction +
-                        sin((t * 0.2f + seed.phase * 6.28f)) *
-                        seed.sway.dp.toPx() * 0.4f
-                    var y = startY
-                    var rotation = 0f
-                    var fallFade = 1f
-                    if (fallT > 0f) {
-                        // Each z drops from where it froze, with a
-                        // slight per-seed delay so they don't fall
-                        // in lockstep, tumbling and scattering a
-                        // little, then one soft bounce on the floor.
-                        val localT = (fallT - seed.phase * 0.12f)
-                            .coerceAtLeast(0f)
-                        val drop = 0.5f * gravity * localT * localT
-                        val room = (floorY - startY).coerceAtLeast(0f)
-                        y = if (drop <= room) {
-                            startY + drop
-                        } else {
-                            val hitT = sqrt(2f * room / gravity)
-                            val after = localT - hitT
-                            val bounce = room * 0.22f *
-                                kotlin.math.exp(-3.2f * after) *
-                                kotlin.math.abs(sin(after * 11f))
-                            floorY - bounce
-                        }
-                        val scatterDir = (seed.xFraction - 0.5f) * 2f
-                        x += scatterDir * drop.coerceAtMost(room) * 0.18f
-                        rotation = scatterDir * localT * 190f +
-                            (if (index % 2 == 0) 1f else -1f) * localT * 70f
-                        fallFade = (1f - (fall.value - 0.55f) / 0.45f)
-                            .coerceIn(0f, 1f)
-                    }
-                    val edgeFade = (rise * 5f).coerceAtMost(1f) *
-                        ((1f - rise) * 5f).coerceAtMost(1f)
-                    zPaint.textSize = seed.radiusDp.sp.toPx()
-                    zPaint.color = (if (index % 3 == 0) zBubble else zTint)
-                        .copy(alpha = seed.alpha * edgeFade * fallFade)
-                        .toArgb()
-                    val native = drawContext.canvas.nativeCanvas
-                    if (rotation != 0f) {
-                        native.save()
-                        native.rotate(rotation, x, y)
-                        native.drawText("z", x, y, zPaint)
-                        native.restore()
-                    } else {
-                        native.drawText("z", x, y, zPaint)
-                    }
-                }
-            }
             // Largest Z lowest-left (it lands on the bubble's
             // top-right corner), smallest highest-right, each
             // bobbing on its own phase — floating up and away.
             val zs = listOf(
-                Triple(28.sp, 12.dp, 92.dp),
-                Triple(20.sp, 40.dp, 70.dp),
-                Triple(14.sp, 60.dp, 52.dp),
+                Triple(28.sp, 2.dp, 42.dp),
+                Triple(20.sp, 28.dp, 24.dp),
+                Triple(14.sp, 46.dp, 8.dp),
             )
             zs.forEachIndexed { index, (fontSize, x, y) ->
                 val bob = if (reduced || loading) {
                     0f
                 } else {
-                    // Read in composition: three tiny texts, the
-                    // recomposition cost is negligible and bounded
-                    // to this overlay while wake is showing.
                     sin(timeState.floatValue * 1.6f + index * 1.1f) * 2.5f
                 }
-                // Startled hop as the z's drop: a tiny jump and
-                // tilt, settling back — same playful beat.
                 val hop = sin(fall.value * PI.toFloat()) *
                     (1f - fall.value)
                 Text(
@@ -936,7 +971,7 @@ fun WakeZzz(
             color = MaterialTheme.colorScheme.surface,
             border = androidx.compose.foundation.BorderStroke(0.5.dp, kimiDividerColor()),
             modifier = Modifier
-                .padding(top = 84.dp)
+                .padding(top = 44.dp)
                 .size(28.dp)
                 .then(kimiSoftShadow(CircleShape, 6.dp)),
         ) {
@@ -1063,8 +1098,3 @@ fun Modifier.neumorphicDiscPress(pressed: Boolean): Modifier {
             }
         }
 }
-
-/** Hairline used by the wake caption pill (0.5 dp, theme divider). */
-@Composable
-fun wakeCaptionBorder(): androidx.compose.foundation.BorderStroke =
-    androidx.compose.foundation.BorderStroke(0.5.dp, hairlineColor())

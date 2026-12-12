@@ -179,9 +179,9 @@ import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VoiceWaveform
+import com.vibelocal.app.ui.common.WakeZParticles
 import com.vibelocal.app.ui.common.WakeZzz
 import com.vibelocal.app.ui.common.rememberShakeToWake
-import com.vibelocal.app.ui.common.wakeCaptionBorder
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.EaseInOutSoft
 import com.vibelocal.app.ui.common.rememberCascadeElapsedMs
@@ -800,6 +800,19 @@ fun ChatScreen(
             paused = drawerOpen || pickerSheet,
             modifier = Modifier.fillMaxSize(),
         )
+        // Wake/asleep: small z letters rising across the WHOLE
+        // page behind the messages, like the home dots but
+        // letters — no box, no background (user, 2026-12-12).
+        // Pointer-transparent Canvas: touches pass straight
+        // through to the chat. On shake they tumble down and
+        // fade while the model loads.
+        if (wakeActive) {
+            WakeZParticles(
+                loading = state.loadingModel,
+                paused = drawerOpen || pickerSheet,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
         // Horizontal margins are per-element, copied from Kimi: top
         // bar inset 16 dp, composer and messages 12 dp. The top
         // padding is 24 dp BELOW the status-bar inset (the Scaffold
@@ -1260,16 +1273,16 @@ fun ChatScreen(
             )
         }
 
-        // Wake overlay: the big Zzz sits on the top-right corner
-        // of the LAST message bubble (user, 2026-12-12: it drifted
-        // to the screen corner — pretty, but the wrong place), and
-        // follows that bubble as the list scrolls via its measured
-        // bounds. The caption pill rides above the Zzz; the words
-        // "Shake it to Wake it" themselves live in the composer
-        // hint. No messages: anchored right of the greeting. Last
-        // bubble scrolled out of view: overlay hides with it (the
-        // composer hint + tap path remain). Each piece is only its
-        // own size, so message taps elsewhere are never blocked.
+        // Wake overlay: the big Zzz sits clean on the top-right
+        // corner of the LAST message bubble (no box, no caption
+        // pill — the caption text is gone entirely, user
+        // 2026-12-12; "Shake it to Wake it" lives in the composer
+        // hint) and follows that bubble as the list scrolls via
+        // its measured bounds. No messages: anchored right of
+        // the greeting. Last bubble scrolled out of view:
+        // overlay hides with it (the composer hint + tap path
+        // remain). The full-page rising-z field is behind the
+        // chat (above); this overlay is only the Zzz + dismiss.
         if (wakeActive) {
             val density = LocalDensity.current
             val bounds = lastBubbleBounds
@@ -1280,71 +1293,43 @@ fun ChatScreen(
                 bubbleTop > -with(density) { 40.dp.toPx() } &&
                 bubbleTop < chatBoxSize.height - with(density) { 120.dp.toPx() }
             if (state.messages.isEmpty() || anchored) {
-                // Column is 176 dp wide (148 dp z-field + dismiss
+                // Zzz row is 96 dp wide (68 dp letters + dismiss
                 // disc); the largest Z sits at its lower-left, so
-                // offsetting the column by (-30, -128) dp from the
-                // bubble's top-right corner puts that Z right on
-                // the corner, smaller Z's drifting up and away.
-                val columnOffset = with(density) {
+                // offsetting by (-16, -72) dp from the bubble's
+                // top-right corner puts that Z right on the
+                // corner, smaller Z's drifting up and away.
+                val zzzOffset = with(density) {
                     if (anchored) {
                         IntOffset(
-                            x = (bubbleRight!! - 30.dp.toPx())
-                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 184.dp.toPx())
+                            x = (bubbleRight!! - 16.dp.toPx())
+                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 104.dp.toPx())
                                 .roundToInt(),
-                            y = (bubbleTop!! - 128.dp.toPx())
-                                .coerceIn(76.dp.toPx(), chatBoxSize.height - 188.dp.toPx())
+                            y = (bubbleTop!! - 72.dp.toPx())
+                                .coerceIn(76.dp.toPx(), chatBoxSize.height - 120.dp.toPx())
                                 .roundToInt(),
                         )
                     } else {
                         IntOffset(
-                            x = (chatBoxSize.width - 200.dp.toPx()).roundToInt()
+                            x = (chatBoxSize.width - 120.dp.toPx()).roundToInt()
                                 .coerceAtLeast(8.dp.toPx().roundToInt()),
-                            y = (chatBoxSize.height / 2 - 170.dp.toPx()).roundToInt()
+                            y = (chatBoxSize.height / 2 - 120.dp.toPx()).roundToInt()
                                 .coerceAtLeast(76.dp.toPx().roundToInt()),
                         )
                     }
                 }
-                Column(
-                    horizontalAlignment = Alignment.End,
+                WakeZzz(
+                    loading = state.loadingModel,
+                    wakeContentDescription = stringResource(
+                        R.string.chat_wake_reload,
+                        previousModel?.name?.let(::shortModelName) ?: "",
+                    ),
+                    dismissContentDescription = stringResource(R.string.chat_wake_dismiss),
+                    onWake = viewModel::wakePreviousModel,
+                    onDismiss = { wakeShown = false },
                     modifier = Modifier
                         .align(Alignment.TopStart)
-                        .offset { columnOffset }
-                        .width(176.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                        border = wakeCaptionBorder(),
-                        // Wider than the column: extends left over
-                        // empty space, never over the bubble text.
-                        modifier = Modifier.offset(x = (-64).dp),
-                    ) {
-                        Text(
-                            text = if (state.loadingModel) {
-                                stringResource(R.string.chat_waking_up)
-                            } else {
-                                stringResource(R.string.chat_wake_caption)
-                            },
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontWeight = FontWeight.Light,
-                            ),
-                            color = kimiMutedTextColor(),
-                            maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    WakeZzz(
-                        loading = state.loadingModel,
-                        wakeContentDescription = stringResource(
-                            R.string.chat_wake_reload,
-                            previousModel?.name?.let(::shortModelName) ?: "",
-                        ),
-                        dismissContentDescription = stringResource(R.string.chat_wake_dismiss),
-                        onWake = viewModel::wakePreviousModel,
-                        onDismiss = { wakeShown = false },
-                    )
-                }
+                        .offset { zzzOffset },
+                )
             }
         }
 
