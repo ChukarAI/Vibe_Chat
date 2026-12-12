@@ -13,13 +13,15 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,13 +41,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -65,26 +71,56 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.liquidMetalRing
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
-import com.vibelocal.app.ui.theme.VibeSpacing
-import com.vibelocal.app.ui.theme.hairlineColor
-import com.vibelocal.app.ui.theme.kimiMutedTextColor
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.kimiSoftShadow
-import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
+import kotlin.math.PI
+import kotlin.math.min
+import kotlin.math.sin
 import kotlinx.coroutines.delay
 
+// C1A1 app-icon background, reused as this page's ground so the
+// About page and the launcher icon are one surface: silver
+// gradient with the soft yellow blob. Dark theme deepens the
+// silver to charcoal and dims the halo; text stays onSurface.
+private val IconSilverLight = listOf(
+    Color(0xFFEEF0F2),
+    Color(0xFFD9DDE2),
+    Color(0xFFB7BFC7),
+)
+private val IconSilverDark = listOf(
+    Color(0xFF2B2F34),
+    Color(0xFF1D2024),
+    Color(0xFF121417),
+)
+private val BrandYellow = Color(0xFFFDCC02)
+
+// Muted ink that still passes 4.5:1 on the darkest silver stop
+// (#B7BFC7) — the usual muted grey does not, on this ground.
+private val AboutMutedLight = Color(0xFF454D56)
+private val AboutMutedDark = Color(0xFFA8B0B8)
+
 /**
- * About this app (redesigned 2026-12-12 at the user's request:
- * "put the most beautiful page and effects here; logo at top,
- * centre"). The C1A1 identity tile sits centred under a quiet
- * field of the home silver particles, ringed in liquid metal,
- * with the page cascading in below it. Everything runs
- * on-device; nothing here phones home.
+ * About this app (v2, 2026-12-12, user's words: "even more
+ * beautiful; the text does not need to be in boxes; the
+ * background can be the app icon's background colour and that
+ * yellow halo wanders around the page; don't forget the glass
+ * effect; when someone enters, the texts rise a few pixels and
+ * appear, opacity 0 to 100, with a soft animation").
+ *
+ * So: the page ground is the C1A1 icon gradient, the yellow
+ * halo drifts slowly across it, text flows on the ground with
+ * hairline separators only, links and the version pill are the
+ * same light glass as the menus, and every element cascades in
+ * with a soft rise + fade. Everything runs on-device; nothing
+ * here phones home.
  */
 @Composable
 fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val dark = LocalVibeDark.current
     var versionCopied by remember { mutableStateOf(false) }
     val version = remember {
         runCatching {
@@ -125,7 +161,21 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    val ground = if (dark) IconSilverDark else IconSilverLight
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .drawBehind {
+                drawRect(
+                    brush = Brush.linearGradient(
+                        colors = ground,
+                        start = Offset(0f, 0f),
+                        end = Offset(size.width * 0.85f, size.height),
+                    ),
+                )
+            },
+    ) {
+        WanderingHalo(dark = dark, modifier = Modifier.fillMaxSize())
         // Home-style silver particles behind the hero only; they
         // pause with the lifecycle inside RisingParticles and go
         // static under reduced motion.
@@ -139,23 +189,27 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         )
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
+            contentPadding = PaddingValues(
+                start = 24.dp,
+                end = 24.dp,
                 top = 24.dp,
-                bottom = 36.dp,
+                bottom = 40.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
         ) {
             item {
-                BackTopBar(
-                    title = stringResource(R.string.info_title),
-                    onBack = onBack,
-                )
+                CascadeItem(index = 0) {
+                    BackTopBar(
+                        title = stringResource(R.string.info_title),
+                        onBack = onBack,
+                    )
+                }
             }
             item {
-                CascadeItem(index = 0) {
-                    Hero(
+                CascadeItem(index = 1) { LogoTile() }
+            }
+            item {
+                CascadeItem(index = 2) {
+                    NameAndVersion(
                         version = version,
                         versionCopied = versionCopied,
                         onCopyVersion = {
@@ -170,14 +224,15 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item {
-                CascadeItem(index = 1) {
-                    AboutCard {
+                CascadeItem(index = 3) {
+                    Column {
+                        Spacer(Modifier.height(34.dp))
                         SectionLabel(stringResource(R.string.info_about_title))
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(10.dp))
                         Text(
                             text = stringResource(R.string.info_about),
                             style = MaterialTheme.typography.bodyLarge.copy(
-                                lineHeight = 23.sp,
+                                lineHeight = 24.sp,
                             ),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -185,35 +240,57 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item {
-                CascadeItem(index = 2) {
-                    AboutCard {
+                CascadeItem(index = 4) {
+                    Column {
+                        Spacer(Modifier.height(30.dp))
+                        Hairline()
+                        Spacer(Modifier.height(26.dp))
                         SectionLabel(stringResource(R.string.info_links_title))
-                        Spacer(Modifier.height(4.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            AboutLinkRow(
-                                iconRes = R.drawable.ic_keyline_code,
-                                label = stringResource(R.string.info_link_repo),
-                                onClick = { openUrl(REPO_URL) },
-                            )
-                            AboutLinkRow(
-                                iconRes = R.drawable.ic_keyline_globe,
-                                label = stringResource(R.string.info_link_hf),
-                                onClick = { openUrl(HF_URL) },
-                            )
-                            AboutLinkRow(
-                                iconRes = R.drawable.ic_keyline_cpu,
-                                label = stringResource(R.string.info_link_llama),
-                                onClick = { openUrl(LLAMA_URL) },
-                            )
-                        }
+                        Spacer(Modifier.height(14.dp))
                     }
                 }
             }
             item {
-                CascadeItem(index = 3) {
-                    AboutCard {
+                CascadeItem(index = 5) {
+                    AboutLinkRow(
+                        iconRes = R.drawable.ic_keyline_code,
+                        label = stringResource(R.string.info_link_repo),
+                        onClick = { openUrl(REPO_URL) },
+                    )
+                }
+            }
+            item {
+                CascadeItem(index = 6) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        AboutLinkRow(
+                            iconRes = R.drawable.ic_keyline_globe,
+                            label = stringResource(R.string.info_link_hf),
+                            onClick = { openUrl(HF_URL) },
+                        )
+                    }
+                }
+            }
+            item {
+                CascadeItem(index = 7) {
+                    Column {
+                        Spacer(Modifier.height(10.dp))
+                        AboutLinkRow(
+                            iconRes = R.drawable.ic_keyline_cpu,
+                            label = stringResource(R.string.info_link_llama),
+                            onClick = { openUrl(LLAMA_URL) },
+                        )
+                    }
+                }
+            }
+            item {
+                CascadeItem(index = 8) {
+                    Column {
+                        Spacer(Modifier.height(30.dp))
+                        Hairline()
+                        Spacer(Modifier.height(26.dp))
                         SectionLabel(stringResource(R.string.info_license_title))
-                        Spacer(Modifier.height(2.dp))
+                        Spacer(Modifier.height(10.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 painter = painterResource(R.drawable.ic_keyline_shield_check),
@@ -237,13 +314,74 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
-/** Centred C1A1 tile, name, and tap-to-copy version pill. */
+/**
+ * The icon's yellow blob, let loose on the page: a soft radial
+ * halo wandering on two slow incommensurate sine paths so it
+ * never repeats an obvious loop. Pauses off-screen/background
+ * with the lifecycle; static top-right (its icon home) under
+ * reduced motion. A faint counter-glow keeps the far corner
+ * from going flat.
+ */
 @Composable
-private fun Hero(
-    version: String,
-    versionCopied: Boolean,
-    onCopyVersion: () -> Unit,
-) {
+private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
+    val reduced = rememberReducedMotion()
+    val resumed = rememberLifecycleResumed()
+    val timeState = remember { mutableFloatStateOf(0f) }
+    val running = !reduced && resumed
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var startMs = -1L
+        val base = timeState.floatValue
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (startMs < 0L) startMs = frameMs
+                timeState.floatValue = base + (frameMs - startMs) / 1000f
+            }
+        }
+    }
+    val haloAlpha = if (dark) 0.20f else 0.34f
+    val counterAlpha = if (dark) 0.05f else 0.20f
+    Canvas(modifier = modifier) {
+        val t = if (reduced) 0f else timeState.floatValue
+        val w = size.width
+        val h = size.height
+        // Starts top-right, as on the icon, then wanders.
+        val cx = w * (0.66f + 0.28f * sin(t * (2f * PI.toFloat() / 30f) + 0.6f))
+        val cy = h * (0.38f + 0.20f * sin(t * (2f * PI.toFloat() / 42f) - 1.1f))
+        val radius = min(w, h) * 0.78f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    BrandYellow.copy(alpha = haloAlpha),
+                    BrandYellow.copy(alpha = haloAlpha * 0.45f),
+                    Color.Transparent,
+                ),
+                center = Offset(cx, cy),
+                radius = radius,
+            ),
+            radius = radius,
+            center = Offset(cx, cy),
+        )
+        val counter = Offset(w - cx * 0.55f, h - cy * 0.75f)
+        val counterRadius = min(w, h) * 0.62f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = counterAlpha),
+                    Color.Transparent,
+                ),
+                center = counter,
+                radius = counterRadius,
+            ),
+            radius = counterRadius,
+            center = counter,
+        )
+    }
+}
+
+/** Centred C1A1 tile with liquid-metal ring and slow sheen. */
+@Composable
+private fun LogoTile() {
     val reduced = rememberReducedMotion()
     val tileShape = RoundedCornerShape(30.dp)
 
@@ -268,7 +406,7 @@ private fun Hero(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(20.dp))
         Box(
             modifier = Modifier
                 .size(118.dp)
@@ -306,6 +444,21 @@ private fun Hero(
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/** App name and the tap-to-copy glass version pill, centred. */
+@Composable
+private fun NameAndVersion(
+    version: String,
+    versionCopied: Boolean,
+    onCopyVersion: () -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         Spacer(Modifier.height(22.dp))
         Text(
             text = stringResource(R.string.app_name),
@@ -313,8 +466,7 @@ private fun Hero(
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(12.dp))
-        // Version pill: tap copies, icon swaps to a check.
+        Spacer(Modifier.height(14.dp))
         val interaction = remember { MutableInteractionSource() }
         val pressed by interaction.collectIsPressedAsState()
         val pillScale by animateFloatAsState(
@@ -324,10 +476,12 @@ private fun Hero(
         )
         Surface(
             shape = CircleShape,
-            color = kimiSoftSurfaceColor(),
-            border = BorderStroke(0.5.dp, hairlineColor()),
+            color = glassColor(),
+            border = BorderStroke(0.5.dp, glassEdgeColor()),
             modifier = Modifier
                 .scale(pillScale)
+                .then(kimiSoftShadow(CircleShape, 4.dp))
+                .glassHighlight(CircleShape)
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -358,46 +512,69 @@ private fun Hero(
                         },
                     ),
                     contentDescription = stringResource(R.string.info_version_copy),
-                    tint = kimiMutedTextColor(),
+                    tint = aboutMutedColor(),
                     modifier = Modifier.size(15.dp),
                 )
             }
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
-/** Soft card: hairline edge, gentle shadow, breathing padding. */
+/**
+ * Light glass, same recipe as the menus: translucent surface so
+ * the gradient and wandering halo ghost through, a soft top
+ * highlight, a hairline edge. More translucent than the menus
+ * (they sit over chat bubbles; this sits over a known ground),
+ * still opaque enough for full text contrast. No backdrop blur
+ * — nothing to crash or degrade on any API level.
+ */
 @Composable
-private fun AboutCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(22.dp)
-    Surface(
+private fun glassColor(): Color =
+    MaterialTheme.colorScheme.surface.copy(
+        alpha = if (LocalVibeDark.current) 0.42f else 0.52f,
+    )
+
+@Composable
+private fun glassEdgeColor(): Color =
+    MaterialTheme.colorScheme.onSurface.copy(
+        alpha = if (LocalVibeDark.current) 0.16f else 0.12f,
+    )
+
+@Composable
+private fun Modifier.glassHighlight(shape: RoundedCornerShape): Modifier {
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    return this.background(
+        brush = Brush.verticalGradient(
+            colors = listOf(highlight, Color.Transparent),
+        ),
         shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, hairlineColor()),
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(kimiSoftShadow(shape, 3.dp)),
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(VibeSpacing.cardContentGap),
-        ) {
-            content()
-        }
-    }
+    )
 }
+
+@Composable
+private fun aboutMutedColor(): Color =
+    if (LocalVibeDark.current) AboutMutedDark else AboutMutedLight
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-        color = kimiMutedTextColor(),
+        color = aboutMutedColor(),
     )
 }
 
-/** Link row with icon disc and a soft press-sink. */
+@Composable
+private fun Hairline() {
+    HorizontalDivider(
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.onSurface.copy(
+            alpha = if (LocalVibeDark.current) 0.14f else 0.12f,
+        ),
+    )
+}
+
+/** Glass link row with icon disc and a soft press-sink. */
 @Composable
 private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
     val reduced = rememberReducedMotion()
@@ -408,14 +585,16 @@ private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
         animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
         label = "aboutLinkScale",
     )
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(18.dp)
     Surface(
         shape = shape,
-        color = kimiSoftSurfaceColor(),
-        border = BorderStroke(0.5.dp, hairlineColor()),
+        color = glassColor(),
+        border = BorderStroke(0.5.dp, glassEdgeColor()),
         modifier = Modifier
             .fillMaxWidth()
             .scale(rowScale)
+            .then(kimiSoftShadow(shape, 4.dp))
+            .glassHighlight(shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -429,8 +608,10 @@ private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(0.5.dp, hairlineColor()),
+                color = MaterialTheme.colorScheme.surface.copy(
+                    alpha = if (LocalVibeDark.current) 0.55f else 0.65f,
+                ),
+                border = BorderStroke(0.5.dp, glassEdgeColor()),
                 modifier = Modifier.size(38.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
@@ -452,7 +633,7 @@ private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_square_arrow_out_up_right),
                 contentDescription = null,
-                tint = kimiMutedTextColor(),
+                tint = aboutMutedColor(),
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -460,8 +641,10 @@ private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
 }
 
 /**
- * Staggered entrance: fade + gentle rise, one block after the
- * next. Reduced motion snaps straight to rest.
+ * Entrance cascade: opacity 0 → 100 while rising a few dp,
+ * one element after the next, soft ease-out. Reduced motion
+ * snaps straight to rest. Below-fold items cascade as they
+ * scroll into view.
  */
 @Composable
 private fun CascadeItem(index: Int, content: @Composable () -> Unit) {
@@ -469,19 +652,19 @@ private fun CascadeItem(index: Int, content: @Composable () -> Unit) {
     var shown by remember { mutableStateOf(reduced) }
     LaunchedEffect(Unit) {
         if (!reduced) {
-            delay(index * 80L)
+            delay(index * 70L)
             shown = true
         }
     }
     val progress by animateFloatAsState(
         targetValue = if (shown) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(520, easing = EaseOutQuint),
+        animationSpec = if (reduced) snap() else tween(560, easing = EaseOutQuint),
         label = "aboutCascade",
     )
     Box(
         modifier = Modifier
             .alpha(progress)
-            .offset(y = ((1f - progress) * 16f).dp),
+            .offset(y = ((1f - progress) * 12f).dp),
     ) {
         content()
     }
