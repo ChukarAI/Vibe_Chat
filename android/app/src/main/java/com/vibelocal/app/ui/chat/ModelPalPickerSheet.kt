@@ -48,6 +48,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -665,13 +666,26 @@ private fun ModelPickerRow(
         ) {
             when {
                 loading -> {
+                    // Same disc as Load/Unload while loading, so the
+                    // slot never changes style family mid-action.
                     val loadingLabel = stringResource(R.string.picker_loading)
-                    CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .semantics { contentDescription = loadingLabel },
-                        strokeWidth = 1.25.dp,
-                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.size(44.dp)
+                            .then(kimiSoftShadow(CircleShape, 8.dp, strength = 0.9f))
+                            .liquidMetalRing(CircleShape, active = true),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .semantics { contentDescription = loadingLabel },
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    }
                 }
                 showAction && loaded -> PickerSlotIcon(
                     iconRes = R.drawable.ic_keyline_circle_ban,
@@ -699,11 +713,14 @@ private fun ModelPickerRow(
  * 2026-12-12; the words live in the content description only) —
  * 44 dp touch target. Whichever model the user selects, its row
  * shows the Load up-arrow; once loaded, the same slot becomes
- * the Unload ban mark. Load carries the accent lightly — the
- * accent container fill (silver #D9DDE2 with the default SILVER
- * theme) with a dark up-arrow, not a saturated disc; Unload is
- * quiet — the soft surface with a muted ban mark. Pressing
- * sinks the disc neumorphically (Figma frame 06).
+ * the Unload ban mark. Load and Unload are ONE disc family
+ * (user, 2026-12-12): same 44 dp disc, shadow, ring, icon size
+ * and neumorphic sink — the only difference is saturation.
+ * Load is bright: accent container fill, dark up-arrow, animated
+ * liquid-metal ring. Unload is the same disc desaturated: the
+ * accent fill washed toward the soft surface, the glyph washed
+ * toward muted, and the ring in its muted static silver form.
+ * Pressing sinks the disc neumorphically (Figma frame 06).
  */
 @Composable
 private fun PickerSlotIcon(
@@ -715,22 +732,31 @@ private fun PickerSlotIcon(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    // One disc, two saturations: Unload/disabled wash the Load
+    // colours toward the soft surface / muted grey instead of
+    // switching to a different surface altogether.
+    val accentFill = MaterialTheme.colorScheme.primaryContainer
+    val accentGlyph = MaterialTheme.colorScheme.onPrimaryContainer
     Surface(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = CircleShape,
         color = when {
-            !enabled -> kimiSoftSurfaceColor()
-            accent -> MaterialTheme.colorScheme.primaryContainer
-            else -> kimiSoftSurfaceColor()
+            accent && enabled -> accentFill
+            enabled -> lerp(accentFill, kimiSoftSurfaceColor(), 0.65f)
+            else -> lerp(accentFill, kimiSoftSurfaceColor(), 0.85f)
         },
-        // Liquid-metal ring on the Load disc only (accent +
-        // enabled); Unload and the disabled state stay plain.
+        // Same liquid-metal ring on both discs; Unload/disabled
+        // get its muted static form, Load the animated bright one.
         // The neumorphic sink rides on top while pressed.
         modifier = Modifier.size(44.dp)
             .then(kimiSoftShadow(CircleShape, 8.dp, strength = 0.9f))
-            .liquidMetalRing(CircleShape, active = accent && enabled)
+            .liquidMetalRing(
+                CircleShape,
+                active = true,
+                muted = !(accent && enabled),
+            )
             .neumorphicDiscPress(pressed = pressed && enabled),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -738,8 +764,8 @@ private fun PickerSlotIcon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
                 tint = when {
-                    !enabled -> kimiMutedTextColor()
-                    accent -> MaterialTheme.colorScheme.onPrimaryContainer
+                    accent && enabled -> accentGlyph
+                    enabled -> lerp(accentGlyph, kimiMutedTextColor(), 0.45f)
                     else -> kimiMutedTextColor()
                 },
                 modifier = Modifier.size(22.dp),

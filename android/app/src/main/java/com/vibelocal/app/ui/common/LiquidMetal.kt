@@ -131,16 +131,26 @@ half4 main(float2 fragCoord) {
 private fun createLiquidMetalShader(): RuntimeShader =
     RuntimeShader(LIQUID_METAL_AGSL)
 
-/** Static silver sweep gradient — the below-API-33 / reduced-motion ring. */
-private fun staticSilverBrush(dark: Boolean, center: Offset): Brush =
+/** Static silver sweep gradient — the below-API-33 / reduced-motion ring.
+ * [muted] is the same ring desaturated for quiet actions (picker
+ * Unload): same geometry and width, greys pulled together so there
+ * is no colour pop next to the bright Load disc. */
+private fun staticSilverBrush(dark: Boolean, center: Offset, muted: Boolean = false): Brush =
     Brush.sweepGradient(
-        colors = if (dark) {
-            listOf(
+        colors = when {
+            muted && dark -> listOf(
+                Color(0xFF6E767E), Color(0xFFB9BFC6), Color(0xFFD6DADE),
+                Color(0xFF9AA1A9), Color(0xFF6E767E),
+            )
+            muted -> listOf(
+                Color(0xFF9AA1A9), Color(0xFFD9DDE2), Color(0xFFF2F4F6),
+                Color(0xFFB7BFC7), Color(0xFF9AA1A9),
+            )
+            dark -> listOf(
                 Color(0xFF8A939C), Color(0xFFE8EBEE), Color.White,
                 Color(0xFFB7BFC7), Color(0xFF8A939C),
             )
-        } else {
-            listOf(
+            else -> listOf(
                 Color(0xFF67707A), Color(0xFFD9DDE2), Color.White,
                 Color(0xFFB7BFC7), Color(0xFF67707A),
             )
@@ -159,6 +169,7 @@ fun Modifier.liquidMetalRing(
     shape: Shape,
     active: Boolean = true,
     ringWidth: Dp = 1.75.dp,
+    muted: Boolean = false,
 ): Modifier {
     val dark = LocalVibeDark.current
     val reduced = rememberReducedMotion()
@@ -176,7 +187,7 @@ fun Modifier.liquidMetalRing(
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
-    val animate = active && shader != null && !reduced
+    val animate = active && !muted && shader != null && !reduced
 
     // Frame clock: runs only while the ring is active, attached,
     // and the app is resumed. Reading/writing the state object
@@ -206,7 +217,7 @@ fun Modifier.liquidMetalRing(
                 height = (size.height - ringPx).coerceAtLeast(1f),
             )
             val outline = shape.createOutline(outlineSize, layoutDirection, this)
-            val brush: Brush = if (shader != null && shaderBrush != null && !reduced) {
+            val brush: Brush = if (!muted && shader != null && shaderBrush != null && !reduced) {
                 val ok = runCatching {
                     shader.setFloatUniform("resolution", size.width, size.height)
                     shader.setFloatUniform("time", timeState.floatValue)
@@ -215,10 +226,10 @@ fun Modifier.liquidMetalRing(
                 if (ok) {
                     shaderBrush
                 } else {
-                    staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f))
+                    staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f), muted)
                 }
             } else {
-                staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f))
+                staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f), muted)
             }
             withTransform({ translate(inset, inset) }) {
                 // No DrawScope.drawOutline in this Compose version;
