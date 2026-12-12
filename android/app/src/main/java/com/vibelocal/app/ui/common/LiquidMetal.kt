@@ -29,8 +29,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.vibelocal.app.data.AccentColor
-import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 
 /**
@@ -39,11 +37,11 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  * Inspiration: metal-fx (metal.jakubantalik.com, MIT) — an animated
  * liquid-metal ring around buttons/chips — recreated
  * natively in Compose; no web code copied. The shader below is our
- * own AGSL, written for this app: a slow angular flow through the
- * current accent theme's palette (primaryLight deep, ring mid,
- * bubble light, white highlight — SILVER by default, so the ring
- * is silver until the user picks a colour, then it follows the
- * theme; user 2026-12-12), with a brighter variant for dark. It
+ * own AGSL, written for this app: a slow angular flow through a
+ * silver-metal palette (deep grey, silver mid, pale light, white
+ * highlight), with a brighter variant for dark. The ring is
+ * always silver metal, whatever the accent theme (user,
+ * 2026-12-12: back to the previous silver, not theme colour). It
  * is deliberately subtle — a thin 1.5–2 dp ring at the element's
  * edge, never a fill — so labels and icons stay fully legible and
  * the light design is not fought.
@@ -92,7 +90,7 @@ internal fun rememberLifecycleResumed(): Boolean {
 
 /**
  * Our own AGSL liquid-metal ring shader. Angular flow: two slow
- * sine waves around the element centre mix the accent's deep tone
+ * sine waves around the element centre mix the silver deep tone
  * into its mid tone, and a highlight band drifts around the ring.
  * The highlight band completes a revolution in about seven
  * seconds — clearly moving while the model thinks (the first
@@ -110,7 +108,7 @@ half4 main(float2 fragCoord) {
     float2 p = (fragCoord - resolution * 0.5) / max(resolution.x, resolution.y);
     float angle = atan(p.y, p.x);
 
-    // Accent palette, supplied per theme (see metalPalette).
+    // Silver palette (see metalPalette).
     float3 deep = deepColor;
     float3 mid = midColor;
     float3 light = lightColor;
@@ -135,43 +133,34 @@ half4 main(float2 fragCoord) {
 private fun createLiquidMetalShader(): RuntimeShader =
     RuntimeShader(LIQUID_METAL_AGSL)
 
-/** Metal palette derived from the accent tokens: deep primary,
- * mid ring, light bubble. Dark lifts every stop toward white so
- * the ring reads on #121212; BLACK in dark is monochrome silver
- * (its tokens are black and would vanish). [muted] desaturates
- * the same palette toward its own greys and pulls the stops
- * together — the quiet Unload version of the theme ring, no
- * colour pop next to the bright Load disc. */
+/** Silver-metal palette, independent of the accent theme (user,
+ * 2026-12-12). Dark lifts every stop toward white so the ring
+ * reads on #121212. [muted] pulls the stops together — the quiet
+ * Unload version of the same silver ring. */
 private data class MetalPalette(val deep: Color, val mid: Color, val light: Color)
 
-private fun desaturate(c: Color, amount: Float): Color {
-    val grey = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
-    return lerp(c, Color(grey, grey, grey), amount)
-}
-
-private fun metalPalette(accent: AccentColor, dark: Boolean, muted: Boolean): MetalPalette {
-    val base = when {
-        dark && accent == AccentColor.BLACK -> MetalPalette(
+private fun metalPalette(dark: Boolean, muted: Boolean): MetalPalette {
+    val base = if (dark) {
+        MetalPalette(
             Color(0xFF8A939C), Color(0xFFB7BFC7), Color(0xFFE8EBEE),
         )
-        dark -> MetalPalette(
-            deep = lerp(accent.primaryLight, accent.ring, 0.45f),
-            mid = accent.ring,
-            light = lerp(accent.bubble, Color.White, 0.45f),
+    } else {
+        // The SILVER accent tokens: deep #67707A, ring #B7BFC7,
+        // bubble #D9DDE2 — the original silver metal.
+        MetalPalette(
+            Color(0xFF67707A), Color(0xFFB7BFC7), Color(0xFFD9DDE2),
         )
-        else -> MetalPalette(accent.primaryLight, accent.ring, accent.bubble)
     }
     if (!muted) return base
-    val mid = desaturate(base.mid, 0.65f)
     return MetalPalette(
-        deep = lerp(desaturate(base.deep, 0.65f), mid, 0.35f),
-        mid = mid,
-        light = lerp(desaturate(base.light, 0.65f), Color.White, 0.35f),
+        deep = lerp(base.deep, base.mid, 0.35f),
+        mid = base.mid,
+        light = lerp(base.light, Color.White, 0.35f),
     )
 }
 
 /** Static sweep gradient — the below-API-33 / reduced-motion /
- * still ring, in the same accent palette as the shader. */
+ * still ring, in the same silver palette as the shader. */
 private fun staticMetalBrush(palette: MetalPalette, center: Offset): Brush =
     Brush.sweepGradient(
         colors = listOf(
@@ -241,8 +230,7 @@ fun Modifier.liquidMetalRing(
     animated: Boolean = true,
 ): Modifier {
     val dark = LocalVibeDark.current
-    val accent = LocalVibeAccent.current
-    val palette = metalPalette(accent, dark, muted)
+    val palette = metalPalette(dark, muted)
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val timeState = remember { mutableFloatStateOf(0f) }
