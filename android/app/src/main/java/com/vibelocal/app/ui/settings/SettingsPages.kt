@@ -2234,7 +2234,8 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
     val engines = listOfNotNull(
         if (llama) "llama.cpp" else null,
         if (bitnet) "bitnet.cpp" else null,
-    ).joinToString(" · ").ifBlank { "—" }
+    ).joinToString(" · ")
+        .ifBlank { context.getString(R.string.settings_hw_no_engine) }
 
     val vulkan = runCatching {
         context.packageManager.hasSystemFeature(
@@ -2256,8 +2257,15 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         processorCodename = soc.codename,
         processorMaker = soc.maker,
         cores = Runtime.getRuntime().availableProcessors(),
-        arch = Build.SUPPORTED_ABIS.firstOrNull() ?: "?",
-        screen = metrics?.let { "${it.widthPixels} × ${it.heightPixels}" },
+        arch = Build.SUPPORTED_ABIS.firstOrNull()
+            ?: System.getProperty("os.arch")
+            ?: "arm64",
+        // Real metrics first; resources metrics as fallback so
+        // the card never shows a bare dash on a normal phone.
+        screen = metrics?.let { "${it.widthPixels} × ${it.heightPixels}" }
+            ?: context.resources.displayMetrics.let {
+                "${it.widthPixels} × ${it.heightPixels}"
+            },
         refreshRate = display?.let {
             runCatching { it.refreshRate.roundToInt() }.getOrNull()
         }?.takeIf { it > 0 },
@@ -2265,7 +2273,14 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         ramFreeBytes = mem.availMem,
         storageTotalBytes = stat?.let { it.blockCountLong * it.blockSizeLong } ?: 0L,
         storageFreeBytes = stat?.let { it.availableBlocksLong * it.blockSizeLong } ?: 0L,
-        batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
+        batteryPercent = if (level >= 0 && scale > 0) {
+            level * 100 / scale
+        } else {
+            runCatching {
+                (context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager)
+                    .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            }.getOrNull()?.takeIf { it in 0..100 }
+        },
         batteryDetail = batteryDetail,
         npuLabel = runCatching { detectNpuLabel() }.getOrNull(),
         vulkanDetail = if (vulkan) {

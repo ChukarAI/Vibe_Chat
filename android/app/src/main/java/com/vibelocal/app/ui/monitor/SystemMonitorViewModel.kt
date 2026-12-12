@@ -48,7 +48,14 @@ data class MonitorUiState(
     val deviceName: String = "",
     val androidVersion: String = "",
     val chipset: String = "",
-    /** CPU model from /proc/cpuinfo ("Hardware" line); null when unreadable. */
+    /** Raw SoC codename ("mt6886"), shown small and faint under
+     * the marketing name; null when it equals the marketing name. */
+    val chipsetCodename: String? = null,
+    /** CPU core layout from /proc/cpuinfo "CPU part" lines (e.g.
+     * "2 × Cortex-A715 + 6 × Cortex-A510"), or the cpuinfo
+     * Hardware/model name when it differs from the chipset.
+     * Null when nothing distinct can be derived — the row hides
+     * instead of showing n/a next to the chipset name. */
     val cpuModel: String? = null,
     val cpuCores: Int = 0,
     /** "1080 × 2400" from the real display metrics; null when unreadable. */
@@ -151,7 +158,8 @@ data class MonitorUiState(
  * from BluetoothManager (permission-gated); USB from the sticky
  * USB_STATE broadcast + UsbManager.getDeviceList(). Live values poll
  * every 5 s; static values are read once. Anything a device does not
- * report stays an honest n/a with the reason on screen.
+ * report hides its row (or states the reason, e.g. permission
+ * needed) instead of showing a bare n/a.
  *
  * Honest limits, by design: GPU *usage* has no public Android API;
  * the USB port type (USB-C vs micro-USB) is not exposed by any API
@@ -176,11 +184,20 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
                     null
                 },
                 hardware = Build.HARDWARE,
-            ).let { soc ->
-                // Marketing name first, codename after it.
-                listOfNotNull(soc.marketing, soc.codename)
-                    .joinToString(" · ")
-            },
+            ).marketing,
+            chipsetCodename = socDisplayName(
+                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MANUFACTURER
+                } else {
+                    null
+                },
+                model = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MODEL
+                } else {
+                    null
+                },
+                hardware = Build.HARDWARE,
+            ).codename,
             cpuCores = Runtime.getRuntime().availableProcessors(),
             gridCoordinator = container.prefs.gridCoordinator,
         ),
@@ -367,7 +384,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
             charging = charging,
             batteryTempCelsius = if (tempTenths >= 0) tempTenths / 10.0 else null,
-            batteryHealth = if (health >= 0) batteryHealthName(health) else null,
+            batteryHealth = batteryHealthName(health).takeIf { it != "unknown" },
             displaySize = displaySize,
             refreshRateHz = refreshRateHz,
             wifiEnabled = wifi.enabled,
@@ -541,14 +558,42 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         }.getOrNull()
     }
 
+    /**
+     * CPU model derived from /proc/cpuinfo. ARM64 cpuinfo usually
+     * has no "Hardware"/"model name" line (that is why this read
+     * n/a on the user's phone) but every core block carries
+     * "CPU implementer" + "CPU part", which identify the core
+     * design. Count the parts and name the layout, e.g.
+     * "2 × Cortex-A715 + 6 × Cortex-A510" for the Dimensity 7200.
+     * Only part numbers that are certain are named; an unknown
+     * part falls back to the Hardware/model-name line, and when
+     * that just repeats the chipset the row hides (null).
+     */
     private fun readCpuModel(): String? {
-        return runCatching {
-            java.io.File("/proc/cpuinfo").bufferedReader().useLines { lines ->
-                lines.firstOrNull { line ->
-                    line.startsWith("Hardware") || line.startsWith("model name")
-                }?.substringAfter(':')?.trim()?.takeIf { it.isNotBlank() }
-            }
-        }.getOrNull()
+        val text = runCatching {
+            java.io.File("/proc/cpuinfo").readText()
+        }.getOrNull() ?: return null
+        val parts = Regex("""(?m)^CPU part\s*:\s*(0x[0-9a-fA-F]+)""")
+            .findAll(text)
+            .map { it.groupValues[1].lowercase() }
+            .toList()
+        if (parts.isNotEmpty() && parts.all { it in ARM_CORE_NAMES }) {
+            return parts.groupingBy { it }.eachCount().entries
+                .sortedByDescending { ARM_CORE_NAMES.getValue(it.key).second }
+                .joinToString(" + ") { (part, count) ->
+                    "$count × ${ARM_CORE_NAMES.getValue(part).first}"
+                }
+        }
+        val hardware = text.lineSequence()
+            .firstOrNull { line ->
+                line.startsWith("Hardware") || line.startsWith("model name")
+            }?.substringAfter(':')?.trim()?.takeIf { it.isNotBlank() }
+        // A Hardware line that only repeats the chipset codename
+        // adds nothing next to the Chipset row.
+        return hardware?.takeUnless {
+            it.equals(_state.value.chipset, ignoreCase = true) ||
+                it.equals(_state.value.chipsetCodename, ignoreCase = true)
+        }
     }
 
     /**
@@ -708,16 +753,52 @@ private data class MonitorSample(
     val usbDeviceNames: List<String>,
 )
 
-/** Thermal status name, mirroring MainScreen's mapping. */
+/** ARM core designs by /proc/cpuinfo "CPU part" (implementer
+ * 0x41 = Arm), with a rough performance rank for ordering.
+ * Only certain part numbers are listed. */
+private val ARM_CORE_NAMES: Map<String, Pair<String, Int>> = mapOf(
+    "0xd03" to ("Cortex-A53" to 1),
+    "0xd04" to ("Cortex-A35" to 0),
+    "0xd05" to ("Cortex-A55" to 2),
+    "0xd07" to ("Cortex-A57" to 3),
+    "0xd08" to ("Cortex-A72" to 4),
+    "0xd09" to ("Cortex-A73" to 5),
+    "0xd0a" to ("Cortex-A75" to 6),
+    "0xd0b" to ("Cortex-A76" to 7),
+    "0xd0c" to ("Cortex-A77" to 8),
+    "0xd0d" to ("Cortex-A76" to 7),
+    "0xd0e" to ("Cortex-A78" to 9),
+    "0xd41" to ("Cortex-A78" to 9),
+    "0xd42" to ("Cortex-A78" to 9),
+    "0xd43" to ("Cortex-A65" to 3),
+    "0xd44" to ("Cortex-X1" to 12),
+    "0xd46" to ("Cortex-A510" to 2),
+    "0xd47" to ("Cortex-A710" to 10),
+    "0xd48" to ("Cortex-X2" to 13),
+    "0xd49" to ("Cortex-A510" to 2),
+    "0xd4a" to ("Cortex-A78" to 9),
+    "0xd4b" to ("Cortex-A78" to 9),
+    "0xd4c" to ("Cortex-X1" to 12),
+    "0xd4d" to ("Cortex-A715" to 11),
+    "0xd4e" to ("Cortex-X3" to 14),
+    "0xd80" to ("Cortex-A520" to 3),
+    "0xd81" to ("Cortex-A720" to 12),
+    "0xd82" to ("Cortex-X4" to 15),
+    "0xd85" to ("Cortex-X925" to 16),
+    "0xd87" to ("Cortex-A725" to 13),
+)
+
+/** Thermal status name, mirroring MainScreen's mapping. NONE is
+ * the normal state, so it reads "normal", not "none". */
 fun thermalStatusName(status: Int): String = when (status) {
-    android.os.PowerManager.THERMAL_STATUS_NONE -> "none"
+    android.os.PowerManager.THERMAL_STATUS_NONE -> "normal"
     android.os.PowerManager.THERMAL_STATUS_LIGHT -> "light"
     android.os.PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
     android.os.PowerManager.THERMAL_STATUS_SEVERE -> "severe"
     android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
     android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
     android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
-    else -> "none"
+    else -> "normal"
 }
 
 /** Battery health name from BatteryManager.EXTRA_HEALTH. */

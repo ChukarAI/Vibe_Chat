@@ -26,8 +26,9 @@ import com.vibelocal.app.util.formatBytes
  * System Monitor (parity spec §2.12, route `/system-monitor`): the
  * phone's own info — device, CPU, memory, battery, connectivity,
  * Bluetooth, USB. Every value is real and measured on-device (see
- * SystemMonitorViewModel); anything the device does not report stays
- * an honest n/a. Live values refresh every 5 s; static values are
+ * SystemMonitorViewModel); anything the device does not report
+ * hides its row instead of showing a bare n/a. Live values
+ * refresh every 5 s; static values are
  * read once. The column scrolls: the full screen is far taller than
  * one phone viewport.
  */
@@ -38,7 +39,6 @@ fun SystemMonitorScreen(
     viewModel: SystemMonitorViewModel = viewModel(factory = SystemMonitorViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val na = stringResource(R.string.common_not_available)
     val permissionNeeded = stringResource(R.string.monitor_permission_needed)
     Column(
         modifier = modifier
@@ -66,23 +66,30 @@ fun SystemMonitorScreen(
             KeyValueRow(
                 stringResource(R.string.monitor_chipset),
                 state.chipset,
+                valueDetail = state.chipsetCodename,
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_cpu_model),
-                state.cpuModel ?: na,
-            )
+            state.cpuModel?.let { cpuModel ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_cpu_model),
+                    cpuModel,
+                )
+            }
             KeyValueRow(
                 stringResource(R.string.monitor_cores),
                 state.cpuCores.toString(),
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_display),
-                state.displaySize ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_refresh),
-                state.refreshRateHz?.let { "%.0f Hz".format(it) } ?: na,
-            )
+            state.displaySize?.let { displaySize ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_display),
+                    displaySize,
+                )
+            }
+            state.refreshRateHz?.let { refreshRateHz ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_refresh),
+                    "%.0f Hz".format(refreshRateHz),
+                )
+            }
             KeyValueRow(
                 stringResource(R.string.monitor_thermal),
                 thermalStatusName(state.thermalStatus) +
@@ -93,27 +100,26 @@ fun SystemMonitorScreen(
             title = stringResource(R.string.monitor_cpu_title),
             iconRes = R.drawable.ic_keyline_cpu,
         ) {
-            KeyValueRow(
-                stringResource(R.string.monitor_cpu_app),
-                state.cpuPercent?.let { "%.2f%%".format(it) } ?: na,
-            )
+            state.cpuPercent?.let { cpuPercent ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_cpu_app),
+                    "%.2f%%".format(cpuPercent),
+                )
+            }
             Text(
                 text = stringResource(R.string.monitor_cpu_app_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_gpu_model),
-                when (state.gpuModel) {
-                    null -> na
-                    "" -> stringResource(R.string.monitor_gpu_unavailable)
-                    else -> state.gpuModel ?: na
-                },
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_gpu),
-                stringResource(R.string.monitor_gpu_unavailable),
-            )
+            // GPU model only when the probe reported one; GPU
+            // usage has no public Android API, so no row at all
+            // instead of a permanent "not reported".
+            state.gpuModel?.takeIf { it.isNotBlank() }?.let { gpuModel ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_gpu_model),
+                    gpuModel,
+                )
+            }
         }
         SectionCard(
             title = stringResource(R.string.monitor_engine_title),
@@ -121,12 +127,15 @@ fun SystemMonitorScreen(
         ) {
             KeyValueRow(
                 stringResource(R.string.monitor_engine_name),
-                state.engineName ?: na,
+                state.engineName
+                    ?: stringResource(R.string.monitor_engine_none),
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_engine_device),
-                state.engineDevice ?: na,
-            )
+            state.engineDevice?.let { engineDevice ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_engine_device),
+                    engineDevice,
+                )
+            }
             state.engineDeviceNote?.let { note ->
                 Text(
                     text = note,
@@ -148,27 +157,27 @@ fun SystemMonitorScreen(
                 stringResource(R.string.monitor_ram_percent),
                 "%.2f%%".format(state.ramPercent),
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_storage),
-                if (state.storageTotalBytes > 0) {
+            if (state.storageTotalBytes > 0) {
+                KeyValueRow(
+                    stringResource(R.string.monitor_storage),
                     stringResource(
                         R.string.monitor_storage_value,
                         formatBytes(state.storageFreeBytes),
                         formatBytes(state.storageTotalBytes),
-                    )
-                } else {
-                    na
-                },
-            )
+                    ),
+                )
+            }
         }
         SectionCard(
             title = stringResource(R.string.monitor_battery_title),
             iconRes = R.drawable.ic_keyline_battery_medium,
         ) {
-            KeyValueRow(
-                stringResource(R.string.monitor_battery),
-                state.batteryPercent?.let { "$it%" } ?: na,
-            )
+            state.batteryPercent?.let { batteryPercent ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_battery),
+                    "$batteryPercent%",
+                )
+            }
             KeyValueRow(
                 stringResource(R.string.monitor_charging),
                 if (state.batteryCharging) {
@@ -177,16 +186,18 @@ fun SystemMonitorScreen(
                     stringResource(R.string.common_no)
                 },
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_battery_temp),
-                state.batteryTempCelsius?.let {
-                    state.temperatureUnit.format(it)
-                } ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_battery_health),
-                state.batteryHealth ?: na,
-            )
+            state.batteryTempCelsius?.let { batteryTempCelsius ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_battery_temp),
+                    state.temperatureUnit.format(batteryTempCelsius),
+                )
+            }
+            state.batteryHealth?.let { batteryHealth ->
+                KeyValueRow(
+                    stringResource(R.string.monitor_battery_health),
+                    batteryHealth,
+                )
+            }
         }
         SectionCard(
             title = stringResource(R.string.monitor_connectivity_title),
@@ -200,31 +211,45 @@ fun SystemMonitorScreen(
                     stringResource(R.string.settings_option_off)
                 },
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_wifi_ssid),
+            // Connection rows only while connected (or when the
+            // SSID needs a permission the app never asks for
+            // silently); Wi-Fi off shows just the Off row above.
+            if (state.wifiEnabled) {
                 when {
-                    !state.wifiEnabled -> na
-                    state.wifiSsidPermissionNeeded -> permissionNeeded
-                    state.wifiSsid != null -> state.wifiSsid ?: na
-                    else -> na
-                },
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_wifi_ip),
-                state.wifiIp ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_wifi_signal),
-                state.wifiRssiDbm?.let { "%d dBm".format(it) } ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_wifi_speed),
-                state.wifiLinkSpeedMbps?.let { "%d Mbps".format(it) } ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_wifi_band),
-                state.wifiBand ?: na,
-            )
+                    state.wifiSsidPermissionNeeded -> KeyValueRow(
+                        stringResource(R.string.monitor_wifi_ssid),
+                        permissionNeeded,
+                    )
+                    state.wifiSsid != null -> KeyValueRow(
+                        stringResource(R.string.monitor_wifi_ssid),
+                        state.wifiSsid,
+                    )
+                }
+                state.wifiIp?.let { wifiIp ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_wifi_ip),
+                        wifiIp,
+                    )
+                }
+                state.wifiRssiDbm?.let { wifiRssiDbm ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_wifi_signal),
+                        "%d dBm".format(wifiRssiDbm),
+                    )
+                }
+                state.wifiLinkSpeedMbps?.let { wifiLinkSpeedMbps ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_wifi_speed),
+                        "%d Mbps".format(wifiLinkSpeedMbps),
+                    )
+                }
+                state.wifiBand?.let { wifiBand ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_wifi_band),
+                        wifiBand,
+                    )
+                }
+            }
             KeyValueRow(
                 stringResource(R.string.monitor_grid_coordinator),
                 state.gridCoordinator,
@@ -240,25 +265,23 @@ fun SystemMonitorScreen(
                     !state.btPermitted -> permissionNeeded
                     state.btEnabled == true -> stringResource(R.string.settings_option_on)
                     state.btEnabled == false -> stringResource(R.string.settings_option_off)
-                    else -> na
+                    else -> stringResource(R.string.settings_option_off)
                 },
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_bt_name),
-                when {
-                    !state.btPermitted -> permissionNeeded
-                    state.btName != null -> state.btName ?: na
-                    else -> na
-                },
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_bt_paired),
-                when {
-                    !state.btPermitted -> permissionNeeded
-                    state.btPairedCount != null -> state.btPairedCount.toString()
-                    else -> na
-                },
-            )
+            if (state.btPermitted && state.btEnabled == true) {
+                state.btName?.let { btName ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_bt_name),
+                        btName,
+                    )
+                }
+                state.btPairedCount?.let { btPairedCount ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_bt_paired),
+                        btPairedCount.toString(),
+                    )
+                }
+            }
         }
         SectionCard(
             title = stringResource(R.string.monitor_usb_title),
@@ -272,22 +295,28 @@ fun SystemMonitorScreen(
                     stringResource(R.string.common_no)
                 },
             )
-            KeyValueRow(
-                stringResource(R.string.monitor_usb_mode),
-                if (state.usbConnected) usbModeName(state.usbFunction) else na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_usb_voltage),
-                state.usbVoltageVolts?.let { "%.2f V".format(it) } ?: na,
-            )
-            KeyValueRow(
-                stringResource(R.string.monitor_usb_current),
+            if (state.usbConnected) {
+                KeyValueRow(
+                    stringResource(R.string.monitor_usb_mode),
+                    usbModeName(state.usbFunction),
+                )
+                state.usbVoltageVolts?.let { usbVoltageVolts ->
+                    KeyValueRow(
+                        stringResource(R.string.monitor_usb_voltage),
+                        "%.2f V".format(usbVoltageVolts),
+                    )
+                }
                 when {
-                    !state.batteryCharging -> stringResource(R.string.monitor_not_charging)
-                    state.usbCurrentMa != null -> "%d mA".format(state.usbCurrentMa)
-                    else -> na
-                },
-            )
+                    state.usbCurrentMa != null -> KeyValueRow(
+                        stringResource(R.string.monitor_usb_current),
+                        "%d mA".format(state.usbCurrentMa),
+                    )
+                    !state.batteryCharging -> KeyValueRow(
+                        stringResource(R.string.monitor_usb_current),
+                        stringResource(R.string.monitor_not_charging),
+                    )
+                }
+            }
             KeyValueRow(
                 stringResource(R.string.monitor_usb_devices),
                 state.usbDeviceCount.toString(),

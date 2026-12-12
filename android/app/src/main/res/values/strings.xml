@@ -564,6 +564,8 @@
     <string name="monitor_engine_title">Engine</string>
     <string name="monitor_engine_name">Engine</string>
     <string name="monitor_engine_device">Compute device</string>
+    <string name="monitor_engine_none">No model loaded</string>
+    <string name="settings_hw_no_engine">None packaged</string>
     <string name="monitor_ram_used">RAM used</string>
     <string name="monitor_ram_percent">RAM usage</string>
     <string name="monitor_device_title">Device</string>
