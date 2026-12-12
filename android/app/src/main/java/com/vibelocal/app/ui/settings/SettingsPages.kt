@@ -99,6 +99,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.SocMaker
+import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.HEART_COLOURS
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.SKIN_TONE_MODIFIERS
@@ -1984,10 +1986,26 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_cpu,
                         label = stringResource(R.string.settings_hw_processor),
+                        makerMarkRes = when (info.processorMaker) {
+                            SocMaker.MEDIATEK -> R.drawable.ic_soc_mediatek
+                            SocMaker.QUALCOMM -> R.drawable.ic_soc_snapdragon
+                            SocMaker.SAMSUNG -> R.drawable.ic_soc_samsung
+                            SocMaker.GOOGLE -> R.drawable.ic_soc_google
+                            SocMaker.APPLE -> R.drawable.ic_soc_apple
+                            // No confident HiSilicon mark in the set;
+                            // unknown maker shows no logo at all.
+                            SocMaker.HISILICON, null -> null
+                        },
                         value = info.processor,
-                        detail = stringResource(
-                            R.string.settings_hw_cores_arch, info.cores, info.arch,
-                        ),
+                        // Codename small and faint underneath the
+                        // marketing name, then cores/arch.
+                        detail = listOfNotNull(
+                            info.processorCodename,
+                            stringResource(
+                                R.string.settings_hw_cores_arch,
+                                info.cores, info.arch,
+                            ),
+                        ).joinToString(" · "),
                     )
                 }
                 HwEntrance(3, Modifier.weight(1f)) {
@@ -2101,6 +2119,8 @@ private data class HardwareInfo(
     val android: String,
     val securityPatch: String?,
     val processor: String,
+    val processorCodename: String?,
+    val processorMaker: SocMaker?,
     val cores: Int,
     val arch: String,
     val screen: String?,
@@ -2166,14 +2186,15 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         }.getOrNull()
     }
 
-    val soc = if (Build.VERSION.SDK_INT >= 31) {
-        listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL)
-            .filter { it.isNotBlank() && it != Build.UNKNOWN }
-            .joinToString(" ")
-            .ifBlank { null }
-    } else {
-        null
-    }
+    val soc = socDisplayName(
+        manufacturer = if (Build.VERSION.SDK_INT >= 31) {
+            Build.SOC_MANUFACTURER
+        } else {
+            null
+        },
+        model = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null,
+        hardware = Build.HARDWARE,
+    )
 
     val nativeDir = context.applicationInfo.nativeLibraryDir
     fun packaged(name: String): Boolean =
@@ -2197,7 +2218,9 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         device = DeviceProfile.deviceLabel,
         android = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
         securityPatch = Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() },
-        processor = soc ?: Build.HARDWARE,
+        processor = soc.marketing,
+        processorCodename = soc.codename,
+        processorMaker = soc.maker,
         cores = Runtime.getRuntime().availableProcessors(),
         arch = Build.SUPPORTED_ABIS.firstOrNull() ?: "?",
         screen = metrics?.let { "${it.widthPixels} × ${it.heightPixels}" },
@@ -2302,9 +2325,22 @@ private fun HwSpecCard(
     label: String,
     value: String,
     detail: String?,
+    makerMarkRes: Int? = null,
 ) {
     HwCard(Modifier.fillMaxWidth().height(132.dp)) {
-        HwSpecHeader(iconRes, label)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            HwSpecHeader(iconRes, label)
+            Spacer(Modifier.weight(1f))
+            // Chip maker mark, monochrome and theme-tinted.
+            makerMarkRes?.let { res ->
+                Icon(
+                    painter = painterResource(res),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
         Spacer(Modifier.weight(1f))
         Text(
             text = value,

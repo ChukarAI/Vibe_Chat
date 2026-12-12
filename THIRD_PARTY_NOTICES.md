@@ -173,6 +173,12 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   (huggingface.co/LiquidAI, /prism-ml, /microsoft, /ibm-granite),
   resized to 96 px PNG (`ic_maker_*.png`). Microsoft and IBM are
   not in Simple Icons (brand-policy removal), hence the avatars.
+- Chip maker marks in the Hardware Processor card (MediaTek,
+  Snapdragon, Samsung, Google, Apple) — vector paths from Simple
+  Icons (CC0 1.0 set; marks remain their owners' trademarks),
+  shown monochrome and theme-tinted, nominative identification
+  only (`ic_soc_*.xml`). No HiSilicon mark is shown: the set has
+  none, and an unknown maker shows no logo.
 - Google — Google's official multicolour "G" from Google's own
   branding CDN (gstatic.com, googleg_standard_color_128dp),
   resized to 96 px PNG.

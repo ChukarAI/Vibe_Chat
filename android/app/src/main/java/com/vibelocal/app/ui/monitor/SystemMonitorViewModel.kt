@@ -27,6 +27,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.TemperatureUnit
 import javax.microedition.khronos.egl.EGL10
@@ -163,7 +164,23 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         MonitorUiState(
             deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
             androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            chipset = Build.HARDWARE,
+            chipset = socDisplayName(
+                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MANUFACTURER
+                } else {
+                    null
+                },
+                model = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MODEL
+                } else {
+                    null
+                },
+                hardware = Build.HARDWARE,
+            ).let { soc ->
+                // Marketing name first, codename after it.
+                listOfNotNull(soc.marketing, soc.codename)
+                    .joinToString(" · ")
+            },
             cpuCores = Runtime.getRuntime().availableProcessors(),
             gridCoordinator = container.prefs.gridCoordinator,
         ),
