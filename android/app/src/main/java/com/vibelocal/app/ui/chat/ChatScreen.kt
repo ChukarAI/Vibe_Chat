@@ -864,6 +864,9 @@ fun ChatScreen(
                     iconRes = R.drawable.ic_keyline_menu,
                     contentDescription = stringResource(R.string.chat_open_menu),
                     onClick = onOpenDrawer,
+                    // 46 dp: same height as the drawer top row,
+                    // so the two rows align exactly.
+                    size = 46.dp,
                 )
                 Spacer(Modifier.width(12.dp))
                 val pillModel = state.models.firstOrNull {
@@ -908,6 +911,7 @@ fun ChatScreen(
                             iconRes = R.drawable.ic_keyline_more_horizontal,
                             contentDescription = stringResource(R.string.chat_more),
                             onClick = { moreMenu = true },
+                            size = 46.dp,
                         )
                         if (showTempWarning) {
                             Spacer(Modifier.height(8.dp))
@@ -1589,6 +1593,7 @@ private fun ModelPill(
                 scaleX = scale
                 scaleY = scale
             }
+            .height(46.dp)
             .then(kimiSoftShadow(CircleShape, 8.dp))
             .liquidMetalRing(CircleShape, ringWidth = 1.5.dp),
         shape = CircleShape,

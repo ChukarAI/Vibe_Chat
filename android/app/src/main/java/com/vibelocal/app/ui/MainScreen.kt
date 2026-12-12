@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -581,6 +582,14 @@ fun MainScreen() {
                 .then(if (!drawerOpenTarget) edgeSwipeOpen else Modifier)
                 .graphicsLayer {
                     translationX = drawerWidthPx * progress
+                    // Scale from the TOP edge, not the centre
+                    // (user, 2026-12-12): centre-origin scaleY
+                    // pushed the chat top buttons ~18 dp below
+                    // the drawer's New chat row when open. Top
+                    // origin keeps both top rows exactly aligned
+                    // (same status inset + 24 dp); the page
+                    // still shrinks away at the bottom.
+                    transformOrigin = TransformOrigin(0.5f, 0f)
                     scaleY = 1f - 0.042f * progress
                     shape = RoundedCornerShape(29.dp * progress)
                     clip = progress > 0.001f
