@@ -221,12 +221,12 @@ private fun ProfileFields(
     initial: UserProfile,
     onSave: (UserProfile) -> Unit,
 ) {
-    var name by remember(initial) { mutableStateOf(initial.name) }
-    var callName by remember(initial) { mutableStateOf(initial.callName) }
-    var about by remember(initial) { mutableStateOf(initial.about) }
-    var interests by remember(initial) { mutableStateOf(initial.interests) }
-    var notes by remember(initial) { mutableStateOf(initial.notes) }
-    var sharePhoto by remember(initial) {
+    var name by remember { mutableStateOf(initial.name) }
+    var callName by remember { mutableStateOf(initial.callName) }
+    var about by remember { mutableStateOf(initial.about) }
+    var interests by remember { mutableStateOf(initial.interests) }
+    var notes by remember { mutableStateOf(initial.notes) }
+    var sharePhoto by remember {
         mutableStateOf(initial.sharePhotoWithModel)
     }
 

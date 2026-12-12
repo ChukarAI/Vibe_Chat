@@ -1883,89 +1883,74 @@ fun PrivacyPage() {
 @Composable
 fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val context = LocalContext.current
-    // Read off the main thread: StatFs, PackageManager, the
-    // battery sticky broadcast and the packaged-library file
-    // checks used to run inside remember{} during composition,
-    // which hung the page before it appeared (user,
-    // 2026-12-12). Skeleton cards hold the layout meanwhile.
+    // Read off the main thread (the page used to hang before it
+    // appeared); skeleton cards hold the layout meanwhile.
     var info by remember { mutableStateOf<HardwareInfo?>(null) }
     LaunchedEffect(Unit) {
         info = withContext(Dispatchers.IO) { readHardwareInfo(context) }
     }
     val loaded = info
+    // My Device, redone simple (user, 2026-12-12: the previous
+    // redesign was "not good at all"). Nothing About-style grid:
+    // one calm device card, then equal spec cards — small muted
+    // label + icon at the top, one big value at the bottom, lots
+    // of air, no borders, the app's soft shadow only.
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (loaded == null) {
-            item { HwSkeletonCard(height = 104.dp) }
-            item { HwSkeletonCard(height = 118.dp) }
+            item { HwSkeletonCard(height = 132.dp) }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HwSkeletonCard(height = 104.dp, modifier = Modifier.weight(1f))
-                    HwSkeletonCard(height = 104.dp, modifier = Modifier.weight(1f))
+                    HwSkeletonCard(height = 124.dp, modifier = Modifier.weight(1f))
+                    HwSkeletonCard(height = 124.dp, modifier = Modifier.weight(1f))
                 }
             }
-            item { HwSkeletonCard(height = 104.dp) }
-            item { HwSkeletonCard(height = 104.dp) }
+            item { HwSkeletonCard(height = 112.dp) }
+            item { HwSkeletonCard(height = 112.dp) }
         } else {
-            // Hero: device and operating system in ONE card.
-            // The old pair of 196 dp cards was mostly empty air
-            // (a small icon, a name pinned to the bottom, and
-            // the Android/API lines squeezed into overlap).
+            // Device + OS in one quiet card.
             item {
-                HwEntrance(0) {
-                    HwCard(Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        MaterialTheme.colorScheme.primaryContainer,
-                                    ),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        R.drawable.ic_keyline_smartphone,
-                                    ),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(28.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                HwCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = loaded.device,
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = listOfNotNull(
+                                    loaded.osVersion,
+                                    loaded.deviceDetail,
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 2,
+                            )
+                            loaded.osDetail?.let {
                                 Text(
-                                    text = loaded.device,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
                                 )
-                                loaded.deviceDetail?.let {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme
-                                            .onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
                             }
                         }
+                        Spacer(Modifier.width(12.dp))
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .height(0.5.dp)
+                                .size(64.dp)
+                                .clip(CircleShape)
                                 .background(
-                                    MaterialTheme.colorScheme.onSurface
-                                        .copy(alpha = 0.08f),
+                                    MaterialTheme.colorScheme.primaryContainer,
                                 ),
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(
                                 painter = painterResource(
                                     when (loaded.osKind) {
@@ -1977,190 +1962,135 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                                 ),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(34.dp),
-                            )
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = loaded.osVersion,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                )
-                                loaded.osDetail?.let {
-                                    Spacer(Modifier.height(2.dp))
-                                    Text(
-                                        text = it,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme
-                                            .onSurfaceVariant,
-                                        maxLines = 2,
-                                    )
-                                }
-                            }
-                            Text(
-                                text = stringResource(R.string.settings_hw_os),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(36.dp),
                             )
                         }
                     }
                 }
             }
-            // Processor: full width, it is the headline spec.
-            // Marketing name, then the codename small, faint
-            // and lowercase on its own line, then cores/arch —
-            // nothing truncated.
+            // Processor: the headline spec, full width.
             item {
-                HwEntrance(1) {
-                    HwCard(Modifier.fillMaxWidth()) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            HwSpecHeader(
-                                R.drawable.ic_keyline_cpu,
-                                stringResource(R.string.settings_hw_processor),
-                            )
-                            Spacer(Modifier.weight(1f))
-                            // Chip maker mark, monochrome and
-                            // theme-tinted. Wordmarks (MediaTek,
-                            // Samsung) get a wide box so they are
-                            // readable instead of squished into a
-                            // 22 dp square.
-                            val makerMark = when (loaded.processorMaker) {
-                                SocMaker.MEDIATEK ->
-                                    R.drawable.ic_soc_mediatek to true
-                                SocMaker.SAMSUNG ->
-                                    R.drawable.ic_soc_samsung to true
-                                SocMaker.QUALCOMM ->
-                                    R.drawable.ic_soc_snapdragon to false
-                                SocMaker.GOOGLE ->
-                                    R.drawable.ic_soc_google to false
-                                SocMaker.APPLE ->
-                                    R.drawable.ic_soc_apple to false
-                                SocMaker.HISILICON, null -> null
-                            }
-                            makerMark?.let { (res, wide) ->
-                                Icon(
-                                    painter = painterResource(res),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = if (wide) {
-                                        Modifier.width(64.dp).height(26.dp)
-                                    } else {
-                                        Modifier.size(28.dp)
-                                    },
-                                )
-                            }
-                        }
-                        Text(
-                            text = loaded.processor,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
+                HwCard(Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        HwSpecHeader(
+                            R.drawable.ic_keyline_cpu,
+                            stringResource(R.string.settings_hw_processor),
                         )
-                        loaded.processorCodename?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant.copy(alpha = 0.75f),
-                                maxLines = 1,
+                        Spacer(Modifier.weight(1f))
+                        val makerMark = when (loaded.processorMaker) {
+                            SocMaker.MEDIATEK -> R.drawable.ic_soc_mediatek to true
+                            SocMaker.SAMSUNG -> R.drawable.ic_soc_samsung to true
+                            SocMaker.QUALCOMM -> R.drawable.ic_soc_snapdragon to false
+                            SocMaker.GOOGLE -> R.drawable.ic_soc_google to false
+                            SocMaker.APPLE -> R.drawable.ic_soc_apple to false
+                            SocMaker.HISILICON, null -> null
+                        }
+                        makerMark?.let { (res, wide) ->
+                            Icon(
+                                painter = painterResource(res),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = if (wide) {
+                                    Modifier.width(64.dp).height(26.dp)
+                                } else {
+                                    Modifier.size(28.dp)
+                                },
                             )
                         }
-                        Text(
-                            text = stringResource(
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = loaded.processor,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                    )
+                    Text(
+                        text = listOfNotNull(
+                            loaded.processorCodename,
+                            stringResource(
                                 R.string.settings_hw_cores_arch,
                                 loaded.cores, loaded.arch,
                             ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HwEntrance(2, Modifier.weight(1f)) {
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_monitor,
-                            label = stringResource(R.string.settings_hw_screen),
-                            value = loaded.screen ?: "—",
-                            detail = loaded.refreshRate?.let {
-                                stringResource(R.string.settings_hw_refresh, it)
-                            },
-                        )
-                    }
-                    HwEntrance(3, Modifier.weight(1f)) {
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_battery_medium,
-                            label = stringResource(R.string.monitor_battery),
-                            value = loaded.batteryPercent?.let { "$it%" } ?: "—",
-                            detail = loaded.batteryDetail,
-                        )
-                    }
-                }
-            }
-            item {
-                HwEntrance(4) {
-                    HwUsageCard(
-                        iconRes = R.drawable.ic_keyline_circuit_board,
-                        label = stringResource(R.string.settings_hw_ram),
-                        value = stringResource(
-                            R.string.settings_hw_ram_value,
-                            formatBytes(loaded.ramFreeBytes),
-                            formatBytes(loaded.ramTotalBytes),
-                        ),
-                        usedFraction = loaded.ramUsedFraction,
+                        ).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant.copy(alpha = 0.8f),
+                        maxLines = 1,
                     )
                 }
             }
+            // RAM + storage: usage cards with a quiet bar.
             item {
-                HwEntrance(5) {
-                    HwUsageCard(
-                        iconRes = R.drawable.ic_keyline_hard_drive,
-                        label = stringResource(R.string.settings_hw_storage),
-                        value = stringResource(
-                            R.string.monitor_storage_value,
-                            formatBytes(loaded.storageFreeBytes),
-                            formatBytes(loaded.storageTotalBytes),
-                        ),
-                        usedFraction = loaded.storageUsedFraction,
+                HwUsageCard(
+                    iconRes = R.drawable.ic_keyline_circuit_board,
+                    label = stringResource(R.string.settings_hw_ram),
+                    value = stringResource(
+                        R.string.settings_hw_ram_value,
+                        formatBytes(loaded.ramFreeBytes),
+                        formatBytes(loaded.ramTotalBytes),
+                    ),
+                    usedFraction = loaded.ramUsedFraction,
+                )
+            }
+            item {
+                HwUsageCard(
+                    iconRes = R.drawable.ic_keyline_hard_drive,
+                    label = stringResource(R.string.settings_hw_storage),
+                    value = stringResource(
+                        R.string.monitor_storage_value,
+                        formatBytes(loaded.storageFreeBytes),
+                        formatBytes(loaded.storageTotalBytes),
+                    ),
+                    usedFraction = loaded.storageUsedFraction,
+                )
+            }
+            // Equal half cards.
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_monitor,
+                        label = stringResource(R.string.settings_hw_screen),
+                        value = loaded.screen ?: "—",
+                        detail = loaded.refreshRate?.let {
+                            stringResource(R.string.settings_hw_refresh, it)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_battery_medium,
+                        label = stringResource(R.string.monitor_battery),
+                        value = loaded.batteryPercent?.let { "$it%" } ?: "—",
+                        detail = loaded.batteryDetail,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    HwEntrance(6, Modifier.weight(1f)) {
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_zap,
-                            label = stringResource(R.string.settings_hw_gpu_npu),
-                            value = loaded.npuLabel
-                                ?: stringResource(
-                                    R.string.settings_hw_not_detected,
-                                ),
-                            detail = loaded.vulkanDetail,
-                        )
-                    }
-                    HwEntrance(7, Modifier.weight(1f)) {
-                        HwSpecCard(
-                            iconRes = R.drawable.ic_keyline_brain,
-                            label = stringResource(
-                                R.string.monitor_engine_title,
-                            ),
-                            value = loaded.engines,
-                            detail = loaded.engineDetail,
-                        )
-                    }
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_zap,
+                        label = stringResource(R.string.settings_hw_gpu_npu),
+                        value = loaded.npuLabel
+                            ?: stringResource(R.string.settings_hw_not_detected),
+                        detail = loaded.vulkanDetail,
+                        modifier = Modifier.weight(1f),
+                    )
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_brain,
+                        label = stringResource(R.string.monitor_engine_title),
+                        value = loaded.engines,
+                        detail = loaded.engineDetail,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
             item {
-                HwEntrance(8) {
-                    VibePrimaryButton(
-                        onClick = onNavigateMonitor,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(R.string.settings_hw_monitor))
-                    }
+                VibePrimaryButton(
+                    onClick = onNavigateMonitor,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.settings_hw_monitor))
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -2412,36 +2342,6 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
     )
 }
 
-/** Staggered rise + fade entrance, design-system motion. */
-@Composable
-private fun HwEntrance(
-    index: Int,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val reduced = rememberReducedMotion()
-    var shown by remember { mutableStateOf(reduced) }
-    LaunchedEffect(Unit) {
-        if (!reduced) {
-            delay(index * 70L)
-            shown = true
-        }
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (shown) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(560, easing = EaseOutQuint),
-        label = "hwEntrance",
-    )
-    Box(
-        modifier = modifier.graphicsLayer {
-            alpha = progress
-            translationY = (1f - progress) * 14.dp.toPx()
-        },
-    ) {
-        content()
-    }
-}
-
 /**
  * Hardware card: opaque surface, hairline edge, and the same
  * soft shadow token as the rest of the app (kimiSoftShadow —
@@ -2458,17 +2358,12 @@ private fun HwCard(
     contentPadding: Dp = VibeSpacing.cardPadding,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(28.dp)
     Column(
         modifier = modifier
-            .then(kimiSoftShadow(shape, 14.dp))
+            .then(kimiSoftShadow(shape, 10.dp))
             .clip(shape)
             .background(MaterialTheme.colorScheme.surface)
-            .border(
-                0.5.dp,
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
-                shape,
-            )
             .padding(contentPadding),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.cardContentGap),
         content = content,
@@ -2499,14 +2394,15 @@ private fun HwSpecCard(
     label: String,
     value: String,
     detail: String?,
+    modifier: Modifier = Modifier,
 ) {
     // Balanced half-card: one fixed height for every spec card
     // so rows line up, sized to the content (header + value +
     // detail + gaps + padding) instead of the old 132 dp with
     // a dead empty middle.
     HwCard(
-        Modifier.fillMaxWidth().height(118.dp),
-        contentPadding = 16.dp,
+        modifier.height(124.dp),
+        contentPadding = 18.dp,
     ) {
         HwSpecHeader(iconRes, label)
         Spacer(Modifier.weight(1f))
