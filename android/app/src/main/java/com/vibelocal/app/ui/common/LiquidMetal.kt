@@ -170,6 +170,11 @@ fun Modifier.liquidMetalRing(
     active: Boolean = true,
     ringWidth: Dp = 1.75.dp,
     muted: Boolean = false,
+    // False = the ring is present but still (composer disc while
+    // idle, user 2026-12-12: metal static until the model thinks,
+    // animated while it thinks). The static silver sweep is used
+    // and no frame clock runs.
+    animated: Boolean = true,
 ): Modifier {
     val dark = LocalVibeDark.current
     val reduced = rememberReducedMotion()
@@ -187,7 +192,7 @@ fun Modifier.liquidMetalRing(
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
-    val animate = active && !muted && shader != null && !reduced
+    val animate = active && animated && !muted && shader != null && !reduced
 
     // Frame clock: runs only while the ring is active, attached,
     // and the app is resumed. Reading/writing the state object
@@ -217,7 +222,7 @@ fun Modifier.liquidMetalRing(
                 height = (size.height - ringPx).coerceAtLeast(1f),
             )
             val outline = shape.createOutline(outlineSize, layoutDirection, this)
-            val brush: Brush = if (!muted && shader != null && shaderBrush != null && !reduced) {
+            val brush: Brush = if (animated && !muted && shader != null && shaderBrush != null && !reduced) {
                 val ok = runCatching {
                     shader.setFloatUniform("resolution", size.width, size.height)
                     shader.setFloatUniform("time", timeState.floatValue)

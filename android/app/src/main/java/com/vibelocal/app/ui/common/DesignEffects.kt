@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -412,18 +411,22 @@ fun VibePrimaryButton(
 
 /**
  * Send-thinking lava orb (Figma frame 07): while a reply
- * generates, the send disc becomes a silver lava orb — soft
- * bubble/white blobs drifting and slowly rotating inside the
- * accent disc — with a clear white stop square in the centre.
- * The whole disc stays the stop tap target; the liquid-metal
- * ring stays around it, coherent with the ready disc. Reduced
- * motion: the same orb, one static frame.
+ * generates, the composer's single action disc becomes a silver
+ * lava orb — soft bubble/white blobs drifting and slowly
+ * rotating inside the accent disc, liquid-metal ring animated
+ * around it. The glyph is the caller's: the white stop square
+ * while the user has not started a follow-up, the up arrow the
+ * moment they do (user, 2026-12-12: stop and send discs must
+ * never appear together — one disc, glyph swaps, metal stays
+ * animated while the model thinks). Reduced motion: the same
+ * orb, one static frame; the glyph swap stays clear.
  */
 @Composable
-fun LavaOrbStopDisc(
-    contentDescription: String,
-    onStop: () -> Unit,
+fun LavaOrbDisc(
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
 ) {
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
@@ -441,15 +444,15 @@ fun LavaOrbStopDisc(
     }
     val accent = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
-    val onAccent = MaterialTheme.colorScheme.onPrimary
     val dark = LocalVibeDark.current
     Surface(
-        onClick = onStop,
+        onClick = onClick,
+        enabled = enabled,
         shape = CircleShape,
         color = accent,
         modifier = modifier
             .size(40.dp)
-            .liquidMetalRing(CircleShape)
+            .liquidMetalRing(CircleShape, animated = true)
             .drawWithContent {
                 // Lava blobs: three soft radial washes orbiting
                 // the centre at different radii/speeds. The clock
@@ -498,16 +501,7 @@ fun LavaOrbStopDisc(
                 drawContent()
             },
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            // The stop square: a filled rounded square, unmistakable
-            // over the moving blobs, exactly as pictured.
-            Box(
-                modifier = Modifier
-                    .size(12.dp)
-                    .background(onAccent, RoundedCornerShape(3.dp))
-                    .semantics { this.contentDescription = contentDescription },
-            )
-        }
+        Box(contentAlignment = Alignment.Center) { content() }
     }
 }
 

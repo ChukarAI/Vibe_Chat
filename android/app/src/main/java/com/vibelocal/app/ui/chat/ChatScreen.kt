@@ -75,6 +75,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -166,7 +168,7 @@ import com.vibelocal.app.ui.common.CascadeUnit
 import com.vibelocal.app.ui.common.DecodeText
 import com.vibelocal.app.ui.common.SkeletonLines
 import com.vibelocal.app.ui.common.SwapText
-import com.vibelocal.app.ui.common.LavaOrbStopDisc
+import com.vibelocal.app.ui.common.LavaOrbDisc
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
@@ -3204,6 +3206,13 @@ private fun Composer(
     // message), or a video — the video shows the send button so the
     // tap can explain why it cannot be sent.
     val canSend = input.isNotBlank() || textFiles.isNotEmpty() || videos.isNotEmpty()
+    // The user has started a follow-up the moment they type,
+    // attach anything, or start recording voice (user,
+    // 2026-12-12). While the model thinks this flips the single
+    // action disc from stop square back to up arrow; the tap
+    // itself still needs canSend (an image alone or a voice
+    // recording in progress is not sendable yet).
+    val followUpStarted = canSend || images.isNotEmpty() || voiceListening
     val inputStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp * fontScale,
         color = MaterialTheme.colorScheme.onSurface,
@@ -3391,6 +3400,7 @@ private fun Composer(
                     ComposerTrailing(
                         sending = sending,
                         canSend = canSend,
+                        followUpStarted = followUpStarted,
                         onSend = onSend,
                         onStop = onStop,
                         onVoiceInput = onVoiceInput,
@@ -3463,6 +3473,7 @@ private fun Composer(
                 ComposerTrailing(
                     sending = sending,
                     canSend = canSend,
+                    followUpStarted = followUpStarted,
                     onSend = onSend,
                     onStop = onStop,
                     onVoiceInput = onVoiceInput,
@@ -3553,17 +3564,31 @@ private fun VoiceInputSection(
 /**
  * The Gemini trailing pair: plain mic (no disc, Phosphor
  * ic_keyline_mic_wide at 24 dp — glyph 14x19 dp, as measured) and
- * the circular send disc, BOTH visible at once. The disc is grey
- * (#E0E0E0, #8E8E8E arrow) and honestly disabled while there is
- * nothing to send; with text it takes the theme accent fill.
- * While generating, a stop disc joins the pair (and replaces the
- * send disc when there is no follow-up text to send), so stop and
- * send-a-follow-up stay possible without hiding the mic.
+ * ONE circular action disc, both visible at once. Stop and send
+ * discs must NEVER appear together (user, 2026-12-12); the single
+ * disc is a small state machine:
+ *
+ * - Idle (nothing sent / model not thinking): up arrow, metal
+ *   ring STATIC. Grey and honestly disabled while there is
+ *   nothing to send; accent fill with sendable content. Tap
+ *   sends.
+ * - Thinking, no follow-up started: the disc is the lava orb,
+ *   glyph is the white stop square, metal ring ANIMATED. Tap
+ *   stops generation.
+ * - Thinking, follow-up started (typed / attached / recording):
+ *   glyph flips back to the up arrow, metal ring stays animated.
+ *   Tap sends/queues the follow-up (multi-message); until the
+ *   follow-up is actually sendable (image alone, voice still
+ *   recording) the tap stays disabled.
+ *
+ * Reduced motion: metal and lava hold one static frame in every
+ * state; the glyph swap still reads clearly.
  */
 @Composable
 private fun ComposerTrailing(
     sending: Boolean,
     canSend: Boolean,
+    followUpStarted: Boolean,
     onSend: () -> Unit,
     onStop: () -> Unit,
     onVoiceInput: () -> Unit,
@@ -3573,6 +3598,7 @@ private fun ComposerTrailing(
     // that read as a bug (user, 2026-12-12: mic vanished).
     hideMic: Boolean = false,
 ) {
+    val stopDescription = stringResource(R.string.chat_stop)
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!hideMic) {
             ComposerPlainIcon(
@@ -3584,34 +3610,38 @@ private fun ComposerTrailing(
             )
             Spacer(Modifier.width(3.dp))
         }
-        if (sending) {
-            // Thinking: the send disc is the lava orb (Figma
-            // frame 07) — blobs drift inside the accent disc,
-            // the white stop square stays clear, and the whole
-            // disc is the stop tap. A follow-up send disc still
-            // joins it when there is text to send.
-            LavaOrbStopDisc(
-                contentDescription = stringResource(R.string.chat_stop),
-                onStop = onStop,
-            )
-            if (canSend) {
-                Spacer(Modifier.width(8.dp))
-                ComposerSendDisc(
-                    iconRes = R.drawable.ic_keyline_arrow_up,
-                    contentDescription = stringResource(R.string.chat_send),
-                    onClick = onSend,
-                    enabled = true,
-                    accent = true,
-                )
-            }
-        } else {
-            ComposerSendDisc(
+        when {
+            !sending -> ComposerSendDisc(
                 iconRes = R.drawable.ic_keyline_arrow_up,
                 contentDescription = stringResource(R.string.chat_send),
                 onClick = onSend,
                 enabled = canSend,
                 accent = canSend,
             )
+            followUpStarted -> LavaOrbDisc(
+                onClick = onSend,
+                enabled = canSend,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_arrow_up),
+                    contentDescription = stringResource(R.string.chat_send),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            else -> LavaOrbDisc(onClick = onStop) {
+                // The stop square: a filled rounded square,
+                // unmistakable over the moving blobs.
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .background(
+                            MaterialTheme.colorScheme.onPrimary,
+                            RoundedCornerShape(3.dp),
+                        )
+                        .semantics { contentDescription = stopDescription },
+                )
+            }
         }
     }
 }
@@ -3655,10 +3685,17 @@ private fun ComposerSendDisc(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        // Liquid-metal ring in the active (accent) state only;
-        // the disabled grey disc keeps its plain measured look.
+        // Liquid-metal ring present but STATIC while idle (user,
+        // 2026-12-12); it animates only while the model thinks,
+        // on the lava disc. Muted on the disabled grey disc so
+        // the ring does not pop against it.
         modifier = Modifier.size(40.dp)
-            .liquidMetalRing(CircleShape, active = accent),
+            .liquidMetalRing(
+                CircleShape,
+                active = true,
+                muted = !accent,
+                animated = false,
+            ),
         shape = CircleShape,
         color = if (accent) {
             MaterialTheme.colorScheme.primary
