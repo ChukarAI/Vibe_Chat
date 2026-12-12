@@ -218,8 +218,8 @@ private val RefLightScheme = lightColorScheme(
     scrim = Color.Black,
     error = RefDestructiveLight,
     onError = RefDestructiveForegroundLight,
-    errorContainer = RefCardLight,
-    onErrorContainer = RefDestructiveLight,
+    errorContainer = RefErrorContainerLight,
+    onErrorContainer = RefOnErrorContainerLight,
 )
 
 private val RefDarkScheme = darkColorScheme(
@@ -255,8 +255,8 @@ private val RefDarkScheme = darkColorScheme(
     scrim = Color.Black,
     error = RefDestructiveDark,
     onError = RefDestructiveForegroundDark,
-    errorContainer = RefCardDark,
-    onErrorContainer = RefDestructiveDark,
+    errorContainer = RefErrorContainerDark,
+    onErrorContainer = RefOnErrorContainerDark,
 )
 
 @Composable

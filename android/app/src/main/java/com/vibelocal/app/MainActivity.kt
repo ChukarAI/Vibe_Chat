@@ -8,6 +8,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.ui.MainScreen
@@ -45,10 +48,18 @@ class MainActivity : ComponentActivity() {
             val accent by container.accentColorFlow.collectAsState()
             val liveThemeMode by container.themeModeFlow.collectAsState()
             val liveDark = resolveDarkTheme(liveThemeMode, systemDark)
+            // Touch the bar appearance only when it actually
+            // flips: re-applying it on every recomposition (every
+            // accent tap) invalidates the window insets on some
+            // OEM builds and the page ticks up/down.
+            var appliedDark by remember { mutableStateOf<Boolean?>(null) }
             SideEffect {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !liveDark
-                    isAppearanceLightNavigationBars = !liveDark
+                if (appliedDark != liveDark) {
+                    appliedDark = liveDark
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !liveDark
+                        isAppearanceLightNavigationBars = !liveDark
+                    }
                 }
             }
             VibeLocalTheme(themeMode = liveThemeMode, accent = accent) {

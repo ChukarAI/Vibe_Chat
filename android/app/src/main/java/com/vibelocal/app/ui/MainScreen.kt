@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Spacer
@@ -24,7 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -190,6 +191,7 @@ enum class VibeDestination(val labelRes: Int, val iconRes: Int) {
     INFO(R.string.tab_info, R.drawable.ic_keyline_info),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
@@ -601,14 +603,18 @@ fun MainScreen() {
         ) {
         Scaffold(
             containerColor = pageBackground,
-            // Explicit, though it is the Material 3 default: every
-            // destination below relies on this padding carrying the
-            // status-bar inset (edge-to-edge is on in
+            // Every destination below relies on this padding
+            // carrying the status-bar inset (edge-to-edge is on in
             // MainActivity), so screens add only their own
             // breathing room on top of it — e.g. the chat top bar's
             // 24 dp camera-hole clearance. Removing this would put
             // every top bar under the punch-hole camera.
-            contentWindowInsets = WindowInsets.systemBars,
+            // IgnoringVisibility: the inset must not move when the
+            // status/navigation bar appearance flips with a
+            // light/dark mode change — with plain systemBars the
+            // page ticked up/down on every theme change (user,
+            // 2026-12-12).
+            contentWindowInsets = WindowInsets.systemBarsIgnoringVisibility,
         ) { padding ->
             Column(
                 modifier = Modifier

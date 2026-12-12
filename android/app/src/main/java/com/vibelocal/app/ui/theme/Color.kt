@@ -90,23 +90,48 @@ val RefRingArcLight = Color(0xFF6B6B6B)
 val RefAppPrimaryLight = Color(0xFF717171)
 
 // ----------------------------------------------------------------- dark
-val RefBackgroundDark = Color(0xFF121212)
+// Lightened one step 2026-12-12 (user: dark theme too dark —
+// page and cards both read near-black in his screenshot):
+// background #121212 -> #191919, card #171717 -> #232323, and
+// the container steps above them shift with it, so cards stay
+// a distinct step over the page. Contrast re-measured on the
+// new card: onSurface 15.06:1, muted #B7B7B7 7.84:1, Kimi
+// muted #9A9A9A 5.59:1, every accent's dark primary (the
+// bubble pastel) >= 9.89:1 — section/label text in the theme
+// colour stays readable for all nine accents.
+val RefBackgroundDark = Color(0xFF191919)
 val RefForegroundDark = Color(0xFFFAFAFA)
-val RefCardDark = Color(0xFF171717)
+val RefCardDark = Color(0xFF232323)
 val RefCardForegroundDark = Color(0xFFFAFAFA)
-val RefPopoverDark = Color(0xFF171717)
+val RefPopoverDark = Color(0xFF232323)
 val RefPopoverForegroundDark = Color(0xFFFAFAFA)
 val RefPrimaryDark = Color(0xFFE5E5E5)
 val RefPrimaryForegroundDark = Color(0xFF171717)
-val RefSecondaryDark = Color(0xFF383838)
+val RefSecondaryDark = Color(0xFF404040)
 val RefSecondaryForegroundDark = Color(0xFFFAFAFA)
-val RefMutedDark = Color(0xFF333333)
+val RefMutedDark = Color(0xFF3A3A3A)
 val RefMutedForegroundDark = Color(0xFFB7B7B7)
-val RefAccentDark = Color(0xFF333333)
+val RefAccentDark = Color(0xFF3A3A3A)
 val RefAccentForegroundDark = Color(0xFFFAFAFA)
 /** oklch(0.704 0.191 22.216), gamut-mapped. */
 val RefDestructiveDark = Color(0xFFFF6568)
 val RefDestructiveForegroundDark = Color(0xFF171717)
+/**
+ * Error container pair (Material 3 baseline values, 7.24:1 both
+ * ways). These MUST NOT alias the card/background colours: the
+ * scheme used to set errorContainer = the card colour and
+ * onErrorContainer = the destructive red, and Material's
+ * contentColorFor() lookup matched the card surface against
+ * errorContainer first — so every plain Text on a dark card
+ * inherited the red as its content colour (user screenshot
+ * 2026-12-12: System/Light/Dark and reaction labels in red
+ * under dark + yellow). A distinct container colour breaks
+ * the alias; the pair also makes error bubbles read as errors.
+ */
+val RefErrorContainerLight = Color(0xFFFFDAD6)
+val RefOnErrorContainerLight = Color(0xFF93000A)
+val RefErrorContainerDark = Color(0xFF93000A)
+val RefOnErrorContainerDark = Color(0xFFFFDAD6)
 /** Dark `--border`: white at 38% over the surface. This token is the
  * TEXT-INPUT boundary only (see [RefBorderLight]): the spec's 14% is
  * 1.51:1 against #171717 — invisible as a text-field boundary (WCAG
@@ -121,10 +146,10 @@ val RefInputDark = Color.White.copy(alpha = 0.18f)
  * over the surface (~#333333 on #121212) — the Kimi-light equivalent
  * for dark, a barely-there 1 dp line. */
 val RefHairlineDark = Color.White.copy(alpha = 0.14f)
-/** Status-ring track, dark: #262626 against the #171717 sheet —
+/** Status-ring track, dark: #303030 against the #232323 sheet —
  * the dark equivalent of [RefRingTrackLight], same softness. */
-val RefRingTrackDark = Color(0xFF262626)
-/** Status-ring arc, dark: #9A9A9A (6.37:1 on the #171717 sheet),
+val RefRingTrackDark = Color(0xFF303030)
+/** Status-ring arc, dark: #9A9A9A (5.59:1 on the #232323 sheet),
  * the dark equivalent of the lightened [RefRingArcLight]. */
 val RefRingArcDark = Color(0xFF9A9A9A)
 val RefRingDark = Color(0xFFA4A4A4)
@@ -162,11 +187,11 @@ val RefSidebarAccentForegroundLight = Color(0xFF171717)
 val RefSidebarBorderLight = Color(0xFFE5E5E5)
 val RefSidebarRingLight = Color(0xFFA1A1A1)
 
-val RefSidebarBackgroundDark = Color(0xFF171717)
+val RefSidebarBackgroundDark = Color(0xFF202020)
 val RefSidebarForegroundDark = Color(0xFFFAFAFA)
-val RefSidebarPrimaryDark = Color(0xFF262626)
+val RefSidebarPrimaryDark = Color(0xFF2E2E2E)
 val RefSidebarPrimaryForegroundDark = Color(0xFFFAFAFA)
-val RefSidebarAccentDark = Color(0xFF262626)
+val RefSidebarAccentDark = Color(0xFF2E2E2E)
 val RefSidebarAccentForegroundDark = Color(0xFFFAFAFA)
 val RefSidebarBorderDark = Color.White.copy(alpha = 0.14f)
 val RefSidebarRingDark = Color(0xFFA4A4A4)
@@ -209,7 +234,7 @@ val ShardPalette = listOf(
  * 6.66:1 on the #121212 background), divider white at 8%.
  */
 val KimiSoftSurfaceLight = Color(0xFFF7F7F7)
-val KimiSoftSurfaceDark = Color(0xFF222222)
+val KimiSoftSurfaceDark = Color(0xFF2A2A2A)
 val KimiMutedTextLight = Color(0xFF767676)
 val KimiMutedTextDark = Color(0xFF9A9A9A)
 val KimiDividerLight = Color(0xFFF3F3F3)
@@ -227,7 +252,7 @@ val KimiDividerDark = Color.White.copy(alpha = 0.08f)
 val KimiDrawerSurfaceLight = Color(0xFFFFFFFF)
 /** Kimi bottom-button fill, measured #F2F2F2 (darker than the sheet). */
 val KimiDrawerBottomSurfaceLight = Color(0xFFF2F2F2)
-val KimiDrawerSurfaceDark = Color(0xFF222222)
+val KimiDrawerSurfaceDark = Color(0xFF2A2A2A)
 
 /**
  * Drawer muted text (section headers, stats icon/label), light:
@@ -241,7 +266,7 @@ val KimiDrawerMutedLight = Color(0xFF6E6E6E)
 val KimiDrawerMutedDark = Color(0xFF9A9A9A)
 
 val GeminiSendDiscLight = Color(0xFFE0E0E0)
-val GeminiSendDiscDark = Color(0xFF333333)
+val GeminiSendDiscDark = Color(0xFF3A3A3A)
 val GeminiSendArrowLight = Color(0xFF8E8E8E)
 val GeminiSendArrowDark = Color(0xFF9A9A9A)
 

@@ -414,8 +414,9 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(preloadLastModel = value) }
     }
 
-    /** Theme (Settings → Customization). The caller recreates the activity
-     * after this returns, so MainActivity re-reads the preference. */
+    /** Theme (Settings → Customization). Writes prefs + the container
+     * flow, so the running app re-themes live — no recreate, and the
+     * Customization list keeps its scroll position. */
     fun setThemeMode(mode: ThemeMode) {
         container.prefs.themeMode = mode
         container.themeModeFlow.value = mode

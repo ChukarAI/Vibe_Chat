@@ -1859,9 +1859,9 @@ private fun MessageBubble(
                             modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
                         )
                     }
-                    // Errors get a red hairline as well as their own colour:
-                    // errorContainer is white in light mode (== background),
-                    // so colour alone would not mark the bubble.
+                    // Errors get a red hairline as well as their own
+                    // error-container colour, so the bubble reads as
+                    // an error at a glance in either theme.
                     Box(
                         modifier = Modifier
                             .clip(bubbleShape)

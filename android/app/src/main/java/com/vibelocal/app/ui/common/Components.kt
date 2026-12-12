@@ -114,7 +114,14 @@ fun SectionCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            // Explicit: plain Text inside a card must inherit
+            // onSurface, never whatever contentColorFor() happens
+            // to match the surface colour against (it once matched
+            // errorContainer and turned dark card labels red).
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ),
     ) {
         Column(
             modifier = Modifier.padding(VibeSpacing.cardPadding),

@@ -40,6 +40,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -910,7 +911,17 @@ fun InterfacePage(
     viewModel: SettingsViewModel,
     onOpenVoice: () -> Unit = {},
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap)) {
+    // Explicit, saveable scroll state + keyed items: changing
+    // the accent or mode re-themes this page in place, and the
+    // list must hold its exact scroll position through the
+    // recomposition instead of ticking up/down (user,
+    // 2026-12-12).
+    val listState = rememberLazyListState()
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
+    ) {
         // Live preview: a miniature phone showing a chat in the
         // selected theme colour — empty bubbles only, no text,
         // no model pill, no avatar (there is no avatar anywhere
@@ -920,10 +931,10 @@ fun InterfacePage(
         // Muse reference), so the Font size slider below has no
         // size preview in the frame — its label/value is the
         // feedback while dragging. Mode applies live too.
-        item {
+        item(key = "customization-preview") {
             AppearancePreview(state = state)
         }
-        item {
+        item(key = "customization-chatTheme") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_chat_theme_title)) {
                 Text(
                     text = stringResource(R.string.settings_appearance_body),
@@ -941,7 +952,7 @@ fun InterfacePage(
         // Chat theme, before Mode — the Muse page's order
         // (preview → Chat theme → Font size → Mode). There is no
         // Avatar size section any more: the app has no avatar.
-        item {
+        item(key = "customization-fontSize") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_font_size_title)) {
                 Text(
                     text = stringResource(R.string.settings_font_size_body),
@@ -955,7 +966,7 @@ fun InterfacePage(
                 )
             }
         }
-        item {
+        item(key = "customization-mode") {
             // Mode: header + options only — no descriptive
             // subtitle (user, 2026-12-12: remove the
             // "choose light..." text).
@@ -986,10 +997,10 @@ fun InterfacePage(
                 )
             }
         }
-        item {
+        item(key = "customization-reactions") {
             ReactionSection(state = state, viewModel = viewModel)
         }
-        item {
+        item(key = "customization-temperature") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_temp_unit_title)) {
                 Text(
                     text = stringResource(R.string.settings_temp_unit_body),
@@ -1058,7 +1069,7 @@ fun InterfacePage(
                 }
             }
         }
-        item {
+        item(key = "customization-voice") {
             SectionCard(shape = RoundedCornerShape(24.dp)) {
                 SettingsRow(
                     iconRes = R.drawable.ic_keyline_mic_wide,
@@ -1068,7 +1079,7 @@ fun InterfacePage(
                 )
             }
         }
-        item {
+        item(key = "customization-app") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_app_title)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -1096,7 +1107,7 @@ fun InterfacePage(
                 }
             }
         }
-        item {
+        item(key = "customization-reset") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_interface_reset_title)) {
                 Text(
                     text = stringResource(R.string.settings_interface_reset_body),
