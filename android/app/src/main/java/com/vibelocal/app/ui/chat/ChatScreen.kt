@@ -198,6 +198,8 @@ import com.vibelocal.app.ui.common.rmsToLevel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.ChatRoles
+import com.vibelocal.app.core.ContextTurn
+import com.vibelocal.app.core.contextUsage
 import com.vibelocal.app.core.EXTRA_REACTIONS
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.ReplyReference
@@ -919,14 +921,31 @@ fun ChatScreen(
                         size = 46.dp,
                     )
                     if (moreMenu) {
+                        val usage = contextUsage(
+                            turns = state.messages.filter { !it.isError }.map {
+                                ContextTurn(
+                                    it.role, it.content,
+                                    it.promptTokens, it.completionTokens,
+                                )
+                            },
+                            summary = state.compressedSummary,
+                            compressedCount = state.messages
+                                .take(state.compressedCount)
+                                .count { !it.isError },
+                        )
                         MoreMenu(
                             speaking = speaking,
                             autoRead = state.voiceAutoRead,
                             modelName = state.loadedDisplayName,
-                            contextLimit = state.status?.contextTokens,
-                            contextUsed = state.messages
-                                .lastOrNull { it.role == ChatRoles.ASSISTANT && !it.isError }
-                                ?.promptTokens,
+                            contextLimit = viewModel.contextLimit(),
+                            contextUsed = usage.usedTokens,
+                            contextEstimated = usage.estimated,
+                            autoCompress = state.autoCompress,
+                            compressed = state.compressedSummary != null,
+                            compressing = state.compressing,
+                            onToggleAutoCompress = {
+                                viewModel.setAutoCompress(!state.autoCompress)
+                            },
                             onDismiss = { moreMenu = false },
                             onReadAloud = {
                                 if (!viewModel.toggleReadAloud()) {
@@ -4458,8 +4477,13 @@ private fun MoreMenu(
     speaking: Boolean,
     autoRead: Boolean,
     modelName: String?,
-    contextLimit: Int?,
-    contextUsed: Long?,
+    contextLimit: Int,
+    contextUsed: Long,
+    contextEstimated: Boolean,
+    autoCompress: Boolean,
+    compressed: Boolean,
+    compressing: Boolean,
+    onToggleAutoCompress: () -> Unit,
     onDismiss: () -> Unit,
     onReadAloud: () -> Unit,
     onToggleAutoRead: () -> Unit,
@@ -4553,26 +4577,66 @@ private fun MoreMenu(
                 modelName = modelName,
                 contextLimit = contextLimit,
                 contextUsed = contextUsed,
+                contextEstimated = contextEstimated,
+                compressed = compressed,
+                compressing = compressing,
+            )
+        }
+        // Auto compress: same switch-row shape as Auto-read.
+        // Summarises older turns past 80% of the window before a
+        // send; the visible chat is never changed.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleAutoCompress)
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .height(48.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_gauge),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.chat_more_auto_compress),
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    text = stringResource(R.string.chat_more_auto_compress_sub),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            VibeSwitch(
+                checked = autoCompress,
+                onCheckedChange = { onToggleAutoCompress() },
             )
         }
     }
 }
 
 /**
- * Context usage for the current chat and loaded model: a horizontal
- * bar that fills with the theme accent (same visual language as the
- * strip's stat bars), and the numbers underneath — "used / limit
- * tokens". The used number is the last reply's prompt tokens (the
- * whole context at the last turn); before the first reply the bar is
- * empty and the caption says so. When the engine does not report a
- * limit, there is no bar and the caption says the limit is unknown —
- * never a fabricated number.
+ * Context usage for the current chat: a horizontal bar that fills
+ * with the theme accent and the numbers underneath — "used /
+ * limit tokens · %". The limit is the engine's reported window,
+ * else the context-length setting (never "unknown" while the
+ * setting exists — user, 2026-12-13); usage is the last reply's
+ * real prompt tokens when reported, else an estimate from the
+ * chat text, labelled as such. A compressed chat says so, and a
+ * running summarisation pass says that instead.
  */
 @Composable
 private fun ContextLimitSection(
     modelName: String?,
-    contextLimit: Int?,
-    contextUsed: Long?,
+    contextLimit: Int,
+    contextUsed: Long,
+    contextEstimated: Boolean,
+    compressed: Boolean,
+    compressing: Boolean,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -4588,52 +4652,58 @@ private fun ContextLimitSection(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
-        }
-        if (contextLimit == null) {
-            Text(
-                text = stringResource(R.string.chat_more_context_unknown),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 40.dp, top = 6.dp),
-            )
-        } else {
-            val used = contextUsed ?: 0L
-            val fraction = (used.toFloat() / contextLimit.toFloat()).coerceIn(0f, 1f)
-            Spacer(Modifier.height(12.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(fraction)
-                        .height(8.dp)
-                        .clip(RoundedCornerShape(4.dp))
-                        // Exact theme bubble, like the Hardware
-                        // usage bars (2026-12-12 sweep).
-                        .background(MaterialTheme.colorScheme.primaryContainer),
+            if (modelName != null) {
+                Text(
+                    text = modelName,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = stringResource(
-                    R.string.chat_more_context_numbers,
-                    String.format(Locale.US, "%,d", used),
-                    String.format(Locale.US, "%,d", contextLimit),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 40.dp),
+        }
+        val fraction = if (contextLimit > 0) {
+            (contextUsed.toFloat() / contextLimit.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction)
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    // Exact theme bubble, like the Hardware
+                    // usage bars (2026-12-12 sweep).
+                    .background(MaterialTheme.colorScheme.primaryContainer),
             )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stringResource(
+                R.string.chat_more_context_numbers,
+                String.format(Locale.US, "%,d", contextUsed),
+                String.format(Locale.US, "%,d", contextLimit),
+                (fraction * 100).toInt(),
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 40.dp),
+        )
+        val note = when {
+            compressing -> R.string.chat_more_context_compressing
+            compressed -> R.string.chat_more_context_compressed
+            contextEstimated -> R.string.chat_more_context_estimated
+            else -> null
+        }
+        if (note != null) {
             Text(
-                text = if (contextUsed == null) {
-                    stringResource(R.string.chat_more_context_no_reply)
-                } else {
-                    modelName ?: stringResource(R.string.chat_more_context_model_unknown)
-                },
+                text = stringResource(note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 40.dp, top = 2.dp),

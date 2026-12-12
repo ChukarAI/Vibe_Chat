@@ -389,10 +389,12 @@
     <string name="chat_more_export">Export chat</string>
     <string name="chat_more_share">Share</string>
     <string name="chat_more_context_title">Context limit</string>
-    <string name="chat_more_context_numbers">%1$s / %2$s tokens</string>
-    <string name="chat_more_context_no_reply">No replies yet — usage shows after the first reply.</string>
-    <string name="chat_more_context_unknown">Context limit unknown for this model.</string>
-    <string name="chat_more_context_model_unknown">Model unknown</string>
+    <string name="chat_more_context_numbers">%1$s / %2$s tokens · %3$d%%</string>
+    <string name="chat_more_context_estimated">Estimated from the chat text.</string>
+    <string name="chat_more_context_compressed">Earlier messages compressed into a summary.</string>
+    <string name="chat_more_context_compressing">Compressing earlier messages…</string>
+    <string name="chat_more_auto_compress">Auto compress</string>
+    <string name="chat_more_auto_compress_sub">Summarise older messages past 80% full</string>
     <string name="chat_export_saved">Chat exported</string>
     <string name="chat_export_failed">Export failed</string>
     <string name="chat_code_copy">Copy code</string>

@@ -15,6 +15,13 @@ import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.cleanChatErrorDetail
 import com.vibelocal.app.core.isLengthLimitError
 import com.vibelocal.app.core.ChatRoles
+import com.vibelocal.app.core.ContextTurn
+import com.vibelocal.app.core.AUTO_COMPRESS_THRESHOLD
+import com.vibelocal.app.core.contextLimitTokens
+import com.vibelocal.app.core.estimateTokens
+import com.vibelocal.app.core.estimateTurnTokens
+import com.vibelocal.app.core.planCompression
+import com.vibelocal.app.core.planTrim
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.ReplyReference
 import com.vibelocal.app.core.AI_REACTION_INVITE
@@ -139,6 +146,15 @@ data class ChatUiState(
     /** Read-aloud of new replies (the more menu's toggle; the Voice
      * page owns the same pref — one pref, two places to flip it). */
     val voiceAutoRead: Boolean = false,
+    /** Auto-compress older turns past 80% context (⋯ menu toggle,
+     * default ON; AppPrefs.autoCompress). */
+    val autoCompress: Boolean = true,
+    /** Summary replacing the first [compressedCount] messages in
+     * the payload only; the visible transcript stays complete. */
+    val compressedSummary: String? = null,
+    val compressedCount: Int = 0,
+    /** A summarisation pass is running before the reply. */
+    val compressing: Boolean = false,
     /** Assistant avatar size (Settings → Customization). */
     val avatarSize: AvatarSize = AvatarSize.MEDIUM,
     /** Chat font size in sp (Settings → Customization). */
@@ -241,6 +257,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             aiReactionsEnabled = container.prefs.aiReactionsEnabled,
             previousModelPath = container.prefs.lastLoadedModelPath,
             onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
+            autoCompress = container.prefs.autoCompress,
             activeSttModelPath = container.prefs.activeSttModelPath,
         ),
     )
@@ -632,6 +649,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update {
             it.copy(
                 messages = cleanedHistory,
+                // A truncation below the summarised prefix (edit /
+                // regenerate of an old turn) invalidates the summary.
+                compressedSummary = if (cleanedHistory.size < it.compressedCount) {
+                    null
+                } else {
+                    it.compressedSummary
+                },
+                compressedCount = if (cleanedHistory.size < it.compressedCount) {
+                    0
+                } else {
+                    it.compressedCount
+                },
                 sending = true,
                 attachedImages = emptyList(),
                 attachedVideos = emptyList(),
@@ -641,6 +670,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         sendJob?.cancel()
         sendJob = viewModelScope.launch {
             try {
+                // Auto-compress past 80% of the window before the
+                // payload is built (no-op when the toggle is off,
+                // the window is roomy, or no model is loaded yet —
+                // the held turn re-enters here after load, so the
+                // compression then runs on that send).
+                maybeAutoCompress(cleanedHistory)
                 val payload = buildPayload(cleanedHistory, images)
                 // The sheet's "keep thinking in context" is a per-session
                 // opt-out of the global strip-think switch: thinking stays
@@ -821,6 +856,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(voiceAutoRead = value) }
     }
 
+    /** Auto-compress toggle (the more menu's switch). Takes effect
+     * on the next send; an existing summary stays in use either
+     * way, because dropping it would re-overflow the window. */
+    fun setAutoCompress(value: Boolean) {
+        container.prefs.autoCompress = value
+        _state.update { it.copy(autoCompress = value) }
+    }
+
+    /** Context limit for the menu bar / compress trigger: the
+     * engine's reported window, else the context-length setting
+     * the model was loaded with — never unknown while the setting
+     * exists (user, 2026-12-13). */
+    fun contextLimit(): Int =
+        contextLimitTokens(_state.value.status?.contextTokens, container.prefs.defaultCtx)
+            ?: container.prefs.defaultCtx
+
     /** Drops the last assistant turn and generates again from the last user turn. */
     fun regenerate() {
         val msgs = _state.value.messages
@@ -865,6 +916,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val msgs = _state.value.messages
         if (index !in msgs.indices) return
         if (msgs[index].role != ChatRoles.USER) return
+        if (index < _state.value.compressedCount) {
+            _state.update { it.copy(compressedSummary = null, compressedCount = 0) }
+        }
         val truncated = msgs.subList(0, index) + ChatMessage(
             role = ChatRoles.USER,
             content = trimmed,
@@ -883,8 +937,188 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun deleteMessage(index: Int) {
         val msgs = _state.value.messages
         if (index !in msgs.indices) return
-        _state.update { it.copy(messages = msgs.subList(0, index) + msgs.subList(index + 1, msgs.size)) }
+        _state.update {
+            it.copy(
+                messages = msgs.subList(0, index) + msgs.subList(index + 1, msgs.size),
+                // Deleting a summarised turn invalidates the
+                // summary; deleting a later one just shifts it.
+                compressedSummary = if (index < it.compressedCount) {
+                    null
+                } else {
+                    it.compressedSummary
+                },
+                compressedCount = if (index < it.compressedCount) {
+                    0
+                } else {
+                    it.compressedCount
+                },
+            )
+        }
         persistCurrent()
+    }
+
+    /**
+     * Auto-compress (user, 2026-12-13): when the estimated payload
+     * passes [AUTO_COMPRESS_THRESHOLD] of the context limit before
+     * a send, the older turns are summarised by the loaded model
+     * into [ChatUiState.compressedSummary], which then replaces
+     * them in the payload (see buildPayload). The visible chat is
+     * never touched. Summarisation runs in chunks that each fit
+     * half the window, merging as it goes, so the summary pass
+     * itself cannot overflow. If summarising fails, the honest
+     * fallback trims the oldest turns from the payload behind a
+     * plain "omitted" note — never a fake summary. With no model
+     * loaded this is a no-op: the held turn re-enters sendInternal
+     * after load, and compression runs on that send.
+     */
+    private suspend fun maybeAutoCompress(history: List<ChatMessage>) {
+        val s = _state.value
+        if (!s.autoCompress) return
+        if (s.status?.loadedModel == null) return
+        val limit = contextLimit()
+        val turns = history.filter { !it.isError }.map {
+            ContextTurn(it.role, it.content, it.promptTokens, it.completionTokens)
+        }
+        // Index mapping: compressedCount counts visible messages
+        // (errors included); plans count non-error turns. Errors
+        // are rare and short-lived, so convert by counting the
+        // non-error turns inside the covered prefix.
+        val coveredTurns = history.take(s.compressedCount).count { !it.isError }
+        val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
+            (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L) +
+            estimateTokens(s.systemPrompt.orEmpty())
+        if (liveEstimate <= limit * AUTO_COMPRESS_THRESHOLD) return
+        val plan = planCompression(turns, limit, alreadyCompressed = coveredTurns)
+            ?: return
+        val toSummarise = turns.subList(coveredTurns, plan.compressCount)
+        if (toSummarise.isEmpty()) return
+        _state.update { it.copy(compressing = true) }
+        try {
+            val summary = summariseTurns(toSummarise, s.compressedSummary, limit)
+            // Convert the turn count back to a visible-message
+            // count: walk history until that many non-error turns
+            // are covered.
+            var seen = 0
+            var visibleCount = history.size
+            for ((i, m) in history.withIndex()) {
+                if (!m.isError) seen++
+                if (seen >= plan.compressCount) {
+                    visibleCount = i + 1
+                    break
+                }
+            }
+            if (summary != null) {
+                _state.update {
+                    it.copy(
+                        compressedSummary = summary,
+                        compressedCount = visibleCount,
+                    )
+                }
+            } else {
+                // Honest fallback: trim oldest from the payload.
+                val trimTurns = planTrim(
+                    turns, limit,
+                    alreadyCompressed = coveredTurns,
+                    summaryTokens = s.compressedSummary
+                        ?.let { estimateTokens(it) + 8L } ?: 0L,
+                )
+                var seenTrim = 0
+                var trimVisible = s.compressedCount
+                for ((i, m) in history.withIndex()) {
+                    if (!m.isError) seenTrim++
+                    if (seenTrim >= trimTurns) {
+                        trimVisible = i + 1
+                        break
+                    }
+                }
+                if (trimVisible > s.compressedCount) {
+                    val note = "[Earlier messages were omitted to fit " +
+                        "the context window.]"
+                    _state.update {
+                        it.copy(
+                            compressedSummary = listOfNotNull(
+                                s.compressedSummary, note,
+                            ).joinToString("\n"),
+                            compressedCount = trimVisible,
+                        )
+                    }
+                }
+            }
+            persistCurrent()
+        } finally {
+            _state.update { it.copy(compressing = false) }
+        }
+    }
+
+    /**
+     * Summarises [turns] with the loaded model, chunked to half
+     * the window per call and merged with the [previous] summary.
+     * Null on any failure (caller trims instead).
+     */
+    private suspend fun summariseTurns(
+        turns: List<ContextTurn>,
+        previous: String?,
+        limit: Int,
+    ): String? {
+        val chunkBudget = (limit / 2).toLong()
+        val chunks = mutableListOf<List<ContextTurn>>()
+        var current = mutableListOf<ContextTurn>()
+        var currentTokens = 0L
+        for (turn in turns) {
+            val cost = estimateTurnTokens(turn)
+            if (current.isNotEmpty() && currentTokens + cost > chunkBudget) {
+                chunks += current
+                current = mutableListOf()
+                currentTokens = 0L
+            }
+            current += turn
+            currentTokens += cost
+        }
+        if (current.isNotEmpty()) chunks += current
+        var summary = previous
+        for (chunk in chunks) {
+            val transcript = buildString {
+                summary?.let {
+                    append("Existing summary of the conversation so far:\n")
+                    append(it)
+                    append("\n\n")
+                }
+                append("Conversation turns to fold into the summary:\n")
+                for (turn in chunk) {
+                    append(if (turn.role == ChatRoles.USER) "User: " else "Assistant: ")
+                    append(turn.content)
+                    append("\n\n")
+                }
+            }
+            val payload = JSONArray()
+                .put(
+                    JSONObject()
+                        .put("role", ChatRoles.SYSTEM)
+                        .put(
+                            "content",
+                            "You compress a conversation into a compact " +
+                                "summary for a language model's context " +
+                                "window. Keep names, facts, decisions, " +
+                                "preferences, numbers and open threads. " +
+                                "Drop small talk and repetition. Write " +
+                                "only the summary, in the conversation's " +
+                                "language, at most a few short paragraphs.",
+                        ),
+                )
+                .put(JSONObject().put("role", ChatRoles.USER).put("content", transcript))
+            val result = container.repository.chatDetailed(
+                payload,
+                stripThink = true,
+                sampling = GenerationSettings(
+                    temperature = 0.2f,
+                    maxTokens = (limit / 8).coerceIn(128, 512),
+                ),
+            )
+            val text = result.getOrNull()?.content?.trim()
+            if (text.isNullOrBlank()) return null
+            summary = text
+        }
+        return summary
     }
 
     /**
@@ -937,6 +1171,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         "you are talking to.",
                 )
             }
+            // Auto-compress summary: replaces the covered turns
+            // (dropped below) in the payload only. Labelled as a
+            // summary so the model treats it as compressed
+            // history, not as something the user just said.
+            val summary = _state.value.compressedSummary
+            if (summary != null &&
+                _state.value.compressedCount in 1..history.size
+            ) {
+                if (isNotEmpty()) append("\n\n")
+                append("Summary of the earlier conversation (compressed to fit the context window):\n")
+                append(summary)
+            }
             if (_state.value.aiReactionsEnabled) {
                 if (isNotEmpty()) append("\n\n")
                 append(AI_REACTION_INVITE)
@@ -949,8 +1195,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // assembleReactionTurns): a note as its own user turn puts
         // two user turns in a row, which strict chat templates
         // reject — the model then never answers at all.
+        val liveHistory = if (
+            _state.value.compressedSummary != null &&
+            _state.value.compressedCount in 1..history.size
+        ) {
+            history.drop(_state.value.compressedCount)
+        } else {
+            history
+        }
         val turns = assembleReactionTurns(
-            history.filter { !it.isError }.map {
+            liveHistory.filter { !it.isError }.map {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
         )
@@ -1316,6 +1570,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 attachedTextFiles = emptyList(),
                 selectionMode = false,
                 selectedSessionIds = emptySet(),
+                compressedSummary = null,
+                compressedCount = 0,
             )
         }
     }
@@ -1356,6 +1612,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     attachedTextFiles = emptyList(),
                     selectionMode = false,
                     selectedSessionIds = emptySet(),
+                    compressedSummary = session.compressedSummary,
+                    compressedCount = session.compressedCount,
                 )
             }
         }
@@ -1474,6 +1732,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             systemPrompt = s.systemPrompt,
             generation = s.generation,
             messages = branchMessages,
+            compressedSummary = s.compressedSummary
+                ?.takeIf { s.compressedCount in 1..branchMessages.size },
+            compressedCount = if (s.compressedCount in 1..branchMessages.size) {
+                s.compressedCount
+            } else {
+                0
+            },
         )
         viewModelScope.launch {
             container.chatHistory.save(branch)
@@ -1685,6 +1950,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             systemPrompt = s.systemPrompt,
             generation = s.generation,
             messages = s.messages,
+            compressedSummary = s.compressedSummary,
+            compressedCount = s.compressedCount,
         )
         viewModelScope.launch {
             container.chatHistory.save(session)

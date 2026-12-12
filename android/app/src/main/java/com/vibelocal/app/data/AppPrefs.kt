@@ -221,6 +221,17 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_VOICE_AUTO_READ, value).apply()
 
     /**
+     * Auto-compress (chat ⋯ menu toggle, default ON): when the
+     * context window passes 80% full before a send, older turns
+     * are summarised by the loaded model into a compact summary
+     * that replaces them in the payload (the visible chat is
+     * untouched). See core/ContextBudget.kt.
+     */
+    var autoCompress: Boolean
+        get() = sp.getBoolean(KEY_AUTO_COMPRESS, true)
+        set(value) = sp.edit().putBoolean(KEY_AUTO_COMPRESS, value).apply()
+
+    /**
      * Path of the selected local speech-to-text model (a Whisper GGML
      * `.bin` in the models folder's `voice/stt/` subfolder), null =
      * none selected. The local whisper.cpp engine is not wired yet
@@ -513,6 +524,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
         private const val KEY_VOICE_MODEL = "voice_model_path"
         private const val KEY_VOICE_AUTO_READ = "voice_auto_read"
+        private const val KEY_AUTO_COMPRESS = "auto_compress"
         private const val KEY_STT_MODEL = "stt_model_path"
         private const val KEY_ONLINE_SPEECH_RECOGNITION = "online_speech_recognition"
         private const val KEY_TEMP_WARNING = "temp_warning_enabled"

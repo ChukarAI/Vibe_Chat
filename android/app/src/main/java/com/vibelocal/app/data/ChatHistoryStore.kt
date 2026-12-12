@@ -51,6 +51,14 @@ data class ChatSession(
     val systemPrompt: String?,
     val generation: GenerationSettings,
     val messages: List<ChatMessage>,
+    /**
+     * Auto-compress summary covering the first [compressedCount]
+     * messages: it replaces them in the engine payload only — the
+     * visible transcript above stays complete. Null = never
+     * compressed (or the summary was invalidated by an edit).
+     */
+    val compressedSummary: String? = null,
+    val compressedCount: Int = 0,
 )
 
 /** Lightweight row for the drawer list (no transcript attached). */
@@ -184,6 +192,10 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                 systemPrompt = o.optString("system_prompt").takeIf { it.isNotBlank() },
                 generation = GenerationSettings.fromJson(o.optJSONObject("generation")),
                 messages = messages,
+                compressedSummary = o.optString("compressed_summary")
+                    .takeIf { it.isNotBlank() },
+                compressedCount = o.optInt("compressed_count", 0)
+                    .coerceIn(0, messages.size),
             )
         }.getOrNull()
     }
@@ -200,6 +212,10 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
         session.branchedFrom?.let { o.put("branched_from", it) }
         session.palId?.let { o.put("pal_id", it) }
         session.systemPrompt?.let { o.put("system_prompt", it) }
+        session.compressedSummary?.let {
+            o.put("compressed_summary", it)
+            o.put("compressed_count", session.compressedCount)
+        }
         val arr = JSONArray()
         for (m in session.messages) {
             if (m.isError) continue
