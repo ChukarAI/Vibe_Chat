@@ -853,7 +853,7 @@ fun RisingParticles(
 
 
 /**
- * Full-page wake "z" field: small silver z letters rising slowly
+ * Full-page wake "z" field: small theme-coloured z letters rising slowly
  * across the whole chat page behind the messages, exactly like
  * the empty-home dot field but with letters. No box, no
  * background, pointer-transparent (a Canvas takes no clicks, so
@@ -897,8 +897,9 @@ fun WakeZParticles(
             fall.snapTo(0f)
         }
     }
+    // Theme colour (user, 2026-12-13): every z in the readable
+    // accent shade — no silver, no faint bubble-pastel letters.
     val zTint = MaterialTheme.colorScheme.primary
-    val zBubble = MaterialTheme.colorScheme.primaryContainer
     val zPaint = remember {
         android.graphics.Paint().apply {
             isAntiAlias = true
@@ -955,8 +956,11 @@ fun WakeZParticles(
             val edgeFade = (rise * 6f).coerceAtMost(1f) *
                 ((1f - rise) * 6f).coerceAtMost(1f)
             zPaint.textSize = seed.radiusDp.sp.toPx()
-            zPaint.color = (if (index % 3 == 0) zBubble else zTint)
-                .copy(alpha = seed.alpha * edgeFade * fallFade * holdDim)
+            zPaint.color = zTint
+                .copy(
+                    alpha = (seed.alpha * 1.5f).coerceAtMost(0.6f) *
+                        edgeFade * fallFade * holdDim,
+                )
                 .toArgb()
             val native = drawContext.canvas.nativeCanvas
             if (rotation != 0f) {
@@ -1019,7 +1023,9 @@ fun WakeZzz(
             fall.snapTo(0f)
         }
     }
-    val ink = MaterialTheme.colorScheme.onSurface
+    // Theme colour (user, 2026-12-13): the big Zzz in the
+    // readable accent shade, like the z field — not black.
+    val ink = MaterialTheme.colorScheme.primary
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Top,
@@ -1061,7 +1067,7 @@ fun WakeZzz(
                         fontSize = fontSize,
                         fontWeight = FontWeight.Light,
                     ),
-                    color = ink.copy(alpha = 0.85f - index * 0.18f),
+                    color = ink.copy(alpha = 0.95f - index * 0.15f),
                     modifier = Modifier
                         .offset(x = x, y = y + bob.dp - (hop * 4f).dp)
                         .graphicsLayer {

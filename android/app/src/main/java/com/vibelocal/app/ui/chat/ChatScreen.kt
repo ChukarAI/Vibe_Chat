@@ -3360,8 +3360,15 @@ private fun Composer(
             .onSizeChanged { composerBoxHeightPx = it.height },
     ) {
     val sideInset by animateDpAsState(
+        // Asleep empty capsule is the small 70% default too
+        // (user, 2026-12-13: "موقع خواب کپسول بزرگ میمونه") —
+        // the wake hint must NOT hold it grown; it shortens
+        // gracefully inside the small pill (ellipsis, smaller
+        // type below), mic and send stay. Typing/attaching
+        // flips [expanded] and it grows as normal; waking
+        // returns the plain "ask" pill.
         targetValue = when {
-            expanded || keyboardOpen || hintOverride != null -> maxWidth * 0.049f
+            expanded || keyboardOpen -> maxWidth * 0.049f
             else -> maxWidth * 0.15f
         },
         animationSpec = if (reducedMotion) {
@@ -3576,13 +3583,19 @@ private fun Composer(
                                 Text(
                                     text = hintOverride
                                         ?: stringResource(R.string.chat_input_hint),
+                                    // Wake hint in the small
+                                    // asleep pill: smaller type,
+                                    // ellipsis if it still
+                                    // overflows — never grows
+                                    // the capsule for the words.
                                     style = if (hintOverride != null) {
-                                        inputStyle.copy(fontSize = 13.5.sp)
+                                        inputStyle.copy(fontSize = 12.sp)
                                     } else {
                                         inputStyle
                                     },
                                     color = kimiMutedTextColor(),
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = if (onHintTap != null) {
                                         Modifier.clickable(onClick = onHintTap)
