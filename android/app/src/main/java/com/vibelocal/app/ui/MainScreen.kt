@@ -62,6 +62,9 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
@@ -389,6 +392,65 @@ fun MainScreen() {
             }
         }
 
+        // Left-edge swipe-to-open that lets clean taps through
+        // (user, 2026-12-12: tapping the hamburger did nothing
+        // unless he hit its right edge — the 36 dp edge strip sits
+        // over the left ~20 dp of the 44 dp disc at 16 dp inset,
+        // and detectHorizontalDragGestures consumed the down, so
+        // the disc under it never saw the tap; same for every
+        // back button at the left edge). This observer watches in
+        // the Initial pass and consumes NOTHING until the finger
+        // has moved right past touch slop, more horizontally than
+        // vertically — a clean tap (or a vertical scroll) reaches
+        // the page untouched, and only a real edge swipe is
+        // claimed, cancelling the press under it.
+        val edgeSwipeOpen = Modifier.pointerInput(drawerWidthPx) {
+            val touchSlop = viewConfiguration.touchSlop
+            awaitPointerEventScope {
+                while (true) {
+                    val down = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes.firstOrNull { it.changedToDown() }
+                        ?: continue
+                    var claimed = false
+                    var lastX = down.position.x
+                    val startX = down.position.x
+                    val startY = down.position.y
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes
+                            .firstOrNull { it.id == down.id } ?: break
+                        if (change.changedToUpOrCanceled()) {
+                            if (claimed) {
+                                change.consume()
+                                setDrawerOpen(drawerProgress.value > 0.5f)
+                            }
+                            break
+                        }
+                        val dx = change.position.x - lastX
+                        lastX = change.position.x
+                        if (!claimed) {
+                            val totalDx = change.position.x - startX
+                            val totalDy = change.position.y - startY
+                            if (totalDx > touchSlop &&
+                                totalDx > kotlin.math.abs(totalDy)
+                            ) {
+                                claimed = true
+                                change.consume()
+                                val next = (drawerProgress.value +
+                                    totalDx / drawerWidthPx).coerceIn(0f, 1f)
+                                scope.launch { drawerProgress.snapTo(next) }
+                            }
+                        } else {
+                            change.consume()
+                            val next = (drawerProgress.value +
+                                dx / drawerWidthPx).coerceIn(0f, 1f)
+                            scope.launch { drawerProgress.snapTo(next) }
+                        }
+                    }
+                }
+            }
+        }
+
         // The drawer, under the page. It carries its own system-bar
         // insets (the old ModalDrawerSheet did this implicitly).
         Box(
@@ -616,13 +678,16 @@ fun MainScreen() {
         // Left-edge swipe to open, from every screen. 36 dp wide:
         // inside chat's 40 dp swipe-to-reply edge reserve, so a
         // reply swipe (which ignores starts in that strip) and the
-        // drawer swipe never compete for the same touch.
+        // drawer swipe never compete for the same touch. Uses
+        // edgeSwipeOpen (tap-transparent), NOT drawerDrag: this
+        // strip overlays the hamburger/back discs, and a plain
+        // drag detector here ate their taps.
         if (!drawerOpenTarget) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(36.dp)
-                    .then(drawerDrag),
+                    .then(edgeSwipeOpen),
             )
         }
     }

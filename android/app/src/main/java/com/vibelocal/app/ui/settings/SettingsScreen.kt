@@ -349,7 +349,7 @@ private data class LandingSection(val titleRes: Int, val rows: List<LandingRow>)
 
 /**
  * Landing top bar (redesign): CIRCULAR back button + CENTERED
- * "Settings" title, like the reference. The 44 dp spacer balances
+ * "Settings" title, like the reference. The 48 dp spacer balances
  * the circular back button so the title is truly centered. Back
  * returns to the previous destination (Chat when there is none).
  */
@@ -370,7 +370,7 @@ private fun SettingsTopBar(onBack: () -> Unit, modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.size(44.dp))
+        Spacer(Modifier.size(48.dp))
     }
 }
 
@@ -483,7 +483,7 @@ private fun SettingsSubPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.size(44.dp))
+            Spacer(Modifier.size(48.dp))
         }
         Spacer(Modifier.height(VibeSpacing.headerGap))
         Box(modifier = Modifier.weight(1f)) {

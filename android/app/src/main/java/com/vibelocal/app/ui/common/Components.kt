@@ -3,6 +3,7 @@ package com.vibelocal.app.ui.common
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -168,11 +170,22 @@ fun CircleIconButton(
     size: androidx.compose.ui.unit.Dp = 44.dp,
     iconSize: androidx.compose.ui.unit.Dp = 22.dp,
 ) {
+    // Generous touch target: the disc stays `size` visually, but
+    // the tappable box is at least 48 dp (user, 2026-12-12: the
+    // hamburger only answered on its right edge — the edge-swipe
+    // strip eating taps was the main cause, fixed in MainScreen;
+    // this keeps the whole disc plus a margin tappable).
+    Box(
+        modifier = modifier
+            .size(maxOf(size, 48.dp))
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
     Surface(
-        onClick = onClick,
         // Kimi-copy shadow: wide and very light (peaks ~6% black in
         // the reference), not Material's default elevation shadow.
-        modifier = modifier.size(size).then(kimiSoftShadow(CircleShape, 8.dp)),
+        modifier = Modifier.size(size).then(kimiSoftShadow(CircleShape, 8.dp)),
         shape = CircleShape,
         color = when {
             accent -> MaterialTheme.colorScheme.primary
@@ -198,6 +211,7 @@ fun CircleIconButton(
                 modifier = Modifier.size(iconSize),
             )
         }
+    }
     }
 }
 
