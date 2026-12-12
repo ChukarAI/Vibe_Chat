@@ -3273,9 +3273,28 @@ private fun Composer(
                     tween(280, easing = FastOutSlowInEasing)
                 },
             )
-            .then(kimiSoftShadow(composerShape, 12.dp)),
+            .then(kimiSoftShadow(composerShape, 16.dp, strength = 1.5f))
+            // Light glass, same treatment as the dropdown menus
+            // (user, 2026-12-12: the glass effect on the chat
+            // capsule too, with a soft low-opacity shadow under
+            // it so it reads as floating): translucent surface
+            // below, top highlight gradient + hairline edge here.
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                        Color.Transparent,
+                    ),
+                ),
+                shape = composerShape,
+            )
+            .border(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                shape = composerShape,
+            ),
         shape = composerShape,
-        color = MaterialTheme.colorScheme.surface,
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
         shadowElevation = 0.dp,
     ) {
         if (expanded) {
@@ -3375,7 +3394,7 @@ private fun Composer(
                         onSend = onSend,
                         onStop = onStop,
                         onVoiceInput = onVoiceInput,
-                        hideMic = hintOverride != null,
+                        hideMic = voiceListening,
                     )
                 }
             }
@@ -3447,7 +3466,7 @@ private fun Composer(
                     onSend = onSend,
                     onStop = onStop,
                     onVoiceInput = onVoiceInput,
-                    hideMic = hintOverride != null,
+                    hideMic = voiceListening,
                 )
             }
         }
@@ -3548,9 +3567,10 @@ private fun ComposerTrailing(
     onSend: () -> Unit,
     onStop: () -> Unit,
     onVoiceInput: () -> Unit,
-    // Wake hint showing: the mic steps aside so the full
-    // "Shake it to Wake it" fits the grown capsule
-    // (voice returns the moment wake ends).
+    // The mic only steps aside while voice recording is
+    // already running (its waveform section is in the capsule).
+    // It must NEVER hide for the wake hint or typed text —
+    // that read as a bug (user, 2026-12-12: mic vanished).
     hideMic: Boolean = false,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
