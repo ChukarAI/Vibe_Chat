@@ -1446,7 +1446,7 @@ private fun DrawerTopCapsule(
         // (user, 2026-12-12) — not the darkened primaryLight.
         color = MaterialTheme.colorScheme.primaryContainer,
         shadowElevation = 0.dp,
-        // Liquid-metal ring (silver, thin); animation pauses
+        // Liquid-metal ring (theme-coloured, thin); animation pauses
         // while the drawer is closed under the page.
         modifier = modifier.height(46.dp)
             .liquidMetalRing(RoundedCornerShape(23.dp), active = ringActive),

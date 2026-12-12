@@ -1555,7 +1555,7 @@ private fun ModelPill(
     val muted = kimiMutedTextColor()
     Surface(
         onClick = onClick,
-        // Liquid-metal ring (silver, thin): the pill is a primary
+        // Liquid-metal ring (theme-coloured, thin): the pill is a primary
         // action; the hairline border stays under the ring.
         modifier = modifier
             .then(kimiSoftShadow(CircleShape, 8.dp))

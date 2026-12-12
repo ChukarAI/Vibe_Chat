@@ -22,6 +22,11 @@ import com.vibelocal.app.data.ThemeMode
  * DARK explicitly, so this local is the single source of truth. */
 val LocalVibeDark = staticCompositionLocalOf { false }
 
+/** The accent the user picked (SILVER by default). Effects that need
+ * the full token set (bubble / primary / ring) read it here — the
+ * Material scheme only carries primary + primaryContainer. */
+val LocalVibeAccent = staticCompositionLocalOf { AccentColor.SILVER }
+
 /** Functional status colours (measured ≥ 4.5:1 on bg and card, both themes). */
 @Composable
 fun statusOkColor(): Color =
@@ -280,7 +285,10 @@ fun VibeLocalTheme(
         primaryContainer = accent.bubble,
         onPrimaryContainer = accent.onBubble,
     )
-    CompositionLocalProvider(LocalVibeDark provides darkTheme) {
+    CompositionLocalProvider(
+        LocalVibeDark provides darkTheme,
+        LocalVibeAccent provides accent,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = VibeTypography,

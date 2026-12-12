@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
@@ -29,17 +30,21 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.vibelocal.app.data.AccentColor
+import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 
 /**
  * Liquid-metal ring (visual-effects round, 2026-12-12).
  *
  * Inspiration: metal-fx (metal.jakubantalik.com, MIT) — an animated
- * liquid-metal ring around buttons/chips, silver preset — recreated
+ * liquid-metal ring around buttons/chips — recreated
  * natively in Compose; no web code copied. The shader below is our
  * own AGSL, written for this app: a slow angular flow through the
- * SILVER theme palette (deep #67707A, ring #B7BFC7, bubble #D9DDE2,
- * white highlight), with a brighter variant for the dark theme. It
+ * current accent theme's palette (primaryLight deep, ring mid,
+ * bubble light, white highlight — SILVER by default, so the ring
+ * is silver until the user picks a colour, then it follows the
+ * theme; user 2026-12-12), with a brighter variant for dark. It
  * is deliberately subtle — a thin 1.5–2 dp ring at the element's
  * edge, never a fill — so labels and icons stay fully legible and
  * the light design is not fought.
@@ -50,7 +55,7 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  *   and uniform updates are wrapped in runCatching; any failure
  *   falls back to the static gradient ring.
  * - Below API 33, or under reduced motion
- *   ([rememberReducedMotion]): a static silver sweep-gradient ring
+ *   ([rememberReducedMotion]): a static sweep-gradient ring
  *   in the same palette — same read, no motion.
  * - [active] = false: no ring at all (the plain current look),
  *   e.g. the disabled send disc or the closed drawer.
@@ -86,30 +91,26 @@ internal fun rememberLifecycleResumed(): Boolean {
 
 /**
  * Our own AGSL liquid-metal ring shader. Angular flow: two slow
- * sine waves around the element centre mix deep silver into mid
- * silver, and a narrow highlight band drifts around the ring.
+ * sine waves around the element centre mix the accent's deep tone
+ * into its mid tone, and a highlight band drifts around the ring.
  * Periods are long (tens of seconds) — the motion is a sheen,
  * not a spinner.
  */
 private const val LIQUID_METAL_AGSL = """
 uniform float2 resolution;
 uniform float time;
-uniform float dark;
+uniform float3 deepColor;
+uniform float3 midColor;
+uniform float3 lightColor;
 
 half4 main(float2 fragCoord) {
     float2 p = (fragCoord - resolution * 0.5) / max(resolution.x, resolution.y);
     float angle = atan(p.y, p.x);
 
-    // SILVER palette, light and dark variants.
-    float3 deepL = float3(0.404, 0.439, 0.478);   // #67707A primaryLight
-    float3 midL = float3(0.718, 0.749, 0.780);    // #B7BFC7 ring
-    float3 lightL = float3(0.851, 0.867, 0.886);  // #D9DDE2 bubble
-    float3 deepD = float3(0.541, 0.576, 0.612);   // #8A939C
-    float3 midD = float3(0.718, 0.749, 0.780);    // #B7BFC7 ring
-    float3 lightD = float3(0.910, 0.922, 0.933);  // #E8EBEE
-    float3 deep = mix(deepL, deepD, dark);
-    float3 mid = mix(midL, midD, dark);
-    float3 light = mix(lightL, lightD, dark);
+    // Accent palette, supplied per theme (see metalPalette).
+    float3 deep = deepColor;
+    float3 mid = midColor;
+    float3 light = lightColor;
 
     float flow = 0.5 + 0.5 * sin(angle * 2.0 - time * 0.45
         + 1.3 * sin(angle * 3.0 + time * 0.22));
@@ -131,30 +132,49 @@ half4 main(float2 fragCoord) {
 private fun createLiquidMetalShader(): RuntimeShader =
     RuntimeShader(LIQUID_METAL_AGSL)
 
-/** Static silver sweep gradient — the below-API-33 / reduced-motion ring.
- * [muted] is the same ring desaturated for quiet actions (picker
- * Unload): same geometry and width, greys pulled together so there
- * is no colour pop next to the bright Load disc. */
-private fun staticSilverBrush(dark: Boolean, center: Offset, muted: Boolean = false): Brush =
+/** Metal palette derived from the accent tokens: deep primary,
+ * mid ring, light bubble. Dark lifts every stop toward white so
+ * the ring reads on #121212; BLACK in dark is monochrome silver
+ * (its tokens are black and would vanish). [muted] desaturates
+ * the same palette toward its own greys and pulls the stops
+ * together — the quiet Unload version of the theme ring, no
+ * colour pop next to the bright Load disc. */
+private data class MetalPalette(val deep: Color, val mid: Color, val light: Color)
+
+private fun desaturate(c: Color, amount: Float): Color {
+    val grey = 0.299f * c.red + 0.587f * c.green + 0.114f * c.blue
+    return lerp(c, Color(grey, grey, grey), amount)
+}
+
+private fun metalPalette(accent: AccentColor, dark: Boolean, muted: Boolean): MetalPalette {
+    val base = when {
+        dark && accent == AccentColor.BLACK -> MetalPalette(
+            Color(0xFF8A939C), Color(0xFFB7BFC7), Color(0xFFE8EBEE),
+        )
+        dark -> MetalPalette(
+            deep = lerp(accent.primaryLight, accent.ring, 0.45f),
+            mid = accent.ring,
+            light = lerp(accent.bubble, Color.White, 0.45f),
+        )
+        else -> MetalPalette(accent.primaryLight, accent.ring, accent.bubble)
+    }
+    if (!muted) return base
+    val mid = desaturate(base.mid, 0.65f)
+    return MetalPalette(
+        deep = lerp(desaturate(base.deep, 0.65f), mid, 0.35f),
+        mid = mid,
+        light = lerp(desaturate(base.light, 0.65f), Color.White, 0.35f),
+    )
+}
+
+/** Static sweep gradient — the below-API-33 / reduced-motion /
+ * still ring, in the same accent palette as the shader. */
+private fun staticMetalBrush(palette: MetalPalette, center: Offset): Brush =
     Brush.sweepGradient(
-        colors = when {
-            muted && dark -> listOf(
-                Color(0xFF6E767E), Color(0xFFB9BFC6), Color(0xFFD6DADE),
-                Color(0xFF9AA1A9), Color(0xFF6E767E),
-            )
-            muted -> listOf(
-                Color(0xFF9AA1A9), Color(0xFFD9DDE2), Color(0xFFF2F4F6),
-                Color(0xFFB7BFC7), Color(0xFF9AA1A9),
-            )
-            dark -> listOf(
-                Color(0xFF8A939C), Color(0xFFE8EBEE), Color.White,
-                Color(0xFFB7BFC7), Color(0xFF8A939C),
-            )
-            else -> listOf(
-                Color(0xFF67707A), Color(0xFFD9DDE2), Color.White,
-                Color(0xFFB7BFC7), Color(0xFF67707A),
-            )
-        },
+        colors = listOf(
+            palette.deep, palette.light, Color.White,
+            palette.mid, palette.deep,
+        ),
         center = center,
     )
 
@@ -172,11 +192,13 @@ fun Modifier.liquidMetalRing(
     muted: Boolean = false,
     // False = the ring is present but still (composer disc while
     // idle, user 2026-12-12: metal static until the model thinks,
-    // animated while it thinks). The static silver sweep is used
+    // animated while it thinks). The static sweep is used
     // and no frame clock runs.
     animated: Boolean = true,
 ): Modifier {
     val dark = LocalVibeDark.current
+    val accent = LocalVibeAccent.current
+    val palette = metalPalette(accent, dark, muted)
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val visibleState = remember { mutableStateOf(false) }
@@ -226,15 +248,26 @@ fun Modifier.liquidMetalRing(
                 val ok = runCatching {
                     shader.setFloatUniform("resolution", size.width, size.height)
                     shader.setFloatUniform("time", timeState.floatValue)
-                    shader.setFloatUniform("dark", if (dark) 1f else 0f)
+                    shader.setFloatUniform(
+                        "deepColor",
+                        palette.deep.red, palette.deep.green, palette.deep.blue,
+                    )
+                    shader.setFloatUniform(
+                        "midColor",
+                        palette.mid.red, palette.mid.green, palette.mid.blue,
+                    )
+                    shader.setFloatUniform(
+                        "lightColor",
+                        palette.light.red, palette.light.green, palette.light.blue,
+                    )
                 }.isSuccess
                 if (ok) {
                     shaderBrush
                 } else {
-                    staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f), muted)
+                    staticMetalBrush(palette, Offset(size.width / 2f, size.height / 2f))
                 }
             } else {
-                staticSilverBrush(dark, Offset(size.width / 2f, size.height / 2f), muted)
+                staticMetalBrush(palette, Offset(size.width / 2f, size.height / 2f))
             }
             withTransform({ translate(inset, inset) }) {
                 // No DrawScope.drawOutline in this Compose version;
