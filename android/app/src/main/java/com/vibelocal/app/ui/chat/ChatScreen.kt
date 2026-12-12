@@ -1850,7 +1850,21 @@ private fun MessageBubble(
                         )
                     }
                 }
-                Column(modifier = Modifier.widthIn(max = 320.dp)) {
+                // Align the column's children to the bubble's side:
+                // the details line (and badge/selection rows) are
+                // fillMaxWidth, which widens this column to 320 dp —
+                // without alignment the wrap-content bubble then
+                // sticks to the column's start and a tapped user
+                // message jumps to the other side (screenshot,
+                // 2026-12-13: "Hi" left, its date right).
+                Column(
+                    modifier = Modifier.widthIn(max = 320.dp),
+                    horizontalAlignment = if (isUser) {
+                        Alignment.End
+                    } else {
+                        Alignment.Start
+                    },
+                ) {
                     if (message.isError) {
                         Text(
                             text = stringResource(R.string.chat_role_error),
