@@ -219,6 +219,7 @@ import com.vibelocal.app.ui.common.PalColorDot
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.theme.PoppinsBody
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.geminiSendArrowColor
 import com.vibelocal.app.ui.theme.geminiSendDiscColor
@@ -3364,30 +3365,47 @@ private fun Composer(
                     tween(280, easing = FastOutSlowInEasing)
                 },
             )
-            .then(kimiSoftShadow(composerShape, 16.dp, strength = 1.5f))
-            // Light glass, same treatment as the dropdown menus
-            // (user, 2026-12-12: the glass effect on the chat
-            // capsule too, with a soft low-opacity shadow under
-            // it so it reads as floating): translucent surface
-            // below, top highlight gradient + hairline edge here.
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                        Color.Transparent,
-                    ),
-                ),
-                shape = composerShape,
-            )
-            .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                shape = composerShape,
-            ),
+            // Soft, deep shadow under the capsule so it clearly
+            // floats (user, 2026-12-12, twice: first a soft
+            // low-opacity shadow, then — still too subtle in
+            // his screenshot — noticeably stronger). 24 dp
+            // elevation at 2.4x the design-system shadow alphas:
+            // a wide soft pool under the capsule, not a hard ring.
+            .then(kimiSoftShadow(composerShape, 24.dp, strength = 2.4f)),
         shape = composerShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
         shadowElevation = 0.dp,
     ) {
+        // Glass, same family as the dropdown menus but stronger
+        // (user, 2026-12-12: still too subtle in his screenshot):
+        // the 84% translucent surface above lets bubbles ghost
+        // through; this inner layer — OVER the surface, under
+        // the content, where a highlight can actually be seen —
+        // adds a bright top sheen fading by mid-capsule, a
+        // whisper of shade at the bottom for depth, and a
+        // clearer hairline edge. Sheen is white in light theme,
+        // gentler in dark so white text on the top rows keeps
+        // its contrast.
+        Box(
+            modifier = Modifier.fillMaxWidth()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.White.copy(
+                                alpha = if (LocalVibeDark.current) 0.14f else 0.65f,
+                            ),
+                            0.45f to Color.Transparent,
+                            1f to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
+                        ),
+                    ),
+                    shape = composerShape,
+                )
+                .border(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                    shape = composerShape,
+                ),
+        ) {
         if (expanded) {
             Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                 if (voiceListening) {
@@ -3567,6 +3585,7 @@ private fun Composer(
                     hideMic = voiceListening,
                 )
             }
+        }
         }
     }
     // Flying attachment copies, above the capsule and unclipped:
