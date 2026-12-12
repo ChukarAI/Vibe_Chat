@@ -1,6 +1,5 @@
 package com.vibelocal.app.ui.settings
 
-import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -149,7 +148,6 @@ import com.vibelocal.app.ui.common.VibePrimaryButton
 fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
     var genSheet by remember { mutableStateOf(false) }
     var showReset by remember { mutableStateOf(false) }
-    val context = LocalContext.current
 
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap)) {
         item {
@@ -284,7 +282,6 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                 TextButton(onClick = {
                     showReset = false
                     viewModel.resetSettings()
-                    restartActivity(context)
                 }) { Text(stringResource(R.string.settings_reset_confirm)) }
             },
             dismissButton = {
@@ -907,7 +904,6 @@ fun InterfacePage(
     viewModel: SettingsViewModel,
     onOpenVoice: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     LazyColumn(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap)) {
         // Live preview: a miniature phone showing a chat in the
         // selected theme colour — empty bubbles only, no text,
@@ -917,8 +913,7 @@ fun InterfacePage(
         // bubbles carry no text (user's instruction, like the
         // Muse reference), so the Font size slider below has no
         // size preview in the frame — its label/value is the
-        // feedback while dragging. (The Mode card applies after
-        // the restart it asks for.)
+        // feedback while dragging. Mode applies live too.
         item {
             AppearancePreview(state = state)
         }
@@ -965,8 +960,7 @@ fun InterfacePage(
                     selected = state.themeMode == ThemeMode.AUTO,
                     onSelect = {
                         viewModel.setThemeMode(ThemeMode.AUTO)
-                        restartActivity(context)
-                    },
+                        },
                 )
                 ThemeOption(
                     iconRes = R.drawable.ic_keyline_sun,
@@ -974,8 +968,7 @@ fun InterfacePage(
                     selected = state.themeMode == ThemeMode.LIGHT,
                     onSelect = {
                         viewModel.setThemeMode(ThemeMode.LIGHT)
-                        restartActivity(context)
-                    },
+                        },
                 )
                 ThemeOption(
                     iconRes = R.drawable.ic_keyline_moon,
@@ -983,8 +976,7 @@ fun InterfacePage(
                     selected = state.themeMode == ThemeMode.DARK,
                     onSelect = {
                         viewModel.setThemeMode(ThemeMode.DARK)
-                        restartActivity(context)
-                    },
+                        },
                 )
             }
         }
@@ -1118,7 +1110,6 @@ fun InterfacePage(
                     viewModel.setReactionHeartColour("❤️")
                     viewModel.setReactionOrderManual(false)
                     viewModel.setAiReactionsEnabled(false)
-                    restartActivity(context)
                 }) {
                     Text(stringResource(R.string.settings_interface_reset))
                 }
@@ -2543,11 +2534,6 @@ fun RemoteLanPage(state: SettingsUiState, viewModel: SettingsViewModel) {
             LanServerCard(state, viewModel)
         }
     }
-}
-
-/** Recreates the hosting activity so MainActivity re-reads the theme. */
-private fun restartActivity(context: Context) {
-    (context as? Activity)?.recreate()
 }
 
 private fun formatBytes(bytes: Long): String = when {

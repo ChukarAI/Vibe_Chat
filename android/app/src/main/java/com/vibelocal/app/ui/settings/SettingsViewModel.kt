@@ -418,6 +418,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * after this returns, so MainActivity re-reads the preference. */
     fun setThemeMode(mode: ThemeMode) {
         container.prefs.themeMode = mode
+        container.themeModeFlow.value = mode
         _state.update { it.copy(themeMode = mode) }
     }
 
@@ -457,6 +458,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * and downloads are untouched). The caller recreates the activity. */
     fun resetSettings() {
         container.prefs.resetToDefaults()
+        // Re-sync the live theme flows so the reset applies
+        // without recreating the activity.
+        container.accentColorFlow.value = container.prefs.accentColor
+        container.themeModeFlow.value = container.prefs.themeMode
         refresh()
     }
 

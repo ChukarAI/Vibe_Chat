@@ -15,6 +15,7 @@ import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
 import com.vibelocal.app.data.PalStore
+import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.data.ProjectStore
 import com.vibelocal.app.data.SkillStore
 import com.vibelocal.app.data.VibeHttpClient
@@ -40,6 +41,12 @@ class AppContainer(val appContext: Context) {
      * flow, MainActivity collects it, so picking a colour re-themes
      * the running app with no restart. */
     val accentColorFlow = MutableStateFlow(prefs.accentColor)
+
+    /** Light/dark mode, reactive like the accent: picking a mode
+     * re-themes the running app live. It used to recreate the
+     * activity, which read as being thrown out of the app
+     * (user, 2026-12-12). */
+    val themeModeFlow = MutableStateFlow(prefs.themeMode)
     val dataDirs = DataDirManager(appContext, prefs)
     val http = VibeHttpClient()
     val repository = VibeRepository(appContext, prefs, dataDirs, http)
