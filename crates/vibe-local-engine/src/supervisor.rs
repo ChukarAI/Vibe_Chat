@@ -1646,14 +1646,16 @@ fn load_bitnet_model(
     config: &EngineConfig,
     trained_context: Option<u64>,
 ) -> anyhow::Result<LoadedModel> {
-    // Cap the context at what the model was trained for (BitNet
-    // b1.58: 4096). The app-wide ctx setting is sized for other
-    // models and can exceed it; an oversized -c makes the fork
-    // allocate a KV cache the model cannot use and can fail load.
-    if let Some(cap) = trained_context
-        && cap > 0
-        && u64::from(req.ctx) > cap
-    {
+    // Cap the context at what the model was trained for: BitNet
+    // b1.58 2B4T has max_position_embeddings=2048, whatever the
+    // GGUF header or the app-wide ctx setting (4096) claims.
+    // Running -c past the trained range degenerates generation
+    // (empty/garbage replies) even when load itself succeeds.
+    let cap = trained_context
+        .filter(|c| *c > 0)
+        .map(|c| c.min(u64::from(crate::bitnet::BITNET_MAX_CTX)))
+        .unwrap_or(u64::from(crate::bitnet::BITNET_MAX_CTX));
+    if u64::from(req.ctx) > cap {
         req.ctx = cap as u32;
     }
     if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
@@ -1784,6 +1786,118 @@ fn chat_completions_body(
     body
 }
 
+/// BitNet chat via raw `/completion` with the model's own template
+/// (see `crate::bitnet::completion_prompt` for why the OpenAI chat
+/// endpoint is not used). Empty content retries once with a minimal
+/// last-user-only prompt; a second empty is an honest error quoting
+/// the server detail/stderr, never silence.
+fn bitnet_chat(
+    model: &LoadedModel,
+    messages: &[ChatMessage],
+    max_tokens: u32,
+    sampling: &SamplingParams,
+    port: u16,
+) -> anyhow::Result<(String, u64, u64, f64, String, u64)> {
+    let pairs: Vec<(String, String)> = messages
+        .iter()
+        .map(|m| (m.role.clone(), m.content.clone()))
+        .collect();
+    let temperature = sampling
+        .resolve_for_model("bitnet")
+        .temperature
+        .unwrap_or(0.7);
+    let attempt = |pairs: &[(String, String)]| -> anyhow::Result<serde_json::Value> {
+        let (prompt, n_predict) =
+            crate::bitnet::completion_prompt(pairs, model.req.ctx, max_tokens);
+        eprintln!(
+            "[vibe-engine] bitnet completion: prompt_chars={} n_predict={} ctx={}",
+            prompt.len(),
+            n_predict,
+            model.req.ctx
+        );
+        let url = format!("http://127.0.0.1:{port}/completion");
+        let resp = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .build()
+            .post(&url)
+            .send_json(crate::bitnet::completion_body(
+                &prompt,
+                n_predict,
+                temperature,
+            ));
+        match resp {
+            Ok(resp) => Ok(resp.into_json()?),
+            Err(ureq::Error::Status(code, resp)) => {
+                let detail = resp
+                    .into_json::<serde_json::Value>()
+                    .ok()
+                    .and_then(|json| {
+                        json["error"]["message"]
+                            .as_str()
+                            .or_else(|| json["error"].as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "no error detail from server".to_string());
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!("bitnet-server chat request failed (HTTP {code}): {detail}{tail}")
+            }
+            Err(e) => {
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!("bitnet-server chat request failed: {e}{tail}")
+            }
+        }
+    };
+    let mut json = attempt(&pairs)?;
+    let mut text = json["content"].as_str().unwrap_or("").trim().to_string();
+    if text.is_empty() {
+        // Minimal retry: last user turn only, no system/history —
+        // isolates template/context overload from a dead engine.
+        if let Some(last_user) = pairs.iter().rev().find(|(r, _)| r == "user") {
+            eprintln!("[vibe-engine] bitnet empty reply, retrying minimal prompt");
+            json = attempt(std::slice::from_ref(last_user))?;
+            text = json["content"].as_str().unwrap_or("").trim().to_string();
+        }
+    }
+    if text.is_empty() {
+        let tail = model
+            .stderr_tail
+            .as_ref()
+            .map(stderr_tail_text)
+            .unwrap_or_default();
+        anyhow::bail!(
+            "bitnet-server returned an empty reply twice (stop_type: {}){tail}",
+            json["stop_type"].as_str().unwrap_or("unknown")
+        );
+    }
+    let tokens = json["tokens_predicted"]
+        .as_u64()
+        .unwrap_or_else(|| tokenize(&text).len() as u64);
+    let prompt_tokens = json["tokens_evaluated"].as_u64().unwrap_or(0);
+    let prompt_speed = match (
+        json["timings"]["prompt_n"].as_u64(),
+        json["timings"]["prompt_ms"].as_f64(),
+    ) {
+        (Some(n), Some(ms)) if ms > 0.0 => n as f64 / (ms / 1000.0),
+        _ => 0.0,
+    };
+    let finish = if json["stop_type"].as_str() == Some("limit")
+        || json["truncated"].as_bool() == Some(true)
+    {
+        "length".to_string()
+    } else {
+        "stop".to_string()
+    };
+    Ok((text, tokens, prompt_tokens, prompt_speed, finish, 0))
+}
+
 fn chat_with(
     model: &mut LoadedModel,
     messages: &[ChatMessage],
@@ -1797,7 +1911,9 @@ fn chat_with(
     // (reply text, completion tokens, prompt tokens, prompt tok/s,
     // finish reason, reasoning tokens reported beside the content).
     let (text, tokens, prompt_tokens, prompt_speed, finish_reason, reasoning_tokens) =
-        if model.engine != "builtin-microeval" {
+        if model.engine == "bitnet-server" {
+            bitnet_chat(model, messages, max_tokens, sampling, port)?
+        } else if model.engine != "builtin-microeval" {
             let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
             // The model id for the Gemma 4 QAT overlay is the file stem of
             // the loaded model (e.g. `gemma-4-4b-it-qat-Q4_0`); the full
@@ -3006,9 +3122,12 @@ mod tests {
              \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
              \x20       self.wfile.write(body)\n\
              \x20   def do_POST(self):\n\
-             \x20       n = int(self.headers.get('Content-Length', 0)); self.rfile.read(n)\n\
-             \x20       body = json.dumps({'choices':[{'message':{'content':'bitnet hello'}}],\n\
-             \x20           'usage':{'prompt_tokens':3,'completion_tokens':2}}).encode()\n\
+             \x20       n = int(self.headers.get('Content-Length', 0))\n\
+             \x20       req = json.loads(self.rfile.read(n) or b'{}')\n\
+             \x20       assert self.path == '/completion', self.path\n\
+             \x20       assert '<|begin_of_text|>' in req['prompt'] and req['prompt'].endswith('Assistant:'), req\n\
+             \x20       body = json.dumps({'content':'bitnet hello','tokens_predicted':2,\n\
+             \x20           'tokens_evaluated':3,'stop_type':'eos'}).encode()\n\
              \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\
              \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
              \x20       self.wfile.write(body)\n\
@@ -3150,7 +3269,7 @@ mod tests {
         let (engine, _) = fake_bitnet_engine(
             dir.path(),
             20203,
-            "\x20       status, payload = 200, {'choices':[{'message':{'content':''},'finish_reason':'stop'}],'usage':{'prompt_tokens':3,'completion_tokens':0}}\n",
+            "\x20       status, payload = 200, {'content':'','tokens_predicted':0,'tokens_evaluated':3,'stop_type':'eos'}\n",
         );
         let err = engine.chat("hi", true, 32).unwrap_err();
         assert!(
