@@ -6,6 +6,7 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -88,7 +89,8 @@ import kotlin.math.sqrt
  * (1.25 strokes, 0.5 dp hairlines), Poppins Light, soft shadows.
  * The uiverse patterns behind them are credited in
  * THIRD_PARTY_NOTICES.md — patterns recreated, no code copied:
- * switch unlucky-sheep-74, button gentle-cheetah-21, checkbox
+ * switch unlucky-sheep-74 + weak-squid-36 animation, button
+ * gentle-cheetah-21, checkbox
  * thin-hound-49, picker jolly-robin-0 (in ModelPalPickerSheet),
  * send young-walrus-64, wake quiet-bulldog-16, particles
  * red-duck-82.
@@ -104,11 +106,19 @@ import kotlin.math.sqrt
 
 /**
  * Neumorphic inset switch (Figma frame 02): the track is a soft
- * inset well — light silver-grey when off, the theme accent when
- * on — and the white thumb carries a small centre dot (accent
- * when on, faint when off). 300 ms slide, 44 dp touch height,
- * 52×32 dp track so settings rows keep their rhythm.
+ * inset well — light silver-grey when off, the theme bubble
+ * pastel when on — and the white thumb carries a small centre
+ * dot (accent when on, faint when off). Animation after
+ * uiverse weak-squid-36 (user, 2026-12-13), recreated natively:
+ * the thumb slides 500 ms on a spring-overshoot curve
+ * (cubic-bezier .68,-.55,.265,1.55 — it passes its rest point
+ * and settles back), pressing stretches the thumb gooey-style
+ * to fill the whole track until release, turning on blooms a
+ * soft accent glow inside the track and sends one pulse ring
+ * out around it. 44 dp touch height, 52×32 dp track so settings
+ * rows keep their rhythm; reduced motion snaps everything.
  */
+private val SwitchOvershoot = CubicBezierEasing(0.68f, -0.55f, 0.265f, 1.55f)
 @Composable
 fun VibeSwitch(
     checked: Boolean,
@@ -118,6 +128,7 @@ fun VibeSwitch(
 ) {
     val reduced = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
     val dark = LocalVibeDark.current
     val accent = MaterialTheme.colorScheme.primary
     // Fill = bubble pastel (user, 2026-12-12): primary surfaces
@@ -130,14 +141,51 @@ fun VibeSwitch(
             dark -> Color(0xFF2A2A2A)
             else -> Color(0xFFE7EAED)
         },
-        animationSpec = if (reduced) snap() else tween(300, easing = EaseOutQuint),
+        animationSpec = if (reduced) snap() else tween(400, easing = EaseOutQuint),
         label = "vibeSwitchTrack",
     )
+    // Gooey press (weak-squid-36): while held, the thumb
+    // stretches to fill the track's inner width; the slide
+    // itself overshoots and settles on release/toggle.
+    val stretching = pressed && enabled && onCheckedChange != null && !reduced
+    val thumbWidth by animateDpAsState(
+        targetValue = if (stretching) 48.dp else 28.dp,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(300, easing = EaseOutQuint)
+        },
+        label = "vibeSwitchThumbWidth",
+    )
     val thumbOffset by animateDpAsState(
-        targetValue = if (checked) 22.dp else 2.dp,
-        animationSpec = if (reduced) snap() else tween(300, easing = EaseOutQuint),
+        targetValue = when {
+            stretching -> 2.dp
+            checked -> 22.dp
+            else -> 2.dp
+        },
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(500, easing = SwitchOvershoot)
+        },
         label = "vibeSwitchThumb",
     )
+    // Accent glow blooming inside the track when on.
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(500, easing = EaseOutQuint),
+        label = "vibeSwitchGlow",
+    )
+    // One pulse ring out around the track on turning on.
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(checked, reduced) {
+        if (checked && !reduced) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(600, easing = EaseOutQuint))
+        } else {
+            pulse.snapTo(1f)
+        }
+    }
     val dotColor by animateColorAsState(
         targetValue = if (checked) {
             // Dark accent is the pastel bubble; the dot goes the
@@ -176,6 +224,32 @@ fun VibeSwitch(
             ),
         contentAlignment = Alignment.Center,
     ) {
+        // Pulse ring: expands past the track and fades, once,
+        // when the switch turns on (weak-squid-36 keyframes).
+        if (pulse.value < 1f) {
+            Box(
+                modifier = Modifier
+                    .size(width = 52.dp, height = 32.dp)
+                    .drawWithContent {
+                        val grow = pulse.value * 10.dp.toPx()
+                        drawRoundRect(
+                            color = accent.copy(
+                                alpha = 0.35f * (1f - pulse.value),
+                            ),
+                            topLeft = Offset(-grow, -grow),
+                            size = Size(
+                                size.width + grow * 2f,
+                                size.height + grow * 2f,
+                            ),
+                            cornerRadius = CornerRadius(
+                                size.height / 2f + grow,
+                                size.height / 2f + grow,
+                            ),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    },
+            )
+        }
         // Inset well: the track fill plus an inner shadow along
         // the top edge and a light lip along the bottom, drawn
         // over the fill so the well reads carved, not flat.
@@ -185,6 +259,23 @@ fun VibeSwitch(
                 .clip(CircleShape)
                 .background(trackColor)
                 .drawWithContent {
+                    // Accent glow behind the thumb, blooming
+                    // across the track when on.
+                    if (glowAlpha > 0.01f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.28f * glowAlpha),
+                                    accent.copy(alpha = 0f),
+                                ),
+                                center = Offset(
+                                    size.width * 0.72f,
+                                    size.height / 2f,
+                                ),
+                                radius = size.width * (0.35f + 0.45f * glowAlpha),
+                            ),
+                        )
+                    }
                     drawContent()
                     // Inner top shadow.
                     drawRect(
@@ -214,14 +305,18 @@ fun VibeSwitch(
             Box(
                 modifier = Modifier
                     .offset(x = thumbOffset, y = 2.dp)
-                    .size(28.dp)
+                    .size(width = thumbWidth, height = 28.dp)
                     .then(kimiSoftShadow(CircleShape, 6.dp, strength = 1.4f))
                     .background(Color.White, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
+                // Dot fades while the thumb is stretched gooey.
+                val stretchFraction =
+                    ((thumbWidth - 28.dp) / 20.dp).coerceIn(0f, 1f)
                 Box(
                     modifier = Modifier
                         .size(7.dp)
+                        .alpha(1f - stretchFraction)
                         .background(dotColor, CircleShape),
                 )
             }

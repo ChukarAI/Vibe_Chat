@@ -407,6 +407,10 @@ was copied into this project, and our own signs are kept where the
 app already has them (Load up-arrow, Unload ban mark — never an X).
 
 - **unlucky-sheep-74** — neumorphic inset switch → `VibeSwitch`.
+- **weak-squid-36** (by _2944) — switch animation: spring-
+  overshoot thumb slide, gooey press stretch filling the track,
+  accent glow and one pulse ring on turning on → `VibeSwitch`
+  animation (added 2026-12-13 at the user's request).
 - **gentle-cheetah-21** — blurred gradient blob inside a pill
   button → `VibePrimaryButton`.
 - **thin-hound-49** — hand-drawn scribble checkbox that overshoots
