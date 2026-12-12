@@ -1896,34 +1896,6 @@ fun PrivacyPage() {
     }
 }
 
-// --------------------------------------------------------------- Shortcuts
-
-@Composable
-fun ShortcutsPage() {
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_page_shortcuts)) {
-                // Read-only reference list: a phone has no keyboard, so no
-                // shortcut is editable or assignable here.
-                KeyValueRow(stringResource(R.string.settings_shortcut_new_chat), "Ctrl + N")
-                KeyValueRow(stringResource(R.string.settings_shortcut_new_project), "Ctrl + Shift + N")
-                KeyValueRow(stringResource(R.string.settings_shortcut_sidebar), "Ctrl + B")
-                KeyValueRow(stringResource(R.string.settings_shortcut_zoom_in), "Ctrl + +")
-                KeyValueRow(stringResource(R.string.settings_shortcut_zoom_out), "Ctrl + -")
-                KeyValueRow(stringResource(R.string.settings_shortcut_send), "Enter")
-                KeyValueRow(stringResource(R.string.settings_shortcut_new_line), "Shift + Enter")
-                KeyValueRow(stringResource(R.string.settings_shortcut_search), "Ctrl + K")
-                KeyValueRow(stringResource(R.string.settings_shortcut_settings), "Ctrl + ,")
-                Text(
-                    text = stringResource(R.string.settings_shortcuts_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
 // --------------------------------------------------------------- Hardware
 
 /**

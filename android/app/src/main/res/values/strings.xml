@@ -842,7 +842,6 @@
     <string name="settings_page_media">Media</string>
     <string name="settings_page_interface">Customization</string>
     <string name="settings_page_privacy">Privacy</string>
-    <string name="settings_page_shortcuts">Shortcuts</string>
     <string name="settings_page_hardware">Hardware</string>
     <string name="settings_page_extensions">Extensions</string>
     <string name="settings_page_assistant">Assistant</string>
@@ -978,16 +977,6 @@
     <string name="settings_interface_reset">Reset to default</string>
     <string name="settings_privacy_body">Models run on-device; nothing is sent to a server unless you enable the LAN worker or point the app at a remote host.</string>
     <string name="settings_privacy_analytics">Vibe Local collects no analytics. There is nothing to opt out of.</string>
-    <string name="settings_shortcut_new_chat">New Chat</string>
-    <string name="settings_shortcut_new_project">New Project</string>
-    <string name="settings_shortcut_sidebar">Toggle Sidebar</string>
-    <string name="settings_shortcut_send">Send Message</string>
-    <string name="settings_shortcut_new_line">New Line</string>
-    <string name="settings_shortcut_search">Search</string>
-    <string name="settings_shortcut_settings">Go to Settings</string>
-    <string name="settings_shortcut_zoom_in">Zoom in</string>
-    <string name="settings_shortcut_zoom_out">Zoom out</string>
-    <string name="settings_shortcuts_note">Shortcuts need a keyboard. On a phone this list is reference only.</string>
     <string name="settings_hw_device">Device</string>
     <string name="settings_hw_android">Android</string>
     <string name="settings_hw_cpu">CPU</string>

@@ -52,7 +52,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
 /**
  * Settings (parity spec §2.5): a landing page plus one sub-page per
  * section, in the reference's grouping — Preferences (general,
- * attachments, customization, shortcuts, hardware), Workspace (assistant,
+ * attachments, customization, hardware), Workspace (assistant,
  * connectors, skills), Engine & network (providers, voice, media,
  * privacy, extensions, local API server, MCP servers, HTTPS proxy,
  * remote LAN). Assistant / Connectors / Skills are the same surfaces
@@ -67,7 +67,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
  */
 enum class SettingsPage {
     GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA, INTERFACE, PRIVACY,
-    SHORTCUTS, HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN, ARCHIVED,
+    HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN, ARCHIVED,
 }
 
 @Composable
@@ -145,7 +145,6 @@ fun SettingsScreen(
                     LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { page = SettingsPage.GENERAL }),
                     LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { page = SettingsPage.ATTACHMENTS }),
                     LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { page = SettingsPage.INTERFACE }),
-                    LandingRow(R.drawable.ic_keyline_keyboard, R.string.settings_page_shortcuts, onClick = { page = SettingsPage.SHORTCUTS }),
                     LandingRow(R.drawable.ic_keyline_cpu, R.string.settings_page_hardware, onClick = { page = SettingsPage.HARDWARE }),
                 ),
             ),
@@ -498,7 +497,6 @@ private fun SettingsSubPage(
                 SettingsPage.MEDIA -> MediaPage()
                 SettingsPage.INTERFACE -> InterfacePage(state, viewModel, onOpenVoice = { onNavigatePage(SettingsPage.VOICE) })
                 SettingsPage.PRIVACY -> PrivacyPage()
-                SettingsPage.SHORTCUTS -> ShortcutsPage()
                 SettingsPage.HARDWARE -> HardwarePage(onNavigateMonitor)
                 SettingsPage.EXTENSIONS -> ExtensionsPage(state)
                 SettingsPage.HTTPS_PROXY -> HttpsProxyPage(state, viewModel)
@@ -517,7 +515,6 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
     SettingsPage.MEDIA -> R.string.settings_page_media
     SettingsPage.INTERFACE -> R.string.settings_page_interface
     SettingsPage.PRIVACY -> R.string.settings_page_privacy
-    SettingsPage.SHORTCUTS -> R.string.settings_page_shortcuts
     SettingsPage.HARDWARE -> R.string.settings_page_hardware
     SettingsPage.EXTENSIONS -> R.string.settings_page_extensions
     SettingsPage.HTTPS_PROXY -> R.string.settings_page_proxy
