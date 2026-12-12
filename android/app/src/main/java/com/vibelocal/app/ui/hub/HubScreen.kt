@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -85,6 +88,7 @@ import com.vibelocal.app.data.HfFile
 import com.vibelocal.app.data.HfModel
 import com.vibelocal.app.data.HfSort
 import com.vibelocal.app.core.makerFromModelName
+import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.HoldToConfirmButton
@@ -375,53 +379,85 @@ fun HubScreen(
                         )
                     }
                 }
-                items(visibleCatalog, key = { it.id }) { entry ->
-                    val downloaded = state.models.any { it.name == entry.filename }
-                    val download = state.downloads.firstOrNull {
-                        it.filename == entry.filename
-                    }
+                // Two-column card grid (tender-fireant-6 form,
+                // user-approved in Figma 2026-12-13): page margin
+                // 16 dp, gutter 12 dp, cards in a row share one
+                // height. The expanded detail stays full-width
+                // below its row.
+                items(
+                    visibleCatalog.chunked(2),
+                    key = { row -> row.joinToString("+") { it.id } },
+                ) { rowEntries ->
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CatalogCard(
-                            entry = entry,
-                            downloaded = downloaded,
-                            download = download,
-                            freeRamMb = state.freeRamMb,
-                            expanded = expandedCatalogId == entry.id,
-                            onToggleDetail = {
-                                expandedCatalogId =
-                                    if (expandedCatalogId == entry.id) null else entry.id
-                            },
-                            onDownload = {
-                                viewModel.downloadCatalogEntry(
-                                    entry,
-                                    withVision = entry.mmprojId != null,
-                                )
-                            },
-                            onLoad = {
-                                val path = state.models
-                                    .firstOrNull { it.name == entry.filename }?.path
-                                if (path != null) {
-                                    loadingPath = path
-                                    viewModel.loadModel(path) { ok ->
-                                        loadingPath = null
-                                        if (ok) onNavigateChat()
-                                    }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.height(IntrinsicSize.Max),
+                        ) {
+                            rowEntries.forEach { entry ->
+                                val downloaded =
+                                    state.models.any { it.name == entry.filename }
+                                val download = state.downloads.firstOrNull {
+                                    it.filename == entry.filename
                                 }
-                            },
-                            onCancelDownload = {
-                                viewModel.cancelDownload(entry.filename)
-                            },
-                            onPauseDownload = {
-                                viewModel.pauseDownload(entry.filename)
-                            },
-                            onResumeDownload = {
-                                viewModel.resumeDownload(entry.filename)
-                            },
-                        )
-                        if (expandedCatalogId == entry.id) {
+                                CatalogCard(
+                                    entry = entry,
+                                    downloaded = downloaded,
+                                    download = download,
+                                    freeRamMb = state.freeRamMb,
+                                    expanded = expandedCatalogId == entry.id,
+                                    onToggleDetail = {
+                                        expandedCatalogId =
+                                            if (expandedCatalogId == entry.id) {
+                                                null
+                                            } else {
+                                                entry.id
+                                            }
+                                    },
+                                    onDownload = {
+                                        viewModel.downloadCatalogEntry(
+                                            entry,
+                                            withVision = entry.mmprojId != null,
+                                        )
+                                    },
+                                    onLoad = {
+                                        val path = state.models
+                                            .firstOrNull {
+                                                it.name == entry.filename
+                                            }?.path
+                                        if (path != null) {
+                                            loadingPath = path
+                                            viewModel.loadModel(path) { ok ->
+                                                loadingPath = null
+                                                if (ok) onNavigateChat()
+                                            }
+                                        }
+                                    },
+                                    onCancelDownload = {
+                                        viewModel.cancelDownload(entry.filename)
+                                    },
+                                    onPauseDownload = {
+                                        viewModel.pauseDownload(entry.filename)
+                                    },
+                                    onResumeDownload = {
+                                        viewModel.resumeDownload(entry.filename)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
+                            }
+                            if (rowEntries.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        rowEntries.firstOrNull {
+                            expandedCatalogId == it.id
+                        }?.let { entry ->
                             CatalogDetailCard(
                                 entry = entry,
-                                downloaded = downloaded,
+                                downloaded = state.models.any {
+                                    it.name == entry.filename
+                                },
                                 fits = viewModel.entryFits(entry),
                                 freeRamMb = state.freeRamMb,
                                 onDownload = { withVision ->
@@ -874,6 +910,11 @@ private fun CatalogDetailCard(
     val context = LocalContext.current
     SectionCard(title = entry.name) {
         Text(entry.description)
+        if (entry.badges.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                entry.badges.forEach { CapabilityChip(it) }
+            }
+        }
         Text(
             text = stringResource(R.string.onboarding_download_size, formatSize(entry.sizeBytes)),
             style = MaterialTheme.typography.bodySmall,
@@ -1390,14 +1431,33 @@ private fun CapabilityChip(label: String) {
     }
 }
 
+/** Display name for a catalog card: the entry name without its
+ * parenthetical parameter count ("LFM 2 (700M)" -> "LFM 2"), which
+ * moves to the small subtitle line under the name. */
+private fun catalogCardName(entry: MobileCatalogEntry): String =
+    entry.name.replace(Regex("""\s*\([^)]*\)"""), "").trim()
+        .ifEmpty { entry.name }
+
+/** Parameter count for the card subtitle, from real catalog data
+ * only: the parenthetical in the entry name, an effective-size
+ * token (Gemma "E2B"), or the filename's size token. Null when the
+ * catalog carries none — never invented. */
+private fun catalogCardParams(entry: MobileCatalogEntry): String? =
+    Regex("""\((\d+(?:\.\d+)?[BM])\)""").find(entry.name)?.groupValues?.get(1)
+        ?: Regex("""\b(E\d+B)\b""").find(entry.name)?.groupValues?.get(1)
+        ?: parseModelDisplayName(entry.filename).size
+
 /**
- * One catalog model card, reference layout in our light design:
- * maker mark on its silver disc + name, size at right, one soft
- * "GGUF · quant" pill (chevron expands the existing inline
- * detail), description
- * from the catalog, capability chips + run verdict, then the
- * Download pill — or Downloading with progress + Cancel/Pause,
- * or Load when already on the device.
+ * One catalog model card in the tender-fireant-6 form the user
+ * approved in Figma (2026-12-13), in our own language: light soft
+ * card, tag pill top-left and size top-right, maker logo centred
+ * slightly up on its neutral disc, name with small params · maker
+ * under it, a full-width quant-select pill (expands the existing
+ * inline detail with description + download options), then the
+ * Download pill in the exact theme bubble pastel — or Downloading
+ * with progress + Cancel/Pause, Resume when paused, Retry when
+ * failed, Load when already on the device. Margins: 14 dp card
+ * padding, 12 dp grid gutter, 16 dp page margin.
  */
 @Composable
 private fun CatalogCard(
@@ -1412,116 +1472,139 @@ private fun CatalogCard(
     onCancelDownload: () -> Unit,
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val quant = entry.toCandidate().quant
-    // 20 dp corners — the picker card's rhythm, a touch squarer
-    // than the reference's 24 dp (differentiation round).
+    val maker = makerFromModelName(entry.name)
+        ?: makerFromModelName(entry.filename)
+    val subtitle = listOfNotNull(
+        catalogCardParams(entry),
+        maker?.displayName,
+    ).joinToString(" · ")
+    val cardShape = RoundedCornerShape(20.dp)
     Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surface,
+        shape = cardShape,
+        // Lighter than the Figma grey (user, 2026-12-13): the soft
+        // surface token (#F7F7F7 light / #2A2A2A dark) on the page.
+        color = kimiSoftSurfaceColor(),
         border = BorderStroke(0.5.dp, hairlineColor()),
         shadowElevation = 0.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(kimiSoftShadow(RoundedCornerShape(20.dp), 10.dp, strength = 0.6f)),
+        modifier = modifier.then(kimiSoftShadow(cardShape, 10.dp, strength = 0.6f)),
     ) {
-        Column(modifier = Modifier.padding(VibeSpacing.cardPadding)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Maker mark on our soft silver disc (40 dp,
-                // mark 24 dp) — same signature as the picker.
-                val catalogMaker = makerFromModelName(entry.name)
-                if (catalogMaker != null) {
-                    MakerDisc(maker = catalogMaker, discSize = 40.dp, iconSize = 24.dp)
-                } else {
-                    FallbackMakerDisc(discSize = 40.dp, iconSize = 24.dp)
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.fillMaxHeight().padding(14.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                // Tag pill top-left, in the theme pastel.
+                entry.badges.firstOrNull()?.let { tag ->
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shadowElevation = 0.dp,
+                    ) {
+                        Text(
+                            text = tag,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Light,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(
+                                horizontal = 9.dp,
+                                vertical = 4.dp,
+                            ),
+                        )
+                    }
                 }
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.weight(1f))
                 Text(
-                    text = entry.name,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "· " + formatSize(entry.totalSizeBytes),
-                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                    text = formatSize(entry.totalSizeBytes),
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
                     color = kimiMutedTextColor(),
+                    maxLines = 1,
                 )
             }
+            Spacer(Modifier.height(12.dp))
+            // Maker logo centred, slightly up, on the neutral disc.
+            if (maker != null) {
+                MakerDisc(maker = maker, discSize = 56.dp, iconSize = 34.dp)
+            } else {
+                FallbackMakerDisc(discSize = 56.dp, iconSize = 34.dp)
+            }
             Spacer(Modifier.height(10.dp))
-            // Format + quant as ONE soft silver pill ("GGUF ·
-            // Q4_K_M" + chevron) instead of the reference's
-            // outlined GGUF chip beside bare quant text — the
-            // chevron still expands the inline detail.
+            Text(
+                text = catalogCardName(entry),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Light,
+                    ),
+                    color = kimiMutedTextColor(),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // Fit verdict, reserved height so rows stay even.
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.height(30.dp),
+            ) {
+                runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
+            }
+            Spacer(Modifier.weight(1f))
+            // Quant-select pill: full width, white on the light
+            // card, chevron down (up while the detail is open).
             Surface(
                 onClick = onToggleDetail,
                 shape = CircleShape,
-                color = kimiSoftSurfaceColor(),
+                color = MaterialTheme.colorScheme.surface,
+                border = BorderStroke(0.5.dp, hairlineColor()),
                 shadowElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth().height(36.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 10.dp),
                 ) {
                     Text(
-                        text = "GGUF",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Light,
+                        text = "GGUF · $quant",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 12.5.sp,
                         ),
-                    )
-                    // Separator at full text colour: muted grey
-                    // on the soft fill measures 4.24:1, under the
-                    // 4.5:1 text rule.
-                    Text(
-                        text = " · ",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
-                    )
-                    Text(
-                        text = quant,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 12.5.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Spacer(Modifier.width(4.dp))
                     Icon(
-                        painter = painterResource(R.drawable.ic_keyline_chevron_right),
+                        painter = painterResource(
+                            R.drawable.ic_keyline_chevron_down,
+                        ),
                         contentDescription = stringResource(R.string.hub_detail),
                         tint = kimiMutedTextColor(),
-                        modifier = Modifier.size(14.dp),
+                        modifier = Modifier.size(14.dp)
+                            .graphicsLayer {
+                                rotationZ = if (expanded) 180f else 0f
+                            },
                     )
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = entry.description,
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
-                    fontWeight = FontWeight.Light,
-                ),
-                color = kimiMutedTextColor(),
-            )
-            Spacer(Modifier.height(12.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(0.5.dp)
-                    .background(hairlineColor()),
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    entry.badges.take(3).forEach { CapabilityChip(it) }
-                }
-                runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
-            }
-            Spacer(Modifier.height(12.dp))
             val active = download != null && download.status in listOf(
                 DownloadController.Status.RUNNING,
                 DownloadController.Status.QUEUED,
@@ -1532,37 +1615,46 @@ private fun CatalogCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.models_downloading),
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = 12.sp,
+                            ),
+                            maxLines = 1,
                             modifier = Modifier.weight(1f),
                         )
                         download.progress?.let { progress ->
                             Text(
                                 text = "${(progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = 12.sp,
+                                ),
                                 color = kimiMutedTextColor(),
                             )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = { download.progress ?: 0f },
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(5.dp)
                             .clip(CircleShape),
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ModelsPillButton(
                             label = stringResource(R.string.models_dl_cancel),
                             color = MaterialTheme.colorScheme.error,
                             onClick = onCancelDownload,
+                            height = 36.dp,
                             modifier = Modifier.weight(1f),
                         )
                         ModelsPillButton(
                             label = stringResource(R.string.models_pause),
                             color = MaterialTheme.colorScheme.onSurface,
                             onClick = onPauseDownload,
+                            height = 36.dp,
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -1570,15 +1662,28 @@ private fun CatalogCard(
                 download?.status == DownloadController.Status.PAUSED -> {
                     ModelsPillButton(
                         label = stringResource(R.string.download_resume),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
                         onClick = onResumeDownload,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                download?.status == DownloadController.Status.FAILED &&
+                    !downloaded -> {
+                    ModelsPillButton(
+                        label = stringResource(R.string.common_retry),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
+                        metalRing = true,
+                        onClick = onDownload,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 downloaded -> {
                     ModelsPillButton(
                         label = stringResource(R.string.models_load),
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
                         onClick = onLoad,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1587,11 +1692,13 @@ private fun CatalogCard(
                     ModelsPillButton(
                         label = stringResource(R.string.common_download),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        // Download takes the exact theme bubble
+                        // pastel (user, 2026-12-13) — never the
+                        // component's black.
                         fill = MaterialTheme.colorScheme.primaryContainer,
                         onClick = onDownload,
                         // Liquid-metal ring on the Download pill
-                        // (the card's primary action) only — Load /
-                        // Cancel / Pause / Resume stay plain.
+                        // (the card's primary action) only.
                         metalRing = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1610,15 +1717,16 @@ private fun ModelsPillButton(
     modifier: Modifier = Modifier,
     metalRing: Boolean = false,
     fill: Color? = null,
+    height: androidx.compose.ui.unit.Dp = 44.dp,
 ) {
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        // Download (primary action) takes the bubble pastel;
-        // Load/Cancel/Pause/Resume stay soft neutral.
-        color = fill ?: kimiSoftSurfaceColor(),
+        // Primary actions take the theme bubble pastel;
+        // Cancel/Pause stay neutral white on the light card.
+        color = fill ?: MaterialTheme.colorScheme.surface,
         shadowElevation = 0.dp,
-        modifier = modifier.height(44.dp)
+        modifier = modifier.height(height)
             .liquidMetalRing(CircleShape, active = metalRing),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -1634,6 +1742,7 @@ private fun ModelsPillButton(
                     stringResource(R.string.download_resume),
                     stringResource(R.string.models_load),
                     stringResource(R.string.models_dl_cancel),
+                    stringResource(R.string.common_retry),
                 ),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 13.5.sp,

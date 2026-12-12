@@ -416,6 +416,12 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   → the three-state Light/Dark/System mode toggle overlapping
   the Customization preview corner (added 2026-12-13 at the
   user's request; System state and smartphone icon are ours).
+- **tender-fireant-6** (by vinodjangid07) — product-card form:
+  tag pill top-left, size top-right, centred logo, name with small
+  params, full-width pill actions → the Models Catalog cards
+  (added 2026-12-13 at the user's request; card is lighter, the
+  Download pill takes the theme pastel, never the component's
+  black).
 - **gentle-cheetah-21** — blurred gradient blob inside a pill
   button → `VibePrimaryButton`.
 - **thin-hound-49** — hand-drawn scribble checkbox that overshoots
