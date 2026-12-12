@@ -17,7 +17,6 @@ import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.encodeManualOrder
 import com.vibelocal.app.data.AccentColor
-import com.vibelocal.app.data.LauncherIcon
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
@@ -429,9 +428,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setAccentColor(color: AccentColor) {
         container.prefs.accentColor = color
         container.accentColorFlow.value = color
-        // Launcher icon halo follows the accent (reset passes
-        // SILVER through here too, restoring the grey SILVER icon).
-        LauncherIcon.apply(container.appContext, color)
         _state.update { it.copy(accentColor = color) }
     }
 

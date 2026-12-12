@@ -14,7 +14,6 @@ import com.vibelocal.app.data.ConnectorStore
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
-import com.vibelocal.app.data.LauncherIcon
 import com.vibelocal.app.data.PalStore
 import com.vibelocal.app.data.ProjectStore
 import com.vibelocal.app.data.SkillStore
@@ -41,12 +40,6 @@ class AppContainer(val appContext: Context) {
      * flow, MainActivity collects it, so picking a colour re-themes
      * the running app with no restart. */
     val accentColorFlow = MutableStateFlow(prefs.accentColor)
-    init {
-        // Sync the launcher icon with the stored accent (first
-        // launch after install/upgrade, or an accent picked
-        // before theme icons existed). Idempotent and cheap.
-        LauncherIcon.apply(appContext, prefs.accentColor)
-    }
     val dataDirs = DataDirManager(appContext, prefs)
     val http = VibeHttpClient()
     val repository = VibeRepository(appContext, prefs, dataDirs, http)
