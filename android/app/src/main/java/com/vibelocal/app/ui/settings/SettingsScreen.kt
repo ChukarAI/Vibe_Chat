@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
@@ -36,7 +37,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -254,10 +260,12 @@ fun SettingsScreen(
                 it.id == container.prefs.activeAssistantId
             } ?: pals.firstOrNull()
         }
+        val landingFade = rememberSettingsScrollFade()
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(settingsPageBackground()),
+                .background(settingsPageBackground())
+                .nestedScroll(landingFade.connection),
         ) {
             LazyColumn(
                 modifier = Modifier
@@ -342,6 +350,15 @@ fun SettingsScreen(
                 }
                 item { Spacer(Modifier.height(16.dp)) }
             }
+            // Scroll fade (user, 2026-12-13): content scrolling
+            // under the top edge fades out like the chat list
+            // instead of being hard-clipped. Taller here because
+            // the landing header scrolls with the list.
+            SettingsTopFade(
+                scrolled = landingFade.scrolled,
+                height = 72.dp,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
             // Floating "Search settings" pill, ChatGPT-style: a pill
             // with a soft shadow at the bottom of the list. Tapping
             // it focuses the field; clearing the query restores the
@@ -467,6 +484,72 @@ private fun SettingsSearchPill(
 }
 
 /**
+ * Scroll-aware top fade for Settings, matching the chat list's
+ * fading edges: content scrolling under the header melts into the
+ * page background instead of being hard-clipped. The pages scroll
+ * internally (LazyColumn / verticalScroll), so the scrolled state
+ * is tracked from nested-scroll consumption at the container —
+ * no page needs to report its own scroll position. At rest the
+ * fade is fully transparent and the first card is untouched.
+ */
+private class SettingsScrollFade {
+    var scrolled by mutableStateOf(false)
+        private set
+    private var offsetPx = 0f
+
+    val connection = object : NestedScrollConnection {
+        override fun onPostScroll(
+            consumed: Offset,
+            available: Offset,
+            source: NestedScrollSource,
+        ): Offset {
+            // Finger up (content moving up) consumes negative y.
+            offsetPx = (offsetPx - consumed.y).coerceAtLeast(0f)
+            scrolled = offsetPx > 1f
+            return Offset.Zero
+        }
+    }
+}
+
+@Composable
+private fun rememberSettingsScrollFade(
+    vararg keys: Any?,
+): SettingsScrollFade = remember(*keys) { SettingsScrollFade() }
+
+/**
+ * The fade itself: page background at the top melting to the same
+ * colour at zero alpha (never transparent black, which would
+ * darken the gradient's tail). Pointer-transparent — it is a
+ * plain background Box with no click handling, so touches fall
+ * through to the content below.
+ */
+@Composable
+private fun SettingsTopFade(
+    scrolled: Boolean,
+    height: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (scrolled) 1f else 0f,
+        label = "settingsTopFade",
+    )
+    if (alpha <= 0f) return
+    val background = settingsPageBackground()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(
+                Brush.verticalGradient(
+                    0f to background.copy(alpha = alpha),
+                    0.55f to background.copy(alpha = alpha * 0.72f),
+                    1f to background.copy(alpha = 0f),
+                ),
+            ),
+    )
+}
+
+/**
  * Settings page background (reference style): a muted grey page
  * behind the white cards in light mode, the app background in dark
  * (cards stay the dark card colour). Shared by the landing and the
@@ -522,7 +605,16 @@ private fun SettingsSubPage(
             Spacer(Modifier.size(48.dp))
         }
         Spacer(Modifier.height(VibeSpacing.headerGap))
-        Box(modifier = Modifier.weight(1f)) {
+        // Scroll fade (user, 2026-12-13): page content scrolling
+        // under the header fades out like the chat list instead of
+        // being hard-clipped mid-card. Scroll-aware via nested
+        // scroll, so at rest the first card is fully visible.
+        val contentFade = rememberSettingsScrollFade(page, providerDetail)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .nestedScroll(contentFade.connection),
+        ) {
             when (page) {
                 SettingsPage.PROFILE -> ProfilePage()
                 SettingsPage.ASSISTANT -> AssistantListContent(
@@ -543,6 +635,11 @@ private fun SettingsSubPage(
                 SettingsPage.REMOTE_LAN -> RemoteLanPage(state, viewModel)
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
             }
+            SettingsTopFade(
+                scrolled = contentFade.scrolled,
+                height = 36.dp,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
     }
 }
