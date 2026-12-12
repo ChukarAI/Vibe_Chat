@@ -3337,6 +3337,8 @@ private fun Composer(
             attachmentRowWindow = androidx.compose.ui.geometry.Offset.Zero
         }
     }
+    // Single-row capsule height: the measured constant 80 dp.
+    val singleRowHeight = 80.dp
     // Corner radius rides the same 280 ms morph as the width
     // inset and animateContentSize, so pill <-> tall form is
     // one smooth motion, not a corner snap (reduced motion

@@ -1,12 +1,16 @@
 package com.vibelocal.app.ui.theme
 
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.IndicationInstance
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -14,6 +18,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.ThemeMode
 
@@ -311,13 +316,27 @@ fun VibeLocalTheme(
         // selected row (Dark in Customization). Selected state is
         // shown by the radio / dot / text / pill only — never a
         // box, never a square ripple.
-        LocalIndication provides null,
+        LocalIndication provides NoIndication,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = VibeTypography,
             content = content,
         )
+    }
+}
+
+/** Indication that draws nothing: no state layer, no ripple. */
+private object NoIndication : Indication {
+    @Composable
+    override fun rememberUpdatedInstance(
+        interactionSource: InteractionSource,
+    ): IndicationInstance = remember {
+        object : IndicationInstance {
+            override fun ContentDrawScope.drawIndication() {
+                drawContent()
+            }
+        }
     }
 }
 
