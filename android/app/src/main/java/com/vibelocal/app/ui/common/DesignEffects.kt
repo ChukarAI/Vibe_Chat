@@ -237,6 +237,7 @@ fun VibeCheckbox(
 ) {
     val reduced = rememberReducedMotion()
     val accent = MaterialTheme.colorScheme.primary
+    val bubble = MaterialTheme.colorScheme.primaryContainer
     val outline = if (checked) accent else kimiMutedTextColor()
     val drawProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
@@ -267,6 +268,16 @@ fun VibeCheckbox(
             val boxLeft = 2.dp.toPx()
             val boxTop = 4.dp.toPx()
             val boxSize = 20.dp.toPx()
+            // Pastel theme fill fades in with the scribble, so the
+            // checked box reads in the accent family (not black).
+            if (drawProgress > 0.01f) {
+                drawRoundRect(
+                    color = bubble.copy(alpha = drawProgress.coerceIn(0f, 1f)),
+                    topLeft = Offset(boxLeft, boxTop),
+                    size = Size(boxSize, boxSize),
+                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                )
+            }
             drawRoundRect(
                 color = outline,
                 topLeft = Offset(boxLeft, boxTop),
@@ -295,6 +306,98 @@ fun VibeCheckbox(
                 measure.getSegment(
                     0f,
                     measure.length * drawProgress.coerceIn(0f, 1f),
+                    segment,
+                    true,
+                )
+                drawPath(
+                    path = segment,
+                    color = accent,
+                    style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round),
+                )
+            }
+        }
+    }
+}
+
+
+// ----------------------------------------------------------------- radio
+
+/**
+ * Radio sibling of [VibeCheckbox] (user, 2026-12-12: the Mode
+ * selected circle was black — apply the design-system style and
+ * theme colour we designed together). Thin hollow circle when
+ * unselected; selected fills with the theme bubble pastel, the
+ * ring takes the accent, and the same hand-drawn scribble check
+ * draws itself in over 260 ms in the accent. [onClick] null means
+ * the surrounding row owns the selectable semantics.
+ */
+@Composable
+fun VibeRadio(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val reduced = rememberReducedMotion()
+    val accent = MaterialTheme.colorScheme.primary
+    val bubble = MaterialTheme.colorScheme.primaryContainer
+    val progress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(260, easing = EaseOutQuint),
+        label = "vibeRadioScribble",
+    )
+    Box(
+        modifier = modifier
+            .size(40.dp)
+            .alpha(if (enabled) 1f else 0.45f)
+            .then(
+                if (onClick != null) {
+                    Modifier.toggleable(
+                        value = selected,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onValueChange = { onClick() },
+                    )
+                } else {
+                    Modifier
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(26.dp)) {
+            val centre = Offset(size.width / 2f, size.height / 2f)
+            val radius = 11.dp.toPx()
+            if (progress > 0.01f) {
+                drawCircle(
+                    color = bubble.copy(alpha = progress.coerceIn(0f, 1f)),
+                    radius = radius,
+                    center = centre,
+                )
+            }
+            drawCircle(
+                color = if (selected) accent else kimiMutedTextColor(),
+                radius = radius,
+                center = centre,
+                style = Stroke(width = 1.25.dp.toPx()),
+            )
+            if (progress > 0.01f) {
+                val path = Path().apply {
+                    moveTo(6.dp.toPx(), 13.5.dp.toPx())
+                    quadraticBezierTo(
+                        9.dp.toPx(), 17.dp.toPx(),
+                        11.5.dp.toPx(), 18.dp.toPx(),
+                    )
+                    quadraticBezierTo(
+                        15.dp.toPx(), 12.dp.toPx(),
+                        21.dp.toPx(), 7.dp.toPx(),
+                    )
+                }
+                val measure = PathMeasure()
+                measure.setPath(path, false)
+                val segment = Path()
+                measure.getSegment(
+                    0f,
+                    measure.length * progress.coerceIn(0f, 1f),
                     segment,
                     true,
                 )

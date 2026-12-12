@@ -47,7 +47,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -119,6 +118,7 @@ import java.util.Locale
 import com.vibelocal.app.data.VoiceModel
 import com.vibelocal.app.ui.chat.GenerationSettingsSheet
 import com.vibelocal.app.ui.common.EaseOutQuint
+import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.rememberReducedMotion
@@ -884,7 +884,7 @@ private fun VoiceModelRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        RadioButton(selected = selected, onClick = onSelect)
+        VibeRadio(selected = selected, onClick = onSelect)
     }
 }
 
@@ -1632,7 +1632,7 @@ private fun OptionRow(
             text = label,
             modifier = Modifier.weight(1f),
         )
-        RadioButton(selected = selected, onClick = onSelect)
+        VibeRadio(selected = selected, onClick = onSelect)
     }
 }
 
@@ -1732,11 +1732,10 @@ private fun FontSizeSlider(
 }
 
 /**
- * A label + icon row with a Muse-style radio: the selected row
- * shows a filled circle with a check, unselected a hollow circle.
- * The fill is `onSurface` (near-black in light, near-white in
- * dark) and the check is `surface`, so the style adapts to the
- * theme instead of being black-on-black in dark. The row is a
+ * A label + icon row with the design-system radio ([VibeRadio]):
+ * selected fills with the theme bubble pastel and the scribble
+ * check draws in — never the old black circle (user, 2026-12-12).
+ * The row is a
  * `selectable` with the RadioButton role, so TalkBack announces
  * the selected state. Used by Mode and by Temperature unit.
  */
@@ -1769,32 +1768,7 @@ private fun ThemeOption(
             text = label,
             modifier = Modifier.weight(1f),
         )
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .size(24.dp)
-                .clip(CircleShape)
-                .then(
-                    if (selected) {
-                        Modifier.background(MaterialTheme.colorScheme.onSurface)
-                    } else {
-                        Modifier.border(
-                            width = 2.dp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            shape = CircleShape,
-                        )
-                    },
-                ),
-        ) {
-            if (selected) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_check),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        VibeRadio(selected = selected, onClick = null)
     }
 }
 

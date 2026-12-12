@@ -17,7 +17,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,6 +38,7 @@ import com.vibelocal.app.core.VibeBenchResult
 import com.vibelocal.app.data.VibeBenchRecord
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.EmptyHint
+import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.KeyValueRow
@@ -285,7 +285,7 @@ private fun ModelRow(model: ModelFile, selected: Boolean, enabled: Boolean, onSe
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        RadioButton(selected = selected, onClick = null, enabled = enabled)
+        VibeRadio(selected = selected, onClick = null, enabled = enabled)
         Column(modifier = Modifier.weight(1f)) {
             Text(model.name, style = MaterialTheme.typography.bodyMedium)
             Text(
