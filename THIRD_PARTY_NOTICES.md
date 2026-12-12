@@ -179,6 +179,9 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   shown monochrome and theme-tinted, nominative identification
   only (`ic_soc_*.xml`). No HiSilicon mark is shown: the set has
   none, and an unknown maker shows no logo.
+- Operating-system marks in the Hardware OS card (Android, iOS,
+  HarmonyOS) — same Simple Icons CC0 route, monochrome and
+  theme-tinted, nominative identification only (`ic_os_*.xml`).
 - Google — Google's official multicolour "G" from Google's own
   branding CDN (gstatic.com, googleg_standard_color_128dp),
   resized to 96 px PNG.

@@ -1008,6 +1008,8 @@
     <string name="settings_hw_not_detected">Not detected</string>
     <string name="settings_hw_vulkan">Vulkan available</string>
     <string name="settings_hw_htp_libs">Hexagon libraries packaged (%1$d)</string>
+    <string name="settings_hw_os">Operating system</string>
+    <string name="settings_hw_os_api">API %1$d</string>
     <string name="settings_ext_builtin">llama.cpp engine</string>
     <string name="settings_ext_builtin_body">Built in — provides local GGUF inference.</string>
     <string name="settings_ext_empty">No other extensions installed.</string>

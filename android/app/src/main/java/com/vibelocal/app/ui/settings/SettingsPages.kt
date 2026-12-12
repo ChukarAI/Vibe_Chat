@@ -1927,9 +1927,9 @@ fun ShortcutsPage() {
 // --------------------------------------------------------------- Hardware
 
 /**
- * Hardware as a card grid (user, 2026-12-12): hero device/Android
- * cards, a generic phone visual, then inference-relevant spec
- * cards only — processor, RAM, storage, battery, screen, GPU/NPU,
+ * Hardware as a card grid (user, 2026-12-12): hero device and
+ * operating-system cards, then inference-relevant spec cards
+ * only — processor, RAM, storage, battery, screen, GPU/NPU,
  * engine. No camera card: useless for local inference. Every
  * value is read from a real Android API at page open; anything the
  * device does not report is omitted or shown as an honest dash,
@@ -1959,23 +1959,42 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        Text(
-                            text = info.android,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        info.securityPatch?.let {
-                            Text(
-                                text = stringResource(R.string.settings_hw_patch, it),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
                     }
                 }
                 HwEntrance(1, Modifier.weight(1f)) {
                     HwCard(Modifier.fillMaxWidth().height(196.dp)) {
-                        PhoneVisual(Modifier.fillMaxSize())
+                        Text(
+                            text = stringResource(R.string.settings_hw_os),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        // OS mark, monochrome and theme-tinted.
+                        Icon(
+                            painter = painterResource(
+                                when (info.osKind) {
+                                    OsKind.ANDROID -> R.drawable.ic_os_android
+                                    OsKind.IOS -> R.drawable.ic_os_ios
+                                    OsKind.HARMONY_OS -> R.drawable.ic_os_harmonyos
+                                },
+                            ),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(56.dp),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = info.osVersion,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        info.osDetail?.let {
+                            Text(
+                                text = it,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -2114,10 +2133,19 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
     }
 }
 
+/**
+ * Operating systems the Hardware card knows how to present, each
+ * with its own mark. This Android build always reports
+ * [ANDROID]; iOS and HarmonyOS entries are ready for future ports
+ * so the card needs no redesign there.
+ */
+private enum class OsKind { ANDROID, IOS, HARMONY_OS }
+
 private data class HardwareInfo(
     val device: String,
-    val android: String,
-    val securityPatch: String?,
+    val osKind: OsKind,
+    val osVersion: String,
+    val osDetail: String?,
     val processor: String,
     val processorCodename: String?,
     val processorMaker: SocMaker?,
@@ -2216,8 +2244,14 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
 
     return HardwareInfo(
         device = DeviceProfile.deviceLabel,
-        android = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-        securityPatch = Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() },
+        osKind = OsKind.ANDROID,
+        osVersion = "Android ${Build.VERSION.RELEASE}",
+        osDetail = listOfNotNull(
+            context.getString(R.string.settings_hw_os_api, Build.VERSION.SDK_INT),
+            Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() }?.let {
+                context.getString(R.string.settings_hw_patch, it)
+            },
+        ).joinToString(" · ").ifBlank { null },
         processor = soc.marketing,
         processorCodename = soc.codename,
         processorMaker = soc.maker,
@@ -2382,65 +2416,6 @@ private fun HwUsageBar(usedFraction: Float) {
                 .height(6.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primaryContainer),
-        )
-    }
-}
-
-/**
- * Generic phone outline in our style with a theme halo — an
- * illustration, never a copied brand image.
- */
-@Composable
-private fun PhoneVisual(modifier: Modifier = Modifier) {
-    val halo = MaterialTheme.colorScheme.primaryContainer
-    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
-    val screen = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    Canvas(modifier = modifier) {
-        val w = size.minDimension * 0.46f
-        val h = w * 2.05f
-        val left = (size.width - w) / 2f
-        val top = (size.height - h) / 2f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(halo.copy(alpha = 0.85f), halo.copy(alpha = 0f)),
-                center = center,
-                radius = size.minDimension * 0.62f,
-            ),
-            radius = size.minDimension * 0.62f,
-            center = center,
-        )
-        val corner = androidx.compose.ui.geometry.CornerRadius(w * 0.16f, w * 0.16f)
-        drawRoundRect(
-            color = screen,
-            topLeft = androidx.compose.ui.geometry.Offset(left, top),
-            size = androidx.compose.ui.geometry.Size(w, h),
-            cornerRadius = corner,
-        )
-        drawRoundRect(
-            color = line,
-            topLeft = androidx.compose.ui.geometry.Offset(left, top),
-            size = androidx.compose.ui.geometry.Size(w, h),
-            cornerRadius = corner,
-            style = Stroke(width = 2.5f),
-        )
-        // Camera dot + home bar: generic phone cues.
-        drawCircle(
-            color = line,
-            radius = w * 0.035f,
-            center = androidx.compose.ui.geometry.Offset(
-                size.width / 2f, top + h * 0.055f,
-            ),
-        )
-        drawLine(
-            color = line,
-            start = androidx.compose.ui.geometry.Offset(
-                size.width / 2f - w * 0.18f, top + h * 0.955f,
-            ),
-            end = androidx.compose.ui.geometry.Offset(
-                size.width / 2f + w * 0.18f, top + h * 0.955f,
-            ),
-            strokeWidth = 3f,
-            cap = androidx.compose.ui.graphics.StrokeCap.Round,
         )
     }
 }
