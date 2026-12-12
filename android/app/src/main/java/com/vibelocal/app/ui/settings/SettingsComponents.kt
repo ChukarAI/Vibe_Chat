@@ -54,7 +54,11 @@ fun SettingsRow(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            // Theme colour (user, 2026-12-12: blue theme set,
+            // icons stayed grey): primary is the accent's
+            // readable shade, recomputed live on accent change
+            // in VibeLocalTheme — silver default stays silver-grey.
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(22.dp),
         )
         Spacer(Modifier.size(12.dp))
@@ -78,7 +82,7 @@ fun SettingsRow(
         Icon(
             painter = painterResource(R.drawable.ic_keyline_chevron_right),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(18.dp),
         )
     }

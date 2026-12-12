@@ -1760,7 +1760,7 @@ private fun ThemeOption(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurface,
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -1931,7 +1931,7 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                                 },
                             ),
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(56.dp),
                         )
                         Spacer(Modifier.weight(1f))
@@ -2337,7 +2337,7 @@ private fun HwSpecCard(
                 Icon(
                     painter = painterResource(res),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(22.dp),
                 )
             }

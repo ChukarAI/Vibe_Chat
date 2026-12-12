@@ -402,7 +402,7 @@ private fun SettingsSearchPill(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_search),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
             trailingIcon = if (query.isNotEmpty()) {

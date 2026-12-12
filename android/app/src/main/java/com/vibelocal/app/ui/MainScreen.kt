@@ -1240,7 +1240,7 @@ private fun DrawerContent(
                             Icon(
                                 painter = painterResource(R.drawable.ic_keyline_search),
                                 contentDescription = null,
-                                tint = kimiMutedTextColor(),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(9.dp))
@@ -1528,7 +1528,7 @@ private fun DrawerTopDisc(
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
-                tint = sidebarForeground(),
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -1616,11 +1616,10 @@ private fun DrawerPlainRow(
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = if (selected) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                sidebarForeground()
-            },
+            // Drawer icons carry the theme colour too (user,
+            // 2026-12-12); selection still reads via label
+            // colour + weight below.
+            tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(19.dp),
         )
         Spacer(Modifier.width(10.dp))
