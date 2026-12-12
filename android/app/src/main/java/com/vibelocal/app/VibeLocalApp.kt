@@ -14,6 +14,7 @@ import com.vibelocal.app.data.ConnectorStore
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
+import com.vibelocal.app.data.LauncherIcon
 import com.vibelocal.app.data.PalStore
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.data.UserProfileStore
@@ -122,5 +123,11 @@ class VibeLocalApp : Application() {
             applicationInfo.nativeLibraryDir
         )
         container = AppContainer(this)
+        // Launcher icon halo follows the accent, switched only
+        // while fully backgrounded (see LauncherIcon). Request
+        // the stored accent so an upgrade/first launch syncs
+        // on the first backgrounding, never during startup.
+        LauncherIcon.install(this)
+        LauncherIcon.request(container.prefs.accentColor)
     }
 }

@@ -22,6 +22,7 @@ import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
+import com.vibelocal.app.data.LauncherIcon
 import com.vibelocal.app.data.SttModel
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.data.ThemeMode
@@ -430,6 +431,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setAccentColor(color: AccentColor) {
         container.prefs.accentColor = color
         container.accentColorFlow.value = color
+        // Icon halo follows, but the alias switch is deferred
+        // to backgrounding — switching now would close the
+        // running activity (see LauncherIcon).
+        LauncherIcon.request(color)
         _state.update { it.copy(accentColor = color) }
     }
 
@@ -462,6 +467,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         // Re-sync the live theme flows so the reset applies
         // without recreating the activity.
         container.accentColorFlow.value = container.prefs.accentColor
+        LauncherIcon.request(container.prefs.accentColor)
         container.themeModeFlow.value = container.prefs.themeMode
         refresh()
     }
