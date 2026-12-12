@@ -872,8 +872,8 @@ fun WakeZParticles(
  * full-page [WakeZParticles] behind the chat now; the old boxed
  * field read as a grey square over the messages, user
  * screenshot 2026-12-12). Tapping the Zzz reloads the previous
- * model (the accessibility path — shake is never the only way);
- * the small disc beside it dismisses. While [loading], the Zzz
+ * model (the accessibility path — shake is never the only way;
+ * no dismiss X, user 2026-12-12). While [loading], the Zzz
  * does a small startled hop, then holds dimmed and taps are
  * inert — the capsule hint carries the "waking up" words.
  * Reduced motion: static Zzz.
@@ -882,9 +882,7 @@ fun WakeZParticles(
 fun WakeZzz(
     loading: Boolean,
     wakeContentDescription: String,
-    dismissContentDescription: String,
     onWake: () -> Unit,
-    onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val reduced = rememberReducedMotion()
@@ -961,26 +959,6 @@ fun WakeZzz(
                         .graphicsLayer {
                             rotationZ = -hop * (5f + index * 3f)
                         },
-                )
-            }
-        }
-        // Dismiss disc: a small soft circle with the Phosphor x.
-        Surface(
-            onClick = onDismiss,
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = androidx.compose.foundation.BorderStroke(0.5.dp, kimiDividerColor()),
-            modifier = Modifier
-                .padding(top = 44.dp)
-                .size(28.dp)
-                .then(kimiSoftShadow(CircleShape, 6.dp)),
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_x),
-                    contentDescription = dismissContentDescription,
-                    tint = kimiMutedTextColor(),
-                    modifier = Modifier.size(14.dp),
                 )
             }
         }

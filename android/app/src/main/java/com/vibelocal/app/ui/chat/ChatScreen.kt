@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.infiniteRepeatable
@@ -32,6 +33,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -39,6 +41,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
@@ -114,15 +117,21 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -157,7 +166,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -366,9 +377,12 @@ fun ChatScreen(
     // Wake state (Figma frame 08): returning to the app to find
     // the previous model unloaded (idle/background unload) shows
     // the floating Zzz top-right of the last message and the
-    // capsule hint "Shake it to Wake it". Shake (or a
-    // tap on the Zzz / hint) reloads that model; the small disc
-    // dismisses until the next return. It arms only on a real
+    // capsule hint "Shake it to Wake it", and the capsule
+    // itself morphs into a soft pillow (user, 2026-12-12).
+    // Shake (or a tap on the Zzz / hint / pillow capsule)
+    // reloads that model; there is no dismiss X. Once loaded,
+    // everything returns to place: normal capsule, "ask" hint,
+    // z field gone, breathing stopped. It arms only on a real
     // background -> foreground return, only when a previous
     // model exists on disk and nothing is loaded, and the status
     // is re-read immediately so a stale pre-background "loaded"
@@ -1270,6 +1284,10 @@ fun ChatScreen(
                 } else {
                     null
                 },
+                // Pillow capsule while asleep; tap wakes.
+                wakeAsleep = wakeActive,
+                wakeLoading = state.loadingModel,
+                onWake = viewModel::wakePreviousModel,
             )
         }
 
@@ -1282,7 +1300,7 @@ fun ChatScreen(
         // the greeting. Last bubble scrolled out of view:
         // overlay hides with it (the composer hint + tap path
         // remain). The full-page rising-z field is behind the
-        // chat (above); this overlay is only the Zzz + dismiss.
+        // chat (above); this overlay is only the Zzz.
         if (wakeActive) {
             val density = LocalDensity.current
             val bounds = lastBubbleBounds
@@ -1293,8 +1311,8 @@ fun ChatScreen(
                 bubbleTop > -with(density) { 40.dp.toPx() } &&
                 bubbleTop < chatBoxSize.height - with(density) { 120.dp.toPx() }
             if (state.messages.isEmpty() || anchored) {
-                // Zzz row is 96 dp wide (68 dp letters + dismiss
-                // disc); the largest Z sits at its lower-left, so
+                // Zzz is 68 dp wide; the largest Z sits at its
+                // lower-left, so
                 // offsetting by (-16, -72) dp from the bubble's
                 // top-right corner puts that Z right on the
                 // corner, smaller Z's drifting up and away.
@@ -1302,7 +1320,7 @@ fun ChatScreen(
                     if (anchored) {
                         IntOffset(
                             x = (bubbleRight!! - 16.dp.toPx())
-                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 104.dp.toPx())
+                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 76.dp.toPx())
                                 .roundToInt(),
                             y = (bubbleTop!! - 72.dp.toPx())
                                 .coerceIn(76.dp.toPx(), chatBoxSize.height - 120.dp.toPx())
@@ -1323,9 +1341,7 @@ fun ChatScreen(
                         R.string.chat_wake_reload,
                         previousModel?.name?.let(::shortModelName) ?: "",
                     ),
-                    dismissContentDescription = stringResource(R.string.chat_wake_dismiss),
                     onWake = viewModel::wakePreviousModel,
-                    onDismiss = { wakeShown = false },
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset { zzzOffset },
@@ -3225,6 +3241,16 @@ private fun Composer(
     // path beside the Zzz). Null = the normal hint.
     hintOverride: String? = null,
     onHintTap: (() -> Unit)? = null,
+    // Wake/asleep: the whole capsule morphs into a pillow
+    // (bulging sides, pinched corners, seam creases) while the
+    // arrow stays; tapping the pillow (or its arrow) wakes the
+    // model. Typing/attaching/recording returns the normal
+    // capsule and send behaviour. [wakeLoading] keeps the
+    // pillow (inert) while "waking up" until the model loads,
+    // then everything returns to place.
+    wakeAsleep: Boolean = false,
+    wakeLoading: Boolean = false,
+    onWake: () -> Unit = {},
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
     // A reply forces the tall form: the chip is the composer's top
@@ -3245,6 +3271,9 @@ private fun Composer(
     // itself still needs canSend (an image alone or a voice
     // recording in progress is not sendable yet).
     val followUpStarted = canSend || images.isNotEmpty() || voiceListening
+    // Pillow only while asleep with nothing started; the first
+    // keystroke/attachment/recording morphs it back.
+    val pillowAsleep = wakeAsleep && !sending && !followUpStarted
     val inputStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = 16.sp * fontScale,
         color = MaterialTheme.colorScheme.onSurface,
@@ -3318,7 +3347,22 @@ private fun Composer(
         seenAttachmentKeys.addAll(currentKeys)
         flyingAttachments = flyingAttachments.filter { it.key in currentKeys }
     }
-    val composerShape = RoundedCornerShape(if (expanded) 28.dp else 40.dp)
+    // Pillow morph: puff 0 = the normal capsule, 1 = asleep
+    // pillow. Animated both ways (reduced motion snaps), so
+    // waking visibly settles the capsule back to normal.
+    val pillowPuff by animateFloatAsState(
+        targetValue = if (pillowAsleep) 1f else 0f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(650, easing = FastOutSlowInEasing)
+        },
+        label = "composerPillowPuff",
+    )
+    val composerShape = PillowCapsuleShape(
+        puff = pillowPuff,
+        baseRadius = if (expanded) 28.dp else 40.dp,
+    )
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .onGloballyPositioned { composerBoxWindow = it.positionInWindow() },
@@ -3373,6 +3417,18 @@ private fun Composer(
         // its contrast.
         Box(
             modifier = Modifier.fillMaxWidth()
+                .then(
+                    if (pillowAsleep && !wakeLoading) {
+                        // Tap the pillow to wake. Children (+, mic,
+                        // arrow, text field) consume their own
+                        // taps first; this catches the capsule body.
+                        Modifier.pointerInput(onWake) {
+                            detectTapGestures(onTap = { onWake() })
+                        }
+                    } else {
+                        Modifier
+                    },
+                )
                 .background(
                     brush = Brush.verticalGradient(
                         colorStops = arrayOf(
@@ -3391,6 +3447,50 @@ private fun Composer(
                     shape = composerShape,
                 ),
         ) {
+        // Pillow seam: an inset echo of the outline plus short
+        // corner creases, fading in with the puff. Pure
+        // decoration over the glass, under the content; never
+        // intercepts touches.
+        if (pillowPuff > 0.01f) {
+            val seamColor = MaterialTheme.colorScheme.onSurface
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val seam = pillowCapsulePath(
+                    size = size,
+                    puff = pillowPuff,
+                    baseRadiusPx = (if (expanded) 28.dp else 40.dp).toPx(),
+                )
+                scale(scaleX = 0.965f, scaleY = 0.80f) {
+                    drawPath(
+                        path = seam,
+                        color = seamColor.copy(alpha = 0.10f * pillowPuff),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+                // Corner creases: short soft strokes pulled in
+                // from each pinched corner.
+                val crease = seamColor.copy(alpha = 0.16f * pillowPuff)
+                val cx = size.width * 0.018f
+                val cy = size.height * 0.15f
+                val len = size.height * 0.16f
+                listOf(
+                    Offset(cx, cy) to Offset(cx + len, cy + len * 0.45f),
+                    Offset(size.width - cx, cy) to
+                        Offset(size.width - cx - len, cy + len * 0.45f),
+                    Offset(cx, size.height - cy) to
+                        Offset(cx + len, size.height - cy - len * 0.45f),
+                    Offset(size.width - cx, size.height - cy) to
+                        Offset(size.width - cx - len, size.height - cy - len * 0.45f),
+                ).forEach { (from, to) ->
+                    drawLine(
+                        color = crease,
+                        start = from,
+                        end = to,
+                        strokeWidth = 1.5.dp.toPx(),
+                        cap = androidx.compose.ui.graphics.StrokeCap.Round,
+                    )
+                }
+            }
+        }
         if (expanded) {
             Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                 if (voiceListening) {
@@ -3495,6 +3595,9 @@ private fun Composer(
                         onStop = onStop,
                         onVoiceInput = onVoiceInput,
                         hideMic = voiceListening,
+                        pillowAsleep = pillowAsleep,
+                        wakeLoading = wakeLoading,
+                        onWake = onWake,
                     )
                 }
             }
@@ -3568,6 +3671,9 @@ private fun Composer(
                     onStop = onStop,
                     onVoiceInput = onVoiceInput,
                     hideMic = voiceListening,
+                    pillowAsleep = pillowAsleep,
+                    wakeLoading = wakeLoading,
+                    onWake = onWake,
                 )
             }
         }
@@ -3685,6 +3791,86 @@ private fun VoiceInputSection(
     }
 }
 
+
+/**
+ * Composer outline that morphs between the normal capsule
+ * ([puff] 0: rounded rect, [baseRadius] corners) and a soft
+ * pillow ([puff] 1, user 2026-12-12: while the model sleeps
+ * the whole capsule becomes a pillow — bulging top/bottom/
+ * sides, corners pinched in like a cushion's seams). One
+ * parametric path for every puff, so the morph is a smooth
+ * settle in and out; glass, border and shadow all ride the
+ * same shape. On wake the puff animates back to 0 and the
+ * capsule is exactly the normal one again.
+ */
+private class PillowCapsuleShape(
+    private val puff: Float,
+    private val baseRadius: Dp,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline = Outline.Generic(
+        pillowCapsulePath(
+            size = size,
+            puff = puff,
+            baseRadiusPx = with(density) { baseRadius.toPx() },
+        ),
+    )
+}
+
+private fun pillowCapsulePath(size: Size, puff: Float, baseRadiusPx: Float): Path {
+    val w = size.width
+    val h = size.height
+    val p = puff.coerceIn(0f, 1f)
+    // Corner radius melts away as the pinch takes over.
+    val r = (baseRadiusPx * (1f - p)).coerceAtMost(h / 2f)
+    val pinchX = w * 0.018f * p
+    val pinchY = h * 0.15f * p
+    val k = 0.5523f // quarter-circle cubic constant
+    return Path().apply {
+        // Top edge: pinched corners, bulging centre.
+        moveTo(r + pinchX, pinchY)
+        cubicTo(w * 0.30f, pinchY * 0.15f, w * 0.40f, 0f, w / 2f, 0f)
+        cubicTo(w * 0.60f, 0f, w * 0.70f, pinchY * 0.15f, w - r - pinchX, pinchY)
+        // Top-right corner (arc at puff 0, pinched point at 1).
+        cubicTo(
+            w - pinchX - r * (1f - k), pinchY,
+            w - pinchX, pinchY + r * (1f - k),
+            w - pinchX, r + pinchY,
+        )
+        // Right edge bulge.
+        cubicTo(w - pinchX * 0.15f, h * 0.32f, w, h * 0.40f, w, h / 2f)
+        cubicTo(w, h * 0.60f, w - pinchX * 0.15f, h * 0.68f, w - pinchX, h - r - pinchY)
+        // Bottom-right corner.
+        cubicTo(
+            w - pinchX, h - pinchY - r * (1f - k),
+            w - pinchX - r * (1f - k), h - pinchY,
+            w - r - pinchX, h - pinchY,
+        )
+        // Bottom edge bulge.
+        cubicTo(w * 0.70f, h - pinchY * 0.15f, w * 0.60f, h, w / 2f, h)
+        cubicTo(w * 0.40f, h, w * 0.30f, h - pinchY * 0.15f, r + pinchX, h - pinchY)
+        // Bottom-left corner.
+        cubicTo(
+            pinchX + r * (1f - k), h - pinchY,
+            pinchX, h - pinchY - r * (1f - k),
+            pinchX, h - r - pinchY,
+        )
+        // Left edge bulge.
+        cubicTo(pinchX * 0.15f, h * 0.68f, 0f, h * 0.60f, 0f, h / 2f)
+        cubicTo(0f, h * 0.40f, pinchX * 0.15f, h * 0.32f, pinchX, r + pinchY)
+        // Top-left corner.
+        cubicTo(
+            pinchX, pinchY + r * (1f - k),
+            pinchX + r * (1f - k), pinchY,
+            r + pinchX, pinchY,
+        )
+        close()
+    }
+}
+
 /**
  * The Gemini trailing pair: plain mic (no disc, Phosphor
  * ic_keyline_mic_wide at 24 dp — glyph 14x19 dp, as measured) and
@@ -3721,6 +3907,14 @@ private fun ComposerTrailing(
     // It must NEVER hide for the wake hint or typed text —
     // that read as a bug (user, 2026-12-12: mic vanished).
     hideMic: Boolean = false,
+    // Asleep pillow capsule: the arrow STAYS (user correction,
+    // 2026-12-12 — the capsule is the pillow, not the glyph),
+    // but tapping it wakes the model instead of sending.
+    // While waking up it is inert. Typing flips pillowAsleep
+    // off upstream and normal send returns.
+    pillowAsleep: Boolean = false,
+    wakeLoading: Boolean = false,
+    onWake: () -> Unit = {},
 ) {
     val stopDescription = stringResource(R.string.chat_stop)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3737,10 +3931,14 @@ private fun ComposerTrailing(
         when {
             !sending -> ComposerSendDisc(
                 iconRes = R.drawable.ic_keyline_arrow_up,
-                contentDescription = stringResource(R.string.chat_send),
-                onClick = onSend,
-                enabled = canSend,
-                accent = canSend,
+                contentDescription = if (pillowAsleep) {
+                    stringResource(R.string.chat_wake_model)
+                } else {
+                    stringResource(R.string.chat_send)
+                },
+                onClick = if (pillowAsleep) onWake else onSend,
+                enabled = if (pillowAsleep) !wakeLoading else canSend,
+                accent = canSend || pillowAsleep,
             )
             followUpStarted -> LavaOrbDisc(
                 onClick = onSend,
