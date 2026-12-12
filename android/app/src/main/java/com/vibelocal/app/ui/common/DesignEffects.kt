@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +69,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.R
@@ -90,8 +93,9 @@ import kotlin.math.sqrt
  * The uiverse patterns behind them are credited in
  * THIRD_PARTY_NOTICES.md — patterns recreated, no code copied:
  * switch unlucky-sheep-74 + weak-squid-36 animation, button
- * gentle-cheetah-21, checkbox
- * thin-hound-49, picker jolly-robin-0 (in ModelPalPickerSheet),
+ * gentle-cheetah-21, checkbox scribble
+ * thin-hound-49 (restyled 2026-12-13 into the switch family),
+ * picker jolly-robin-0 (in ModelPalPickerSheet),
  * send young-walrus-64, wake quiet-bulldog-16, particles
  * red-duck-82.
  *
@@ -324,13 +328,23 @@ fun VibeSwitch(
     }
 }
 
-// -------------------------------------------------------------- checkbox
+// ------------------------------------------------------ checkbox / radio
 
 /**
- * Scribble checkbox (Figma frame 04): a thin rounded square; the
- * check is hand-drawn, overshoots the box at the top-right like
- * ink, and draws itself in over 260 ms in the theme accent.
- * Unchecking fades the stroke out (no reverse scribble).
+ * Checkbox in the switch family (user, 2026-12-13: the switch is
+ * beautiful, the old hard-outlined checkbox did not match it).
+ * Same anatomy as [VibeSwitch], folded into a rounded square:
+ * a soft inset well — light silver-grey when off, the theme
+ * bubble pastel when on, inner top shadow and bottom highlight
+ * lip, accent glow blooming inside when on, one pulse ring on
+ * checking — holding a white thumb-like centre on a soft shadow
+ * that pops a little larger on the switch overshoot curve. The
+ * hand-drawn scribble check (thin-hound-49) stays, now drawn in
+ * the accent on the white centre, its flick overshooting the
+ * centre's top-right onto the pastel. No hard outline, no
+ * ripple/selection box: the well fill, centre pop and scribble
+ * are the feedback, pressing sinks the well slightly. 40 dp
+ * touch target, 28 dp well; reduced motion snaps everything.
  */
 @Composable
 fun VibeCheckbox(
@@ -339,15 +353,113 @@ fun VibeCheckbox(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    VibeCheckWell(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        role = Role.Checkbox,
+        wellShape = RoundedCornerShape(9.dp),
+        centreShape = RoundedCornerShape(6.dp),
+        wellCornerRadius = 9.dp,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+/**
+ * Radio sibling of [VibeCheckbox]: the same switch-family well,
+ * circular instead of rounded-square, so selected/unselected
+ * reads exactly like the checkbox and the switch beside it.
+ * [onClick] null means the surrounding row owns the selectable
+ * semantics.
+ */
+@Composable
+fun VibeRadio(
+    selected: Boolean,
+    onClick: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    VibeCheckWell(
+        checked = selected,
+        onCheckedChange = onClick?.let { click -> { click() } },
+        role = Role.RadioButton,
+        wellShape = CircleShape,
+        centreShape = CircleShape,
+        wellCornerRadius = 14.dp,
+        modifier = modifier,
+        enabled = enabled,
+    )
+}
+
+/** Shared inset-well body behind [VibeCheckbox] and [VibeRadio]. */
+@Composable
+private fun VibeCheckWell(
+    checked: Boolean,
+    onCheckedChange: ((Boolean) -> Unit)?,
+    role: Role,
+    wellShape: Shape,
+    centreShape: Shape,
+    wellCornerRadius: Dp,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
     val reduced = rememberReducedMotion()
     val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val dark = LocalVibeDark.current
     val accent = MaterialTheme.colorScheme.primary
+    // Fill = bubble pastel, exactly like the switch track; the
+    // check is foreground, so in dark (where primary IS the
+    // pastel) it takes the accent's deep shade to read on the
+    // white centre, like the switch dot.
     val bubble = MaterialTheme.colorScheme.primaryContainer
-    val outline = if (checked) accent else kimiMutedTextColor()
+    val checkColor = if (dark) LocalVibeAccent.current.primaryLight else accent
+    val wellColor by animateColorAsState(
+        targetValue = when {
+            checked -> bubble
+            dark -> Color(0xFF2A2A2A)
+            else -> Color(0xFFE7EAED)
+        },
+        animationSpec = if (reduced) snap() else tween(400, easing = EaseOutQuint),
+        label = "vibeCheckWell",
+    )
+    // White centre pops on the switch overshoot curve.
+    val centreSize by animateDpAsState(
+        targetValue = if (checked) 20.dp else 18.dp,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(500, easing = SwitchOvershoot)
+        },
+        label = "vibeCheckCentre",
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(500, easing = EaseOutQuint),
+        label = "vibeCheckGlow",
+    )
+    // Press sink, like the picker disc: no ripple, the well
+    // itself goes in a touch while held.
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed && enabled && onCheckedChange != null) 0.94f else 1f,
+        animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
+        label = "vibeCheckPress",
+    )
+    // One pulse ring out around the well on checking, like the
+    // switch (grow capped so it stays inside the 40 dp target).
+    val pulse = remember { Animatable(1f) }
+    LaunchedEffect(checked, reduced) {
+        if (checked && !reduced) {
+            pulse.snapTo(0f)
+            pulse.animateTo(1f, tween(600, easing = EaseOutQuint))
+        } else {
+            pulse.snapTo(1f)
+        }
+    }
     val drawProgress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(260, easing = EaseOutQuint),
-        label = "vibeCheckboxScribble",
+        label = "vibeCheckScribble",
     )
     Box(
         modifier = modifier
@@ -358,7 +470,9 @@ fun VibeCheckbox(
                     Modifier.toggleable(
                         value = checked,
                         enabled = enabled,
-                        role = Role.Checkbox,
+                        role = role,
+                        // No indication: a bounded ripple is a
+                        // square box around the rounded well.
                         indication = null,
                         interactionSource = interactionSource,
                         onValueChange = onCheckedChange,
@@ -369,154 +483,121 @@ fun VibeCheckbox(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(26.dp)) {
-            val strokePx = 1.25.dp.toPx()
-            // The thin square, inset so the scribble can overshoot.
-            val boxLeft = 2.dp.toPx()
-            val boxTop = 4.dp.toPx()
-            val boxSize = 20.dp.toPx()
-            // Pastel theme fill fades in with the scribble, so the
-            // checked box reads in the accent family (not black).
-            if (drawProgress > 0.01f) {
-                drawRoundRect(
-                    color = bubble.copy(alpha = drawProgress.coerceIn(0f, 1f)),
-                    topLeft = Offset(boxLeft, boxTop),
-                    size = Size(boxSize, boxSize),
-                    cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                )
-            }
-            drawRoundRect(
-                color = outline,
-                topLeft = Offset(boxLeft, boxTop),
-                size = Size(boxSize, boxSize),
-                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
-                style = Stroke(width = strokePx),
+        if (pulse.value < 1f) {
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .drawWithContent {
+                        val grow = pulse.value * 6.dp.toPx()
+                        val radius = wellCornerRadius.toPx() + grow
+                        drawRoundRect(
+                            color = accent.copy(
+                                alpha = 0.35f * (1f - pulse.value),
+                            ),
+                            topLeft = Offset(-grow, -grow),
+                            size = Size(
+                                size.width + grow * 2f,
+                                size.height + grow * 2f,
+                            ),
+                            cornerRadius = CornerRadius(radius, radius),
+                            style = Stroke(width = 2.dp.toPx()),
+                        )
+                    },
             )
-            if (drawProgress > 0.01f) {
-                // Hand-drawn check: dips below the box's left edge,
-                // bottoms inside, and flicks past the top-right
-                // corner — the overshoot is the whole character.
-                val path = Path().apply {
-                    moveTo(1.dp.toPx(), 13.dp.toPx())
-                    quadraticBezierTo(
-                        5.dp.toPx(), 19.dp.toPx(),
-                        9.dp.toPx(), 21.5.dp.toPx(),
-                    )
-                    quadraticBezierTo(
-                        14.dp.toPx(), 13.dp.toPx(),
-                        25.dp.toPx(), 1.dp.toPx(),
-                    )
-                }
-                val measure = PathMeasure()
-                measure.setPath(path, false)
-                val segment = Path()
-                measure.getSegment(
-                    0f,
-                    measure.length * drawProgress.coerceIn(0f, 1f),
-                    segment,
-                    true,
-                )
-                drawPath(
-                    path = segment,
-                    color = accent,
-                    style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round),
-                )
-            }
         }
-    }
-}
-
-
-// ----------------------------------------------------------------- radio
-
-/**
- * Radio sibling of [VibeCheckbox] (user, 2026-12-12: the Mode
- * selected circle was black — apply the design-system style and
- * theme colour we designed together). Thin hollow circle when
- * unselected; selected fills with the theme bubble pastel, the
- * ring takes the accent, and the same hand-drawn scribble check
- * draws itself in over 260 ms in the accent. [onClick] null means
- * the surrounding row owns the selectable semantics.
- */
-@Composable
-fun VibeRadio(
-    selected: Boolean,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val reduced = rememberReducedMotion()
-    val interactionSource = remember { MutableInteractionSource() }
-    val accent = MaterialTheme.colorScheme.primary
-    val bubble = MaterialTheme.colorScheme.primaryContainer
-    val muted = kimiMutedTextColor()
-    val progress by animateFloatAsState(
-        targetValue = if (selected) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(260, easing = EaseOutQuint),
-        label = "vibeRadioScribble",
-    )
-    Box(
-        modifier = modifier
-            .size(40.dp)
-            .alpha(if (enabled) 1f else 0.45f)
-            .then(
-                if (onClick != null) {
-                    Modifier.toggleable(
-                        value = selected,
-                        enabled = enabled,
-                        role = Role.RadioButton,
-                        indication = null,
-                        interactionSource = interactionSource,
-                        onValueChange = { onClick() },
+        // Inset well: fill plus inner top shadow and bottom
+        // highlight lip over everything, so the well reads
+        // carved, not flat — the switch track's exact recipe.
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clip(wellShape)
+                .background(wellColor)
+                .drawWithContent {
+                    if (glowAlpha > 0.01f) {
+                        drawRect(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    accent.copy(alpha = 0.28f * glowAlpha),
+                                    accent.copy(alpha = 0f),
+                                ),
+                                center = Offset(
+                                    size.width / 2f,
+                                    size.height / 2f,
+                                ),
+                                radius = size.width * (0.35f + 0.45f * glowAlpha),
+                            ),
+                        )
+                    }
+                    drawContent()
+                    // Inner top shadow.
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Black.copy(alpha = if (checked) 0.22f else 0.13f),
+                                Color.Transparent,
+                            ),
+                            startY = 0f,
+                            endY = size.height * 0.55f,
+                        ),
                     )
-                } else {
-                    Modifier
+                    // Inner bottom highlight lip.
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (dark) 0.10f else 0.55f),
+                            ),
+                            startY = size.height * 0.55f,
+                            endY = size.height,
+                        ),
+                    )
                 },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Canvas(modifier = Modifier.size(26.dp)) {
-            val centre = Offset(size.width / 2f, size.height / 2f)
-            val radius = 11.dp.toPx()
-            if (progress > 0.01f) {
-                drawCircle(
-                    color = bubble.copy(alpha = progress.coerceIn(0f, 1f)),
-                    radius = radius,
-                    center = centre,
-                )
-            }
-            drawCircle(
-                color = if (selected) accent else muted,
-                radius = radius,
-                center = centre,
-                style = Stroke(width = 1.25.dp.toPx()),
+            contentAlignment = Alignment.Center,
+        ) {
+            // White thumb-like centre with a soft shadow, like
+            // the switch thumb.
+            Box(
+                modifier = Modifier
+                    .size(centreSize)
+                    .then(kimiSoftShadow(centreShape, 6.dp, strength = 1.4f))
+                    .background(Color.White, centreShape),
             )
-            if (progress > 0.01f) {
-                val path = Path().apply {
-                    moveTo(6.dp.toPx(), 13.5.dp.toPx())
-                    quadraticBezierTo(
-                        9.dp.toPx(), 17.dp.toPx(),
-                        11.5.dp.toPx(), 18.dp.toPx(),
+            // Scribble check on a canvas a touch larger than the
+            // centre, so its flick can overshoot the white onto
+            // the pastel like ink.
+            if (drawProgress > 0.01f) {
+                Canvas(modifier = Modifier.size(26.dp)) {
+                    val path = Path().apply {
+                        moveTo(6.dp.toPx(), 13.5.dp.toPx())
+                        quadraticBezierTo(
+                            9.dp.toPx(), 17.dp.toPx(),
+                            11.5.dp.toPx(), 18.dp.toPx(),
+                        )
+                        quadraticBezierTo(
+                            15.5.dp.toPx(), 11.5.dp.toPx(),
+                            23.5.dp.toPx(), 5.dp.toPx(),
+                        )
+                    }
+                    val measure = PathMeasure()
+                    measure.setPath(path, false)
+                    val segment = Path()
+                    measure.getSegment(
+                        0f,
+                        measure.length * drawProgress.coerceIn(0f, 1f),
+                        segment,
+                        true,
                     )
-                    quadraticBezierTo(
-                        15.dp.toPx(), 12.dp.toPx(),
-                        21.dp.toPx(), 7.dp.toPx(),
+                    drawPath(
+                        path = segment,
+                        color = checkColor,
+                        style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round),
                     )
                 }
-                val measure = PathMeasure()
-                measure.setPath(path, false)
-                val segment = Path()
-                measure.getSegment(
-                    0f,
-                    measure.length * progress.coerceIn(0f, 1f),
-                    segment,
-                    true,
-                )
-                drawPath(
-                    path = segment,
-                    color = accent,
-                    style = Stroke(width = 1.75.dp.toPx(), cap = StrokeCap.Round),
-                )
             }
         }
     }
