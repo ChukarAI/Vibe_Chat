@@ -45,6 +45,18 @@ class AutoUnloadIdleTimer(
     private val _armed = MutableStateFlow(false)
     val armed: StateFlow<Boolean> = _armed.asStateFlow()
 
+    /**
+     * True only after THIS timer actually unloaded a loaded model
+     * for inactivity, in this process (user, 2026-12-13). This is
+     * the one and only thing that arms the Zzz wake state: a fresh
+     * install / fresh process starts false, and merely leaving and
+     * returning to the app never sets it. Cleared when a model
+     * loads again ([arm]) or is explicitly unloaded ([disarm]).
+     * Never persisted — closing the app ends it with the process.
+     */
+    private val _idleUnloaded = MutableStateFlow(false)
+    val idleUnloaded: StateFlow<Boolean> = _idleUnloaded.asStateFlow()
+
     private var job: Job? = null
 
     @Volatile
@@ -92,6 +104,7 @@ class AutoUnloadIdleTimer(
      * foreground this only syncs the native timer — the countdown
      * itself starts when the app is backgrounded. */
     fun arm() {
+        _idleUnloaded.value = false
         _armed.value = true
         lastActivity = SystemClock.elapsedRealtime()
         syncNative()
@@ -100,6 +113,7 @@ class AutoUnloadIdleTimer(
 
     /** Stop counting (call after an explicit unload). */
     fun disarm() {
+        _idleUnloaded.value = false
         _armed.value = false
         job?.cancel()
         job = null
@@ -124,6 +138,9 @@ class AutoUnloadIdleTimer(
                     repository.setIdleTimeout(_timeoutSecs.value)
                     repository.unloadModel()
                     _armed.value = false
+                    // The model really was loaded and inactivity
+                    // unloaded it: only now may the Zzz show.
+                    _idleUnloaded.value = true
                     break
                 }
                 delay(minOf(remaining, TICK_MS))

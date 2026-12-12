@@ -170,6 +170,13 @@ data class ChatUiState(
      * unloaded; null = no previous model, no wake state ever.
      */
     val previousModelPath: String? = null,
+    /**
+     * True only when the idle timer unloaded the loaded model for
+     * inactivity in this process (AutoUnloadIdleTimer.idleUnloaded).
+     * The Zzz wake state shows only then — never on a fresh
+     * install/start, and never just for leaving and returning.
+     */
+    val idleUnloadedWake: Boolean = false,
     /** Online (system/Google) speech recognition (Settings ->
      * Voice, default ON). OFF = local STT only; the mic must
      * never silently fall back to the online recogniser. */
@@ -264,6 +271,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.idleTimer.timeoutSecs.collect { secs ->
                 _state.update { it.copy(idleTimeoutSecs = secs) }
+            }
+        }
+        viewModelScope.launch {
+            container.idleTimer.idleUnloaded.collect { idle ->
+                _state.update { it.copy(idleUnloadedWake = idle) }
             }
         }
         // Live free-RAM reading for the optional header chip.
