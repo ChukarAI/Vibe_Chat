@@ -2328,16 +2328,14 @@ private fun formatSamplingNumber(value: Double): String =
     String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
 /**
- * The temperature warning button: a light fire in the same 46 dp
- * disc as the top buttons, beside the menu button. The flame
- * form (centre flame, two side flames, rising sparks, soft glow
- * at the base) recreates the uiverse.io selfish-starfish-81 fire
- * loader at the user's request (2026-12-13), drawn lighter and
- * softer than the component: pastel oranges, gentle sway, no
- * hard drop shadow. The flames deliberately lick outside the
- * disc — the canvas is larger than the disc and nothing clips
- * it (the disc surface sits behind, it does not contain the
- * fire). Reduced motion: the fire stands still; the warm colour
+ * The temperature warning button: a red-hot Keyline thermometer
+ * in the same 46 dp disc as the top buttons, beside the menu
+ * button, catching fire — small flame tongues (the uiverse.io
+ * selfish-starfish-81 form, drawn much smaller and lighter at
+ * the user's request 2026-12-13) lick around the thermometer's
+ * bulb and may poke slightly past the disc edge; the canvas is
+ * only a little larger than the disc and nothing clips it.
+ * Reduced motion: the flames stand still; the red thermometer
  * is the static cue, so the warning still reads with motion off.
  */
 @Composable
@@ -2375,79 +2373,62 @@ private fun TempWarningButton(onClick: () -> Unit, modifier: Modifier = Modifier
                 MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
             ),
         ) {}
-        // Larger than the disc on purpose: flames overflow it.
-        Canvas(modifier = Modifier.size(78.dp)) {
+        // Slightly larger than the disc: flame tips may poke out.
+        Canvas(modifier = Modifier.size(58.dp)) {
             val cx = size.width / 2f
-            val baseY = size.height * 0.72f
+            val baseY = size.height * 0.82f
             val sway = sin(t * 6.28318f)
-            // Soft glow at the base (the component's blurred
-            // bottom flame), kept faint.
+            // Faint warm glow behind the bulb.
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFFF9A3C).copy(alpha = 0.28f),
+                        Color(0xFFFF9A3C).copy(alpha = 0.22f),
                         Color(0xFFFF9A3C).copy(alpha = 0f),
                     ),
-                    center = Offset(cx, baseY),
-                    radius = size.width * 0.34f,
+                    center = Offset(cx, baseY - size.height * 0.10f),
+                    radius = size.width * 0.30f,
                 ),
-                radius = size.width * 0.34f,
-                center = Offset(cx, baseY),
+                radius = size.width * 0.30f,
+                center = Offset(cx, baseY - size.height * 0.10f),
             )
-            // Side flames first, centre flame on top.
+            // Small side tongues first, centre tongue behind bulb.
             drawPath(
                 flamePath(
-                    cx - size.width * 0.17f, baseY,
-                    size.width * 0.30f, size.height * 0.42f,
-                    sway = -sway * size.width * 0.03f,
+                    cx - size.width * 0.20f, baseY,
+                    size.width * 0.20f, size.height * 0.30f,
+                    sway = -sway * size.width * 0.02f,
                 ),
-                color = Color(0xFFFF8A2A).copy(alpha = 0.55f),
+                color = Color(0xFFFF8A2A).copy(alpha = 0.60f),
             )
             drawPath(
                 flamePath(
-                    cx + size.width * 0.17f, baseY,
-                    size.width * 0.30f, size.height * 0.42f,
-                    sway = sway * size.width * 0.03f,
+                    cx + size.width * 0.20f, baseY,
+                    size.width * 0.20f, size.height * 0.30f,
+                    sway = sway * size.width * 0.02f,
                 ),
-                color = Color(0xFFFF8A2A).copy(alpha = 0.55f),
+                color = Color(0xFFFF8A2A).copy(alpha = 0.60f),
             )
-            val breathe = 1f + 0.05f * sin(t * 6.28318f * 2f)
+            val breathe = 1f + 0.06f * sin(t * 6.28318f * 2f)
             drawPath(
                 flamePath(
                     cx, baseY,
-                    size.width * 0.40f, size.height * 0.58f * breathe,
-                    sway = sway * size.width * 0.045f,
+                    size.width * 0.26f, size.height * 0.38f * breathe,
+                    sway = sway * size.width * 0.025f,
                 ),
                 brush = Brush.verticalGradient(
                     colors = listOf(Color(0xFFFFB25E), Color(0xFFF97316)),
-                    startY = baseY - size.height * 0.58f,
+                    startY = baseY - size.height * 0.38f,
                     endY = baseY,
                 ),
             )
-            // Pale inner flame.
-            drawPath(
-                flamePath(
-                    cx, baseY,
-                    size.width * 0.20f, size.height * 0.34f * breathe,
-                    sway = sway * size.width * 0.03f,
-                ),
-                color = Color(0xFFFFE3B3).copy(alpha = 0.9f),
-            )
-            // Rising sparks (the component's particles), faint.
-            for (i in 0 until 3) {
-                val p = (t + i * 0.37f) % 1f
-                val sx = cx + (i - 1) * size.width * 0.13f +
-                    sin((t + i) * 6.28318f) * size.width * 0.02f
-                val sy = baseY - size.height * (0.42f + 0.38f * p)
-                drawCircle(
-                    color = Color(0xFFFF9A3C).copy(
-                        alpha = 0.55f * (1f - p),
-                    ),
-                    radius = size.width * 0.022f * (1f - 0.5f * p),
-                    center = Offset(sx, sy),
-                )
-            }
         }
+        // The red-hot thermometer itself, on top of the flames.
+        Icon(
+            painter = painterResource(R.drawable.ic_keyline_thermometer),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.error,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
