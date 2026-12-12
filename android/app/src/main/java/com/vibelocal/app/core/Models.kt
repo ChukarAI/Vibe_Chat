@@ -352,6 +352,9 @@ data class ChatReplyStats(
     val elapsedSecs: Double?,
     val thinkingTokens: Long?,
     val model: String?,
+    /** Server stopped at the token cap with partial text
+     * (`finish_reason: "length"`): show it, with an honest note. */
+    val truncated: Boolean = false,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -391,6 +394,9 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         null
     }
     val model = o.strOrNull("model")
+    val truncated = o.optBoolean("truncated", false) ||
+        o.optJSONArray("choices")?.optJSONObject(0)
+            ?.optString("finish_reason") == "length"
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -399,6 +405,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         elapsedSecs = elapsedSecs,
         thinkingTokens = thinkingTokens,
         model = model,
+        truncated = truncated,
     )
 }
 

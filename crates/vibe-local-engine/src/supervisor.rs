@@ -279,6 +279,13 @@ pub struct ChatReply {
     /// count is `tokens_generated + thinking_tokens`.
     #[serde(default)]
     pub thinking_tokens: u64,
+    /// True when the server stopped at the token cap
+    /// (`finish_reason: "length"`) with partial answer text: the
+    /// reply is real but cut off, and the UI says so honestly
+    /// instead of presenting it as complete (user screenshot
+    /// 2026-12-13). An empty length reply is an error, not this.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// Token usage + prompt speed out of a llama-server
@@ -843,6 +850,34 @@ fn capture_stderr(child: &mut Child) -> StderrTail {
     tail
 }
 
+/// Routine server log lines that must never reach the user as an
+/// "error cause": llama-server's per-slot timing printouts and
+/// friends. A length-cut empty reply once surfaced two
+/// `slot print_timing` lines as the whole error (user screenshot
+/// 2026-12-13). Real failure lines (template errors, OOM, load
+/// failures) do not match and still quote.
+fn is_server_log_noise(line: &str) -> bool {
+    let l = line.to_ascii_lowercase();
+    l.contains("print_timing")
+        || l.contains("prompt eval time")
+        || l.contains("eval time =")
+        || l.contains("tokens per second")
+        || l.contains("slot update_slots")
+        || l.contains("slot launch_slot_")
+}
+
+/// The user-facing message for a completion with no visible
+/// answer text. Clean and log-free: the finish reason is the
+/// whole story, and a length cut names the honest remedy.
+fn empty_reply_error(finish: &str) -> String {
+    if finish == "length" {
+        "reply hit the length limit before any answer text was produced          (finish_reason: length)"
+            .to_string()
+    } else {
+        format!("model returned an empty reply (finish_reason: {finish})")
+    }
+}
+
 /// The last few stderr lines, formatted for an error message, or
 /// empty when the server said nothing.
 fn stderr_tail_text(tail: &StderrTail) -> String {
@@ -857,7 +892,7 @@ fn stderr_tail_text(tail: &StderrTail) -> String {
         .rev()
         .take(6)
         .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.is_empty() && !is_server_log_noise(s))
         .collect();
     if lines.is_empty() {
         String::new()
@@ -1759,102 +1794,119 @@ fn chat_with(
     port: u16,
 ) -> anyhow::Result<ChatReply> {
     let start = Instant::now();
-    // (reply text, completion tokens, prompt tokens, prompt tok/s).
-    let (text, tokens, prompt_tokens, prompt_speed) = if model.engine != "builtin-microeval" {
-        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
-        // The model id for the Gemma 4 QAT overlay is the file stem of
-        // the loaded model (e.g. `gemma-4-4b-it-qat-Q4_0`); the full
-        // path is the fallback when the stem is unavailable.
-        let model_id = Path::new(&model.req.path)
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or(model.req.path.as_str());
-        let body = chat_completions_body(messages, max_tokens, sampling, model_id);
-        // No total/read cap: generation on a phone can take many
-        // minutes. Connect still fails fast if the server is dead.
-        let resp = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .build()
-            .post(&url)
-            .send_json(body);
-        let resp = match resp {
-            Ok(resp) => resp,
-            // The server's own error (e.g. an unsupported chat
-            // template in the BitNet GGUF) arrives as JSON in the
-            // HTTP error body; ureq's `?` would discard it and the
-            // user would see a generic failure — or, before this,
-            // effectively silence. Quote it, plus the stderr tail.
-            Err(ureq::Error::Status(code, resp)) => {
-                let detail = resp
-                    .into_json::<serde_json::Value>()
-                    .ok()
-                    .and_then(|json| {
-                        json["error"]["message"]
-                            .as_str()
-                            .or_else(|| json["error"].as_str())
-                            .map(str::to_string)
-                    })
-                    .unwrap_or_else(|| "no error detail from server".to_string());
-                let tail = model
-                    .stderr_tail
-                    .as_ref()
-                    .map(stderr_tail_text)
-                    .unwrap_or_default();
-                anyhow::bail!(
-                    "{} chat request failed (HTTP {code}): {detail}{tail}",
-                    model.engine
-                );
-            }
-            Err(e) => {
-                let tail = model
-                    .stderr_tail
-                    .as_ref()
-                    .map(stderr_tail_text)
-                    .unwrap_or_default();
-                anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
-            }
-        };
-        let json: serde_json::Value = resp.into_json()?;
-        let text = json["choices"][0]["message"]["content"]
-            .as_str()
-            .unwrap_or("")
-            .to_string();
-        if text.trim().is_empty() {
-            // An empty completion rendered as an empty bubble is
-            // silence. Name it honestly with the finish reason.
+    // (reply text, completion tokens, prompt tokens, prompt tok/s,
+    // finish reason, reasoning tokens reported beside the content).
+    let (text, tokens, prompt_tokens, prompt_speed, finish_reason, reasoning_tokens) =
+        if model.engine != "builtin-microeval" {
+            let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+            // The model id for the Gemma 4 QAT overlay is the file stem of
+            // the loaded model (e.g. `gemma-4-4b-it-qat-Q4_0`); the full
+            // path is the fallback when the stem is unavailable.
+            let model_id = Path::new(&model.req.path)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or(model.req.path.as_str());
+            let body = chat_completions_body(messages, max_tokens, sampling, model_id);
+            // No total/read cap: generation on a phone can take many
+            // minutes. Connect still fails fast if the server is dead.
+            let resp = ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(10))
+                .build()
+                .post(&url)
+                .send_json(body);
+            let resp = match resp {
+                Ok(resp) => resp,
+                // The server's own error (e.g. an unsupported chat
+                // template in the BitNet GGUF) arrives as JSON in the
+                // HTTP error body; ureq's `?` would discard it and the
+                // user would see a generic failure — or, before this,
+                // effectively silence. Quote it, plus the stderr tail.
+                Err(ureq::Error::Status(code, resp)) => {
+                    let detail = resp
+                        .into_json::<serde_json::Value>()
+                        .ok()
+                        .and_then(|json| {
+                            json["error"]["message"]
+                                .as_str()
+                                .or_else(|| json["error"].as_str())
+                                .map(str::to_string)
+                        })
+                        .unwrap_or_else(|| "no error detail from server".to_string());
+                    let tail = model
+                        .stderr_tail
+                        .as_ref()
+                        .map(stderr_tail_text)
+                        .unwrap_or_default();
+                    anyhow::bail!(
+                        "{} chat request failed (HTTP {code}): {detail}{tail}",
+                        model.engine
+                    );
+                }
+                Err(e) => {
+                    let tail = model
+                        .stderr_tail
+                        .as_ref()
+                        .map(stderr_tail_text)
+                        .unwrap_or_default();
+                    anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
+                }
+            };
+            let json: serde_json::Value = resp.into_json()?;
+            let text = json["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
             let finish = json["choices"][0]["finish_reason"]
                 .as_str()
-                .unwrap_or("unknown");
-            let tail = model
-                .stderr_tail
-                .as_ref()
-                .map(stderr_tail_text)
-                .unwrap_or_default();
-            anyhow::bail!(
-                "{} returned an empty reply (finish_reason: {finish}){tail}",
-                model.engine
-            );
-        }
-        let (prompt_tokens, tokens, prompt_speed) =
-            parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
-        (text, tokens, prompt_tokens, prompt_speed)
-    } else {
-        // Builtin fallback has no chat template: flatten like the Vibe-Link
-        // server's extract_prompt (System: prefix + user turns). It is
-        // deterministic, so the sampling fields cannot apply and are
-        // ignored — never pretend it samples. It does honour max_tokens:
-        // the reply is truncated to the token cap.
-        let prompt_flat = flatten_prompt_text(messages);
-        let text = truncate_to_tokens(&micro.generate_text(&prompt_flat), max_tokens as usize);
-        let tokens = tokenize(&text).len() as u64;
-        let prompt_tokens = tokenize(&prompt_flat).len() as u64;
-        (text, tokens, prompt_tokens, 0.0)
-    };
+                .unwrap_or("unknown")
+                .to_string();
+            // Reasoning models may report thinking beside the content;
+            // a length cut can spend the whole budget there and leave
+            // content empty (the 2026-12-13 screenshot: 1024 tokens,
+            // no answer). Count it, never show it as the answer.
+            let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
+                .as_str()
+                .map(|r| tokenize(r).len() as u64)
+                .unwrap_or(0);
+            if text.trim().is_empty() {
+                // An empty completion rendered as an empty bubble is
+                // silence. Name it honestly with the finish reason —
+                // and NO stderr tail: the tail at this point is the
+                // slot timing printout, not an error cause.
+                anyhow::bail!("{}", empty_reply_error(&finish));
+            }
+            let (prompt_tokens, tokens, prompt_speed) =
+                parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
+            (
+                text,
+                tokens,
+                prompt_tokens,
+                prompt_speed,
+                finish,
+                reasoning_tokens,
+            )
+        } else {
+            // Builtin fallback has no chat template: flatten like the Vibe-Link
+            // server's extract_prompt (System: prefix + user turns). It is
+            // deterministic, so the sampling fields cannot apply and are
+            // ignored — never pretend it samples. It does honour max_tokens:
+            // the reply is truncated to the token cap.
+            let prompt_flat = flatten_prompt_text(messages);
+            let text = truncate_to_tokens(&micro.generate_text(&prompt_flat), max_tokens as usize);
+            let tokens = tokenize(&text).len() as u64;
+            let prompt_tokens = tokenize(&prompt_flat).len() as u64;
+            (text, tokens, prompt_tokens, 0.0, "stop".to_string(), 0)
+        };
     let elapsed = start.elapsed().as_secs_f64();
     // Count the thinking before stripping removes it — the visible
     // reply below no longer contains the think block.
-    let thinking_tokens = think_tokens(&text);
+    let thinking_tokens = think_tokens(&text) + reasoning_tokens;
     let text = if strip { strip_think(&text) } else { text };
+    if text.trim().is_empty() {
+        // Everything generated was thinking and the strip left no
+        // answer (same length-cut shape, think block inline).
+        anyhow::bail!("{}", empty_reply_error(&finish_reason));
+    }
     let tokens = if strip {
         tokenize(&text).len() as u64
     } else {
@@ -1875,6 +1927,7 @@ fn chat_with(
         engine: model.engine.clone(),
         model: model.req.path.clone(),
         thinking_tokens,
+        truncated: finish_reason == "length",
     })
 }
 
@@ -3686,6 +3739,36 @@ mod tests {
             find_llama_server(None, Some(&dir.path().join("missing"))),
             None
         );
+    }
+
+    #[test]
+    fn length_empty_reply_error_is_clean_and_log_free() {
+        // The 2026-12-13 screenshot: finish_reason length, empty
+        // content, and the error quoted slot timing lines.
+        let msg = empty_reply_error("length");
+        assert!(msg.contains("length limit"), "got {msg}");
+        assert!(!msg.contains("print_timing"), "got {msg}");
+        assert!(!msg.contains("eval time"), "got {msg}");
+        let stop = empty_reply_error("stop");
+        assert!(stop.contains("empty reply"), "got {stop}");
+    }
+
+    #[test]
+    fn server_timing_lines_are_log_noise_real_errors_are_not() {
+        for line in [
+            "7.21.492.824 I slot print_timing: id 0 | task 0 | prompt eval time = 20678.21 ms / 713 tokens",
+            "7.21.492.855 I slot print_timing: id 0 | task 0 | eval time = 415124.10 ms / 1024 tokens",
+            "slot update_slots: id 0 | task 0 | new prompt",
+        ] {
+            assert!(is_server_log_noise(line), "should be noise: {line}");
+        }
+        for line in [
+            "error: failed to load model",
+            "common_chat_templates_init: template not supported",
+            "ggml_backend_alloc: out of memory",
+        ] {
+            assert!(!is_server_log_noise(line), "real error: {line}");
+        }
     }
 
     #[test]

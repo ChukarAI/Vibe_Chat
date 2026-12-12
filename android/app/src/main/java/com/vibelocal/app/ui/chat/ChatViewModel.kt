@@ -12,6 +12,8 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ChatMessage
+import com.vibelocal.app.core.cleanChatErrorDetail
+import com.vibelocal.app.core.isLengthLimitError
 import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.ReplyReference
@@ -667,12 +669,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         // enters the stored text. When disabled, or
                         // the marker is missing/malformed, the text
                         // stands as-is and there is no reaction.
-                        val (cleanContent, aiReaction) =
+                        val (parsedContent, aiReaction) =
                             if (_state.value.aiReactionsEnabled) {
                                 parseAiReactionMarker(stats.content)
                             } else {
                                 stats.content to null
                             }
+                        // Partial reply cut at the token cap: show
+                        // the real text with an honest note, never
+                        // present it as complete (2026-12-13).
+                        val cleanContent = if (stats.truncated) {
+                            parsedContent.trimEnd() + "\n\n_(" +
+                                container.appContext.getString(
+                                    R.string.chat_reply_truncated_note,
+                                ) + ")_"
+                        } else {
+                            parsedContent
+                        }
                         _state.update { current ->
                             val withReply = current.messages + ChatMessage(
                                 role = ChatRoles.ASSISTANT,
@@ -989,19 +1002,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         ) {
             return container.appContext.getString(R.string.chat_error_timeout)
         }
+        // Length cut with no answer text: one clean, honest line
+        // with the remedy — never the server's timing logs, which
+        // is what this used to surface (screenshot, 2026-12-13).
+        if (isLengthLimitError(raw)) {
+            return container.appContext.getString(R.string.chat_error_length)
+        }
         // Show the real cause, cleaned: the engine error is a nested
         // blob (anyhow chain, URL, stderr tail) — keep the server's
-        // own message, drop URLs/paths, cap the length. A bare
-        // "Couldn't get a reply" hid why a reacted-to turn failed.
-        val detail = raw
-            .substringAfter("chat request failed", raw)
-            .substringAfter(": ", "")
-            .ifBlank { raw }
-            .replace(Regex("https?://\\S+"), "")
-            .replace(Regex("/\\S+"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-            .take(240)
+        // own message, drop URLs/paths and log-noise segments, cap
+        // the length. A bare "Couldn't get a reply" hid why a
+        // reacted-to turn failed.
+        val detail = cleanChatErrorDetail(raw)
         val base = container.appContext.getString(R.string.chat_error_send_failed)
         return if (detail.isBlank() || detail == base) base else "$base ($detail)"
     }
