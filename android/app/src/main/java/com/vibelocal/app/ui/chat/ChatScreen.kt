@@ -3175,10 +3175,15 @@ private fun splitCodeFences(text: String): List<Pair<Boolean, String>> {
  * The inset animates (280 ms FastOutSlowIn) from the IME
  * insets, so it tracks the keyboard instead of hard-cutting —
  * and snaps under reduced motion (animator duration scale 0).
- * The expanded form (reply chip, long text, attachments, voice
- * listening) keeps the same capsule look at the grown
+ * The expanded form (any draft text, reply chip, attachments,
+ * voice listening) keeps the same capsule look at the grown
  * (keyboard-open) inset, so the capsule never exceeds Gemini's
- * grown width: plain +/mic, mic and send both present. Voice
+ * grown width: plain +/mic, mic and send both present. A
+ * non-empty draft NEVER shrinks back to the 70% pill when the
+ * keyboard closes (user, 2026-12-13, his screenshot: a short
+ * draft crammed into three narrow lines in the shrunk capsule;
+ * the Muse app keeps its tall form while text is inside) —
+ * only an empty, unfocused composer shrinks. Voice
  * is a section inside this capsule (VoiceInputSection), never
  * a separate bar above it.
  *
@@ -3238,12 +3243,19 @@ private fun Composer(
     onCapsuleBounds: ((Rect) -> Unit)? = null,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
-    // A reply forces the tall form: the chip is the composer's top
-    // section, above the input row. Voice listening does the same
-    // (user, 2026-12-12): the waveform is a section INSIDE this
-    // capsule, like an attachment preview — never a separate bar
-    // above it.
-    val expanded = hasAttachments || input.contains('\n') || input.length > 60 ||
+    // Any draft text forces the tall form (user, 2026-12-13):
+    // while text is inside, the composer keeps the expanded
+    // 90.2% form even unfocused with the keyboard closed, like
+    // the Muse app — it must not shrink to the 70% pill and
+    // cram the draft into a narrow column (his screenshot).
+    // Attachments and a reply do the same (the chip/preview is
+    // the composer's top section, above the input row), and
+    // voice listening too (user, 2026-12-12): the waveform is a
+    // section INSIDE this capsule, like an attachment preview —
+    // never a separate bar above it. Only an empty composer
+    // (no draft, no attachments, no reply, not listening) uses
+    // the single-row pill, which shrinks to 70% unfocused.
+    val expanded = input.isNotEmpty() || hasAttachments ||
         replyTarget != null || voiceListening
     // Something sendable: text, a text file (its content is the
     // message), or a video — the video shows the send button so the
@@ -3283,8 +3295,9 @@ private fun Composer(
     // Grow-on-focus, driven by the IME insets. Grown keeps the
     // measured Gemini proportion (keyboard open side insets
     // 53/1084 = 4.9% of the width, capsule 90.2%); the expanded
-    // form (long text / attachments / reply / voice) uses the
-    // same grown inset. Unfocused is SMALLER than Gemini's
+    // form (any draft / attachments / reply / voice) uses the
+    // same grown inset, focused or not, keyboard open or
+    // closed. Empty and unfocused is SMALLER than Gemini's
     // closed 80.4% at the user's request (2026-12-12: make the
     // capsule smaller while it is not yet selected): side insets
     // 15% each, capsule 70% of the width — 273 dp at 390 dp
@@ -3299,6 +3312,22 @@ private fun Composer(
     // and the expanded-form height change snap instead of
     // animating, like every other animation in the app.
     val reducedMotion = rememberReducedMotion()
+    // The tall and single-row forms are different branches, so
+    // the text field is recreated when the form flips (first
+    // keystroke, clearing the draft, attaching, ...). While the
+    // keyboard is open the user is mid-typing: hand focus to
+    // the new field so typing and the IME continue uninterrupted
+    // through the morph. Keyboard closed: never steal focus —
+    // an unfocused draft simply stays expanded.
+    var previousExpanded by remember { mutableStateOf(expanded) }
+    LaunchedEffect(expanded) {
+        if (expanded != previousExpanded) {
+            previousExpanded = expanded
+            if (keyboardOpen) {
+                runCatching { focusRequester?.requestFocus() }
+            }
+        }
+    }
     // Attachment fly-in (user, 2026-12-12): a newly added file
     // jumps from the bottom of the phone into its composer slot.
     // New attachments are detected by identity key; the real
@@ -3351,9 +3380,22 @@ private fun Composer(
         },
         label = "composerPillowPuff",
     )
+    // Corner radius rides the same 280 ms morph as the width
+    // inset and animateContentSize, so pill <-> tall form is
+    // one smooth motion, not a corner snap (reduced motion
+    // snaps, like everything else).
+    val composerRadius by animateDpAsState(
+        targetValue = if (expanded) 28.dp else 40.dp,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            tween(280, easing = FastOutSlowInEasing)
+        },
+        label = "composerRadius",
+    )
     val composerShape = PillowCapsuleShape(
         puff = pillowPuff,
-        baseRadius = if (expanded) 28.dp else 40.dp,
+        baseRadius = composerRadius,
     )
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
@@ -3451,7 +3493,7 @@ private fun Composer(
                 val seam = pillowCapsulePath(
                     size = size,
                     puff = pillowPuff,
-                    baseRadiusPx = (if (expanded) 28.dp else 40.dp).toPx(),
+                    baseRadiusPx = composerRadius.toPx(),
                 )
                 scale(scaleX = 0.965f, scaleY = 0.80f) {
                     drawPath(
