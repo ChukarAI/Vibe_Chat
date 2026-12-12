@@ -449,6 +449,22 @@ fun MainScreen() {
         )
         }
 
+        // Page background, destination-aware: Settings pages sit
+        // on the muted grey surface, everything else on the app
+        // background. The Scaffold below pads content by the
+        // status-bar inset, so this colour is what shows in the
+        // status-bar strip — it must match the page, not stay
+        // white above a grey page (user, 2026-12-12).
+        val pageBackground = if (destination == VibeDestination.SETTINGS) {
+            if (com.vibelocal.app.ui.theme.LocalVibeDark.current) {
+                MaterialTheme.colorScheme.background
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
+        } else {
+            MaterialTheme.colorScheme.background
+        }
+
         // The page, above the drawer: translated right, corners
         // rounded and shadow lifted in proportion to progress.
         Box(
@@ -463,10 +479,10 @@ fun MainScreen() {
                     ambientShadowColor = Color.Black.copy(alpha = 0.05f)
                     spotShadowColor = Color.Black.copy(alpha = 0.08f)
                 }
-                .background(MaterialTheme.colorScheme.background),
+                .background(pageBackground),
         ) {
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
+            containerColor = pageBackground,
             // Explicit, though it is the Material 3 default: every
             // destination below relies on this padding carrying the
             // status-bar inset (edge-to-edge is on in
