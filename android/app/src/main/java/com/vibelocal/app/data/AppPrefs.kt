@@ -394,6 +394,16 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_LAST_LOADED_MODEL, null)?.takeIf { it.isNotBlank() }
         set(value) = sp.edit().putString(KEY_LAST_LOADED_MODEL, value).apply()
 
+    /**
+     * The assistant ("My Assistant") active for new chats. Null =
+     * none chosen yet; ChatViewModel then applies the first
+     * assistant and stores it here. Existing chats keep the
+     * assistant they were started with.
+     */
+    var activeAssistantId: String?
+        get() = sp.getString(KEY_ACTIVE_ASSISTANT, null)?.takeIf { it.isNotBlank() }
+        set(value) = sp.edit().putString(KEY_ACTIVE_ASSISTANT, value).apply()
+
     /** Clears every stored preference back to its default. Model files,
      * chats, assistants and downloads are untouched. */
     fun resetToDefaults() {
@@ -510,6 +520,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DEFAULT_FLASH_ATTN = "default_flash_attn"
         private const val KEY_DEFAULT_CACHE_K = "default_cache_type_k"
         private const val KEY_DEFAULT_CACHE_V = "default_cache_type_v"
+        private const val KEY_ACTIVE_ASSISTANT = "active_assistant_id"
 
         /** Flash-attention modes the engine accepts. */
         val FLASH_ATTN_MODES = listOf("auto", "on", "off")

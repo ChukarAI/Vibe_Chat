@@ -16,6 +16,7 @@ import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
 import com.vibelocal.app.data.PalStore
 import com.vibelocal.app.data.ThemeMode
+import com.vibelocal.app.data.UserProfileStore
 import com.vibelocal.app.data.ProjectStore
 import com.vibelocal.app.data.SkillStore
 import com.vibelocal.app.data.VibeHttpClient
@@ -72,6 +73,9 @@ class AppContainer(val appContext: Context) {
 
     /** Named assistants (pals). */
     val pals = PalStore(dataDirs)
+
+    /** The user's own profile ("My Profile"), local only. */
+    val profile = UserProfileStore(appContext, dataDirs)
 
     /** Projects grouping chat threads and file associations. */
     val projects = ProjectStore(dataDirs)

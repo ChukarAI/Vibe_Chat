@@ -24,7 +24,21 @@ data class Pal(
     val greeting: String?,
     val suggestedPrompts: List<String>,
     val colorHex: String,
-)
+    /** Tone preset key (see [PalStore.TONES]); "custom" = prompt only. */
+    val tone: String = "friendly",
+    /** Icon key (see [PalStore.ICONS]) shown in the assistant disc. */
+    val icon: String = "bot",
+    /** Sampling temperature for chats with this assistant, null = session default. */
+    val temperature: Float? = null,
+) {
+    /** System prompt with the tone preset folded in. */
+    val effectiveSystemPrompt: String
+        get() {
+            val toneLine = PalStore.TONE_PROMPTS[tone]
+            return listOfNotNull(systemPrompt.takeIf { it.isNotBlank() }, toneLine)
+                .joinToString("\n\n")
+        }
+}
 
 class PalStore(private val dataDirs: DataDirManager) {
 
@@ -64,7 +78,10 @@ class PalStore(private val dataDirs: DataDirManager) {
                 .put("system_prompt", p.systemPrompt)
                 .put("greeting", p.greeting ?: JSONObject.NULL)
                 .put("color_hex", p.colorHex)
+                .put("tone", p.tone)
+                .put("icon", p.icon)
             p.defaultModelPath?.let { o.put("default_model_path", it) }
+            p.temperature?.let { o.put("temperature", it.toDouble()) }
             val prompts = JSONArray()
             p.suggestedPrompts.forEach { prompts.put(it) }
             o.put("suggested_prompts", prompts)
@@ -91,6 +108,16 @@ class PalStore(private val dataDirs: DataDirManager) {
             greeting = o.optString("greeting").takeIf { it.isNotBlank() },
             suggestedPrompts = prompts,
             colorHex = o.optString("color_hex").takeIf { it.isNotBlank() } ?: PALETTE.first(),
+            // Fields added with My Assistant (2026-12-12): older
+            // pals.json files simply lack them and take defaults.
+            tone = o.optString("tone").takeIf { it in TONES } ?: "friendly",
+            icon = o.optString("icon").takeIf { it in ICONS } ?: "bot",
+            temperature = if (o.isNull("temperature")) {
+                null
+            } else {
+                o.optDouble("temperature").toFloat()
+                    .takeIf { !it.isNaN() }?.coerceIn(0f, 2f)
+            },
         )
     }
 
@@ -99,6 +126,25 @@ class PalStore(private val dataDirs: DataDirManager) {
         val PALETTE = listOf(
             "#DB2777", "#22D3EE", "#3DDC97", "#FFB454",
             "#F472B6", "#60A5FA", "#A3E635", "#FF5470",
+        )
+
+        /** Tone presets offered in the assistant editor. */
+        val TONES = listOf(
+            "friendly", "professional", "playful", "concise", "mentor", "custom",
+        )
+
+        /** What each tone adds to the system prompt ("custom" adds nothing). */
+        val TONE_PROMPTS = mapOf(
+            "friendly" to "Tone: warm and friendly. Be approachable, use plain language, and keep a light, encouraging manner.",
+            "professional" to "Tone: professional and precise. Be structured, factual and to the point, with no filler.",
+            "playful" to "Tone: playful and witty. Keep it fun and lively while still answering the question.",
+            "concise" to "Tone: as concise as possible. Short answers, no preamble, no repetition.",
+            "mentor" to "Tone: a patient mentor. Explain the why, challenge weak assumptions kindly, and help the user think it through.",
+        )
+
+        /** Icon keys for the assistant disc (mapped to drawables in the UI). */
+        val ICONS = listOf(
+            "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",
         )
 
         private val BUILT_INS = listOf(
@@ -115,6 +161,8 @@ class PalStore(private val dataDirs: DataDirManager) {
                     "Write a short draft",
                 ),
                 colorHex = "#DB2777",
+                tone = "friendly",
+                icon = "bot",
             ),
             Pal(
                 id = "pal-code",
@@ -129,6 +177,9 @@ class PalStore(private val dataDirs: DataDirManager) {
                     "Write a small example",
                 ),
                 colorHex = "#22D3EE",
+                tone = "concise",
+                icon = "code",
+                temperature = 0.4f,
             ),
         )
     }

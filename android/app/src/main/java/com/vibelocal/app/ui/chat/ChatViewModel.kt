@@ -37,6 +37,7 @@ import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.util.imageToDataUrl
 import kotlinx.coroutines.CancellationException
@@ -118,6 +119,8 @@ data class ChatUiState(
     val sessionTitle: String = "New chat",
     val activePal: Pal? = null,
     val systemPrompt: String? = null,
+    /** "My Profile": who the user is; folded into every payload. */
+    val userProfile: UserProfile = UserProfile(),
     val generation: GenerationSettings = GenerationSettings.DEFAULT,
     val selectionMode: Boolean = false,
     val selectedSessionIds: Set<String> = emptySet(),
@@ -352,6 +355,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * preset only applies to new chats, and [newChat] reads it fresh.
      */
     fun refreshPrefs() {
+        // Profile / assistant edits happen on other screens; pick
+        // them up when chat comes back into view.
+        viewModelScope.launch { refreshPals() }
         _state.update {
             it.copy(
                 stripThink = container.prefs.stripThink,
@@ -855,10 +861,35 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      *    The marker is parsed off on arrival (see [parseAiReactionMarker])
      *    and is never sent back as content.
      */
-    private fun buildPayload(history: List<ChatMessage>, images: List<AttachedImage>): JSONArray {
+    private suspend fun buildPayload(history: List<ChatMessage>, images: List<AttachedImage>): JSONArray {
         val arr = JSONArray()
+        // Profile photo: only when the user opted in AND a vision
+        // projector is loaded — a text-only model never receives
+        // it (no fake "the model saw your photo").
+        val profile = _state.value.userProfile
+        val profilePhoto = if (
+            profile.sharePhotoWithModel && profile.hasPhoto &&
+            _state.value.mmprojPath != null &&
+            _state.value.status?.loadedModel != null
+        ) {
+            container.profile.photoDataUrl()
+        } else {
+            null
+        }
         val systemContent = buildString {
             _state.value.systemPrompt?.takeIf { it.isNotBlank() }?.let { append(it) }
+            profile.promptContext()?.let {
+                if (isNotEmpty()) append("\n\n")
+                append(it)
+            }
+            if (profilePhoto != null) {
+                if (isNotEmpty()) append("\n\n")
+                append(
+                    "The first image in this conversation is the user's " +
+                        "profile photo, shared by them so you know who " +
+                        "you are talking to.",
+                )
+            }
             if (_state.value.aiReactionsEnabled) {
                 if (isNotEmpty()) append("\n\n")
                 append(AI_REACTION_INVITE)
@@ -876,12 +907,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
         )
+        val firstUserIndex = turns.indexOfFirst { it.first == ChatRoles.USER }
         for ((index, turn) in turns.withIndex()) {
             val (role, content) = turn
-            if (index == turns.lastIndex && role == ChatRoles.USER && images.isNotEmpty()) {
+            val turnImages = buildList {
+                if (index == firstUserIndex && profilePhoto != null) {
+                    add(AttachedImage("profile-photo", profilePhoto))
+                }
+                if (index == turns.lastIndex && role == ChatRoles.USER) {
+                    addAll(images)
+                }
+            }
+            if (role == ChatRoles.USER && turnImages.isNotEmpty()) {
                 val parts = JSONArray()
                 parts.put(JSONObject().put("type", "text").put("text", content))
-                for (img in images) {
+                for (img in turnImages) {
                     parts.put(
                         JSONObject()
                             .put("type", "image_url")
@@ -1173,17 +1213,33 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Applies an assistant: its system prompt steers every next turn. */
     fun setPal(pal: Pal?) {
+        if (pal != null) container.prefs.activeAssistantId = pal.id
         _state.update {
             val selected = pal?.defaultModelPath?.takeIf { p ->
                 it.models.any { m -> m.path == p }
             } ?: it.selectedPath
             it.copy(
                 activePal = pal,
-                systemPrompt = pal?.systemPrompt,
+                systemPrompt = pal?.effectiveSystemPrompt,
                 selectedPath = selected,
+                generation = pal?.temperature?.let { temp ->
+                    it.generation.copy(temperature = temp)
+                } ?: it.generation,
             )
         }
         persistCurrent()
+    }
+
+    /** The assistant new chats start with: the stored active one,
+     * else the first assistant (which then becomes active). */
+    private fun defaultPal(): Pal? {
+        val pals = _state.value.pals
+        val active = pals.firstOrNull { it.id == container.prefs.activeAssistantId }
+            ?: pals.firstOrNull()
+        if (active != null && container.prefs.activeAssistantId != active.id) {
+            container.prefs.activeAssistantId = active.id
+        }
+        return active
     }
 
     // -------------------------------------------------------------- sessions
@@ -1193,6 +1249,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         sendJob = null
         container.voiceReader.stop()
         val preset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson)
+        val pal = defaultPal()
         _state.update {
             it.copy(
                 messages = emptyList(),
@@ -1203,9 +1260,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 temporary = false,
                 replyGate = false,
                 sessionTitle = container.appContext.getString(R.string.chat_new),
-                activePal = null,
-                systemPrompt = null,
-                generation = preset,
+                activePal = pal,
+                systemPrompt = pal?.effectiveSystemPrompt,
+                generation = pal?.temperature?.let { temp ->
+                    preset.copy(temperature = temp)
+                } ?: preset,
                 attachedImages = emptyList(),
                 attachedVideos = emptyList(),
                 attachedTextFiles = emptyList(),
@@ -1532,7 +1591,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private suspend fun refreshPals() {
         val pals = container.pals.list()
-        _state.update { it.copy(pals = pals) }
+        val profile = container.profile.load()
+        _state.update { it.copy(pals = pals, userProfile = profile) }
+        // A fresh/empty chat with no assistant yet (first launch,
+        // or the active assistant was edited) picks up the active
+        // assistant live; a chat with messages keeps its own.
+        val s = _state.value
+        if (s.messages.isEmpty() && !s.sending) {
+            val pal = defaultPal()
+            if (pal != null && pal != s.activePal) {
+                _state.update {
+                    it.copy(
+                        activePal = pal,
+                        systemPrompt = pal.effectiveSystemPrompt,
+                    )
+                }
+            } else if (pal != null) {
+                // Same assistant, possibly edited personality.
+                _state.update {
+                    it.copy(systemPrompt = pal.effectiveSystemPrompt)
+                }
+            }
+        }
     }
 
     /** Persists the current session (no-op until it has a real user turn). */
