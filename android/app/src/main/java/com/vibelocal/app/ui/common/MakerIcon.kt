@@ -1,6 +1,8 @@
 package com.vibelocal.app.ui.common
 
 import androidx.compose.foundation.Image
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -30,7 +32,8 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
  * on both except Prism ML's dark-navy mark, which vanishes on
  * dark — it alone gets a subtle light disc backing in dark theme.
  * Liquid AI's avatar already carries its white disc. Unknown
- * maker = this composable is simply not called (no generic fake).
+ * maker = the generic robot mark below (user, 2026-12-12:
+ * "اگه مدلی لوگوش نبود، یک لوگو رندوم یا ربات بزار").
  */
 @Composable
 fun MakerIcon(
@@ -81,7 +84,7 @@ fun MakerIcon(
  * mark reads as ours at a glance while
  * the row layout he approved does not move. Used in the picker
  * rows and the Models-page cards; the chat pill keeps the bare
- * mark (too tight for a disc). Unknown maker = not called.
+ * mark (too tight for a disc).
  */
 @Composable
 fun MakerDisc(
@@ -98,5 +101,41 @@ fun MakerDisc(
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         MakerIcon(maker = maker, size = iconSize)
+    }
+}
+
+/**
+ * Generic robot mark for a model whose maker is unknown (user,
+ * 2026-12-12). The Keyline bot in muted silver — clearly a
+ * placeholder, never a guessed brand.
+ */
+@Composable
+fun FallbackMakerIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 20.dp,
+) {
+    Icon(
+        painter = painterResource(R.drawable.ic_keyline_bot),
+        contentDescription = null,
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.size(size),
+    )
+}
+
+/** The robot fallback on the same soft silver disc as [MakerDisc]. */
+@Composable
+fun FallbackMakerDisc(
+    modifier: Modifier = Modifier,
+    discSize: Dp = 38.dp,
+    iconSize: Dp = 22.dp,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(discSize)
+            .background(kimiSoftSurfaceColor(), CircleShape)
+            .border(0.5.dp, hairlineColor(), CircleShape),
+    ) {
+        FallbackMakerIcon(size = iconSize)
     }
 }

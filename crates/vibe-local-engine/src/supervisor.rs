@@ -4,6 +4,8 @@
 //! auto-unload timer (default 300s) and the thermal governor. All commands
 //! flow through a bounded channel (capacity 16).
 
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -811,9 +813,68 @@ pub struct Engine {
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
+/// Rolling tail of a sidecar server's stderr. The servers log the
+/// real reason for a failed load / rejected chat there; discarding
+/// it (the old `Stdio::null()`) turned every BitNet failure into
+/// silence on the phone (user report 2026-12-12: "جواب نمیده").
+type StderrTail = Arc<Mutex<VecDeque<String>>>;
+
+const STDERR_TAIL_LINES: usize = 40;
+
+/// Drain `child`'s stderr into a rolling tail on a background
+/// thread (also keeps the pipe from filling and blocking the
+/// server). Call right after spawn, before health polling.
+fn capture_stderr(child: &mut Child) -> StderrTail {
+    let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+    if let Some(stderr) = child.stderr.take() {
+        let tail = Arc::clone(&tail);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines() {
+                let Ok(line) = line else { break };
+                if let Ok(mut buf) = tail.lock() {
+                    if buf.len() >= STDERR_TAIL_LINES {
+                        buf.pop_front();
+                    }
+                    buf.push_back(line);
+                }
+            }
+        });
+    }
+    tail
+}
+
+/// The last few stderr lines, formatted for an error message, or
+/// empty when the server said nothing.
+fn stderr_tail_text(tail: &StderrTail) -> String {
+    // Give the drain thread a moment to deliver the final lines
+    // after the child exits.
+    std::thread::sleep(Duration::from_millis(50));
+    let Ok(buf) = tail.lock() else {
+        return String::new();
+    };
+    let lines: Vec<&str> = buf
+        .iter()
+        .rev()
+        .take(6)
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if lines.is_empty() {
+        String::new()
+    } else {
+        let mut lines = lines;
+        lines.reverse();
+        format!(": {}", lines.join(" | "))
+    }
+}
+
 struct LoadedModel {
     req: LoadRequest,
     child: Option<Child>,
+    /// Last stderr lines of the sidecar server (llama/bitnet), kept
+    /// so a load/chat failure can quote the server's own error
+    /// instead of silence. None for the builtin micro-eval engine.
+    stderr_tail: Option<StderrTail>,
     device: Option<String>,
     device_note: Option<String>,
     /// "llama-server", "bitnet-server" or "builtin-microeval"
@@ -1396,7 +1457,7 @@ fn load_model(
     let _ = micro.ingest(&info.architecture);
 
     if kind == BackendKind::Bitnet {
-        return load_bitnet_model(req, config);
+        return load_bitnet_model(req, config, info.context_length);
     }
 
     let Some(binary) = find_llama_server(
@@ -1406,6 +1467,7 @@ fn load_model(
         return Ok(LoadedModel {
             req,
             child: None,
+            stderr_tail: None,
             device: Some("CPU".into()),
             device_note: None,
             engine: "builtin-microeval".into(),
@@ -1419,7 +1481,7 @@ fn load_model(
     // detection (e.g. MediaTek) = CPU unchanged, no note.
     let hexagon = crate::hexagon::detect(config.android_lib_dir.as_deref());
     let decision = crate::hexagon::decide(req.use_npu.unwrap_or(true), &hexagon, &info.quant);
-    let (child, device, device_note) = match decision {
+    let ((child, stderr_tail), device, device_note) = match decision {
         crate::hexagon::NpuDecision::UseHexagon => {
             match spawn_llama_server(&req, config, &binary, true) {
                 Ok(child) => (child, Some("HTP0".to_string()), None),
@@ -1441,6 +1503,7 @@ fn load_model(
     Ok(LoadedModel {
         req,
         child: Some(child),
+        stderr_tail: Some(stderr_tail),
         device,
         device_note,
         engine: "llama-server".into(),
@@ -1458,7 +1521,7 @@ fn spawn_llama_server(
     config: &EngineConfig,
     binary: &Path,
     use_hexagon: bool,
-) -> anyhow::Result<Child> {
+) -> anyhow::Result<(Child, StderrTail)> {
     #[cfg(unix)]
     ensure_executable(binary);
     let mut effective = req.clone();
@@ -1475,7 +1538,7 @@ fn spawn_llama_server(
             cmd.env("ADSP_LIBRARY_PATH", dir);
         }
     }
-    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     match req.backend.as_str() {
         "cuda" => {
             cmd.env("CUDA_VISIBLE_DEVICES", "0");
@@ -1490,6 +1553,7 @@ fn spawn_llama_server(
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn llama-server: {e}"))?;
+    let stderr_tail = capture_stderr(&mut child);
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
     let agent = ureq::AgentBuilder::new()
@@ -1498,7 +1562,10 @@ fn spawn_llama_server(
     let mut healthy = false;
     while Instant::now() < deadline {
         if let Some(status) = child.try_wait().ok().flatten() {
-            anyhow::bail!("llama-server exited during load (status {status})");
+            anyhow::bail!(
+                "llama-server exited during load (status {status}){}",
+                stderr_tail_text(&stderr_tail)
+            );
         }
         if let Ok(resp) = agent.get(&health_url).call()
             && resp.status() == 200
@@ -1511,9 +1578,12 @@ fn spawn_llama_server(
     if !healthy {
         let _ = child.kill();
         let _ = child.wait();
-        anyhow::bail!("llama-server did not become healthy within 150s");
+        anyhow::bail!(
+            "llama-server did not become healthy within 150s{}",
+            stderr_tail_text(&stderr_tail)
+        );
     }
-    Ok(child)
+    Ok((child, stderr_tail))
 }
 
 /// Load a BitNet model on the bitnet.cpp sidecar. Same spawn/health
@@ -1521,7 +1591,21 @@ fn spawn_llama_server(
 /// OpenAI-compatible API), with honest failure: no binary, an
 /// unsupported request shape, or an unhealthy server is a load
 /// error — never a fallback to llama-server or micro-eval.
-fn load_bitnet_model(mut req: LoadRequest, config: &EngineConfig) -> anyhow::Result<LoadedModel> {
+fn load_bitnet_model(
+    mut req: LoadRequest,
+    config: &EngineConfig,
+    trained_context: Option<u64>,
+) -> anyhow::Result<LoadedModel> {
+    // Cap the context at what the model was trained for (BitNet
+    // b1.58: 4096). The app-wide ctx setting is sized for other
+    // models and can exceed it; an oversized -c makes the fork
+    // allocate a KV cache the model cannot use and can fail load.
+    if let Some(cap) = trained_context
+        && cap > 0
+        && u64::from(req.ctx) > cap
+    {
+        req.ctx = cap as u32;
+    }
     if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
         anyhow::bail!(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
@@ -1544,10 +1628,11 @@ fn load_bitnet_model(mut req: LoadRequest, config: &EngineConfig) -> anyhow::Res
     for arg in crate::bitnet::server_args(&req.path, config.internal_port, req.ctx, req.n_threads) {
         cmd.arg(arg);
     }
-    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn bitnet.cpp server: {e}"))?;
+    let stderr_tail = capture_stderr(&mut child);
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
     let agent = ureq::AgentBuilder::new()
@@ -1556,7 +1641,10 @@ fn load_bitnet_model(mut req: LoadRequest, config: &EngineConfig) -> anyhow::Res
     let mut healthy = false;
     while Instant::now() < deadline {
         if let Some(status) = child.try_wait().ok().flatten() {
-            anyhow::bail!("bitnet.cpp server exited during load (status {status})");
+            anyhow::bail!(
+                "bitnet.cpp server exited during load (status {status}){}",
+                stderr_tail_text(&stderr_tail)
+            );
         }
         if let Ok(resp) = agent.get(&health_url).call()
             && resp.status() == 200
@@ -1569,7 +1657,10 @@ fn load_bitnet_model(mut req: LoadRequest, config: &EngineConfig) -> anyhow::Res
     if !healthy {
         let _ = child.kill();
         let _ = child.wait();
-        anyhow::bail!("bitnet.cpp server did not become healthy within 150s");
+        anyhow::bail!(
+            "bitnet.cpp server did not become healthy within 150s{}",
+            stderr_tail_text(&stderr_tail)
+        );
     }
     // Status/chat surfaces read `backend` + `engine`: name the real
     // engine so Settings/System Monitor show bitnet, not llama.
@@ -1578,6 +1669,7 @@ fn load_bitnet_model(mut req: LoadRequest, config: &EngineConfig) -> anyhow::Res
     Ok(LoadedModel {
         req,
         child: Some(child),
+        stderr_tail: Some(stderr_tail),
         device: Some("CPU".into()),
         device_note: None,
         engine: "bitnet-server".into(),
@@ -1667,12 +1759,65 @@ fn chat_with(
             .timeout(Duration::from_secs(240))
             .build()
             .post(&url)
-            .send_json(body)?;
+            .send_json(body);
+        let resp = match resp {
+            Ok(resp) => resp,
+            // The server's own error (e.g. an unsupported chat
+            // template in the BitNet GGUF) arrives as JSON in the
+            // HTTP error body; ureq's `?` would discard it and the
+            // user would see a generic failure — or, before this,
+            // effectively silence. Quote it, plus the stderr tail.
+            Err(ureq::Error::Status(code, resp)) => {
+                let detail = resp
+                    .into_json::<serde_json::Value>()
+                    .ok()
+                    .and_then(|json| {
+                        json["error"]["message"]
+                            .as_str()
+                            .or_else(|| json["error"].as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "no error detail from server".to_string());
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!(
+                    "{} chat request failed (HTTP {code}): {detail}{tail}",
+                    model.engine
+                );
+            }
+            Err(e) => {
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
+            }
+        };
         let json: serde_json::Value = resp.into_json()?;
         let text = json["choices"][0]["message"]["content"]
             .as_str()
             .unwrap_or("")
             .to_string();
+        if text.trim().is_empty() {
+            // An empty completion rendered as an empty bubble is
+            // silence. Name it honestly with the finish reason.
+            let finish = json["choices"][0]["finish_reason"]
+                .as_str()
+                .unwrap_or("unknown");
+            let tail = model
+                .stderr_tail
+                .as_ref()
+                .map(stderr_tail_text)
+                .unwrap_or_default();
+            anyhow::bail!(
+                "{} returned an empty reply (finish_reason: {finish}){tail}",
+                model.engine
+            );
+        }
         let (prompt_tokens, tokens, prompt_speed) =
             parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
         (text, tokens, prompt_tokens, prompt_speed)
@@ -2821,6 +2966,127 @@ mod tests {
         let reply = engine.chat("hi", true, 32).unwrap();
         assert_eq!(reply.text, "bitnet hello");
         assert_eq!(reply.engine, "bitnet-server");
+        engine.shutdown();
+    }
+
+    /// A sidecar that dies during load must surface its own stderr
+    /// in the load error — discarding it was the silence the user
+    /// reported for BitNet on the phone (2026-12-12).
+    #[cfg(unix)]
+    #[test]
+    fn bitnet_load_failure_quotes_server_stderr() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "ggml-model-i2_s.gguf", "bitnet");
+        let fake = dir.path().join("bitnet-server");
+        std::fs::write(
+            &fake,
+            "#!/usr/bin/env python3\nimport sys\nprint('error loading model: bad tensor type', file=sys.stderr)\nsys.exit(1)\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: None,
+            bitnet_server_path: Some(fake),
+            android_lib_dir: None,
+            internal_port: 20201,
+            idle_secs: 300,
+        });
+        let err = engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("bad tensor type"),
+            "load error must quote server stderr, got {err}"
+        );
+        engine.shutdown();
+    }
+
+    /// Fake bitnet server whose chat endpoint behaves as `post_body`
+    /// (a Python snippet returning (status, dict)).
+    #[cfg(unix)]
+    fn fake_bitnet_engine(dir: &Path, port: u16, post_body: &str) -> (Arc<Engine>, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let model_path = synthetic_gguf(dir, "ggml-model-i2_s.gguf", "bitnet");
+        let fake = dir.join("bitnet-server");
+        let script = format!(
+            "#!/usr/bin/env python3\n\
+             import sys, json\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       body = b'{{\"status\":\"ok\"}}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\
+             \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
+             \x20       self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       n = int(self.headers.get('Content-Length', 0)); self.rfile.read(n)\n\
+             {post_body}\
+             \x20       body = json.dumps(payload).encode()\n\
+             \x20       self.send_response(status); self.send_header('Content-Type','application/json')\n\
+             \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
+             \x20       self.wfile.write(body)\n\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n"
+        );
+        std::fs::write(&fake, script).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: None,
+            bitnet_server_path: Some(fake),
+            android_lib_dir: None,
+            internal_port: port,
+            idle_secs: 300,
+        });
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap();
+        (engine, model_path)
+    }
+
+    /// An HTTP error from the server (e.g. unsupported chat
+    /// template) must reach the user with the server's message,
+    /// not as a generic failure.
+    #[cfg(unix)]
+    #[test]
+    fn bitnet_chat_http_error_quotes_server_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, _) = fake_bitnet_engine(
+            dir.path(),
+            20202,
+            "\x20       status, payload = 400, {'error': {'message': 'chat template is not supported'}}\n",
+        );
+        let err = engine.chat("hi", true, 32).unwrap_err();
+        assert!(
+            err.to_string().contains("chat template is not supported"),
+            "chat error must quote server message, got {err}"
+        );
+        engine.shutdown();
+    }
+
+    /// An empty completion is an honest error, never an empty
+    /// bubble (silence).
+    #[cfg(unix)]
+    #[test]
+    fn bitnet_empty_reply_is_an_error_not_silence() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, _) = fake_bitnet_engine(
+            dir.path(),
+            20203,
+            "\x20       status, payload = 200, {'choices':[{'message':{'content':''},'finish_reason':'stop'}],'usage':{'prompt_tokens':3,'completion_tokens':0}}\n",
+        );
+        let err = engine.chat("hi", true, 32).unwrap_err();
+        assert!(
+            err.to_string().contains("empty reply"),
+            "empty completion must error honestly, got {err}"
+        );
         engine.shutdown();
     }
 

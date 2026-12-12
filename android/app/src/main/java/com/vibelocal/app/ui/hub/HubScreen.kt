@@ -87,6 +87,7 @@ import com.vibelocal.app.core.makerFromModelName
 import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.HoldToConfirmButton
+import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
 import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.rememberReducedMotion
@@ -1420,10 +1421,13 @@ private fun CatalogCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 // Maker mark on our soft silver disc (40 dp,
                 // mark 24 dp) — same signature as the picker.
-                makerFromModelName(entry.name)?.let { maker ->
-                    MakerDisc(maker = maker, discSize = 40.dp, iconSize = 24.dp)
-                    Spacer(Modifier.width(12.dp))
+                val catalogMaker = makerFromModelName(entry.name)
+                if (catalogMaker != null) {
+                    MakerDisc(maker = catalogMaker, discSize = 40.dp, iconSize = 24.dp)
+                } else {
+                    FallbackMakerDisc(discSize = 40.dp, iconSize = 24.dp)
                 }
+                Spacer(Modifier.width(12.dp))
                 Text(
                     text = entry.name,
                     style = MaterialTheme.typography.bodyLarge.copy(

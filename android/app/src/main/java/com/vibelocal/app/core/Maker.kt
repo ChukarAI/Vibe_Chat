@@ -16,8 +16,9 @@ package com.vibelocal.app.core
  * Identification is from real metadata only: the GGUF
  * `general.organization` when known, otherwise the well-known
  * model-family prefix in the file/catalog name (LFM is Liquid AI's
- * family, Gemma is Google's, …). Anything else is null — no icon,
- * never an invented or guessed brand.
+ * family, Gemma is Google's, …). Anything else is null — the UI
+ * shows the generic robot mark there (user, 2026-12-12), never an
+ * invented or guessed brand.
  */
 enum class Maker(val displayName: String) {
     LIQUID_AI("Liquid AI"),
@@ -36,7 +37,10 @@ enum class Maker(val displayName: String) {
 /** Maker from a GGUF `general.organization` value, or null. */
 fun makerFromOrganization(organization: String?): Maker? {
     val org = organization?.lowercase()?.replace(Regex("[^a-z]"), "") ?: return null
-    if (org.isEmpty()) return null
+    // JSON null read through JSONObject.optString arrives as the
+    // literal string "null" — that is unknown, not a maker (the
+    // picker showed "null · 1.7B · Q4_K_M", user report 2026-12-12).
+    if (org.isEmpty() || org == "null") return null
     return when {
         org.contains("liquidai") || org == "liquid" -> Maker.LIQUID_AI
         org.contains("qwen") || org.contains("alibaba") -> Maker.QWEN
@@ -56,7 +60,7 @@ fun makerFromOrganization(organization: String?): Maker? {
 /**
  * Maker from a model/catalog name via its family prefix. Only
  * unambiguous, well-known family→maker pairs; a name that matches
- * none returns null (no icon shown).
+ * none returns null (the UI shows the generic robot mark).
  */
 fun makerFromModelName(name: String?): Maker? {
     val n = name?.lowercase()?.substringAfterLast('/')?.trim() ?: return null
@@ -68,6 +72,9 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsWith("mistral") || n.startsWith("mixtral") ||
             n.startsWith("ministral") || n.startsWith("codestral") -> Maker.MISTRAL_AI
         n.startsWith("phi") -> Maker.MICROSOFT
+        // BitNet is Microsoft's family; its official GGUF ships as
+        // ggml-model-i2_s.gguf with no organization metadata.
+        n.contains("bitnet") || n.contains("i2_s") -> Maker.MICROSOFT
         n.startsWith("deepseek") -> Maker.DEEPSEEK
         n.startsWith("nemotron") -> Maker.NVIDIA
         n.startsWith("granite") -> Maker.IBM

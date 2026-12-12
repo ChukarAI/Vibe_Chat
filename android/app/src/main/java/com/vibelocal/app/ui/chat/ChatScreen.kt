@@ -199,6 +199,7 @@ import kotlinx.coroutines.launch
 import com.vibelocal.app.core.Maker
 import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.ui.common.CircleIconButton
+import com.vibelocal.app.ui.common.FallbackMakerIcon
 import com.vibelocal.app.ui.common.MakerIcon
 import com.vibelocal.app.ui.common.PalColorDot
 import com.vibelocal.app.ui.common.SectionCard
@@ -813,6 +814,9 @@ fun ChatScreen(
                         pillModel?.path?.let { state.makers[it] },
                         pillModel?.name ?: pillParsed?.short,
                     ),
+                    // Robot fallback only when a model is actually
+                    // picked — "Select Model" carries no mark.
+                    fallbackMark = pillModel != null,
                     shortName = pillParsed?.short
                         ?: stringResource(R.string.chat_select_model),
                     size = pillParsed?.size,
@@ -1451,6 +1455,7 @@ private fun HomeGreeting(fontScale: Float, temporary: Boolean = false, modifier:
 @Composable
 private fun ModelPill(
     maker: Maker?,
+    fallbackMark: Boolean = false,
     shortName: String,
     size: String?,
     onClick: () -> Unit,
@@ -1475,6 +1480,9 @@ private fun ModelPill(
         ) {
             if (maker != null) {
                 MakerIcon(maker = maker, size = 18.dp)
+                Spacer(Modifier.width(7.dp))
+            } else if (fallbackMark) {
+                FallbackMakerIcon(size = 18.dp)
                 Spacer(Modifier.width(7.dp))
             }
             Text(

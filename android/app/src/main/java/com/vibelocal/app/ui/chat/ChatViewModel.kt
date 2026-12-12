@@ -321,10 +321,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val org = container.repository.inspectGguf(model.path)
                     .getOrNull()
                     ?.let { json ->
-                        json.optString("organization").takeIf { it.isNotBlank() }
-                            ?: json.optJSONObject("kv")
-                                ?.optString("general.organization")
-                                ?.takeIf { it.isNotBlank() }
+                        // optString turns a JSON null into the literal
+                        // string "null" — filter it, or the picker
+                        // detail line reads "null · 1.7B · Q4_K_M".
+                        fun clean(value: String?): String? =
+                            value?.takeIf { it.isNotBlank() && it != "null" }
+                        clean(json.optString("organization"))
+                            ?: clean(
+                                json.optJSONObject("kv")
+                                    ?.optString("general.organization"),
+                            )
                     }
                 if (org != null) makers[model.path] = org
             }

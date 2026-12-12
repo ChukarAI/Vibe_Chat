@@ -70,6 +70,7 @@ import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.R
 import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.core.parseModelDisplayName
+import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
 import com.vibelocal.app.core.splitQuantHeadTail
 import com.vibelocal.app.data.DataDirManager
@@ -592,10 +593,16 @@ private fun ModelPickerRow(
         // than the name+detail column, so the row pitch (64 dp
         // after the breathing-space step; 60 before) and the
         // 12 dp gap he approved do not move.
-        makerForModel(maker, modelName)?.let { m ->
-            MakerDisc(maker = m, discSize = 38.dp, iconSize = 22.dp)
-            Spacer(Modifier.width(12.dp))
+        // Unknown maker gets the generic robot disc (user,
+        // 2026-12-12) so every row carries a mark and the text
+        // column stays aligned.
+        val resolvedMaker = makerForModel(maker, modelName)
+        if (resolvedMaker != null) {
+            MakerDisc(maker = resolvedMaker, discSize = 38.dp, iconSize = 22.dp)
+        } else {
+            FallbackMakerDisc(discSize = 38.dp, iconSize = 22.dp)
         }
+        Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -628,7 +635,12 @@ private fun ModelPickerRow(
                     )
                 }
             }
-            val detail = modelDetailLine(maker, parsed.size, parsed.quant)
+            // Resolved maker name ("Liquid AI", "Microsoft"), else
+            // the raw organization when it is a real string — never
+            // the literal "null" optString makes of a JSON null.
+            val makerLabel = resolvedMaker?.displayName
+                ?: maker?.takeIf { it.isNotBlank() && it != "null" }
+            val detail = modelDetailLine(makerLabel, parsed.size, parsed.quant)
             if (detail != null) {
                 Text(
                     text = detail,
@@ -742,6 +754,7 @@ private fun modelDetailLine(
     size: String?,
     quant: String?,
 ): AnnotatedString? {
+    val maker = maker?.takeIf { it.isNotBlank() && it != "null" }
     if (maker == null && size == null && quant == null) return null
     return buildAnnotatedString {
         var first = true
