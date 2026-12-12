@@ -341,13 +341,6 @@ fun ChatScreen(
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
     var input by rememberSaveable { mutableStateOf("") }
-    // Which bubble's detail line is open (tap a bubble to show it, tap
-    // again or tap another to move/hide it). Index-based: the list
-    // changing (send/delete) closes it, so the line never sticks to a
-    // different bubble after a shift.
-    var expandedDetailIndex by rememberSaveable { mutableStateOf<Int?>(null) }
-    LaunchedEffect(state.messages.size) { expandedDetailIndex = null }
-
     // Cascade reply reveal (generative-loaders round): when a
     // generation finishes and the last message is a fresh
     // assistant reply, that bubble reveals its blocks in a quick
@@ -1052,10 +1045,6 @@ fun ChatScreen(
                         fontScale = fontScale,
                         groupPosition = groupPosition,
                         modifier = Modifier.padding(bottom = if (nextSame) 0.dp else 9.dp),
-                        showDetails = expandedDetailIndex == index,
-                        onToggleDetails = {
-                            expandedDetailIndex = if (expandedDetailIndex == index) null else index
-                        },
                         onEditingTextChange = { editingText = it },
                         onEditSave = {
                             viewModel.editMessage(index, editingText)
@@ -1670,8 +1659,6 @@ private fun MessageBubble(
     revealKey: String? = null,
     onRevealFinished: () -> Unit = {},
     modifier: Modifier = Modifier,
-    showDetails: Boolean = false,
-    onToggleDetails: () -> Unit = {},
     onEditingTextChange: (String) -> Unit,
     onEditSave: () -> Unit,
     onEditCancel: () -> Unit,
@@ -1692,6 +1679,7 @@ private fun MessageBubble(
     onDoubleTapLike: () -> Unit = {},
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
+    val rowInteraction = remember { MutableInteractionSource() }
     var emojiPicker by remember { mutableStateOf(false) }
     // Text selection (user, 2026-12-12): first long-press opens the
     // actions menu; long-pressing the same message again while the
@@ -1813,7 +1801,26 @@ private fun MessageBubble(
             // replies): curved arrow + "You replied to <model>".
             message.replyTo?.let { ref -> ReplyHeader(ref) }
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    // Tap on the empty area beside the bubble opens
+                    // the same message menu as a long-press (user,
+                    // 2026-12-13, marked area in screenshot). The
+                    // bubble itself is a clickable child and
+                    // consumes its own taps, so this only fires on
+                    // the empty part of the row; scrolling still
+                    // cancels the tap. No ripple/box.
+                    .then(
+                        if (selectionMode) {
+                            Modifier
+                        } else {
+                            Modifier.clickable(
+                                interactionSource = rowInteraction,
+                                indication = null,
+                                onClickLabel = stringResource(R.string.chat_msg_title),
+                            ) { actionsMenu = true }
+                        },
+                    ),
                 horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
             ) {
                 // No assistant avatar: the app has no avatar any
@@ -1855,12 +1862,10 @@ private fun MessageBubble(
                     }
                 }
                 // Align the column's children to the bubble's side:
-                // the details line (and badge/selection rows) are
-                // fillMaxWidth, which widens this column to 320 dp —
-                // without alignment the wrap-content bubble then
-                // sticks to the column's start and a tapped user
-                // message jumps to the other side (screenshot,
-                // 2026-12-13: "Hi" left, its date right).
+                // badge/selection rows can widen this column to
+                // 320 dp — without alignment the wrap-content
+                // bubble then sticks to the column's start and a
+                // user message jumps to the other side.
                 Column(
                     modifier = Modifier.widthIn(max = 320.dp),
                     horizontalAlignment = if (isUser) {
@@ -1895,24 +1900,19 @@ private fun MessageBubble(
                                 },
                             )
                             // Double-tap to like (assistant messages
-                            // only, when enabled): foundation's
-                            // combinedClickable delays onClick until
-                            // the double-tap timeout elapses when
-                            // onDoubleClick is present, so a single
-                            // tap still toggles the details line (a
-                            // fraction later) and a double-tap likes
-                            // WITHOUT toggling it; a single tap never
-                            // fires the like. When double-tap is off
-                            // (or this is a user message) onDoubleClick
-                            // is null and the tap behaves exactly as
-                            // before, with no delay.
+                            // only, when enabled). A single tap on
+                            // the bubble itself does nothing now:
+                            // message info lives inside the actions
+                            // menu (user, 2026-12-13), opened by
+                            // long-press or by tapping the empty
+                            // area beside the bubble.
                             .then(
                                 if (selectionMode) {
                                     // Selection owns the text gestures.
                                     Modifier
                                 } else {
                                     Modifier.combinedClickable(
-                                onClick = onToggleDetails,
+                                onClick = {},
                                 onLongClick = {
                                     val now = System.currentTimeMillis()
                                     if (menuDismissedAtMs > 0L &&
@@ -2067,6 +2067,7 @@ private fun MessageBubble(
                         // instead.
                         if (actionsMenu) {
                             MessageActionsMenu(
+                                detailsLine = messageDetailsLine(message),
                                 isUser = isUser,
                                 isError = message.isError,
                                 showReactions = !isUser && !message.isError,
@@ -2181,21 +2182,6 @@ private fun MessageBubble(
                                 )
                             }
                         }
-                    }
-                    // Per-message details, revealed by tapping the bubble:
-                    // a small line directly under it, aligned to the
-                    // bubble's side. It wraps inside the bubble column,
-                    // never clips or overlaps the next bubble.
-                    if (showDetails) {
-                        Text(
-                            text = messageDetailsLine(message),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = if (isUser) TextAlign.End else TextAlign.Start,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = 4.dp, end = 4.dp, top = 2.dp),
-                        )
                     }
             }
         }
@@ -2312,7 +2298,7 @@ private fun ReplyQuoteCard(
     }
 }
 
-/** The small line under a tapped bubble: date/time, model name,
+/** The details line inside the message actions menu: date/time, model name,
  * token speed, token usage, reply duration, thinking tokens and the
  * sampling settings — only what is actually known. User messages
  * show date/time only (never the model name — the user is not
@@ -2776,6 +2762,7 @@ private class SelectionActionToolbar : TextToolbar {
 
 @Composable
 private fun MessageActionsMenu(
+    detailsLine: String,
     isUser: Boolean,
     isError: Boolean,
     showReactions: Boolean = false,
@@ -2904,6 +2891,25 @@ private fun MessageActionsMenu(
                 textColor = MaterialTheme.colorScheme.error,
                 leadingIconColor = MaterialTheme.colorScheme.error,
             ),
+        )
+        // Message info inside the panel (user, 2026-12-13):
+        // date/model/tokens/speed/sampling no longer expand
+        // under the bubble — they sit here, muted, under a
+        // hairline, wrapping inside the menu width.
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .height(0.5.dp)
+                .background(hairlineColor()),
+        )
+        Text(
+            text = detailsLine,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .widthIn(max = 260.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }
