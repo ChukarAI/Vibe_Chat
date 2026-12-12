@@ -1067,7 +1067,9 @@
     <string name="info_about">Zero-cloud local GGUF inference on your phone: hardware-aware model matching, a 10-pillar benchmark, a LAN worker, and Vibe Grid distributed compute. Models run on-device; nothing is sent to a server unless you enable the LAN worker or point the app at a remote host.</string>
     <string name="info_links_title">Links</string>
     <string name="info_link_repo">Source code (ChukarAI / Vibe_Local)</string>
+    <string name="info_link_repo_short">Source code</string>
     <string name="info_link_hf">Hugging Face</string>
+    <string name="info_link_llama_short">llama.cpp</string>
     <string name="info_link_llama">llama.cpp (inference engine)</string>
     <string name="info_license_title">Licence</string>
     <string name="info_license">Vibe Local is licensed under the Apache License 2.0.</string>

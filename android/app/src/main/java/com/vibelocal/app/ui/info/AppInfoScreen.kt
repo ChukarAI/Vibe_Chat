@@ -12,13 +12,14 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,12 +32,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -50,18 +49,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,6 @@ import com.vibelocal.app.R
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.RisingParticles
-import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.theme.LocalVibeDark
@@ -80,41 +80,24 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 
-// C1A1 app-icon background, reused as this page's ground so the
-// About page and the launcher icon are one surface: silver
-// gradient with the soft yellow blob. Dark theme deepens the
-// silver to charcoal and dims the halo; text stays onSurface.
-private val IconSilverLight = listOf(
-    Color(0xFFEEF0F2),
-    Color(0xFFD9DDE2),
-    Color(0xFFB7BFC7),
-)
-private val IconSilverDark = listOf(
-    Color(0xFF2B2F34),
-    Color(0xFF1D2024),
-    Color(0xFF121417),
-)
-private val BrandYellow = Color(0xFFFDCC02)
-
-// Muted ink that still passes 4.5:1 on the darkest silver stop
-// (#B7BFC7) — the usual muted grey does not, on this ground.
-private val AboutMutedLight = Color(0xFF454D56)
-private val AboutMutedDark = Color(0xFFA8B0B8)
-
 /**
- * About this app (v2, 2026-12-12, user's words: "even more
- * beautiful; the text does not need to be in boxes; the
- * background can be the app icon's background colour and that
- * yellow halo wanders around the page; don't forget the glass
- * effect; when someone enters, the texts rise a few pixels and
- * appear, opacity 0 to 100, with a soft animation").
+ * About this app (v3, 2026-12-12, user's words: "no border
+ * around the icon at all; the silver background is not good,
+ * lighten it, like the app itself; remove that Vibe Local and
+ * the version under it and make the VL logo bigger; for the
+ * links use this style; but all backgrounds must match the app
+ * theme — if the user set grey or blue, these logo backgrounds
+ * become that too").
  *
- * So: the page ground is the C1A1 icon gradient, the yellow
- * halo drifts slowly across it, text flows on the ground with
- * hairline separators only, links and the version pill are the
- * same light glass as the menus, and every element cascades in
- * with a soft rise + fade. Everything runs on-device; nothing
- * here phones home.
+ * So: the page ground is the app's own background (near-white /
+ * app dark), the accent halo wanders softly across it, the VL
+ * mark sits big and borderless on an accent-tinted tile (bubble
+ * gradient, mark in the matching on-bubble ink so every accent,
+ * BLACK included, stays readable), no name/version text under
+ * it — tapping the logo copies the version, with a transient
+ * caption as feedback. Links are gradient glass tiles in the
+ * accent family. Text stays unboxed; entrance is the soft
+ * rise + fade cascade. Everything runs on-device.
  */
 @Composable
 fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -161,30 +144,18 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    val ground = if (dark) IconSilverDark else IconSilverLight
     Box(
         modifier = modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(
-                    brush = Brush.linearGradient(
-                        colors = ground,
-                        start = Offset(0f, 0f),
-                        end = Offset(size.width * 0.85f, size.height),
-                    ),
-                )
-            },
+            .background(MaterialTheme.colorScheme.background),
     ) {
         WanderingHalo(dark = dark, modifier = Modifier.fillMaxSize())
-        // Home-style silver particles behind the hero only; they
-        // pause with the lifecycle inside RisingParticles and go
-        // static under reduced motion.
         RisingParticles(
             active = true,
             paused = false,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(380.dp)
+                .height(420.dp)
                 .align(Alignment.TopCenter),
         )
         LazyColumn(
@@ -205,12 +176,8 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item {
-                CascadeItem(index = 1) { LogoTile() }
-            }
-            item {
-                CascadeItem(index = 2) {
-                    NameAndVersion(
-                        version = version,
+                CascadeItem(index = 1) {
+                    LogoHero(
                         versionCopied = versionCopied,
                         onCopyVersion = {
                             clipboard.setText(
@@ -224,9 +191,9 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item {
-                CascadeItem(index = 3) {
+                CascadeItem(index = 2) {
                     Column {
-                        Spacer(Modifier.height(34.dp))
+                        Spacer(Modifier.height(36.dp))
                         SectionLabel(stringResource(R.string.info_about_title))
                         Spacer(Modifier.height(10.dp))
                         Text(
@@ -240,51 +207,41 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 }
             }
             item {
-                CascadeItem(index = 4) {
+                CascadeItem(index = 3) {
                     Column {
                         Spacer(Modifier.height(30.dp))
                         Hairline()
                         Spacer(Modifier.height(26.dp))
                         SectionLabel(stringResource(R.string.info_links_title))
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            AboutLinkTile(
+                                iconRes = R.drawable.ic_keyline_code,
+                                label = stringResource(R.string.info_link_repo_short),
+                                onClick = { openUrl(REPO_URL) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            AboutLinkTile(
+                                iconRes = R.drawable.ic_keyline_globe,
+                                label = stringResource(R.string.info_link_hf),
+                                onClick = { openUrl(HF_URL) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            AboutLinkTile(
+                                iconRes = R.drawable.ic_keyline_cpu,
+                                label = stringResource(R.string.info_link_llama_short),
+                                onClick = { openUrl(LLAMA_URL) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
                     }
                 }
             }
             item {
-                CascadeItem(index = 5) {
-                    AboutLinkRow(
-                        iconRes = R.drawable.ic_keyline_code,
-                        label = stringResource(R.string.info_link_repo),
-                        onClick = { openUrl(REPO_URL) },
-                    )
-                }
-            }
-            item {
-                CascadeItem(index = 6) {
-                    Column {
-                        Spacer(Modifier.height(10.dp))
-                        AboutLinkRow(
-                            iconRes = R.drawable.ic_keyline_globe,
-                            label = stringResource(R.string.info_link_hf),
-                            onClick = { openUrl(HF_URL) },
-                        )
-                    }
-                }
-            }
-            item {
-                CascadeItem(index = 7) {
-                    Column {
-                        Spacer(Modifier.height(10.dp))
-                        AboutLinkRow(
-                            iconRes = R.drawable.ic_keyline_cpu,
-                            label = stringResource(R.string.info_link_llama),
-                            onClick = { openUrl(LLAMA_URL) },
-                        )
-                    }
-                }
-            }
-            item {
-                CascadeItem(index = 8) {
+                CascadeItem(index = 4) {
                     Column {
                         Spacer(Modifier.height(30.dp))
                         Hairline()
@@ -315,12 +272,11 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 /**
- * The icon's yellow blob, let loose on the page: a soft radial
- * halo wandering on two slow incommensurate sine paths so it
- * never repeats an obvious loop. Pauses off-screen/background
- * with the lifecycle; static top-right (its icon home) under
- * reduced motion. A faint counter-glow keeps the far corner
- * from going flat.
+ * The accent halo, let loose on the page: a soft radial glow in
+ * the theme accent's bubble colour wandering on two slow
+ * incommensurate sine paths. Follows the user's accent (grey,
+ * blue, …) instead of a fixed brand colour. Pauses with the
+ * lifecycle; static under reduced motion.
  */
 @Composable
 private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
@@ -339,21 +295,20 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
             }
         }
     }
-    val haloAlpha = if (dark) 0.20f else 0.34f
-    val counterAlpha = if (dark) 0.05f else 0.20f
+    val halo = MaterialTheme.colorScheme.primaryContainer
+    val haloAlpha = if (dark) 0.16f else 0.42f
     Canvas(modifier = modifier) {
         val t = if (reduced) 0f else timeState.floatValue
         val w = size.width
         val h = size.height
-        // Starts top-right, as on the icon, then wanders.
         val cx = w * (0.66f + 0.28f * sin(t * (2f * PI.toFloat() / 30f) + 0.6f))
-        val cy = h * (0.38f + 0.20f * sin(t * (2f * PI.toFloat() / 42f) - 1.1f))
+        val cy = h * (0.36f + 0.20f * sin(t * (2f * PI.toFloat() / 42f) - 1.1f))
         val radius = min(w, h) * 0.78f
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(
-                    BrandYellow.copy(alpha = haloAlpha),
-                    BrandYellow.copy(alpha = haloAlpha * 0.45f),
+                    halo.copy(alpha = haloAlpha),
+                    halo.copy(alpha = haloAlpha * 0.45f),
                     Color.Transparent,
                 ),
                 center = Offset(cx, cy),
@@ -362,30 +317,23 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
             radius = radius,
             center = Offset(cx, cy),
         )
-        val counter = Offset(w - cx * 0.55f, h - cy * 0.75f)
-        val counterRadius = min(w, h) * 0.62f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = counterAlpha),
-                    Color.Transparent,
-                ),
-                center = counter,
-                radius = counterRadius,
-            ),
-            radius = counterRadius,
-            center = counter,
-        )
     }
 }
 
-/** Centred C1A1 tile with liquid-metal ring and slow sheen. */
+/**
+ * Big borderless VL hero on an accent tile: bubble-colour
+ * gradient with a soft accent blob, no ring, no border, no
+ * shadow edge. The mark takes the on-bubble ink, so it reads on
+ * every accent (near-black on the pastels, near-white on BLACK).
+ * Tap copies the version; a transient caption confirms it.
+ */
 @Composable
-private fun LogoTile() {
+private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
     val reduced = rememberReducedMotion()
-    val tileShape = RoundedCornerShape(30.dp)
+    val scheme = MaterialTheme.colorScheme
+    val tileShape = RoundedCornerShape(42.dp)
+    val copyDesc = stringResource(R.string.info_version_copy)
 
-    // Slow sheen sweeping the tile; static gloss when reduced.
     val sheenProgress = if (reduced) {
         0.35f
     } else {
@@ -402,27 +350,59 @@ private fun LogoTile() {
         animated
     }
 
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val tileScale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
+        label = "aboutLogoScale",
+    )
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(26.dp))
         Box(
             modifier = Modifier
-                .size(118.dp)
-                .then(kimiSoftShadow(tileShape, 10.dp))
+                .size(168.dp)
+                .scale(tileScale)
                 .clip(tileShape)
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            lerp(scheme.primaryContainer, Color.White, 0.35f),
+                            scheme.primaryContainer,
+                            lerp(scheme.primaryContainer, scheme.primary, 0.35f),
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(420f, 420f),
+                    ),
+                )
                 .drawWithContent {
+                    // Soft accent blob top-right, then the sheen.
+                    val blobCenter = Offset(size.width * 0.82f, size.height * 0.16f)
+                    val blobRadius = size.width * 0.55f
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                scheme.primary.copy(alpha = 0.28f),
+                                Color.Transparent,
+                            ),
+                            center = blobCenter,
+                            radius = blobRadius,
+                        ),
+                        radius = blobRadius,
+                        center = blobCenter,
+                    )
                     drawContent()
-                    // Diagonal light band, very light — the tile
-                    // stays silver/yellow, never washed out.
                     val band = size.width * 0.55f
                     val x = sheenProgress * (size.width + band) - band
                     drawRect(
                         brush = Brush.linearGradient(
                             colors = listOf(
                                 Color.Transparent,
-                                Color.White.copy(alpha = 0.16f),
+                                Color.White.copy(alpha = 0.14f),
                                 Color.Transparent,
                             ),
                             start = Offset(x, 0f),
@@ -430,58 +410,7 @@ private fun LogoTile() {
                         ),
                     )
                 }
-                .liquidMetalRing(tileShape, ringWidth = 1.75.dp),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_background),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = stringResource(R.string.info_logo_desc),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-    }
-}
-
-/** App name and the tap-to-copy glass version pill, centred. */
-@Composable
-private fun NameAndVersion(
-    version: String,
-    versionCopied: Boolean,
-    onCopyVersion: () -> Unit,
-) {
-    val reduced = rememberReducedMotion()
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Spacer(Modifier.height(22.dp))
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.displaySmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(14.dp))
-        val interaction = remember { MutableInteractionSource() }
-        val pressed by interaction.collectIsPressedAsState()
-        val pillScale by animateFloatAsState(
-            targetValue = if (pressed) 0.96f else 1f,
-            animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
-            label = "versionPillScale",
-        )
-        Surface(
-            shape = CircleShape,
-            color = glassColor(),
-            border = BorderStroke(0.5.dp, glassEdgeColor()),
-            modifier = Modifier
-                .scale(pillScale)
-                .then(kimiSoftShadow(CircleShape, 4.dp))
-                .glassHighlight(CircleShape)
+                .semantics { contentDescription = copyDesc }
                 .clickable(
                     interactionSource = interaction,
                     indication = null,
@@ -489,78 +418,46 @@ private fun NameAndVersion(
                     onClick = onCopyVersion,
                 ),
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (versionCopied) {
-                        stringResource(R.string.info_version_copied)
-                    } else {
-                        stringResource(R.string.info_version, version)
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Spacer(Modifier.size(8.dp))
-                Icon(
-                    painter = painterResource(
-                        if (versionCopied) {
-                            R.drawable.ic_keyline_check
-                        } else {
-                            R.drawable.ic_keyline_copy
-                        },
-                    ),
-                    contentDescription = stringResource(R.string.info_version_copy),
-                    tint = aboutMutedColor(),
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            Image(
+                painter = painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = stringResource(R.string.info_logo_desc),
+                colorFilter = ColorFilter.tint(scheme.onPrimaryContainer),
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        // Transient copy feedback only — no standing name/version.
+        val captionAlpha by animateFloatAsState(
+            targetValue = if (versionCopied) 1f else 0f,
+            animationSpec = if (reduced) snap() else tween(240, easing = EaseOutQuint),
+            label = "aboutCopiedCaption",
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier.alpha(captionAlpha),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_check),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.size(6.dp))
+            Text(
+                text = stringResource(R.string.info_version_copied),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
-
-/**
- * Light glass, same recipe as the menus: translucent surface so
- * the gradient and wandering halo ghost through, a soft top
- * highlight, a hairline edge. More translucent than the menus
- * (they sit over chat bubbles; this sits over a known ground),
- * still opaque enough for full text contrast. No backdrop blur
- * — nothing to crash or degrade on any API level.
- */
-@Composable
-private fun glassColor(): Color =
-    MaterialTheme.colorScheme.surface.copy(
-        alpha = if (LocalVibeDark.current) 0.42f else 0.52f,
-    )
-
-@Composable
-private fun glassEdgeColor(): Color =
-    MaterialTheme.colorScheme.onSurface.copy(
-        alpha = if (LocalVibeDark.current) 0.16f else 0.12f,
-    )
-
-@Composable
-private fun Modifier.glassHighlight(shape: RoundedCornerShape): Modifier {
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
-    return this.background(
-        brush = Brush.verticalGradient(
-            colors = listOf(highlight, Color.Transparent),
-        ),
-        shape = shape,
-    )
-}
-
-@Composable
-private fun aboutMutedColor(): Color =
-    if (LocalVibeDark.current) AboutMutedDark else AboutMutedLight
 
 @Composable
 private fun SectionLabel(text: String) {
     Text(
         text = text.uppercase(),
         style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.4.sp),
-        color = aboutMutedColor(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -574,77 +471,101 @@ private fun Hairline() {
     )
 }
 
-/** Glass link row with icon disc and a soft press-sink. */
+/**
+ * Gradient glass link tile: accent gradient body, inner frosted
+ * glass square holding the icon, label under the tile. Press
+ * lifts and scales a touch. Colours come from the theme accent,
+ * so the tiles recolour with the user's grey/blue/… choice;
+ * the icon ink is onPrimary, readable on every accent.
+ */
 @Composable
-private fun AboutLinkRow(iconRes: Int, label: String, onClick: () -> Unit) {
+private fun AboutLinkTile(
+    iconRes: Int,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val reduced = rememberReducedMotion()
+    val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val rowScale by animateFloatAsState(
-        targetValue = if (pressed) 0.985f else 1f,
-        animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
-        label = "aboutLinkScale",
+    val tileScale by animateFloatAsState(
+        targetValue = if (pressed) 1.05f else 1f,
+        animationSpec = if (reduced) snap() else tween(220, easing = EaseOutQuint),
+        label = "aboutLinkTileScale",
     )
-    val shape = RoundedCornerShape(18.dp)
-    Surface(
-        shape = shape,
-        color = glassColor(),
-        border = BorderStroke(0.5.dp, glassEdgeColor()),
-        modifier = Modifier
-            .fillMaxWidth()
-            .scale(rowScale)
-            .then(kimiSoftShadow(shape, 4.dp))
-            .glassHighlight(shape)
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
-            ),
+    val lift by animateFloatAsState(
+        targetValue = if (pressed) -3f else 0f,
+        animationSpec = if (reduced) snap() else tween(220, easing = EaseOutQuint),
+        label = "aboutLinkTileLift",
+    )
+    val shape = RoundedCornerShape(20.dp)
+    val innerShape = RoundedCornerShape(13.dp)
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface.copy(
-                    alpha = if (LocalVibeDark.current) 0.55f else 0.65f,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(72.dp)
+                .offset(y = lift.dp)
+                .scale(tileScale)
+                .then(kimiSoftShadow(shape, 6.dp))
+                .clip(shape)
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            scheme.primary,
+                            lerp(scheme.primary, Color.Black, 0.28f),
+                        ),
+                        start = Offset(0f, 0f),
+                        end = Offset(240f, 240f),
+                    ),
+                )
+                .border(0.5.dp, Color.White.copy(alpha = 0.18f), shape)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
                 ),
-                border = BorderStroke(0.5.dp, glassEdgeColor()),
-                modifier = Modifier.size(38.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(innerShape)
+                    .background(Color.Black.copy(alpha = 0.18f))
+                    .border(
+                        0.5.dp,
+                        scheme.onPrimary.copy(alpha = 0.35f),
+                        innerShape,
+                    ),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = scheme.onPrimary,
+                    modifier = Modifier.size(20.dp),
+                )
             }
-            Spacer(Modifier.size(12.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                painter = painterResource(R.drawable.ic_keyline_square_arrow_out_up_right),
-                contentDescription = null,
-                tint = aboutMutedColor(),
-                modifier = Modifier.size(16.dp),
-            )
         }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
 /**
  * Entrance cascade: opacity 0 → 100 while rising a few dp,
  * one element after the next, soft ease-out. Reduced motion
- * snaps straight to rest. Below-fold items cascade as they
- * scroll into view.
+ * snaps straight to rest.
  */
 @Composable
 private fun CascadeItem(index: Int, content: @Composable () -> Unit) {

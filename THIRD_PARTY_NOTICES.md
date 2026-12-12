@@ -390,3 +390,6 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   with shake-to-reload and a tap path.
 - **red-duck-82** — rising starfield particles → the empty-home
   silver particles (`RisingParticles`), only before chat starts.
+- **modern-mouse-31** — gradient tile with inner frosted-glass
+  icon square → the About page link tiles (`AppInfoScreen.kt`),
+  recoloured to the theme accent.
