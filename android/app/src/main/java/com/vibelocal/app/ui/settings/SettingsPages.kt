@@ -9,7 +9,14 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -937,7 +944,7 @@ fun InterfacePage(
         // size preview in the frame — its label/value is the
         // feedback while dragging. Mode applies live too.
         item(key = "customization-preview") {
-            AppearancePreview(state = state)
+            AppearancePreview(state = state, onModeChange = viewModel::setThemeMode)
         }
         item(key = "customization-chatTheme") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_chat_theme_title)) {
@@ -954,51 +961,15 @@ fun InterfacePage(
             }
         }
         // Font size sits where Avatar size was: directly under
-        // Chat theme, before Mode — the Muse page's order
-        // (preview → Chat theme → Font size → Mode). There is no
+        // Chat theme (preview → Chat theme → Font size; mode is
+        // the circular toggle overlapping the preview corner). There is no
         // Avatar size section any more: the app has no avatar.
         item(key = "customization-fontSize") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_font_size_title)) {
-                Text(
-                    text = stringResource(R.string.settings_font_size_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 FontSizeSlider(
                     bodySp = state.chatFontSizeSp,
                     onPreview = viewModel::previewChatFontSizeSp,
                     onSettled = viewModel::setChatFontSizeSp,
-                )
-            }
-        }
-        item(key = "customization-mode") {
-            // Mode: header + options only — no descriptive
-            // subtitle (user, 2026-12-12: remove the
-            // "choose light..." text).
-            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_mode_title)) {
-                ThemeOption(
-                    iconRes = R.drawable.ic_keyline_sun_moon,
-                    label = stringResource(R.string.settings_theme_system),
-                    selected = state.themeMode == ThemeMode.AUTO,
-                    onSelect = {
-                        viewModel.setThemeMode(ThemeMode.AUTO)
-                        },
-                )
-                ThemeOption(
-                    iconRes = R.drawable.ic_keyline_sun,
-                    label = stringResource(R.string.settings_theme_light),
-                    selected = state.themeMode == ThemeMode.LIGHT,
-                    onSelect = {
-                        viewModel.setThemeMode(ThemeMode.LIGHT)
-                        },
-                )
-                ThemeOption(
-                    iconRes = R.drawable.ic_keyline_moon,
-                    label = stringResource(R.string.settings_theme_dark),
-                    selected = state.themeMode == ThemeMode.DARK,
-                    onSelect = {
-                        viewModel.setThemeMode(ThemeMode.DARK)
-                        },
                 )
             }
         }
@@ -1474,7 +1445,7 @@ private fun ReactionChoiceChip(
  * is what the chat will look like.
  */
 @Composable
-private fun AppearancePreview(state: SettingsUiState) {
+private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) -> Unit) {
     val frameShape = RoundedCornerShape(
         topStart = 30.dp,
         topEnd = 30.dp,
@@ -1486,7 +1457,14 @@ private fun AppearancePreview(state: SettingsUiState) {
     // is the same colour a shade deeper.
     val ring = state.accentColor.ring
     val frameSurface = MaterialTheme.colorScheme.surface
-    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    // Top padding leaves room for the mode toggle, which
+    // overlaps the frame's top-right corner (user,
+    // 2026-12-13, circled in their screenshot).
+    Box(
+        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(modifier = Modifier.width(190.dp)) {
         Box(
             modifier = Modifier
                 .width(190.dp)
@@ -1573,6 +1551,101 @@ private fun AppearancePreview(state: SettingsUiState) {
                     modifier = Modifier.align(Alignment.Start),
                 )
             }
+        }
+        ModeCycleToggle(
+            mode = state.themeMode,
+            ring = ring,
+            onModeChange = onModeChange,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 28.dp, y = (-18).dp)
+                .zIndex(1f),
+        )
+        }
+    }
+}
+
+/**
+ * Circular three-state mode toggle overlapping the preview
+ * frame's top-right corner, replacing the old Mode radio card
+ * (user, 2026-12-13). Pattern adapted from uiverse.io
+ * massive-quail-70 (Creatlydev): a 56 dp white circle with a
+ * very soft wide shadow, the icon rotating a full turn while
+ * scaling out as the next rotates/scales in (500 ms, 200 ms
+ * delay on the incoming icon). Extended from two states to
+ * three: Light (sun) → Dark (moon) → System (smartphone) →
+ * Light. Colours are ours: surface circle in both themes,
+ * accent ring edge, primary icon; no selection box, no
+ * ripple. Reduced motion snaps.
+ */
+@Composable
+private fun ModeCycleToggle(
+    mode: ThemeMode,
+    ring: Color,
+    onModeChange: (ThemeMode) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion()
+    val next = when (mode) {
+        ThemeMode.LIGHT -> ThemeMode.DARK
+        ThemeMode.DARK -> ThemeMode.AUTO
+        ThemeMode.AUTO -> ThemeMode.LIGHT
+    }
+    fun label(m: ThemeMode): Int = when (m) {
+        ThemeMode.LIGHT -> R.string.settings_theme_light
+        ThemeMode.DARK -> R.string.settings_theme_dark
+        ThemeMode.AUTO -> R.string.settings_theme_system
+    }
+    val description = stringResource(
+        R.string.settings_mode_cycle,
+        stringResource(label(mode)),
+        stringResource(label(next)),
+    )
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f)
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .border(1.dp, ring.copy(alpha = 0.55f), CircleShape)
+            .clickable(role = Role.Button) { onModeChange(next) }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = mode,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (scaleIn(tween(500, delayMillis = 200)) +
+                        fadeIn(tween(500, delayMillis = 200))) togetherWith
+                        (scaleOut(tween(500)) + fadeOut(tween(500)))
+                }
+            },
+            label = "modeIcon",
+        ) { current ->
+            // Incoming icon spins a full turn as it scales in,
+            // like the reference; reduced motion starts settled.
+            val spin = remember(current) {
+                Animatable(if (reduced) 0f else -360f)
+            }
+            LaunchedEffect(current) {
+                if (!reduced) spin.animateTo(0f, tween(500, delayMillis = 200))
+            }
+            Icon(
+                painter = painterResource(
+                    when (current) {
+                        ThemeMode.LIGHT -> R.drawable.ic_keyline_sun
+                        ThemeMode.DARK -> R.drawable.ic_keyline_moon
+                        ThemeMode.AUTO -> R.drawable.ic_keyline_smartphone
+                    },
+                ),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer { rotationZ = spin.value },
+            )
         }
     }
 }

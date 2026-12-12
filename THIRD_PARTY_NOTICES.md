@@ -411,6 +411,11 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   overshoot thumb slide, gooey press stretch filling the track,
   accent glow and one pulse ring on turning on → `VibeSwitch`
   animation (added 2026-12-13 at the user's request).
+- **massive-quail-70** (by Creatlydev) — circular light/dark
+  toggle whose icon rotates a full turn while scaling out/in
+  → the three-state Light/Dark/System mode toggle overlapping
+  the Customization preview corner (added 2026-12-13 at the
+  user's request; System state and smartphone icon are ours).
 - **gentle-cheetah-21** — blurred gradient blob inside a pill
   button → `VibePrimaryButton`.
 - **thin-hound-49** — hand-drawn scribble checkbox that overshoots
