@@ -4,12 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -49,7 +45,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -91,9 +86,8 @@ import kotlinx.coroutines.delay
  *
  * So: the page ground is the app's own background (near-white /
  * app dark), the accent halo wanders softly across it, the VL
- * mark sits big and borderless on an accent-tinted tile (bubble
- * gradient, mark in the matching on-bubble ink so every accent,
- * BLACK included, stays readable), no name/version text under
+ * mark sits big and bare in the accent colour (v4: out of the
+ * tile entirely), no name/version text under
  * it — tapping the logo copies the version, with a transient
  * caption as feedback. Links are gradient glass tiles in the
  * accent family. Text stays unboxed; entrance is the soft
@@ -321,38 +315,20 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
 }
 
 /**
- * Big borderless VL hero on an accent tile: bubble-colour
- * gradient with a soft accent blob, no ring, no border, no
- * shadow edge. The mark takes the on-bubble ink, so it reads on
- * every accent (near-black on the pastels, near-white on BLACK).
- * Tap copies the version; a transient caption confirms it.
+ * The VL mark itself, big and bare (v4, 2026-12-12, user's
+ * words: "take the VL out of that button; the VL itself large"):
+ * no tile, no border, no background box — just the ligature in
+ * the theme accent colour, top centre. Tap copies the version;
+ * a transient caption confirms it.
  */
 @Composable
 private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
     val reduced = rememberReducedMotion()
     val scheme = MaterialTheme.colorScheme
-    val tileShape = RoundedCornerShape(42.dp)
     val copyDesc = stringResource(R.string.info_version_copy)
-
-    val sheenProgress = if (reduced) {
-        0.35f
-    } else {
-        val transition = rememberInfiniteTransition(label = "aboutSheen")
-        val animated by transition.animateFloat(
-            initialValue = -0.4f,
-            targetValue = 1.4f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(4200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "aboutSheenProgress",
-        )
-        animated
-    }
-
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val tileScale by animateFloatAsState(
+    val markScale by animateFloatAsState(
         targetValue = if (pressed) 0.98f else 1f,
         animationSpec = if (reduced) snap() else tween(160, easing = EaseOutQuint),
         label = "aboutLogoScale",
@@ -362,54 +338,14 @@ private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(26.dp))
-        Box(
+        Spacer(Modifier.height(18.dp))
+        Image(
+            painter = painterResource(R.drawable.ic_launcher_foreground),
+            contentDescription = stringResource(R.string.info_logo_desc),
+            colorFilter = ColorFilter.tint(scheme.primary),
             modifier = Modifier
-                .size(168.dp)
-                .scale(tileScale)
-                .clip(tileShape)
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            lerp(scheme.primaryContainer, Color.White, 0.35f),
-                            scheme.primaryContainer,
-                            lerp(scheme.primaryContainer, scheme.primary, 0.35f),
-                        ),
-                        start = Offset(0f, 0f),
-                        end = Offset(420f, 420f),
-                    ),
-                )
-                .drawWithContent {
-                    // Soft accent blob top-right, then the sheen.
-                    val blobCenter = Offset(size.width * 0.82f, size.height * 0.16f)
-                    val blobRadius = size.width * 0.55f
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                scheme.primary.copy(alpha = 0.28f),
-                                Color.Transparent,
-                            ),
-                            center = blobCenter,
-                            radius = blobRadius,
-                        ),
-                        radius = blobRadius,
-                        center = blobCenter,
-                    )
-                    drawContent()
-                    val band = size.width * 0.55f
-                    val x = sheenProgress * (size.width + band) - band
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = 0.14f),
-                                Color.Transparent,
-                            ),
-                            start = Offset(x, 0f),
-                            end = Offset(x + band, size.height),
-                        ),
-                    )
-                }
+                .size(230.dp)
+                .scale(markScale)
                 .semantics { contentDescription = copyDesc }
                 .clickable(
                     interactionSource = interaction,
@@ -417,21 +353,14 @@ private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
                     role = Role.Button,
                     onClick = onCopyVersion,
                 ),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = stringResource(R.string.info_logo_desc),
-                colorFilter = ColorFilter.tint(scheme.onPrimaryContainer),
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
+        )
         // Transient copy feedback only — no standing name/version.
         val captionAlpha by animateFloatAsState(
             targetValue = if (versionCopied) 1f else 0f,
             animationSpec = if (reduced) snap() else tween(240, easing = EaseOutQuint),
             label = "aboutCopiedCaption",
         )
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
         Row(
             modifier = Modifier.alpha(captionAlpha),
             verticalAlignment = Alignment.CenterVertically,
