@@ -64,7 +64,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -447,7 +446,7 @@ fun MainScreen() {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
                         val change = event.changes
                             .firstOrNull { it.id == down.id } ?: break
-                        if (change.changedToUpOrCanceled()) {
+                        if (!change.pressed) {
                             if (claimed) {
                                 change.consume()
                                 setDrawerOpen(drawerProgress.value > 0.5f)

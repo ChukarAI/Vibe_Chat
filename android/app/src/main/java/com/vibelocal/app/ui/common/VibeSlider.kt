@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.input.pointer.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -176,7 +175,7 @@ fun VibeSlider(
                             val change = event.changes
                                 .firstOrNull { it.id == down.id } ?: break
                             upX = change.position.x
-                            if (change.changedToUpOrCanceled()) {
+                            if (!change.pressed) {
                                 cancelled = event.type != PointerEventType.Release
                                 change.consume()
                                 break

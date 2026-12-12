@@ -343,6 +343,7 @@ fun VibeRadio(
     val reduced = rememberReducedMotion()
     val accent = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
+    val muted = kimiMutedTextColor()
     val progress by animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
         animationSpec = if (reduced) snap() else tween(260, easing = EaseOutQuint),
@@ -377,7 +378,7 @@ fun VibeRadio(
                 )
             }
             drawCircle(
-                color = if (selected) accent else kimiMutedTextColor(),
+                color = if (selected) accent else muted,
                 radius = radius,
                 center = centre,
                 style = Stroke(width = 1.25.dp.toPx()),

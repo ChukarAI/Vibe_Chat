@@ -220,10 +220,12 @@ fun SystemMonitorScreen(
                         stringResource(R.string.monitor_wifi_ssid),
                         permissionNeeded,
                     )
-                    state.wifiSsid != null -> KeyValueRow(
-                        stringResource(R.string.monitor_wifi_ssid),
-                        state.wifiSsid,
-                    )
+                    else -> state.wifiSsid?.let { ssid ->
+                        KeyValueRow(
+                            stringResource(R.string.monitor_wifi_ssid),
+                            ssid,
+                        )
+                    }
                 }
                 state.wifiIp?.let { wifiIp ->
                     KeyValueRow(
