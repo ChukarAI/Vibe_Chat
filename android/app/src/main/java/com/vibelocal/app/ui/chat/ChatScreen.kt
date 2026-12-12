@@ -34,7 +34,6 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -130,10 +129,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -3381,20 +3377,10 @@ private fun Composer(
         },
         label = "composerPillowPuff",
     )
-    // The asleep pillow is taller than the 80 dp capsule
-    // (user reference, 2026-12-13: a near-rectangular cushion,
-    // not a wide lens). Height rides the same 650 ms morph as
-    // the puff; typing flips pillowAsleep off and it settles
-    // back to the normal 80 dp row.
-    val singleRowHeight by animateDpAsState(
-        targetValue = if (pillowAsleep) 108.dp else 80.dp,
-        animationSpec = if (reducedMotion) {
-            snap()
-        } else {
-            tween(650, easing = FastOutSlowInEasing)
-        },
-        label = "composerPillowHeight",
-    )
+    // Normal capsule height always: asleep only the outline
+    // morphs to the pillow shape (user, 2026-12-13 — no extra
+    // design, no taller/narrower body).
+    val singleRowHeight = 80.dp
     // Corner radius rides the same 280 ms morph as the width
     // inset and animateContentSize, so pill <-> tall form is
     // one smooth motion, not a corner snap (reduced motion
@@ -3419,18 +3405,11 @@ private fun Composer(
     ) {
     val sideInset by animateDpAsState(
         targetValue = when {
-            // Asleep pillow: a little narrower than the grown
-            // capsule so its taller body reads as a cushion
-            // (the wake hint still fits in full).
-            pillowAsleep -> maxWidth * 0.09f
             expanded || keyboardOpen || hintOverride != null -> maxWidth * 0.049f
             else -> maxWidth * 0.15f
         },
         animationSpec = if (reducedMotion) {
             snap()
-        } else if (hintOverride != null) {
-            // Width settles with the 650 ms pillow morph.
-            tween(650, easing = FastOutSlowInEasing)
         } else {
             tween(280, easing = FastOutSlowInEasing)
         },
@@ -3451,10 +3430,8 @@ private fun Composer(
                 },
             )
             // Soft shadow under the capsule so it floats
-            // (user, 2026-12-13: the pool under it was too much
-            // — reduced for both the normal capsule and the
-            // pillow; the pillow's volume now comes from inner
-            // shading, not a heavy outer shadow).
+            // (user, 2026-12-13: reduced — keep this lighter
+            // shadow for normal capsule and pillow alike).
             .then(kimiSoftShadow(composerShape, 14.dp, strength = 1.1f)),
         shape = composerShape,
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
@@ -3502,100 +3479,6 @@ private fun Composer(
                     shape = composerShape,
                 ),
         ) {
-        // Pillow volume (user, 2026-12-13: shadow INSIDE the
-        // pillow so its puff reads; the outer shadow was
-        // reduced instead): a soft centre highlight, inner
-        // shadow pooling along the edges — deepest at the
-        // bottom and around the pinched corner ears — plus the
-        // seam echo and corner creases. All clipped to the
-        // pillow outline, over the glass, under the content;
-        // never intercepts touches. Fades in with the puff.
-        if (pillowPuff > 0.01f) {
-            val seamColor = MaterialTheme.colorScheme.onSurface
-            val dark = LocalVibeDark.current
-            Canvas(modifier = Modifier.matchParentSize()) {
-                val outline = pillowCapsulePath(
-                    size = size,
-                    puff = pillowPuff,
-                    baseRadiusPx = composerRadius.toPx(),
-                )
-                clipPath(outline) {
-                    // Centre highlight: the puffy middle catches
-                    // the light, edges fall away.
-                    drawOval(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(
-                                    alpha = (if (dark) 0.10f else 0.42f) * pillowPuff,
-                                ),
-                                Color.Transparent,
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.42f),
-                            radius = size.width * 0.52f,
-                        ),
-                        topLeft = Offset(-size.width * 0.08f, -size.height * 0.55f),
-                        size = Size(size.width * 1.16f, size.height * 1.9f),
-                    )
-                    // Inner shadow: stacked inset strokes of the
-                    // outline, strongest nearest the edge, so the
-                    // shading hugs the pillow form (ears too).
-                    listOf(
-                        0.985f to 0.90f,
-                        0.965f to 0.80f,
-                        0.94f to 0.70f,
-                    ).forEachIndexed { index, (sx, sy) ->
-                        scale(scaleX = sx, scaleY = sy) {
-                            drawPath(
-                                path = outline,
-                                color = seamColor.copy(
-                                    alpha = (0.060f - index * 0.016f) * pillowPuff,
-                                ),
-                                style = Stroke(width = (6 - index * 2).dp.toPx()),
-                            )
-                        }
-                    }
-                    // Bottom pooling: gravity shade under the puff.
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.55f to Color.Transparent,
-                                1f to seamColor.copy(alpha = 0.13f * pillowPuff),
-                            ),
-                        ),
-                    )
-                    // Seam: inset echo of the outline.
-                    scale(scaleX = 0.955f, scaleY = 0.85f) {
-                        drawPath(
-                            path = outline,
-                            color = seamColor.copy(alpha = 0.09f * pillowPuff),
-                            style = Stroke(width = 1.dp.toPx()),
-                        )
-                    }
-                    // Corner creases pulled in from each ear pinch.
-                    val crease = seamColor.copy(alpha = 0.12f * pillowPuff)
-                    val cx = size.width * 0.035f
-                    val cy = size.height * 0.13f
-                    val len = size.height * 0.20f
-                    listOf(
-                        Offset(cx, cy) to Offset(cx + len, cy + len * 0.38f),
-                        Offset(size.width - cx, cy) to
-                            Offset(size.width - cx - len, cy + len * 0.38f),
-                        Offset(cx, size.height - cy) to
-                            Offset(cx + len, size.height - cy - len * 0.38f),
-                        Offset(size.width - cx, size.height - cy) to
-                            Offset(size.width - cx - len, size.height - cy - len * 0.38f),
-                    ).forEach { (from, to) ->
-                        drawLine(
-                            color = crease,
-                            start = from,
-                            end = to,
-                            strokeWidth = 1.5.dp.toPx(),
-                            cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        )
-                    }
-                }
-            }
-        }
         if (expanded) {
             Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
                 if (voiceListening) {
@@ -3926,8 +3809,9 @@ private fun VoiceInputSection(
  * cushion — top/bottom/sides only slightly bulging, corners
  * pinched into small ears with concave valleys just inside
  * them, like the outline icon he sent; NOT the wide lens the
- * first version read as). The asleep row is also taller
- * (108 dp) so the body has cushion proportions. One parametric
+ * first version read as). ONLY the outline changes (user,
+ * 2026-12-13: too much design — same capsule, same size,
+ * same glass/shadow, no inner shading or seams). One parametric
  * path: sixteen cubic segments whose points interpolate
  * between the rounded rect and the pillow, so the morph is a
  * smooth settle in and out; glass, border and shadow all ride
