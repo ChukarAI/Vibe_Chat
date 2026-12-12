@@ -2257,7 +2257,10 @@ private fun ReplyQuoteCard(
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(
-            text = ref.text.trim().replace("\n", " "),
+            // Same inline markdown as bubbles (bold/italic/code)
+            // so excerpts never show raw ** markers; the stored
+            // text, payload and copy stay plain markdown source.
+            text = inlineAnnotated(ref.text.trim().replace("\n", " ")),
             style = MaterialTheme.typography.bodySmall.copy(
                 fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
             ),
@@ -2399,7 +2402,7 @@ private fun ReplyChip(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = target.text.trim().replace("\n", " "),
+                    text = inlineAnnotated(target.text.trim().replace("\n", " ")),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
