@@ -811,7 +811,7 @@ fun WakeZzz(
                 )
             }
         }
-        // Dismiss disc: a small soft circle with the Keyline x.
+        // Dismiss disc: a small soft circle with the Phosphor x.
         Surface(
             onClick = onDismiss,
             shape = CircleShape,

@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/square.svg by android/tools/convert-keyline.py. -->
+<!-- Solar Bold Duotone 'stop' (CC BY 4.0, 480 Design), converted by android/tools/convert-icons.py; duotone layer keeps its own fillAlpha. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:pathData="M6 3H18C19.6569 3 21 4.34315 21 6V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V6C3 4.34315 4.34315 3 6 3Z"
-        android:strokeWidth="1.25"
-        android:strokeColor="?android:attr/colorControlNormal"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <path android:pathData="M3.46447 3.46447C2 4.92893 2 7.28595 2 12C2 16.714 2 19.0711 3.46447 20.5355L20.5355 3.46447C19.0711 2 16.714 2 12 2C7.28595 2 4.92893 2 3.46447 3.46447Z" android:fillColor="?android:attr/colorControlNormal" android:fillType="evenOdd" />
+    <path android:pathData="M3.46484 20.5359C4.92931 22.0004 7.28633 22.0004 12.0004 22.0004C16.7144 22.0004 19.0714 22.0004 20.5359 20.5359C22.0004 19.0714 22.0004 16.7144 22.0004 12.0004C22.0004 7.28633 22.0004 4.92931 20.5359 3.46484L3.46484 20.5359Z" android:fillColor="?android:attr/colorControlNormal" android:fillAlpha="0.5" />
 </vector>

@@ -3415,7 +3415,7 @@ private fun VoiceInputSection(
 }
 
 /**
- * The Gemini trailing pair: plain mic (no disc, Keyline
+ * The Gemini trailing pair: plain mic (no disc, Phosphor
  * ic_keyline_mic_wide at 24 dp — glyph 14x19 dp, as measured) and
  * the circular send disc, BOTH visible at once. The disc is grey
  * (#E0E0E0, #8E8E8E arrow) and honestly disabled while there is
@@ -3479,7 +3479,7 @@ private fun ComposerTrailing(
     }
 }
 
-/** A plain Keyline glyph with no disc behind it (Gemini + and mic):
+/** A plain glyph with no disc behind it (Gemini + and mic):
  * a 48 dp tall touch box, glyph centred, near-black tint. */
 @Composable
 private fun ComposerPlainIcon(

@@ -267,7 +267,7 @@ private fun PalEditorSheet(
                             PalColorDot(colorHex = hex)
                             Spacer(Modifier.width(4.dp))
                             // Stroke check icon, not the "✓" text glyph:
-                            // one icon set (Keyline) for all UI chrome.
+                            // one combined icon set (Solar/Phosphor) for all UI chrome.
                             // The spacer keeps the button width stable
                             // when this colour is not the selected one.
                             if (hex == colorHex) {

@@ -106,7 +106,7 @@ fun MakerDisc(
 
 /**
  * Generic robot mark for a model whose maker is unknown (user,
- * 2026-12-12). The Keyline bot in muted silver — clearly a
+ * 2026-12-12). The Solar bot in muted silver — clearly a
  * placeholder, never a guessed brand.
  */
 @Composable

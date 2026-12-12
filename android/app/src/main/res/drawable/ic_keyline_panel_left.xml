@@ -1,14 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/panel-left.svg by android/tools/convert-keyline.py. -->
+<!-- Solar Bold Duotone 'panel-left' (CC BY 4.0, 480 Design), converted by android/tools/convert-icons.py; duotone layer keeps its own fillAlpha. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path
-        android:pathData="M6 3H18C19.6569 3 21 4.34315 21 6V18C21 19.6569 19.6569 21 18 21H6C4.34315 21 3 19.6569 3 18V6C3 4.34315 4.34315 3 6 3ZM9 3V21"
-        android:strokeWidth="1.25"
-        android:strokeColor="?android:attr/colorControlNormal"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
+    <path android:pathData="M20.8284 19.8283C22 18.6568 22 16.7711 22 12.9999L22 10.9999C22 7.22867 22 5.34305 20.8284 4.17148C19.6569 2.99991 17.7712 2.99991 14 2.99991L10 2.99991C9.91573 2.99991 9.0824 2.99986 9 2.99988L9 20.9999C9.0824 20.9999 9.91573 20.9999 10 20.9999L14 20.9999C17.7712 20.9999 19.6569 20.9999 20.8284 19.8283Z" android:fillColor="?android:attr/colorControlNormal" android:fillAlpha="0.5" android:fillType="evenOdd" />
+    <path android:pathData="M2 11.0001L2 13.0001C2 16.7714 2 18.657 3.17157 19.8285C4.1459 20.8029 6.36409 20.9669 9 20.9945L9 3.00571C6.36409 3.03333 4.1459 3.19736 3.17157 4.1717C2 5.34327 2 7.22889 2 11.0001Z" android:fillColor="?android:attr/colorControlNormal" />
 </vector>

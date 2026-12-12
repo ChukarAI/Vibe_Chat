@@ -556,8 +556,8 @@ fun ModelPalPickerSheet(
  * last tapped — or, on open, the loaded model — shows an icon;
  * every other row's slot is empty (a fixed 44 dp box, so rows never
  * shift when the icon moves). The icon is not text: Load is the
- * Keyline up-arrow, Unload the prohibited/ban mark (circle with a
- * diagonal slash, hand-drawn in Keyline style — never an X, which
+ * Solar up-arrow, Unload the prohibited/ban mark (circle with a
+ * diagonal slash, Solar forbidden-circle — never an X, which
  * reads as delete). Two deliberate taps, so a model never loads by
  * accident; while it loads the slot shows a spinner instead.
  *

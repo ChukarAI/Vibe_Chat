@@ -670,7 +670,7 @@ private fun SafetyBanners(container: AppContainer) {
  * (1000058171_4_hply.png, 920 px = 411 dp, 2.236 px/dp): sheet
  * #F5F5F5 at 85% width (edge x~783 px), no scrim; row pitch
  * 106 px = 47 dp; icon glyph x57–94 px (left 25.5 dp, glyph
- * ~16 dp — a 19 dp Keyline box, whose glyph fills 20/24); label
+ * ~16 dp — a 19 dp icon box, whose glyph fills 20/24); label
  * x118 px = 53 dp (24 padding + 19 icon + 10 gap); label cap
  * height 33 px with a 4 px stem — a ~20 sp em at a stem/em ratio
  * between Poppins Light and Regular, and Poppins is far wider
@@ -1078,7 +1078,7 @@ private fun DrawerContent(
         // (#EEE at 6 dp under the pill); 16 dp from the sheet
         // edge, 8 dp between pill and disc (pill ends x~497 px,
         // disc starts x~515 px); search glyph 33 px = 15 dp
-        // (18 dp Keyline box) starting 18 dp inside the pill,
+        // (18 dp icon box) starting 18 dp inside the pill,
         // label 9 dp after it. We have one real disc action —
         // Settings — and no bell/scan feature to invent Kimi's
         // other two discs for.
@@ -1269,7 +1269,7 @@ private fun DrawerContent(
  * the phone has one. Each cell is a circular ring (the user's
  * reference image): a neutral track with the theme-coloured fill
  * arc starting at the top and sweeping clockwise, a big bold bare
- * number in the middle, the Keyline icon below the ring and a tiny
+ * number in the middle, the icon below the ring and a tiny
  * label under it. No "%" or unit signs on the numbers — the user
  * reads them as percents, and temperature as Celsius by default.
  *
@@ -1390,7 +1390,7 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
  * hairline circle on the LEFT of the top row, the same 46 dp
  * height as the New chat capsule beside it, carrying only the
  * message-circle symbol. Icon 21 dp — Kimi's disc glyphs measure
- * ~40 px = 18 dp, a ~21 dp Keyline box.
+ * ~40 px = 18 dp, a ~21 dp icon box.
  */
 @Composable
 private fun DrawerTopDisc(
@@ -1475,7 +1475,7 @@ private fun DrawerTopCapsule(
  * One Kimi-style drawer row: a plain icon + label, no card, no
  * selected pill. Measured from the Kimi drawer reference: 44 dp pitch (47 before the size round),
  * pitch (row centres 106 px apart), icon glyph ~16 dp (a 19 dp
- * Keyline box), label at 53 dp from the sheet edge (24 dp padding
+ * icon box), label at 53 dp from the sheet edge (24 dp padding
  * + 19 dp icon + 10 dp gap). Label Poppins Light 14.5 sp — Kimi's
  * stem/em ratio sits between Poppins Light and Regular, and
  * Medium's stem measured ~4.5 px against Kimi's 4 px at a larger
