@@ -157,16 +157,21 @@ fun MakerIcon(
 }
 
 /**
- * The maker mark on our own theme-bubble disc — the model-list
+ * The maker mark on a neutral soft-silver disc — the model-list
  * signature (user, 2026-12-12: the list had become very similar
- * to Atomic, change it a little). The disc is the exact theme
- * bubble (2026-12-12 theme-colour sweep — was the Kimi soft
- * surface) with the 0.5 dp hairline edge, so the mark reads
- * as ours at a glance while
- * the row layout he approved does not move. Used in the picker
- * rows and the Models-page cards; the chat pill keeps the bare
- * mark (too tight for a disc).
+ * to Atomic, change it a little). The disc is deliberately NOT
+ * the theme colour (user, 2026-12-12: "رنگ تم ربطی به رنگ پشت
+ * آیکن مدل ها نداشته باشه") — peach/blue/etc. behind every brand
+ * mark fought the logos' own colours. Neutral silver in light,
+ * neutral charcoal in dark, 0.5 dp hairline edge; the mark's
+ * brand colours stay untouched. Used in the picker rows and the
+ * Models-page cards; the chat pill keeps the bare mark (too
+ * tight for a disc).
  */
+@Composable
+private fun makerDiscColor(): Color =
+    if (LocalVibeDark.current) Color(0xFF2A2A2A) else Color(0xFFEFF1F3)
+
 @Composable
 fun MakerDisc(
     maker: Maker,
@@ -178,7 +183,7 @@ fun MakerDisc(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+            .background(makerDiscColor(), CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         MakerIcon(maker = maker, size = iconSize)
@@ -203,7 +208,7 @@ fun FallbackMakerIcon(
     )
 }
 
-/** The robot fallback on the same theme-bubble disc as [MakerDisc]. */
+/** The robot fallback on the same neutral disc as [MakerDisc]. */
 @Composable
 fun FallbackMakerDisc(
     modifier: Modifier = Modifier,
@@ -214,7 +219,7 @@ fun FallbackMakerDisc(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+            .background(makerDiscColor(), CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         FallbackMakerIcon(size = iconSize)

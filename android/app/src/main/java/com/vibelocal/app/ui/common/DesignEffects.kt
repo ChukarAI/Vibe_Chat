@@ -117,6 +117,7 @@ fun VibeSwitch(
     enabled: Boolean = true,
 ) {
     val reduced = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
     val dark = LocalVibeDark.current
     val accent = MaterialTheme.colorScheme.primary
     // Fill = bubble pastel (user, 2026-12-12): primary surfaces
@@ -161,6 +162,12 @@ fun VibeSwitch(
                         value = checked,
                         enabled = enabled,
                         role = Role.Switch,
+                        // No indication: the default ripple is a
+                        // square box around the rounded track
+                        // (user, 2026-12-12). The thumb slide is
+                        // the press feedback.
+                        indication = null,
+                        interactionSource = interactionSource,
                         onValueChange = onCheckedChange,
                     )
                 } else {
@@ -238,6 +245,7 @@ fun VibeCheckbox(
     enabled: Boolean = true,
 ) {
     val reduced = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
     val accent = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
     val outline = if (checked) accent else kimiMutedTextColor()
@@ -256,6 +264,8 @@ fun VibeCheckbox(
                         value = checked,
                         enabled = enabled,
                         role = Role.Checkbox,
+                        indication = null,
+                        interactionSource = interactionSource,
                         onValueChange = onCheckedChange,
                     )
                 } else {
@@ -341,6 +351,7 @@ fun VibeRadio(
     enabled: Boolean = true,
 ) {
     val reduced = rememberReducedMotion()
+    val interactionSource = remember { MutableInteractionSource() }
     val accent = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
     val muted = kimiMutedTextColor()
@@ -359,6 +370,8 @@ fun VibeRadio(
                         value = selected,
                         enabled = enabled,
                         role = Role.RadioButton,
+                        indication = null,
+                        interactionSource = interactionSource,
                         onValueChange = { onClick() },
                     )
                 } else {
