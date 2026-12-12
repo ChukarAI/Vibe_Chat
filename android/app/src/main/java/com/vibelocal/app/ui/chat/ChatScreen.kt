@@ -132,7 +132,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -336,10 +335,11 @@ fun ChatScreen(
     var pillCenterWindow by remember { mutableStateOf(Offset.Zero) }
     var chatBoxTopLeft by remember { mutableStateOf(Offset.Zero) }
     var chatBoxSize by remember { mutableStateOf(IntSize.Zero) }
-    // Last message bubble bounds (window): the wake Zzz anchors to
-    // its top-right corner and follows it as the list scrolls
-    // (onGloballyPositioned re-fires on scroll position changes).
-    var lastBubbleBounds by remember { mutableStateOf<Rect?>(null) }
+    // Composer capsule bounds (window): the wake Zzz anchors to
+    // its top-right corner (user, 2026-12-12 — on the pillow
+    // capsule now, not the last message) and follows it as the
+    // capsule grows/morphs (onGloballyPositioned re-fires).
+    var composerBounds by remember { mutableStateOf<Rect?>(null) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -376,8 +376,9 @@ fun ChatScreen(
 
     // Wake state (Figma frame 08): returning to the app to find
     // the previous model unloaded (idle/background unload) shows
-    // the floating Zzz top-right of the last message and the
-    // capsule hint "Shake it to Wake it", and the capsule
+    // the floating Zzz top-right of the composer capsule, the
+    // model pill at the top breathing slowly in its sleep, and
+    // the capsule hint "Shake it to Wake it", and the capsule
     // itself morphs into a soft pillow (user, 2026-12-12).
     // Shake (or a tap on the Zzz / hint / pillow capsule)
     // reloads that model; there is no dismiss X. Once loaded,
@@ -887,6 +888,9 @@ fun ChatScreen(
                         ?: stringResource(R.string.chat_select_model),
                     size = pillParsed?.size,
                     onClick = { pickerSheet = true },
+                    // Sleeping breathing lives on the model pill
+                    // now (user, 2026-12-12), not the last message.
+                    sleepingBreathing = wakeActive && !state.loadingModel,
                     modifier = Modifier
                         .widthIn(max = 220.dp)
                         .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
@@ -1003,7 +1007,7 @@ fun ChatScreen(
                 // message, like Telegram/WhatsApp; a long chat
                 // scrolls normally. Arrangement.Bottom only aligns
                 // content shorter than the viewport — indices,
-                // grouping, Zzz anchor and breathing are untouched.
+                // grouping is untouched.
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
                 // Air above the composer capsule (user,
                 // 2026-12-12: the last message / Thinking bubble
@@ -1026,13 +1030,6 @@ fun ChatScreen(
                             modifier = Modifier.fillParentMaxHeight(),
                         )
                     }
-                }
-                // Sleeping breathing (user, 2026-12-12): while the
-                // wake state shows, the last assistant message
-                // breathes slowly in its sleep. Zzz stays anchored
-                // to the last message's corner as before.
-                val lastAssistantIndex = state.messages.indexOfLast {
-                    it.role == ChatRoles.ASSISTANT && !it.isError
                 }
                 itemsIndexed(state.messages) { index, message ->
                     val isEditing = editingIndex == index
@@ -1107,13 +1104,6 @@ fun ChatScreen(
                         heartColour = state.reactionHeartColour,
                         onSetReaction = { emoji -> viewModel.setReaction(index, emoji) },
                         onDoubleTapLike = { viewModel.doubleTapLike(index) },
-                        sleepingBreathing = wakeActive && !state.loadingModel &&
-                            index == lastAssistantIndex,
-                        onBubbleBounds = if (index == state.messages.lastIndex) {
-                            { bounds -> lastBubbleBounds = bounds }
-                        } else {
-                            null
-                        },
                     )
                 }
                 if (state.sending) {
@@ -1288,52 +1278,39 @@ fun ChatScreen(
                 wakeAsleep = wakeActive,
                 wakeLoading = state.loadingModel,
                 onWake = viewModel::wakePreviousModel,
+                onCapsuleBounds = { bounds -> composerBounds = bounds },
             )
         }
 
         // Wake overlay: the big Zzz sits clean on the top-right
-        // corner of the LAST message bubble (no box, no caption
-        // pill — the caption text is gone entirely, user
-        // 2026-12-12; "Shake it to Wake it" lives in the composer
-        // hint) and follows that bubble as the list scrolls via
-        // its measured bounds. No messages: anchored right of
-        // the greeting. Last bubble scrolled out of view:
-        // overlay hides with it (the composer hint + tap path
-        // remain). The full-page rising-z field is behind the
-        // chat (above); this overlay is only the Zzz.
+        // corner of the composer (pillow) capsule (user,
+        // 2026-12-12 — on the capsule now, not the last message;
+        // no box, no caption pill; "Shake it to Wake it" lives
+        // in the composer hint) and follows the capsule via its
+        // measured bounds as it grows/morphs. The full-page
+        // rising-z field is behind the chat (above); this
+        // overlay is only the Zzz. Tap Zzz / capsule / shake
+        // wakes; once loaded everything returns to place.
         if (wakeActive) {
             val density = LocalDensity.current
-            val bounds = lastBubbleBounds
-            val bubbleTop = bounds?.let { it.top - chatBoxTopLeft.y }
-            val bubbleRight = bounds?.let { it.right - chatBoxTopLeft.x }
-            val anchored = state.messages.isNotEmpty() && bubbleTop != null &&
-                bubbleRight != null && chatBoxSize.height > 0 &&
-                bubbleTop > -with(density) { 40.dp.toPx() } &&
-                bubbleTop < chatBoxSize.height - with(density) { 120.dp.toPx() }
-            if (state.messages.isEmpty() || anchored) {
+            val bounds = composerBounds
+            if (bounds != null && chatBoxSize.width > 0) {
+                val capsuleTop = bounds.top - chatBoxTopLeft.y
+                val capsuleRight = bounds.right - chatBoxTopLeft.x
                 // Zzz is 68 dp wide; the largest Z sits at its
-                // lower-left, so
-                // offsetting by (-16, -72) dp from the bubble's
-                // top-right corner puts that Z right on the
-                // corner, smaller Z's drifting up and away.
+                // lower-left, so offsetting by (-16, -64) dp from
+                // the capsule's top-right corner puts that Z
+                // right on the corner, smaller Z's drifting up
+                // and away over the chat.
                 val zzzOffset = with(density) {
-                    if (anchored) {
-                        IntOffset(
-                            x = (bubbleRight!! - 16.dp.toPx())
-                                .coerceIn(8.dp.toPx(), chatBoxSize.width - 76.dp.toPx())
-                                .roundToInt(),
-                            y = (bubbleTop!! - 72.dp.toPx())
-                                .coerceIn(76.dp.toPx(), chatBoxSize.height - 120.dp.toPx())
-                                .roundToInt(),
-                        )
-                    } else {
-                        IntOffset(
-                            x = (chatBoxSize.width - 120.dp.toPx()).roundToInt()
-                                .coerceAtLeast(8.dp.toPx().roundToInt()),
-                            y = (chatBoxSize.height / 2 - 120.dp.toPx()).roundToInt()
-                                .coerceAtLeast(76.dp.toPx().roundToInt()),
-                        )
-                    }
+                    IntOffset(
+                        x = (capsuleRight - 16.dp.toPx())
+                            .coerceIn(8.dp.toPx(), chatBoxSize.width - 76.dp.toPx())
+                            .roundToInt(),
+                        y = (capsuleTop - 64.dp.toPx())
+                            .coerceAtLeast(8.dp.toPx())
+                            .roundToInt(),
+                    )
                 }
                 WakeZzz(
                     loading = state.loadingModel,
@@ -1573,13 +1550,44 @@ private fun ModelPill(
     size: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Wake/asleep: the pill breathes slowly in its sleep
+    // (user, 2026-12-12 — here, not on the last message).
+    sleepingBreathing: Boolean = false,
 ) {
     val muted = kimiMutedTextColor()
+    // Sleeping breathing: slow gentle scale loop while the wake
+    // state shows (1.0 <-> 1.025, ~3.5 s in-out; a touch more
+    // than the old bubble's 1.015 so it reads on the small
+    // pill). Stops smoothly back to 1.0 on wake; reduced
+    // motion stays static. Graphics-layer only — no layout.
+    val reducedMotion = rememberReducedMotion()
+    val breathScale = remember { Animatable(1f) }
+    LaunchedEffect(sleepingBreathing, reducedMotion) {
+        if (sleepingBreathing && !reducedMotion) {
+            while (true) {
+                breathScale.animateTo(
+                    1.025f,
+                    tween(durationMillis = 1750, easing = EaseInOutSoft),
+                )
+                breathScale.animateTo(
+                    1f,
+                    tween(durationMillis = 1750, easing = EaseInOutSoft),
+                )
+            }
+        } else if (breathScale.value != 1f) {
+            breathScale.animateTo(1f, tween(durationMillis = 300))
+        }
+    }
     Surface(
         onClick = onClick,
         // Liquid-metal ring (theme-coloured, thin): the pill is a primary
         // action; the hairline border stays under the ring.
         modifier = modifier
+            .graphicsLayer {
+                val scale = breathScale.value
+                scaleX = scale
+                scaleY = scale
+            }
             .then(kimiSoftShadow(CircleShape, 8.dp))
             .liquidMetalRing(CircleShape, ringWidth = 1.5.dp),
         shape = CircleShape,
@@ -1675,11 +1683,6 @@ private fun MessageBubble(
     heartColour: String = "❤️",
     onSetReaction: (String?) -> Unit = {},
     onDoubleTapLike: () -> Unit = {},
-    // Wake anchor: only the last message reports its bubble bounds
-    // (window) so the Zzz can sit on its top-right corner.
-    onBubbleBounds: ((Rect) -> Unit)? = null,
-    // Wake/asleep: this bubble breathes slowly (sleeping model).
-    sleepingBreathing: Boolean = false,
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
     var emojiPicker by remember { mutableStateOf(false) }
@@ -1709,29 +1712,6 @@ private fun MessageBubble(
         }
     }
     val isUser = message.role == ChatRoles.USER
-    // Sleeping breathing: slow gentle scale loop while the wake
-    // state shows (1.0 <-> 1.015, ~3.5 s in-out). Stops smoothly
-    // back to 1.0 when waking/dismissed/loaded; reduced motion
-    // stays static. Graphics-layer only — no layout work.
-    val reducedMotion = rememberReducedMotion()
-    val breathScale = remember { Animatable(1f) }
-    LaunchedEffect(sleepingBreathing, reducedMotion) {
-        if (sleepingBreathing && !reducedMotion) {
-            while (true) {
-                breathScale.animateTo(
-                    1.015f,
-                    tween(durationMillis = 1750, easing = EaseInOutSoft),
-                )
-                breathScale.animateTo(
-                    1f,
-                    tween(durationMillis = 1750, easing = EaseInOutSoft),
-                )
-            }
-        } else if (breathScale.value != 1f) {
-            breathScale.animateTo(1f, tween(durationMillis = 300))
-        }
-    }
-
     // Editing stays full-width: the bubble would cramp the editor.
     if (isEditing) {
         Column(modifier = modifier.fillMaxWidth()) {
@@ -1878,15 +1858,6 @@ private fun MessageBubble(
                     // so colour alone would not mark the bubble.
                     Box(
                         modifier = Modifier
-                            .graphicsLayer {
-                                val scale = breathScale.value
-                                scaleX = scale
-                                scaleY = scale
-                                transformOrigin = TransformOrigin(
-                                    pivotFractionX = if (isUser) 1f else 0f,
-                                    pivotFractionY = 0.5f,
-                                )
-                            }
                             .clip(bubbleShape)
                             .background(bubbleColor)
                             .then(
@@ -2015,7 +1986,6 @@ private fun MessageBubble(
                             }
                             .onGloballyPositioned {
                                 bubbleWindowX = it.positionInWindow().x
-                                onBubbleBounds?.invoke(it.boundsInWindow())
                             }
                             .offset {
                                 val nudge = if (isUser) {
@@ -3251,6 +3221,9 @@ private fun Composer(
     wakeAsleep: Boolean = false,
     wakeLoading: Boolean = false,
     onWake: () -> Unit = {},
+    // Capsule bounds (window) so the wake Zzz can anchor to
+    // its top-right corner and follow the pillow morph.
+    onCapsuleBounds: ((Rect) -> Unit)? = null,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
     // A reply forces the tall form: the chip is the composer's top
@@ -3384,6 +3357,7 @@ private fun Composer(
     Surface(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = sideInset)
+            .onGloballyPositioned { onCapsuleBounds?.invoke(it.boundsInWindow()) }
             .animateContentSize(
                 // Same 280 ms FastOutSlowIn as the width inset, so
                 // growing into the tall form (voice included) and

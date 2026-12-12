@@ -880,8 +880,8 @@ fun WakeZParticles(
 
 /**
  * Wake Zzz: three clean Z letters floating up and to the right,
- * shrinking as they rise, anchored top-right of the last
- * message — no box, no background (the rising-z field is the
+ * shrinking as they rise, anchored top-right of the
+ * composer (pillow) capsule — no box, no background (the rising-z field is the
  * full-page [WakeZParticles] behind the chat now; the old boxed
  * field read as a grey square over the messages, user
  * screenshot 2026-12-12). Tapping the Zzz reloads the previous
@@ -944,7 +944,7 @@ fun WakeZzz(
                 )
                 .semantics { contentDescription = wakeContentDescription },
         ) {
-            // Largest Z lowest-left (it lands on the bubble's
+            // Largest Z lowest-left (it lands on the capsule's
             // top-right corner), smallest highest-right, each
             // bobbing on its own phase — floating up and away.
             val zs = listOf(
