@@ -219,6 +219,8 @@ import com.vibelocal.app.ui.common.FallbackMakerIcon
 import com.vibelocal.app.ui.common.MakerIcon
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
+import com.vibelocal.app.ui.common.rememberVibeGlass
+import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -3331,6 +3333,9 @@ private fun Composer(
     )
     // Normal capsule outline always (pillow removed 2026-12-13).
     val composerShape = RoundedCornerShape(composerRadius)
+    // Frosted glass, same material as the dropdown menus, both
+    // themes (user, 2026-12-13: readability first, apply in both).
+    val glass = rememberVibeGlass()
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .onGloballyPositioned { composerBoxWindow = it.positionInWindow() }
@@ -3374,36 +3379,17 @@ private fun Composer(
             // shadow under the normal capsule).
             .then(kimiSoftShadow(composerShape, 14.dp, strength = 1.1f)),
         shape = composerShape,
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.84f),
+        color = glass.container,
         shadowElevation = 0.dp,
     ) {
-        // Glass, same family as the dropdown menus but stronger
-        // (user, 2026-12-12: still too subtle in his screenshot):
-        // the 84% translucent surface above lets bubbles ghost
-        // through; this inner layer — OVER the surface, under
-        // the content, where a highlight can actually be seen —
-        // adds a bright top sheen fading by mid-capsule, a
-        // whisper of shade at the bottom for depth, and a
-        // clearer hairline edge. Sheen is white in light theme,
-        // gentler in dark so white text on the top rows keeps
-        // its contrast.
+        // Inner sheen over the frosted body, under the content,
+        // plus the rim-light edge (see Glass.kt).
         Box(
             modifier = Modifier.fillMaxWidth()
-                .background(
-                    brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.White.copy(
-                                alpha = if (LocalVibeDark.current) 0.14f else 0.65f,
-                            ),
-                            0.45f to Color.Transparent,
-                            1f to MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                        ),
-                    ),
-                    shape = composerShape,
-                )
+                .vibeGlassSheen(glass, composerShape)
                 .border(
-                    width = 0.5.dp,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f),
+                    width = 0.75.dp,
+                    brush = glass.rim,
                     shape = composerShape,
                 ),
         ) {

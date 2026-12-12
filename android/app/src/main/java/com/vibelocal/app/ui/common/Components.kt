@@ -2,7 +2,6 @@ package com.vibelocal.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -55,18 +53,16 @@ import com.vibelocal.app.ui.theme.statusWarningColor
  * the message-actions reaction row uses 32 dp cells in a menu
  * instead of its 44 dp sheet size.
  *
- * Light glass (user, 2026-12-12: "a bit more glassy, not too
- * much"): the surface goes slightly translucent (90%) so bubbles
- * behind the menu ghost through faintly, a soft top highlight
- * gradient and a hairline edge catch the light. The shadow is
- * the design system's soft diffuse one (large elevation for
- * blur spread, low-alpha spot/ambient) with the platform
- * elevation shadow off — M3's 8 dp shadow drew a hard-edged
- * rectangle around the translucent panel (user, 2026-12-12).
- * No backdrop blur — a dropdown popup cannot
- * blur the window behind it on every API level, and 90% opacity
- * keeps menu text at full contrast over any bubble colour, in
- * light and dark, with nothing to crash or degrade.
+ * Frosted glass in BOTH themes (user, 2026-12-13: glassiness
+ * good, readability very bad especially in light — apply in
+ * both): [rememberVibeGlass] body (97% white frost in light,
+ * 93% in dark, accent-tinted), inner sheen over the body under
+ * the items, rim-light edge, soft diffuse shadow with the
+ * platform elevation shadow off — M3's 8 dp shadow drew a
+ * hard-edged rectangle around the translucent panel
+ * (2026-12-12). No backdrop blur — a dropdown popup cannot blur
+ * the window behind it on every API level, so the frost itself
+ * carries readability, with nothing to crash or degrade.
  *
  * Dismissal is the M3 default: outside tap or back.
  */
@@ -78,28 +74,22 @@ fun VibeDropdownMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    val glass = rememberVibeGlass()
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier
-            .then(kimiSoftShadow(shape, 28.dp))
-            .background(
-                brush = Brush.verticalGradient(
-                    colors = listOf(highlight, Color.Transparent),
-                ),
-                shape = shape,
-            )
-            .border(
-                width = 0.5.dp,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
-                shape = shape,
-            ),
+        modifier = modifier.vibeGlassEdge(glass, shape),
         shape = shape,
-        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        containerColor = glass.container,
         shadowElevation = 0.dp,
-        content = content,
-    )
+    ) {
+        // Sheen layer over the frosted body, under the items —
+        // a modifier background would paint BEHIND the menu's
+        // container colour and never be seen.
+        Box(modifier = Modifier.fillMaxWidth().vibeGlassSheen(glass, shape)) {
+            Column(content = content)
+        }
+    }
 }
 
 /** Rounded surface card with an optional accent title. */
