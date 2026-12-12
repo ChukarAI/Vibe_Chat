@@ -132,6 +132,7 @@ internal fun ChatHistoryThreadRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_pen_line),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 onClick = {
@@ -150,6 +151,7 @@ internal fun ChatHistoryThreadRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_pin),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 onClick = {
@@ -163,6 +165,7 @@ internal fun ChatHistoryThreadRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_package),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 onClick = { menuExpanded = false; onArchiveSession(session.id) },
@@ -173,6 +176,7 @@ internal fun ChatHistoryThreadRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_download),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 onClick = { menuExpanded = false; onExportSession(session.id) },
@@ -183,6 +187,7 @@ internal fun ChatHistoryThreadRow(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_check),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
                 onClick = {

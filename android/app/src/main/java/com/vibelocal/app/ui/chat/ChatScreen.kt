@@ -2706,6 +2706,7 @@ private fun MessageActionsMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_message_square),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -2716,6 +2717,7 @@ private fun MessageActionsMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_copy),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -2726,6 +2728,7 @@ private fun MessageActionsMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_file_text),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -2737,6 +2740,7 @@ private fun MessageActionsMenu(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_pen_line),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
             )
@@ -2749,6 +2753,7 @@ private fun MessageActionsMenu(
                     Icon(
                         painter = painterResource(R.drawable.ic_keyline_refresh_cw),
                         contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                 },
             )
@@ -2760,6 +2765,7 @@ private fun MessageActionsMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_git_branch),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4362,6 +4368,7 @@ private fun AttachmentMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_camera),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4372,6 +4379,7 @@ private fun AttachmentMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_image),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4382,6 +4390,7 @@ private fun AttachmentMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_video),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4392,6 +4401,7 @@ private fun AttachmentMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_folder),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4454,6 +4464,7 @@ private fun MoreMenu(
                         else R.drawable.ic_keyline_play,
                     ),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4474,6 +4485,7 @@ private fun MoreMenu(
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_volume),
                 contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp),
             )
             Spacer(Modifier.width(12.dp))
@@ -4491,6 +4503,7 @@ private fun MoreMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_download),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4501,6 +4514,7 @@ private fun MoreMenu(
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_share),
                     contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             },
         )
@@ -4535,7 +4549,7 @@ private fun ContextLimitSection(
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_gauge),
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurface,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(24.dp),
             )
             Spacer(Modifier.width(16.dp))

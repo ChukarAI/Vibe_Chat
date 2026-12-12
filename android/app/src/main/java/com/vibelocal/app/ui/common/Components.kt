@@ -58,8 +58,12 @@ import com.vibelocal.app.ui.theme.statusWarningColor
  * Light glass (user, 2026-12-12: "a bit more glassy, not too
  * much"): the surface goes slightly translucent (90%) so bubbles
  * behind the menu ghost through faintly, a soft top highlight
- * gradient and a hairline edge catch the light, and the shadow
- * deepens a touch. No backdrop blur — a dropdown popup cannot
+ * gradient and a hairline edge catch the light. The shadow is
+ * the design system's soft diffuse one (large elevation for
+ * blur spread, low-alpha spot/ambient) with the platform
+ * elevation shadow off — M3's 8 dp shadow drew a hard-edged
+ * rectangle around the translucent panel (user, 2026-12-12).
+ * No backdrop blur — a dropdown popup cannot
  * blur the window behind it on every API level, and 90% opacity
  * keeps menu text at full contrast over any bubble colour, in
  * light and dark, with nothing to crash or degrade.
@@ -79,6 +83,7 @@ fun VibeDropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         modifier = modifier
+            .then(kimiSoftShadow(shape, 28.dp))
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(highlight, Color.Transparent),
@@ -92,7 +97,7 @@ fun VibeDropdownMenu(
             ),
         shape = shape,
         containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
-        shadowElevation = 8.dp,
+        shadowElevation = 0.dp,
         content = content,
     )
 }
