@@ -103,6 +103,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1762,6 +1763,9 @@ private fun MessageBubble(
     val swipeNudgePx = with(density) { 16.dp.toPx() }
     val swipeEdgeGuardPx = with(density) { 40.dp.toPx() }
     var bubbleWindowX by remember { mutableFloatStateOf(Float.NaN) }
+    // Measured bubble width: the reaction badge anchors to the
+    // bubble's own end, not the 320 dp column's.
+    var bubbleWidthPx by remember { mutableIntStateOf(0) }
     val swipeOffset = remember { Animatable(0f) }
     // Animatable.snapTo/animateTo are suspending member calls, which the
     // pointer-input restricted scope forbids — the gesture detector runs
@@ -2007,6 +2011,7 @@ private fun MessageBubble(
                             .onGloballyPositioned {
                                 bubbleWindowX = it.positionInWindow().x
                             }
+                            .onSizeChanged { bubbleWidthPx = it.width }
                             .offset {
                                 val nudge = if (isUser) {
                                     minOf(swipeOffset.value, swipeNudgePx)
@@ -2127,38 +2132,43 @@ private fun MessageBubble(
                     }
                     // Reaction badge: one emoji per message — the
                     // user's reaction on an assistant bubble, the AI's
-                    // reaction on a user bubble. It tucks against the
-                    // bubble's bottom-right corner (8 dp overlap, so
-                    // it reads as attached to the bubble, not as a
-                    // separate row). Card surface + hairline border in
-                    // both themes; emoji are pictographs, so no text
-                    // contrast applies. The border is decorative, not
-                    // an input boundary, so it is the hairline, not
-                    // the `outline` token. Tap re-opens the actions
-                    // sheet, whose row shows the current reaction
+                    // reaction on a user bubble. No box: the emoji
+                    // alone, larger (28 sp), in a fixed place
+                    // straddling the bubble's bottom edge at its end
+                    // (right) side, inset 12 dp from that end —
+                    // partly on the bubble, partly outside it
+                    // (user, 2026-12-13). The row is exactly the
+                    // measured bubble width, so the place is the same
+                    // whatever the message length; it reserves 20 dp
+                    // below the bubble so the emoji never covers the
+                    // next message. The invisible clickable stays
+                    // 44 dp (WCAG 2.5.8). Tap re-opens the actions
+                    // menu, whose row shows the current reaction
                     // highlighted; tapping that same emoji again
-                    // removes it. The clickable is padded to a 44 dp
-                    // touch target (WCAG 2.5.8).
+                    // removes it.
                     val badgeEmoji = if (isUser) message.aiReaction else message.reaction
                     if (badgeEmoji != null) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .then(
+                                    if (bubbleWidthPx > 0) {
+                                        Modifier.width(with(density) { bubbleWidthPx.toDp() })
+                                    } else {
+                                        Modifier.fillMaxWidth()
+                                    },
+                                )
+                                .height(20.dp)
+                                .padding(end = 12.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .offset(y = (-8).dp)
+                                    .offset(y = (-14).dp)
+                                    .size(44.dp)
                                     .graphicsLayer {
                                         scaleX = badgePop.value
                                         scaleY = badgePop.value
                                     }
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                    .border(
-                                        BorderStroke(0.5.dp, hairlineColor()),
-                                        RoundedCornerShape(14.dp),
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 10.dp)
                                     .clickable(
                                         onClickLabel = stringResource(R.string.chat_reaction_change),
                                     ) { actionsMenu = true },
@@ -2167,7 +2177,7 @@ private fun MessageBubble(
                                 Text(
                                     text = displayReaction(badgeEmoji, skinTone, heartColour),
                                     style = MaterialTheme.typography.bodyLarge,
-                                    fontSize = 16.sp,
+                                    fontSize = 28.sp,
                                 )
                             }
                         }
