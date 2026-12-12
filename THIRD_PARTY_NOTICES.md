@@ -416,6 +416,11 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   → the three-state Light/Dark/System mode toggle overlapping
   the Customization preview corner (added 2026-12-13 at the
   user's request; System state and smartphone icon are ours).
+- **selfish-starfish-81** (by Admin12121) — layered fire loader:
+  centre flame, two side flames, rising sparks, blurred glow at
+  the base → the temperature-warning disc beside the chat menu
+  button (added 2026-12-13 at the user's request; drawn lighter
+  and softer than the component, flames overflowing the disc).
 - **tender-fireant-6** (by vinodjangid07) — product-card form:
   tag pill top-left, size top-right, centred logo, name with small
   params, full-width pill actions → the Models Catalog cards

@@ -24,6 +24,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.RepeatMode
@@ -34,6 +35,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -123,6 +126,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -2324,41 +2328,152 @@ private fun formatSamplingNumber(value: Double): String =
     String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
 
 /**
- * The temperature warning button: a red thermometer in the same
- * 44 dp bordered circle as the menu button, beside the menu
- * button at the top-left. The icon pulses gently (alpha only, no
- * layout work, and only composed while the warning is visible, so
- * nothing animates at rest); the red colour is the static cue, so
- * the warning still reads with motion off.
+ * The temperature warning button: a light fire in the same 46 dp
+ * disc as the top buttons, beside the menu button. The flame
+ * form (centre flame, two side flames, rising sparks, soft glow
+ * at the base) recreates the uiverse.io selfish-starfish-81 fire
+ * loader at the user's request (2026-12-13), drawn lighter and
+ * softer than the component: pastel oranges, gentle sway, no
+ * hard drop shadow. The flames deliberately lick outside the
+ * disc — the canvas is larger than the disc and nothing clips
+ * it (the disc surface sits behind, it does not contain the
+ * fire). Reduced motion: the fire stands still; the warm colour
+ * is the static cue, so the warning still reads with motion off.
  */
 @Composable
 private fun TempWarningButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val pulse = rememberInfiniteTransition(label = "temp-warning")
-    val alpha by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = 0.55f,
+    val reducedMotion = rememberReducedMotion()
+    val transition = rememberInfiniteTransition(label = "temp-fire")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900),
-            repeatMode = RepeatMode.Reverse,
+            animation = tween(durationMillis = 2600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
         ),
-        label = "temp-warning-alpha",
+        label = "temp-fire-phase",
     )
-    Surface(
-        onClick = onClick,
-        modifier = modifier.size(46.dp),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                painter = painterResource(R.drawable.ic_keyline_thermometer),
-                contentDescription = stringResource(R.string.chat_temp_warning_desc),
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(22.dp).alpha(alpha),
+    val t = if (reducedMotion) 0.18f else phase
+    val desc = stringResource(R.string.chat_temp_warning_desc)
+    Box(
+        modifier = modifier
+            .size(46.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
             )
+            .semantics { contentDescription = desc },
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+            ),
+        ) {}
+        // Larger than the disc on purpose: flames overflow it.
+        Canvas(modifier = Modifier.size(78.dp)) {
+            val cx = size.width / 2f
+            val baseY = size.height * 0.72f
+            val sway = sin(t * 6.28318f)
+            // Soft glow at the base (the component's blurred
+            // bottom flame), kept faint.
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFF9A3C).copy(alpha = 0.28f),
+                        Color(0xFFFF9A3C).copy(alpha = 0f),
+                    ),
+                    center = Offset(cx, baseY),
+                    radius = size.width * 0.34f,
+                ),
+                radius = size.width * 0.34f,
+                center = Offset(cx, baseY),
+            )
+            // Side flames first, centre flame on top.
+            drawPath(
+                flamePath(
+                    cx - size.width * 0.17f, baseY,
+                    size.width * 0.30f, size.height * 0.42f,
+                    sway = -sway * size.width * 0.03f,
+                ),
+                color = Color(0xFFFF8A2A).copy(alpha = 0.55f),
+            )
+            drawPath(
+                flamePath(
+                    cx + size.width * 0.17f, baseY,
+                    size.width * 0.30f, size.height * 0.42f,
+                    sway = sway * size.width * 0.03f,
+                ),
+                color = Color(0xFFFF8A2A).copy(alpha = 0.55f),
+            )
+            val breathe = 1f + 0.05f * sin(t * 6.28318f * 2f)
+            drawPath(
+                flamePath(
+                    cx, baseY,
+                    size.width * 0.40f, size.height * 0.58f * breathe,
+                    sway = sway * size.width * 0.045f,
+                ),
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFFFB25E), Color(0xFFF97316)),
+                    startY = baseY - size.height * 0.58f,
+                    endY = baseY,
+                ),
+            )
+            // Pale inner flame.
+            drawPath(
+                flamePath(
+                    cx, baseY,
+                    size.width * 0.20f, size.height * 0.34f * breathe,
+                    sway = sway * size.width * 0.03f,
+                ),
+                color = Color(0xFFFFE3B3).copy(alpha = 0.9f),
+            )
+            // Rising sparks (the component's particles), faint.
+            for (i in 0 until 3) {
+                val p = (t + i * 0.37f) % 1f
+                val sx = cx + (i - 1) * size.width * 0.13f +
+                    sin((t + i) * 6.28318f) * size.width * 0.02f
+                val sy = baseY - size.height * (0.42f + 0.38f * p)
+                drawCircle(
+                    color = Color(0xFFFF9A3C).copy(
+                        alpha = 0.55f * (1f - p),
+                    ),
+                    radius = size.width * 0.022f * (1f - 0.5f * p),
+                    center = Offset(sx, sy),
+                )
+            }
         }
     }
+}
+
+/** A teardrop flame: pointed tip leaning by [sway], round base
+ * sitting on [baseY]. */
+private fun flamePath(
+    cx: Float,
+    baseY: Float,
+    width: Float,
+    height: Float,
+    sway: Float,
+): Path = Path().apply {
+    val tipX = cx + sway
+    val tipY = baseY - height
+    moveTo(tipX, tipY)
+    cubicTo(
+        cx + width * 0.52f, baseY - height * 0.55f,
+        cx + width * 0.50f, baseY - height * 0.12f,
+        cx, baseY,
+    )
+    cubicTo(
+        cx - width * 0.50f, baseY - height * 0.12f,
+        cx - width * 0.52f, baseY - height * 0.55f,
+        tipX, tipY,
+    )
+    close()
 }
 
 /**
