@@ -9,6 +9,7 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
 import android.view.WindowManager
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
