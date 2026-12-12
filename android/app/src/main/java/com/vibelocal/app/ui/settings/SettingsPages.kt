@@ -3,11 +3,17 @@ package com.vibelocal.app.ui.settings
 import android.app.Activity
 import android.app.ActivityManager
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.StatFs
+import android.view.WindowManager
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.border
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -46,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +72,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -88,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.HEART_COLOURS
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.SKIN_TONE_MODIFIERS
@@ -100,6 +111,7 @@ import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.ui.chat.ChatViewModel
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -115,6 +127,7 @@ import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.util.DeviceProfile
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
 
@@ -1911,47 +1924,174 @@ fun ShortcutsPage() {
 
 // --------------------------------------------------------------- Hardware
 
+/**
+ * Hardware as a card grid (user, 2026-12-12): hero device/Android
+ * cards, a generic phone visual, then inference-relevant spec
+ * cards only — processor, RAM, storage, battery, screen, GPU/NPU,
+ * engine. No camera card: useless for local inference. Every
+ * value is read from a real Android API at page open; anything the
+ * device does not report is omitted or shown as an honest dash,
+ * never an invented spec.
+ */
 @Composable
 fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val context = LocalContext.current
-    val info = remember {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val mem = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(mem)
-        val stat = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
-        HardwareInfo(
-            device = DeviceProfile.deviceLabel,
-            android = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            cpu = "${Build.HARDWARE} · ${Build.SUPPORTED_ABIS.firstOrNull() ?: "?"}",
-            cores = Runtime.getRuntime().availableProcessors().toString(),
-            ramTotalMb = mem.totalMem / (1024L * 1024L),
-            ramFreeMb = mem.availMem / (1024L * 1024L),
-            storageFreeBytes = stat?.let { it.availableBlocksLong * it.blockSizeLong } ?: 0L,
-        )
-    }
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
+    val info = remember { readHardwareInfo(context) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         item {
-            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_page_hardware)) {
-                KeyValueRow(stringResource(R.string.settings_hw_device), info.device)
-                KeyValueRow(stringResource(R.string.settings_hw_android), info.android)
-                KeyValueRow(stringResource(R.string.settings_hw_cpu), info.cpu)
-                KeyValueRow(stringResource(R.string.settings_hw_cores), info.cores)
-                KeyValueRow(
-                    stringResource(R.string.settings_hw_ram_total),
-                    stringResource(R.string.units_mb, info.ramTotalMb.toInt()),
-                )
-                KeyValueRow(
-                    stringResource(R.string.settings_hw_ram_free),
-                    stringResource(R.string.units_mb, info.ramFreeMb.toInt()),
-                )
-                KeyValueRow(
-                    stringResource(R.string.settings_hw_storage_free),
-                    formatBytes(info.storageFreeBytes),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HwEntrance(0, Modifier.weight(1f)) {
+                    HwCard(Modifier.fillMaxWidth().height(196.dp)) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_smartphone),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp),
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = info.device,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = info.android,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        info.securityPatch?.let {
+                            Text(
+                                text = stringResource(R.string.settings_hw_patch, it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                HwEntrance(1, Modifier.weight(1f)) {
+                    HwCard(Modifier.fillMaxWidth().height(196.dp)) {
+                        PhoneVisual(Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HwEntrance(2, Modifier.weight(1f)) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_cpu,
+                        label = stringResource(R.string.settings_hw_processor),
+                        value = info.processor,
+                        detail = stringResource(
+                            R.string.settings_hw_cores_arch, info.cores, info.arch,
+                        ),
+                    )
+                }
+                HwEntrance(3, Modifier.weight(1f)) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_monitor,
+                        label = stringResource(R.string.settings_hw_screen),
+                        value = info.screen ?: "—",
+                        detail = info.refreshRate?.let {
+                            stringResource(R.string.settings_hw_refresh, it)
+                        },
+                    )
+                }
+            }
+        }
+        item {
+            HwEntrance(4) {
+                HwCard(Modifier.fillMaxWidth()) {
+                    HwSpecHeader(
+                        R.drawable.ic_keyline_circuit_board,
+                        stringResource(R.string.settings_hw_ram),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_hw_ram_value,
+                            formatBytes(info.ramFreeBytes),
+                            formatBytes(info.ramTotalBytes),
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HwUsageBar(info.ramUsedFraction)
+                }
+            }
+        }
+        item {
+            HwEntrance(5) {
+                HwCard(Modifier.fillMaxWidth()) {
+                    HwSpecHeader(
+                        R.drawable.ic_keyline_hard_drive,
+                        stringResource(R.string.settings_hw_storage),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.monitor_storage_value,
+                            formatBytes(info.storageFreeBytes),
+                            formatBytes(info.storageTotalBytes),
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    HwUsageBar(info.storageUsedFraction)
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                HwEntrance(6, Modifier.weight(1f)) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_battery_medium,
+                        label = stringResource(R.string.monitor_battery),
+                        value = info.batteryPercent?.let { "$it%" } ?: "—",
+                        detail = info.batteryDetail,
+                    )
+                }
+                HwEntrance(7, Modifier.weight(1f)) {
+                    HwSpecCard(
+                        iconRes = R.drawable.ic_keyline_zap,
+                        label = stringResource(R.string.settings_hw_gpu_npu),
+                        value = info.npuLabel
+                            ?: stringResource(R.string.settings_hw_not_detected),
+                        detail = info.vulkanDetail,
+                    )
+                }
+            }
+        }
+        item {
+            HwEntrance(8) {
+                HwCard(Modifier.fillMaxWidth()) {
+                    HwSpecHeader(
+                        R.drawable.ic_keyline_brain,
+                        stringResource(R.string.monitor_engine_title),
+                    )
+                    Text(
+                        text = info.engines,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    info.engineDetail?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            HwEntrance(9) {
                 VibePrimaryButton(onClick = onNavigateMonitor) {
                     Text(stringResource(R.string.settings_hw_monitor))
                 }
             }
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -1959,12 +2099,315 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
 private data class HardwareInfo(
     val device: String,
     val android: String,
-    val cpu: String,
-    val cores: String,
-    val ramTotalMb: Long,
-    val ramFreeMb: Long,
+    val securityPatch: String?,
+    val processor: String,
+    val cores: Int,
+    val arch: String,
+    val screen: String?,
+    val refreshRate: Int?,
+    val ramTotalBytes: Long,
+    val ramFreeBytes: Long,
+    val storageTotalBytes: Long,
     val storageFreeBytes: Long,
-)
+    val batteryPercent: Int?,
+    val batteryDetail: String?,
+    val npuLabel: String?,
+    val vulkanDetail: String?,
+    val engines: String,
+    val engineDetail: String?,
+) {
+    val ramUsedFraction: Float
+        get() = if (ramTotalBytes > 0) {
+            1f - ramFreeBytes.toFloat() / ramTotalBytes
+        } else {
+            0f
+        }
+    val storageUsedFraction: Float
+        get() = if (storageTotalBytes > 0) {
+            1f - storageFreeBytes.toFloat() / storageTotalBytes
+        } else {
+            0f
+        }
+}
+
+private fun readHardwareInfo(context: Context): HardwareInfo {
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val mem = ActivityManager.MemoryInfo()
+    am.getMemoryInfo(mem)
+    val stat = runCatching { StatFs(context.filesDir.absolutePath) }.getOrNull()
+
+    val battery = runCatching {
+        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }.getOrNull()
+    val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+    val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+    val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+    val tempTenths = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+    val batteryDetail = listOfNotNull(
+        when (status) {
+            BatteryManager.BATTERY_STATUS_CHARGING ->
+                context.getString(R.string.settings_hw_charging)
+            BatteryManager.BATTERY_STATUS_FULL ->
+                context.getString(R.string.settings_hw_full)
+            else -> null
+        },
+        if (tempTenths >= 0) "%.1f°C".format(tempTenths / 10.0) else null,
+    ).joinToString(" · ").ifBlank { null }
+
+    val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+    @Suppress("DEPRECATION")
+    val display = runCatching { wm?.defaultDisplay }.getOrNull()
+    val metrics = display?.let {
+        runCatching {
+            val m = android.util.DisplayMetrics()
+            @Suppress("DEPRECATION")
+            it.getRealMetrics(m)
+            m
+        }.getOrNull()
+    }
+
+    val soc = if (Build.VERSION.SDK_INT >= 31) {
+        listOf(Build.SOC_MANUFACTURER, Build.SOC_MODEL)
+            .filter { it.isNotBlank() && it != Build.UNKNOWN }
+            .joinToString(" ")
+            .ifBlank { null }
+    } else {
+        null
+    }
+
+    val nativeDir = context.applicationInfo.nativeLibraryDir
+    fun packaged(name: String): Boolean =
+        nativeDir != null && File(nativeDir, name).exists()
+    val llama = packaged("libllama_server.so")
+    val bitnet = packaged("libbitnet_server.so")
+    val htpLibs = listOf("v73", "v75", "v79", "v81")
+        .count { packaged("libggml-htp-$it.so") }
+    val engines = listOfNotNull(
+        if (llama) "llama.cpp" else null,
+        if (bitnet) "bitnet.cpp" else null,
+    ).joinToString(" · ").ifBlank { "—" }
+
+    val vulkan = runCatching {
+        context.packageManager.hasSystemFeature(
+            PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL,
+        )
+    }.getOrDefault(false)
+
+    return HardwareInfo(
+        device = DeviceProfile.deviceLabel,
+        android = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
+        securityPatch = Build.VERSION.SECURITY_PATCH?.takeIf { it.isNotBlank() },
+        processor = soc ?: Build.HARDWARE,
+        cores = Runtime.getRuntime().availableProcessors(),
+        arch = Build.SUPPORTED_ABIS.firstOrNull() ?: "?",
+        screen = metrics?.let { "${it.widthPixels} × ${it.heightPixels}" },
+        refreshRate = display?.let {
+            runCatching { it.refreshRate.roundToInt() }.getOrNull()
+        }?.takeIf { it > 0 },
+        ramTotalBytes = mem.totalMem,
+        ramFreeBytes = mem.availMem,
+        storageTotalBytes = stat?.let { it.blockCountLong * it.blockSizeLong } ?: 0L,
+        storageFreeBytes = stat?.let { it.availableBlocksLong * it.blockSizeLong } ?: 0L,
+        batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
+        batteryDetail = batteryDetail,
+        npuLabel = runCatching { detectNpuLabel() }.getOrNull(),
+        vulkanDetail = if (vulkan) {
+            context.getString(R.string.settings_hw_vulkan)
+        } else {
+            null
+        },
+        engines = engines,
+        engineDetail = if (htpLibs > 0) {
+            context.getString(R.string.settings_hw_htp_libs, htpLibs)
+        } else {
+            null
+        },
+    )
+}
+
+/** Staggered rise + fade entrance, design-system motion. */
+@Composable
+private fun HwEntrance(
+    index: Int,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    var shown by remember { mutableStateOf(reduced) }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            delay(index * 70L)
+            shown = true
+        }
+    }
+    val progress by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = if (reduced) snap() else tween(560, easing = EaseOutQuint),
+        label = "hwEntrance",
+    )
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = progress
+            translationY = (1f - progress) * 14.dp.toPx()
+        },
+    ) {
+        content()
+    }
+}
+
+/** Light glass card: translucent surface, hairline edge, soft shadow. */
+@Composable
+private fun HwCard(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = modifier
+            .shadow(10.dp, shape, clip = false)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f))
+            .border(
+                0.5.dp,
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                shape,
+            )
+            .padding(VibeSpacing.cardPadding),
+        verticalArrangement = Arrangement.spacedBy(VibeSpacing.cardContentGap),
+        content = content,
+    )
+}
+
+@Composable
+private fun HwSpecHeader(iconRes: Int, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun HwSpecCard(
+    iconRes: Int,
+    label: String,
+    value: String,
+    detail: String?,
+) {
+    HwCard(Modifier.fillMaxWidth().height(132.dp)) {
+        HwSpecHeader(iconRes, label)
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        detail?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun HwUsageBar(usedFraction: Float) {
+    val fraction = usedFraction.coerceIn(0f, 1f)
+    val animated by animateFloatAsState(
+        targetValue = fraction,
+        animationSpec = tween(700, easing = EaseOutQuint),
+        label = "hwUsage",
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(animated)
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
+        )
+    }
+}
+
+/**
+ * Generic phone outline in our style with a theme halo — an
+ * illustration, never a copied brand image.
+ */
+@Composable
+private fun PhoneVisual(modifier: Modifier = Modifier) {
+    val halo = MaterialTheme.colorScheme.primaryContainer
+    val line = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)
+    val screen = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    Canvas(modifier = modifier) {
+        val w = size.minDimension * 0.46f
+        val h = w * 2.05f
+        val left = (size.width - w) / 2f
+        val top = (size.height - h) / 2f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(halo.copy(alpha = 0.85f), halo.copy(alpha = 0f)),
+                center = center,
+                radius = size.minDimension * 0.62f,
+            ),
+            radius = size.minDimension * 0.62f,
+            center = center,
+        )
+        val corner = androidx.compose.ui.geometry.CornerRadius(w * 0.16f, w * 0.16f)
+        drawRoundRect(
+            color = screen,
+            topLeft = androidx.compose.ui.geometry.Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(w, h),
+            cornerRadius = corner,
+        )
+        drawRoundRect(
+            color = line,
+            topLeft = androidx.compose.ui.geometry.Offset(left, top),
+            size = androidx.compose.ui.geometry.Size(w, h),
+            cornerRadius = corner,
+            style = Stroke(width = 2.5f),
+        )
+        // Camera dot + home bar: generic phone cues.
+        drawCircle(
+            color = line,
+            radius = w * 0.035f,
+            center = androidx.compose.ui.geometry.Offset(
+                size.width / 2f, top + h * 0.055f,
+            ),
+        )
+        drawLine(
+            color = line,
+            start = androidx.compose.ui.geometry.Offset(
+                size.width / 2f - w * 0.18f, top + h * 0.955f,
+            ),
+            end = androidx.compose.ui.geometry.Offset(
+                size.width / 2f + w * 0.18f, top + h * 0.955f,
+            ),
+            strokeWidth = 3f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+        )
+    }
+}
 
 // -------------------------------------------------------------- Extensions
 
