@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -218,6 +219,7 @@ import com.vibelocal.app.ui.common.PalColorDot
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.theme.PoppinsBody
+import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.geminiSendArrowColor
 import com.vibelocal.app.ui.theme.geminiSendDiscColor
 import com.vibelocal.app.ui.theme.hairlineColor
@@ -975,6 +977,14 @@ fun ChatScreen(
                 // content shorter than the viewport — indices,
                 // grouping, Zzz anchor and breathing are untouched.
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
+                // Air above the composer capsule (user,
+                // 2026-12-12: the last message / Thinking bubble
+                // sat stuck to the capsule). One design-system
+                // section gap of bottom content padding, in
+                // every state — bottom-anchored short chats,
+                // long scrolled chats and keyboard-open alike,
+                // since the list itself shrinks above the IME.
+                contentPadding = PaddingValues(bottom = VibeSpacing.sectionGap),
             ) {
                 if (state.messages.isEmpty()) {
                     // Home empty state: the centered greeting fills the list
