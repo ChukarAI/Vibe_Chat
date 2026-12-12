@@ -843,23 +843,6 @@ fun ChatScreen(
                     // so the two rows align exactly.
                     size = 46.dp,
                 )
-                // Status discs beside the menu button (user,
-                // 2026-12-13): RAM only when its Settings toggle
-                // is on, temperature only while the warning is
-                // active. Same 46 dp disc as the top buttons.
-                if (state.showMemoryUsage) {
-                    Spacer(Modifier.width(8.dp))
-                    CircleIconButton(
-                        iconRes = R.drawable.ic_keyline_cpu,
-                        contentDescription = stringResource(R.string.chat_ram_free_desc),
-                        onClick = { ramDialog = true },
-                        size = 46.dp,
-                    )
-                }
-                if (showTempWarning) {
-                    Spacer(Modifier.width(8.dp))
-                    TempWarningButton(onClick = { tempDialog = true })
-                }
                 Spacer(Modifier.width(12.dp))
                 val pillModel = state.models.firstOrNull {
                     it.path == state.status?.loadedModel
@@ -888,14 +871,32 @@ fun ChatScreen(
                     // now (user, 2026-12-12), not the last message.
                     sleepingBreathing = wakeActive && !state.loadingModel,
                     modifier = Modifier
-                        // Status discs sit left, beside the menu;
-                        // the pill only gives up the width the
-                        // empty space on the right cannot absorb
-                        // (34 dp of slack in the row).
+                        // Status discs sit right, beside the ⋯
+                        // menu; the pill only gives up the width
+                        // the empty space cannot absorb (34 dp
+                        // of slack in the row).
                         .widthIn(max = (220 - maxOf(0, (if (state.showMemoryUsage) 54 else 0) + (if (showTempWarning) 54 else 0) - 34)).dp)
                         .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
                 )
                 Spacer(Modifier.weight(1f))
+                // Status discs beside the right ⋯ menu button
+                // (user, 2026-12-13): RAM only when its Settings
+                // toggle is on, temperature only while the
+                // warning is active. Same 46 dp disc as the top
+                // buttons, in the empty space left of ⋯.
+                if (state.showMemoryUsage) {
+                    CircleIconButton(
+                        iconRes = R.drawable.ic_keyline_cpu,
+                        contentDescription = stringResource(R.string.chat_ram_free_desc),
+                        onClick = { ramDialog = true },
+                        size = 46.dp,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (showTempWarning) {
+                    TempWarningButton(onClick = { tempDialog = true })
+                    Spacer(Modifier.width(8.dp))
+                }
                 // More (⋯): the chat-level actions live in its dropdown —
                 // a small floating card anchored to this button (photo 2),
                 // not a bottom sheet.
