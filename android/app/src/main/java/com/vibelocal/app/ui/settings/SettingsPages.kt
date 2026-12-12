@@ -1001,6 +1001,48 @@ fun InterfacePage(
                     selected = state.temperatureUnit == TemperatureUnit.KELVIN,
                     onSelect = { viewModel.setTemperatureUnit(TemperatureUnit.KELVIN) },
                 )
+                Spacer(Modifier.height(16.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = stringResource(R.string.settings_temp_ceiling_title),
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_temp_ceiling_value,
+                            state.tempRingCeilingCelsius,
+                        ),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.settings_temp_ceiling_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = state.tempRingCeilingCelsius.toFloat(),
+                    onValueChange = { viewModel.setTempRingCeilingCelsius(it.roundToInt()) },
+                    valueRange = 35f..70f,
+                    steps = 34,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_temp_ceiling_value, 35),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_temp_ceiling_value, 70),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         item {

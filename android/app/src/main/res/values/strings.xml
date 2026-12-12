@@ -339,7 +339,7 @@
     <string name="chat_lan_on">LAN worker online on port %1$d</string>
     <string name="chat_new">New chat</string>
     <string name="chat_temporary">Temporary Chat</string>
-    <string name="chat_temporary_desc">Start a temporary conversation that won\'t be saved to your chat history.</string>
+    <string name="chat_temporary_desc">this is a temporary chat conversation, that won\'t be saved in your chat history</string>
     <string name="chat_gate_title">Pick a model to start chatting</string>
     <string name="chat_gate_body">Your message is saved. Pick a model and it will be sent.</string>
     <string name="chat_gate_loading_body">Your message is saved. It will be sent when the model loads.</string>
@@ -966,6 +966,9 @@
     <string name="settings_temp_unit_celsius">Celsius (°C)</string>
     <string name="settings_temp_unit_fahrenheit">Fahrenheit (°F)</string>
     <string name="settings_temp_unit_kelvin">Kelvin (K)</string>
+    <string name="settings_temp_ceiling_title">Temperature ring ceiling</string>
+    <string name="settings_temp_ceiling_body">Full ring at this temperature. Display only — warning and pause thresholds do not change.</string>
+    <string name="settings_temp_ceiling_value">%1$d °C</string>
     <string name="settings_interface_reset_title">Reset customization</string>
     <string name="settings_interface_reset_body">Restore the default theme (follow system) and display options.</string>
     <string name="settings_interface_reset">Reset to default</string>

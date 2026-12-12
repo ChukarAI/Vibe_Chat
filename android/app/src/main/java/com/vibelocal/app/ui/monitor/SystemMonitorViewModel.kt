@@ -87,6 +87,9 @@ data class MonitorUiState(
      * shows the bare number in this unit; the System Monitor screen
      * shows the value with its symbol. */
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    /** Drawer Temp ring ceiling in °C (Settings → Customization,
+     * default 45). Display scale only. */
+    val tempRingCeilingCelsius: Int = 45,
     // Memory — live.
     val ramUsedMb: Long = 0L,
     val ramTotalMb: Long = 0L,
@@ -254,6 +257,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             it.copy(
                 cpuPercent = cpuPercent ?: it.cpuPercent,
                 temperatureUnit = container.prefs.temperatureUnit,
+                tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 gpuModel = snapshot.gpuModel ?: it.gpuModel,
                 ramUsedMb = snapshot.ramUsedMb,
                 ramTotalMb = snapshot.ramTotalMb,

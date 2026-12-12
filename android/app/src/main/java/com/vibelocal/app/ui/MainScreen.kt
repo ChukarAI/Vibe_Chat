@@ -1296,7 +1296,8 @@ private fun DrawerContent(
  *   its NPU row with "Not detected".
  *
  * Ring scales: CPU / RAM / battery are 0–100 %; temperature maps
- * 15–45 °C to 0–1 (a battery at 25–40 °C sits mid-ring; the source
+ * 15 °C to the user's ring ceiling (default 45 °C, Settings →
+ * Customization; display scale only) to 0–1 (the source
  * is the battery temperature sensor, EXTRA_TEMPERATURE — the SoC
  * die temperature has no public API). The arc is the reference's dark
  * monochrome (#2D2D2D light / #D2D2D2 dark), NOT the theme accent —
@@ -1365,7 +1366,8 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
                 value = state.batteryTempCelsius?.let {
                     "%.0f".format(state.temperatureUnit.convert(it))
                 },
-                fraction = ((state.batteryTempCelsius ?: 15.0) - 15.0) / 30.0,
+                fraction = ((state.batteryTempCelsius ?: 15.0) - 15.0) /
+                    (state.tempRingCeilingCelsius - 15.0).coerceAtLeast(1.0),
                 ringDiameter = ringDiameter,
                 modifier = Modifier.weight(1f),
             )
@@ -1540,11 +1542,11 @@ private fun DrawerPlainRow(
  *   6 px at the track's 54° end, and the same taper at the arc's
  *   350° end and the 124° start) — the track had butt caps before,
  *   which made the gap round on one side and flat on the other.
- * - Fill: the dark arc starts at the gap's left edge (124°) and
- *   sweeps clockwise by the value (65% = 234°, measured 226° — he
- *   drew it by eye). At 100% it fills the whole 290° of visible ring.
- *   The old from-the-top fill put the grey track on the wrong side
- *   (left instead of lower-right) — that is fixed here.
+ * - Fill: SUPERSEDED 2026-12-12 (user testing the build: "RAM
+ *   says 50 but the indicator is not in the middle"). The arc now
+ *   starts at the top (12 o'clock) and sweeps clockwise over a
+ *   full-circle track, so 50% is an exact half and 100% closes
+ *   the ring. The bottom-gap gauge above is history.
  * - Number: cap height 354 px = 36.9% of D, width 378 px = 39.3%;
  *   each digit is 182×352 px, a condensed heavy face (aspect 0.52,
  *   stem 7.5% of D). Poppins ExtraBold at the same cap height is
@@ -1587,7 +1589,7 @@ private fun DrawerPlainRow(
  * gap, the label. Ring stroke 3.5% of D (~1.4 dp at four cells,
  * was 4% of a larger ring ~1.9 dp), number Light at 36% of D
  * (~14.4 sp Light, was Regular ~16 sp), arc/track colours lightened in
- * Color.kt. The bottom gap, round caps and bare numbers of his
+ * Color.kt. Round caps and bare numbers of his
  * ring language stay. The NPU cell has no number: its icon stays
  * centred in the ring (nothing to collide with) and the icon row
  * below is reserved empty, so all labels share one baseline.
@@ -1621,24 +1623,25 @@ private fun StatusCell(
             val fillColor = ringArcColor()
             Canvas(modifier = Modifier.size(ringDiameter)) {
                 val strokePx = stroke.toPx()
-                // Track: the light-grey ring, cut at the bottom —
-                // 290° from the gap's left edge (124°) to its right
-                // edge (54°), round caps, like the reference.
+                // Track: the full light-grey ring. The arc starts
+                // at the top (12 o'clock, -90°) and sweeps
+                // clockwise, so 50% is an exact half (user,
+                // 2026-12-12: RAM 50 did not read as half with the
+                // old bottom-gap gauge start).
                 drawArc(
                     color = trackColor,
-                    startAngle = 124f,
-                    sweepAngle = 290f,
+                    startAngle = -90f,
+                    sweepAngle = 360f,
                     useCenter = false,
                     style = Stroke(width = strokePx, cap = StrokeCap.Round),
                 )
-                // Fill: the arc from the gap's left edge (124°)
-                // clockwise by the value, round ends; capped at
-                // 290° so it never draws into the bottom gap.
+                // Fill: from the top, clockwise by the value,
+                // round ends; 100% closes the ring.
                 if (fraction > 0.0) {
                     drawArc(
                         color = fillColor,
-                        startAngle = 124f,
-                        sweepAngle = (fraction * 360.0).toFloat().coerceIn(0f, 290f),
+                        startAngle = -90f,
+                        sweepAngle = (fraction * 360.0).toFloat().coerceIn(0f, 360f),
                         useCenter = false,
                         style = Stroke(width = strokePx, cap = StrokeCap.Round),
                     )

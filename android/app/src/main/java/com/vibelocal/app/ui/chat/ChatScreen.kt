@@ -200,7 +200,6 @@ import com.vibelocal.app.core.Maker
 import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.MakerIcon
-import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.PalColorDot
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
@@ -877,15 +876,9 @@ fun ChatScreen(
                 }
             }
 
-            // Temporary chat (spec §2.2): the transcript is never saved. The
-            // banner is the only thing marking the mode — the title alone
-            // ("Temporary Chat") is too easy to miss.
-            if (state.temporary) {
-                InfoBanner(
-                    text = stringResource(R.string.chat_temporary_desc),
-                    modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp),
-                )
-            }
+            // Temporary chat: no banner box (user, 2026-12-12). The
+            // mode is marked under the centre greeting on the empty
+            // home instead (see HomeGreeting).
 
             state.activePal?.let { pal ->
                 PalChip(
@@ -945,6 +938,7 @@ fun ChatScreen(
                     item {
                         HomeGreeting(
                             fontScale = fontScale,
+                            temporary = state.temporary,
                             modifier = Modifier.fillParentMaxHeight(),
                         )
                     }
@@ -1406,7 +1400,7 @@ private fun PalChip(pal: Pal, onClear: () -> Unit, modifier: Modifier = Modifier
  * Workspace section).
  */
 @Composable
-private fun HomeGreeting(fontScale: Float, modifier: Modifier = Modifier) {
+private fun HomeGreeting(fontScale: Float, temporary: Boolean = false, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1423,6 +1417,21 @@ private fun HomeGreeting(fontScale: Float, modifier: Modifier = Modifier) {
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (temporary) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = stringResource(R.string.chat_temporary_desc),
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontFamily = PoppinsBody,
+                    fontWeight = FontWeight.Light,
+                    fontSize = 12.sp * fontScale,
+                    lineHeight = 18.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+            )
+        }
         Spacer(Modifier.weight(1f))
     }
 }
@@ -2457,7 +2466,7 @@ private fun EmojiPickerSheet(
  * icon + label rows) — NOT a bottom sheet. The quick-reaction row
  * sits at the TOP (Telegram-style pill row, 7 fixed + "+"), then
  * the small muted "Message actions" header, then Reply, Copy,
- * Edit (user) / Regenerate (assistant), Branch, Delete in red.
+ * Edit (user), Regenerate (both sides), Branch, Delete in red.
  * Copy and Delete were the old menu; Reply and Branch are new;
  * Edit and Regenerate moved here from the old menu unchanged.
  * Assistant messages get the reaction row; user messages do not —
@@ -2595,7 +2604,7 @@ private fun MessageActionsMenu(
                 },
             )
         }
-        if (!isUser && !isError) {
+        if (!isError) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.chat_msg_regenerate)) },
                 onClick = onRegenerate,

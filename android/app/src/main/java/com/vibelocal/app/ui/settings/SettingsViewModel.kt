@@ -70,6 +70,8 @@ data class SettingsUiState(
     val accentColor: AccentColor = AccentColor.SILVER,
     /** Temperature display unit (Settings → Customization). */
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    /** Temperature ring ceiling °C (Settings → Customization). */
+    val tempRingCeilingCelsius: Int = 45,
     val appVersion: String = "?",
     val attachmentsEnabled: Boolean = true,
     val proxyUrl: String = "",
@@ -147,6 +149,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             themeMode = container.prefs.themeMode,
             accentColor = container.prefs.accentColor,
             temperatureUnit = container.prefs.temperatureUnit,
+            tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
             appVersion = readAppVersion(container),
             attachmentsEnabled = container.prefs.attachmentsEnabled,
             proxyUrl = container.prefs.proxyUrl,
@@ -250,6 +253,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 themeMode = container.prefs.themeMode,
                 accentColor = container.prefs.accentColor,
                 temperatureUnit = container.prefs.temperatureUnit,
+            tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
                 proxyUrl = container.prefs.proxyUrl,
                 preloadLastModel = container.prefs.preloadLastModel,
@@ -431,6 +435,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setTemperatureUnit(unit: TemperatureUnit) {
         container.prefs.temperatureUnit = unit
         _state.update { it.copy(temperatureUnit = unit) }
+    }
+
+    /** Temperature ring ceiling (display scale only). */
+    fun setTempRingCeilingCelsius(value: Int) {
+        container.prefs.tempRingCeilingCelsius = value
+        _state.update { it.copy(tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius) }
     }
 
     fun setAttachmentsEnabled(enabled: Boolean) {

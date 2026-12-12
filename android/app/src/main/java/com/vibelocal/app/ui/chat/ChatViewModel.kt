@@ -766,17 +766,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
-     * Regenerates the assistant reply at [index]: drops that reply and
-     * everything after it, and generates again from the user turn that
-     * preceded it. (Plain [regenerate] always targets the last turn,
-     * which is wrong for a long-pressed older message.)
+     * Regenerates from the message at [index]. Assistant reply: drops
+     * that reply and everything after it, generates again from the
+     * user turn that preceded it. User message (user, 2026-12-12 —
+     * the model may not have answered): keeps that exact user turn
+     * (no duplicate), drops everything after it, and generates the
+     * reply — replacing the following reply when one exists, or
+     * producing the missing one when none does. (Plain [regenerate]
+     * always targets the last turn, which is wrong for a
+     * long-pressed older message.)
      */
     fun regenerateFrom(index: Int) {
         val msgs = _state.value.messages
         if (index !in msgs.indices || _state.value.sending) return
-        if (msgs[index].role != ChatRoles.ASSISTANT || msgs[index].isError) return
-        val lastUser = msgs.subList(0, index)
-            .indexOfLast { it.role == ChatRoles.USER && !it.isError }
+        if (msgs[index].isError) return
+        val lastUser = if (msgs[index].role == ChatRoles.USER) {
+            index
+        } else if (msgs[index].role == ChatRoles.ASSISTANT) {
+            msgs.subList(0, index)
+                .indexOfLast { it.role == ChatRoles.USER && !it.isError }
+        } else {
+            return
+        }
         if (lastUser < 0) return
         val truncated = msgs.subList(0, lastUser + 1)
         sendInternal(truncated, emptyList())

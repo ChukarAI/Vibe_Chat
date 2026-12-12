@@ -176,6 +176,22 @@ class AppPrefs(context: Context) {
             .getOrDefault(TemperatureUnit.CELSIUS)
         set(value) = sp.edit().putString(KEY_TEMPERATURE_UNIT, value.name).apply()
 
+    /**
+     * Temperature ring ceiling in °C (Settings → Customization):
+     * the drawer Temp ring reads full at this temperature (the
+     * scale floor stays 15 °C). Display scale only — the thermal
+     * warning (40 °C), throttle (42 °C) and pause (45 °C)
+     * thresholds never move with it. Default 45 (user, 2026-12-12:
+     * 45 is low as a ceiling, so it is theirs to raise).
+     */
+    var tempRingCeilingCelsius: Int
+        get() = sp.getInt(KEY_TEMP_RING_CEILING, DEFAULT_TEMP_RING_CEILING)
+            .coerceIn(MIN_TEMP_RING_CEILING, MAX_TEMP_RING_CEILING)
+        set(value) = sp.edit().putInt(
+            KEY_TEMP_RING_CEILING,
+            value.coerceIn(MIN_TEMP_RING_CEILING, MAX_TEMP_RING_CEILING),
+        ).apply()
+
     /** Image attachments in chat (Settings → Attachments). The composer
      * hides its attach button while this is off. */
     var attachmentsEnabled: Boolean
@@ -435,6 +451,9 @@ class AppPrefs(context: Context) {
         const val MAX_IDLE_TIMEOUT = 1800
         const val DEFAULT_GRID_COORDINATOR = "http://127.0.0.1:7900"
         const val DEFAULT_CTX = 4096
+        const val DEFAULT_TEMP_RING_CEILING = 45
+        const val MIN_TEMP_RING_CEILING = 35
+        const val MAX_TEMP_RING_CEILING = 70
 
         private const val KEY_REMOTE_HOST = "remote_host"
         private const val KEY_REMOTE_TOKEN = "remote_token"
@@ -462,6 +481,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_ACCENT_SILVER_MIGRATED = "accent_silver_migrated"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
+        private const val KEY_TEMP_RING_CEILING = "temp_ring_ceiling_celsius"
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
         private const val KEY_VOICE_MODEL = "voice_model_path"
         private const val KEY_VOICE_AUTO_READ = "voice_auto_read"

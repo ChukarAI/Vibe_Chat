@@ -2,6 +2,7 @@ package com.vibelocal.app.ui.common
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
@@ -43,13 +45,22 @@ import com.vibelocal.app.ui.theme.statusWarningColor
 
 /**
  * The photo-2 dropdown (Muse app): a small floating card anchored to
- * its trigger — 16 dp corners, surface colour, soft shadow — never a
- * full-width bottom sheet. Every menu in the app uses this: the chat
- * ⋯ menu, the message long-press menu, the composer + menu, the
- * drawer per-chat menu, and the option pickers in Settings/Pals/Hub.
+ * its trigger — 16 dp corners, soft shadow — never a full-width
+ * bottom sheet. Every menu in the app uses this: the chat ⋯ menu,
+ * the message long-press menu, the composer + menu, the drawer
+ * per-chat menu, and the option pickers in Settings/Pals/Hub.
  * M3 caps a dropdown at 280 dp wide, so menu content must fit that:
  * the message-actions reaction row uses 32 dp cells in a menu
  * instead of its 44 dp sheet size.
+ *
+ * Light glass (user, 2026-12-12: "a bit more glassy, not too
+ * much"): the surface goes slightly translucent (90%) so bubbles
+ * behind the menu ghost through faintly, a soft top highlight
+ * gradient and a hairline edge catch the light, and the shadow
+ * deepens a touch. No backdrop blur — a dropdown popup cannot
+ * blur the window behind it on every API level, and 90% opacity
+ * keeps menu text at full contrast over any bubble colour, in
+ * light and dark, with nothing to crash or degrade.
  *
  * Dismissal is the M3 default: outside tap or back.
  */
@@ -60,13 +71,26 @@ fun VibeDropdownMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val shape = RoundedCornerShape(16.dp)
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        shadowElevation = 4.dp,
+        modifier = modifier
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(highlight, Color.Transparent),
+                ),
+                shape = shape,
+            )
+            .border(
+                width = 0.5.dp,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f),
+                shape = shape,
+            ),
+        shape = shape,
+        containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f),
+        shadowElevation = 8.dp,
         content = content,
     )
 }
