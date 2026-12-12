@@ -39,6 +39,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -47,6 +48,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -506,6 +508,15 @@ fun MainScreen() {
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
+            // The drawer sheet is a plain background Box, not a
+            // Surface, so nothing provided a content colour and
+            // every uncoloured Text in here (chat titles, New
+            // workspace, project names) fell back to black —
+            // invisible on the dark sheet (user, 2026-12-13).
+            // Provide the sidebar foreground for the whole drawer.
+            CompositionLocalProvider(
+                LocalContentColor provides sidebarForeground(),
+            ) {
         DrawerContent(
             // The New chat capsule's liquid-metal ring animates
             // only while the drawer is actually visible.
@@ -554,6 +565,7 @@ fun MainScreen() {
             },
             onNavigateSettings = { navigateTo(VibeDestination.SETTINGS) },
         )
+            }
         }
 
         // Page background, destination-aware: Settings pages sit

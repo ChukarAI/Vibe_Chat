@@ -4,6 +4,7 @@ import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -311,6 +312,12 @@ fun VibeLocalTheme(
     CompositionLocalProvider(
         LocalVibeDark provides darkTheme,
         LocalVibeAccent provides accent,
+        // Default content colour for anything not inside a
+        // Surface/Scaffold (drawer sheet, onboarding): without
+        // this, uncoloured Text falls back to black and vanishes
+        // in the dark theme (chat-history titles, user
+        // 2026-12-13). Surfaces still override locally.
+        LocalContentColor provides colorScheme.onBackground,
         // No indication anywhere (user, 2026-12-13): the default
         // state layer drew a grey rectangle around the tapped /
         // selected row (Dark in Customization). Selected state is

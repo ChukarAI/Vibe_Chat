@@ -99,6 +99,12 @@ internal fun ChatHistoryThreadRow(
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Light,
                 ),
+                // Theme colour (user, 2026-12-13): the title had
+                // no explicit colour, so it inherited the default
+                // black content colour and vanished on the dark
+                // drawer. primary is the accent's readable shade
+                // in both themes (deep in light, pastel in dark).
+                color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
