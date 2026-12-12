@@ -3870,16 +3870,15 @@ private fun ComposerSendDisc(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        // Liquid-metal ring present but STATIC while idle (user,
-        // 2026-12-12); it animates only while the model thinks,
-        // on the lava disc. Muted on the disabled grey disc so
-        // the ring does not pop against it.
+        // Liquid-metal ring flows slowly/subtly at idle and
+        // faster on the lava disc while the model answers
+        // (user, 2026-12-13). Muted (static) on the disabled
+        // grey disc so the ring does not pop against it.
         modifier = Modifier.size(40.dp)
             .liquidMetalRing(
                 CircleShape,
                 active = true,
                 muted = !accent,
-                animated = false,
             ),
         shape = CircleShape,
         color = if (accent) {

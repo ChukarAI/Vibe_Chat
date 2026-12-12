@@ -672,7 +672,7 @@ fun LavaOrbDisc(
         color = bubble,
         modifier = modifier
             .size(40.dp)
-            .liquidMetalRing(CircleShape, animated = true)
+            .liquidMetalRing(CircleShape, animated = true, fast = true)
             .drawWithContent {
                 // Lava blobs: three soft radial washes orbiting
                 // the centre at different radii/speeds. The clock

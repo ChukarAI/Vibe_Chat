@@ -779,7 +779,7 @@ private fun ModelPickerRow(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.size(44.dp)
                             .then(kimiSoftShadow(CircleShape, 8.dp, strength = 0.9f))
-                            .liquidMetalRing(CircleShape, active = true),
+                            .liquidMetalRing(CircleShape, active = true, fast = true),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
