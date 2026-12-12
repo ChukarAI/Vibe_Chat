@@ -3,9 +3,7 @@ package com.vibelocal.app.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,14 +49,12 @@ import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.Pal
 import com.vibelocal.app.data.UserProfile
-import com.vibelocal.app.ui.pals.AssistantDisc
 import com.vibelocal.app.ui.pals.AssistantListContent
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
-import com.vibelocal.app.ui.theme.kimiSoftShadow
 
 /**
  * Settings (parity spec §2.5): a landing page plus one sub-page per
@@ -281,7 +277,6 @@ fun SettingsScreen(
                     item {
                         SettingsTopThree(
                             profile = topProfile,
-                            photoPath = container.profile.photoPath(),
                             assistant = topAssistant,
                             onProfile = { page = SettingsPage.PROFILE },
                             onAssistant = { page = SettingsPage.ASSISTANT },
@@ -570,128 +565,55 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
 }
 
 /**
- * The three prominent cards at the top of Settings (user,
- * 2026-12-12): My Profile (the person, with their photo), My
- * Assistant (the robot's personality, active one named) and My
- * Device (the hardware page). One row of three equal cards.
+ * The top three at the head of Settings (user, 2026-12-12):
+ * My Profile (the person), My Assistant (the robot's personality,
+ * active one named) and My Device (the hardware page). Simple
+ * list rows in one group card, exactly like the sections below —
+ * the three-card row was rejected on device (2026-12-13).
  */
 @Composable
 private fun SettingsTopThree(
     profile: UserProfile?,
-    photoPath: String?,
     assistant: Pal?,
     onProfile: () -> Unit,
     onAssistant: () -> Unit,
     onDevice: () -> Unit,
 ) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 16.dp, bottom = 4.dp),
-    ) {
-        TopCard(
-            title = stringResource(R.string.settings_my_profile),
-            subtitle = profile?.displayName?.takeIf { it.isNotBlank() }
-                ?: stringResource(R.string.settings_my_profile_sub),
-            onClick = onProfile,
-            modifier = Modifier.weight(1f),
-        ) {
-            ProfileAvatar(
-                photoPath = photoPath,
-                displayName = profile?.displayName.orEmpty(),
-                size = 52.dp,
+    Box(modifier = Modifier.padding(top = 16.dp)) {
+        SettingsGroupCard {
+            SettingsRow(
+                R.drawable.ic_keyline_users,
+                stringResource(R.string.settings_my_profile),
+                profile?.displayName?.takeIf { it.isNotBlank() }
+                    ?: stringResource(R.string.settings_my_profile_sub),
+                onClick = onProfile,
             )
-        }
-        TopCard(
-            title = stringResource(R.string.settings_page_assistant),
-            subtitle = assistant?.let {
-                stringResource(R.string.settings_my_assistant_sub, it.name)
-            } ?: stringResource(R.string.pals_create),
-            onClick = onAssistant,
-            modifier = Modifier.weight(1f),
-        ) {
-            if (assistant != null) {
-                AssistantDisc(assistant, size = 52.dp)
-            } else {
-                TopCardIcon(R.drawable.ic_keyline_bot)
-            }
-        }
-        TopCard(
-            title = stringResource(R.string.settings_page_hardware),
-            subtitle = stringResource(
-                R.string.settings_my_device_sub,
-                DeviceProfile.deviceLabel,
-            ),
-            onClick = onDevice,
-            modifier = Modifier.weight(1f),
-        ) {
-            TopCardIcon(R.drawable.ic_keyline_smartphone)
-        }
-    }
-}
-
-@Composable
-private fun TopCardIcon(iconRes: Int) {
-    Box(
-        modifier = Modifier
-            .size(52.dp)
-            .background(
-                MaterialTheme.colorScheme.primaryContainer,
-                CircleShape,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(26.dp),
-        )
-    }
-}
-
-@Composable
-private fun TopCard(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    visual: @Composable () -> Unit,
-) {
-    // A real card, like the My Device grid it opens: distinct
-    // surface, hairline edge, the app's soft shadow token —
-    // not the platform's heavier elevation halo.
-    val shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)
-    Surface(
-        modifier = modifier
-            .then(kimiSoftShadow(shape, 10.dp, strength = 0.9f))
-            .clickable(onClick = onClick),
-        shape = shape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, hairlineColor()),
-        shadowElevation = 0.dp,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 16.dp),
-        ) {
-            visual()
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = 36.dp),
+                color = hairlineColor(),
             )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
+            SettingsRow(
+                R.drawable.ic_keyline_bot,
+                stringResource(R.string.settings_page_assistant),
+                assistant?.let {
+                    stringResource(R.string.settings_my_assistant_sub, it.name)
+                } ?: stringResource(R.string.pals_create),
+                onClick = onAssistant,
+            )
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                modifier = Modifier.padding(start = 36.dp),
+                color = hairlineColor(),
+            )
+            SettingsRow(
+                R.drawable.ic_keyline_smartphone,
+                stringResource(R.string.settings_page_hardware),
+                stringResource(
+                    R.string.settings_my_device_sub,
+                    DeviceProfile.deviceLabel,
+                ),
+                onClick = onDevice,
             )
         }
     }
