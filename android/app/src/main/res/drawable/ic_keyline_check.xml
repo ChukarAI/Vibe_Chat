@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Phosphor bold 'check' (MIT), converted by android/tools/convert-icons.py. -->
+<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/check.svg by android/tools/convert-keyline.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="256"
-    android:viewportHeight="256">
-    <path android:pathData="M40,144L96,200L224,72" android:strokeWidth="24" android:strokeColor="?android:attr/colorControlNormal" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M5 12L9.66667 17L19 7"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

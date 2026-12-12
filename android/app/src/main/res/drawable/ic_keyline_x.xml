@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Phosphor bold 'x' (MIT), converted by android/tools/convert-icons.py. -->
+<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/x.svg by android/tools/convert-keyline.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
-    android:viewportWidth="256"
-    android:viewportHeight="256">
-    <path android:pathData="M200,56L56,200" android:strokeWidth="24" android:strokeColor="?android:attr/colorControlNormal" android:strokeLineCap="round" android:strokeLineJoin="round" />
-    <path android:pathData="M200,200L56,56" android:strokeWidth="24" android:strokeColor="?android:attr/colorControlNormal" android:strokeLineCap="round" android:strokeLineJoin="round" />
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M7 7L17 17M17 7L7 17"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

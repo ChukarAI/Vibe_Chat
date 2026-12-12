@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Solar Bold Duotone 'pen' (CC BY 4.0, 480 Design), converted by android/tools/convert-icons.py; duotone layer keeps its own fillAlpha. -->
+<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/pen.svg by android/tools/convert-keyline.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:pathData="M20.8487 8.71306C22.3844 7.17735 22.3844 4.68748 20.8487 3.15178C19.313 1.61607 16.8231 1.61607 15.2874 3.15178L14.4004 4.03882C14.4125 4.0755 14.4251 4.11268 14.4382 4.15035C14.7633 5.0875 15.3768 6.31601 16.5308 7.47002C17.6848 8.62403 18.9133 9.23749 19.8505 9.56262C19.888 9.57563 19.925 9.58817 19.9615 9.60026L20.8487 8.71306Z" android:fillColor="?android:attr/colorControlNormal" android:fillAlpha="0.5" />
-    <path android:pathData="M14.4386 4.00073L14.4004 4.03893C14.4125 4.07561 14.4251 4.11279 14.4382 4.15046C14.7633 5.08761 15.3768 6.31612 16.5308 7.47013C17.6848 8.62414 18.9133 9.23759 19.8505 9.56273C19.8876 9.57562 19.9243 9.58806 19.9606 9.60006L11.4001 18.1605C10.823 18.7376 10.5343 19.0263 10.2162 19.2744C9.84082 19.5672 9.43469 19.8182 9.00498 20.023C8.6407 20.1966 8.25351 20.3257 7.47918 20.5838L3.39584 21.9449C3.01478 22.0719 2.59466 21.9727 2.31063 21.6887C2.0266 21.4047 1.92743 20.9846 2.05445 20.6035L3.41556 16.5202C3.67368 15.7458 3.80273 15.3586 3.97634 14.9944C4.18114 14.5646 4.43213 14.1585 4.7249 13.7832C4.97307 13.465 5.26165 13.1764 5.83874 12.5993L14.4386 4.00073Z" android:fillColor="?android:attr/colorControlNormal" />
+    <path
+        android:pathData="M21.0237 7.6904L9.8567 18.8573L2 22L5.1427 14.1433L16.3096 2.9763C16.9348 2.3512 17.7826 2 18.6667 2C19.5507 2 20.3986 2.3512 21.0237 2.9763C21.6488 3.6014 22 4.4493 22 5.3333C22 6.2174 21.6488 7.0652 21.0237 7.6904ZM15.0638 4.2222L19.7778 8.9362"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>

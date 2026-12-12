@@ -3960,7 +3960,7 @@ private fun pillowCapsulePath(size: Size, puff: Float, baseRadiusPx: Float): Pat
 }
 
 /**
- * The Gemini trailing pair: plain mic (no disc, Phosphor
+ * The Gemini trailing pair: plain mic (no disc, Keyline
  * ic_keyline_mic_wide at 24 dp — glyph 14x19 dp, as measured) and
  * ONE circular action disc, both visible at once. Stop and send
  * discs must NEVER appear together (user, 2026-12-12); the single

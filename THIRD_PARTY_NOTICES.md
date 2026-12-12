@@ -1,37 +1,40 @@
 # Third-Party Notices
 
-## Solar Icons and Phosphor Icons
+## Keyline Icons
 
-The icons in `android/app/src/main/res/drawable/ic_keyline_*.xml` (file
-names kept from the previous set so call sites did not change) are
-converted from two sets by `android/tools/convert-icons.py`, which holds
-the full name mapping:
+The icons in `android/app/src/main/res/drawable/ic_keyline_*.xml` are
+converted from Keyline Icons (stroke style, rounded, 2px, 24x24 grid),
+`icons/stroke/*.svg`, by `android/tools/convert-keyline.py`. The conversion
+rewrites the SVG into Android VectorDrawable XML: `path d` is copied verbatim
+into `android:pathData`, and the output stroke width is 1.25 (the source
+set is 2; thinned in two 2026-12-12 weight rounds, 2 -> 1.5 -> 1.25,
+because the user found the lines too thick) with round caps/joins,
+and the colour is the theme attribute `?android:attr/colorControlNormal`
+(the source uses `stroke="currentColor"`). No converted icon artwork was
+redrawn.
 
-- **Solar Icons, Bold Duotone style** (112 icons) — primary set.
-  Solar Icons by 480 Design, licensed under the Creative Commons
-  Attribution 4.0 International License (CC BY 4.0),
-  https://creativecommons.org/licenses/by/4.0/ . Source:
-  https://github.com/saoudi-h/solar-icons (`packages/core/svgs/*/BoldDuotone`).
-  Conversion: SVG path data copied verbatim into VectorDrawable
-  `android:pathData`; the duotone layer keeps its own `fillAlpha`
-  (0.5, including group opacity); colour is the theme attribute
-  `?android:attr/colorControlNormal`. No artwork was redrawn.
-- **Phosphor Icons, Fill and Bold styles** (12 icons: microphone, microphone-slash,
-  paper-plane-tilt, paper-plane-right, plus, plus-circle,
-  magnifying-glass, dots-three, dots-three-vertical, x, check) —
-  instant-recognition affordances. Phosphor Icons is distributed under
-  the MIT License (below). Source: https://github.com/phosphor-icons/core
-  (`raw/fill` + `raw/bold`, 256 grid; Bold for plus/check/x/dots, whose Fill glyphs are boxed). Conversion as above.
+Two files are NOT converted. `ic_keyline_circle_ban.xml` is hand-drawn
+by this project in Keyline style (24x24, stroke 1.25, round caps/joins):
+a circle with a diagonal slash, the prohibited/ban mark used for Unload
+in the model picker, because the Keyline stroke set has no ban icon.
+It is our own drawing, not Keyline source material, so it is not
+covered by the MIT notice below and is not in the converted list.
+`ic_keyline_mic_wide.xml` is hand-drawn by
+this project in Keyline style (24x24, stroke 1.25, round caps/joins) from
+a reference image the user supplied, because the Keyline stroke mic
+is visibly skinnier (6x12-unit capsule) than the reference (wider
+capsule, shorter stem, thicker base). It is our own drawing, not
+Keyline source material, so it is not covered by the MIT notice
+below and is not in the converted list. The old converted
+`ic_keyline_mic.xml` stays in the tree, unused, because the
+converter regenerates it from the source set.
 
-The robot fallback for unknown model makers is Solar `bot`. Maker brand
-icons and the VL logo are unchanged (see their sections below). The
-previous Keyline stroke set and its hand-drawn mic/ban icons were fully
-replaced on 2026-12-12; no Keyline artwork remains in the tree.
+Keyline Icons is distributed under the MIT License, reproduced in full below:
 
 ```
 MIT License
 
-Copyright (c) 2020 Phosphor Icons
+Copyright (c) 2026 Keyline Icons
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -51,6 +54,131 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+### Converted icons (122)
+
+- `activity`
+- `arrow-down-to-line`
+- `arrow-left`
+- `arrow-right`
+- `arrow-up`
+- `arrow-up-down`
+- `award`
+- `badge-check`
+- `battery-medium`
+- `bin`
+- `bluetooth`
+- `bot`
+- `bot-message`
+- `brain`
+- `camera`
+- `chart-scatter`
+- `check`
+- `chevron-down`
+- `chevron-right`
+- `circle-check`
+- `circle-dashed`
+- `circle-plus`
+- `circle-stop`
+- `circuit-board`
+- `clipboard-copy`
+- `cloud-download`
+- `code`
+- `compass`
+- `copy`
+- `cpu`
+- `download`
+- `eye`
+- `file-search`
+- `file-text`
+- `files`
+- `filter`
+- `folder`
+- `folder-open`
+- `folder-plus`
+- `folder-tree`
+- `gauge`
+- `git-branch`
+- `globe`
+- `grid-2x2`
+- `hard-drive`
+- `history`
+- `image`
+- `image-plus`
+- `info`
+- `key`
+- `key-round`
+- `keyboard`
+- `list`
+- `list-filter`
+- `list-nested`
+- `list-sort`
+- `loader-circle`
+- `maximize`
+- `menu`
+- `message`
+- `message-circle`
+- `message-sparkles`
+- `message-square`
+- `message-square-plus`
+- `mic`
+- `mic-off`
+- `monitor`
+- `moon`
+- `more-horizontal`
+- `more-vertical`
+- `package`
+- `palette`
+- `panel-left`
+- `paperclip`
+- `pause`
+- `pen`
+- `pen-line`
+- `pin`
+- `play`
+- `plug`
+- `plug-zap`
+- `plus`
+- `puzzle`
+- `refresh-cw`
+- `reply`
+- `rocket`
+- `rotate-ccw`
+- `router`
+- `scan`
+- `scan-search`
+- `search`
+- `send`
+- `send-horizontal`
+- `server`
+- `server-off`
+- `settings`
+- `share`
+- `shield`
+- `shield-alert`
+- `shield-check`
+- `sliders-horizontal`
+- `smartphone`
+- `sparkles`
+- `square`
+- `square-arrow-out-up-right`
+- `sun`
+- `sun-moon`
+- `terminal`
+- `thermometer`
+- `thermometer-sun`
+- `triangle-alert`
+- `trophy`
+- `upload`
+- `user-cog`
+- `users`
+- `video`
+- `volume`
+- `volume-x`
+- `wifi`
+- `wrench`
+- `x`
+- `zap`
 
 ## Poppins
 

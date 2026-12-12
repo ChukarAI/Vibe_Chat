@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Solar Bold Duotone 'puzzle' (CC BY 4.0, 480 Design), converted by android/tools/convert-icons.py; duotone layer keeps its own fillAlpha. -->
+<!-- Keyline Icons, MIT (see THIRD_PARTY_NOTICES.md). Converted from icons/stroke/puzzle.svg by android/tools/convert-keyline.py. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <path android:pathData="M9.5 2.5C10.708 2.5 11.7687 3.30248 12.0977 4.46484C12.4265 5.62734 11.9433 6.8672 10.9141 7.5H13.2998C14.8083 7.5 15.5626 7.50015 16.0312 7.96875C16.4998 8.43745 16.5 9.1917 16.5 10.7002L17.3857 12.2002C18.5179 11.504 19.9888 11.7349 20.8525 12.7451C21.7162 13.7553 21.7162 15.2447 20.8525 16.2549C19.9888 17.2651 18.5179 17.496 17.3857 16.7998L17.0928 18.3555C16.8134 19.8375 16.6734 20.5785 16.1182 21.0391C15.5627 21.4996 14.8083 21.5 13.2998 21.5H9.5V2.5Z" android:fillColor="?android:attr/colorControlNormal" android:fillAlpha="0.5" />
-    <path android:pathData="M9.5 21.5H5.7002C4.1917 21.5 3.43745 21.4998 2.96875 21.0312C2.50015 20.5625 2.5 19.8083 2.5 18.2998L3.38574 16.7998C4.51792 17.496 5.98883 17.2651 6.85254 16.2549C7.71624 15.2447 7.71624 13.7553 6.85254 12.7451C5.98883 11.7349 4.51792 11.504 3.38574 12.2002L3.09277 10.6445C2.81341 9.16241 2.674 8.42154 3.05566 7.96094C3.43756 7.50044 4.1917 7.5 5.7002 7.5H8.08594C7.05674 6.8672 6.57354 5.62734 6.90234 4.46484C7.23129 3.30248 8.29195 2.5 9.5 2.5V21.5Z" android:fillColor="?android:attr/colorControlNormal" />
+    <path
+        android:pathData="M7 6L7 6.5C7 6.7761 6.7761 7 6.5 7L5 7C3.8954 7 3 7.8954 3 9L3 10.5C3 10.7761 3.2239 11 3.5 11L4 11C5.6569 11 7 12.3431 7 14C7 15.6569 5.6569 17 4 17L3.5 17C3.2239 17 3 17.2239 3 17.5L3 19C3 20.1046 3.8954 21 5 21L15 21C16.1046 21 17 20.1046 17 19L17 17.5C17 17.2239 17.2239 17 17.5 17L18 17C19.6569 17 21 15.6569 21 14C21 12.3431 19.6569 11 18 11L17.5 11C17.2239 11 17 10.7761 17 10.5L17 9C17 7.8954 16.1046 7 15 7L13.5 7C13.2239 7 13 6.7761 13 6.5L13 6C13 4.3431 11.6569 3 10 3C8.3431 3 7 4.3431 7 6Z"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
 </vector>
