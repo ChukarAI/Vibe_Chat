@@ -111,11 +111,13 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_DEFAULT_EMBEDDING, false)
         set(value) = sp.edit().putBoolean(KEY_DEFAULT_EMBEDDING, value).apply()
 
-    /** Pro mode (My Profile, default off): more control and
-     * information for advanced users — selectable thinking
-     * levels in the model picker instead of the simple Think
-     * harder switch. Key name kept from its first home. */
-    var advancedThinking: Boolean
+    /** Pro mode (My Profile, default off): technical control
+     * and information for users who know what it means —
+     * selectable thinking levels instead of the simple Think
+     * harder switch, message metadata, context numbers and
+     * generation speed. Off = clean chat only (beginners,
+     * elderly). Key name kept from its first home. */
+    var proMode: Boolean
         get() = sp.getBoolean(KEY_ADVANCED_THINKING, false)
         set(value) = sp.edit().putBoolean(KEY_ADVANCED_THINKING, value).apply()
 

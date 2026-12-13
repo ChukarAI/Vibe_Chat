@@ -876,7 +876,7 @@
     <string name="profile_share_photo_body">Only sent when the loaded model can see images (a vision model with its projector loaded). A text-only model never receives it.</string>
     <string name="profile_saved">Profile saved</string>
     <string name="profile_pro_mode">Pro mode</string>
-    <string name="profile_pro_mode_body">More control and information for advanced users. In the model picker, the simple Think harder switch becomes selectable thinking levels with their token budgets.</string>
+    <string name="profile_pro_mode_body">Technical control and information for users who know what it means: thinking levels instead of the simple Think harder switch, message speed and sampling details, context numbers. Off keeps the chat clean and simple.</string>
 
     <!-- Settings (landing + sub-pages, §2.5) -->
     <string name="settings_group_prefs">Preferences</string>

@@ -113,8 +113,10 @@ data class ChatUiState(
      * see [ChatViewModel.onComposerDraftChange]. */
     val composerDraft: String = "",
     val stripThink: Boolean = true,
-    /** Advanced thinking-level selector enabled in Settings. */
-    val advancedThinking: Boolean = false,
+    /** Pro mode (My Profile, default off): gates technical
+     * info/control — thinking wheel, message metadata,
+     * context numbers, generation speed. */
+    val proMode: Boolean = false,
     val status: ServerStatus? = null,
     val models: List<ModelFile> = emptyList(),
     /**
@@ -355,6 +357,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     private var activeStreamCancel: AtomicBoolean? = null
 
     init {
+        refreshProMode()
         refreshModels()
         preloadLastModel()
         viewModelScope.launch {
@@ -2290,8 +2293,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Re-read the Pro mode toggle (My Profile may have
      * changed it while this screen was away). */
-    fun refreshAdvancedThinking() {
-        _state.update { it.copy(advancedThinking = container.prefs.advancedThinking) }
+    fun refreshProMode() {
+        _state.update { it.copy(proMode = container.prefs.proMode) }
     }
 
     /** Saves settings as the default preset for new chats. */

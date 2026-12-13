@@ -217,10 +217,11 @@ fun ProfilePage() {
         // find the Thinking levels toggle buried in Advanced
         // model settings, so the one Pro switch sits in
         // My Profile, default off. It controls the thinking
-        // wheel in the model picker (and future pro info).
+        // wheel, message metadata, context numbers and speed;
+        // off keeps the chat clean for beginners.
         item {
             var proMode by remember {
-                mutableStateOf(container.prefs.advancedThinking)
+                mutableStateOf(container.prefs.proMode)
             }
             SectionCard(shape = RoundedCornerShape(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -243,7 +244,7 @@ fun ProfilePage() {
                         checked = proMode,
                         onCheckedChange = { enabled ->
                             proMode = enabled
-                            container.prefs.advancedThinking = enabled
+                            container.prefs.proMode = enabled
                         },
                     )
                 }

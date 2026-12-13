@@ -1167,6 +1167,7 @@ fun ChatScreen(
                         quickRowOrder = state.quickRowOrder,
                         doubleTapEnabled = state.doubleTapLikeEnabled,
                         doubleTapEmoji = state.doubleTapEmoji,
+                        proMode = state.proMode,
                         skinTone = state.reactionSkinTone,
                         heartColour = state.reactionHeartColour,
                         onSetReaction = { emoji -> viewModel.setReaction(index, emoji) },
@@ -1180,6 +1181,7 @@ fun ChatScreen(
                             thinking = state.streamingThinking,
                             startedAtMs = state.streamingStartedAtMs,
                             chunks = state.streamingChunks,
+                            proMode = state.proMode,
                             fontScale = fontScale,
                             onShareText = onShareText,
                         )
@@ -1230,7 +1232,7 @@ fun ChatScreen(
                     } else {
                         Text(stringResource(R.string.chat_gate_body))
                         Spacer(Modifier.height(8.dp))
-                        VibePrimaryButton(onClick = { viewModel.refreshAdvancedThinking(); pickerSheet = true }) {
+                        VibePrimaryButton(onClick = { viewModel.refreshProMode(); pickerSheet = true }) {
                             Text(stringResource(R.string.chat_gate_pick))
                         }
                     }
@@ -1400,7 +1402,7 @@ fun ChatScreen(
                 } else {
                     pillParsed?.size
                 },
-                onClick = { viewModel.refreshAdvancedThinking(); pickerSheet = true },
+                onClick = { viewModel.refreshProMode(); pickerSheet = true },
                 // Sleeping breathing lives on the model pill
                 // now (user, 2026-12-12), not the last message.
                 sleepingBreathing = wakeActive && !state.loadingModel,
@@ -1451,7 +1453,7 @@ fun ChatScreen(
                 CircleIconButton(
                     iconRes = R.drawable.ic_keyline_more_horizontal,
                     contentDescription = stringResource(R.string.chat_more),
-                    onClick = { moreMenu = true },
+                    onClick = { viewModel.refreshProMode(); moreMenu = true },
                     size = 46.dp,
                     glassBackdrop = topBackdrop,
                     glassBackdropOrigin = messageAreaOriginWindow,
@@ -1471,6 +1473,7 @@ fun ChatScreen(
                             .count { !it.isError },
                     )
                     MoreMenu(
+                        proMode = state.proMode,
                         speaking = speaking,
                         autoRead = state.voiceAutoRead,
                         modelName = state.loadedDisplayName,
@@ -2000,6 +2003,7 @@ private fun StreamingBubble(
     thinking: String,
     startedAtMs: Long,
     chunks: Int,
+    proMode: Boolean,
     fontScale: Float,
     onShareText: (String) -> Unit,
 ) {
@@ -2027,7 +2031,9 @@ private fun StreamingBubble(
     val unitStyle = SpanStyle(
         fontSize = MaterialTheme.typography.bodySmall.fontSize * 0.75f,
     )
-    val speedLine = if (elapsedSecs >= 1L) {
+    // Speed/elapsed is Pro-mode information; beginners just
+    // see Thinking and the skeleton lines.
+    val speedLine = if (proMode && elapsedSecs >= 1L) {
         buildAnnotatedString {
             append(elapsedSecs.toString())
             withStyle(unitStyle) { append("s") }
@@ -2088,7 +2094,7 @@ private fun StreamingBubble(
                         .replace(Regex("<reserved_\\d+>"), "")
                         .replace(Regex("<\\|[^|]*\\|>"), "")
                         .trim()
-                    if (thinkingExpanded && cleanThinking.isNotEmpty()) {
+                    if (proMode && thinkingExpanded && cleanThinking.isNotEmpty()) {
                         Text(
                             text = cleanThinking.takeLast(1200),
                             style = MaterialTheme.typography.bodySmall.copy(
@@ -2110,7 +2116,7 @@ private fun StreamingBubble(
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null,
-                                    enabled = cleanThinking.isNotEmpty(),
+                                    enabled = proMode && cleanThinking.isNotEmpty(),
                                 ) { thinkingExpanded = true },
                         )
                     }
@@ -2156,6 +2162,7 @@ private fun MessageBubble(
     quickRowOrder: List<String> = QUICK_REACTIONS,
     doubleTapEnabled: Boolean = true,
     doubleTapEmoji: String = "❤️",
+    proMode: Boolean = false,
     skinTone: Int = 0,
     heartColour: String = "❤️",
     onSetReaction: (String?) -> Unit = {},
@@ -2539,7 +2546,7 @@ private fun MessageBubble(
                         // instead.
                         if (actionsMenu) {
                             MessageActionsMenu(
-                                detailsLine = messageDetailsLine(message),
+                                detailsLine = if (proMode) messageDetailsLine(message) else null,
                                 isUser = isUser,
                                 isError = message.isError,
                                 showReactions = !isUser && !message.isError,
@@ -2840,7 +2847,9 @@ private fun ReplyQuoteCard(
  * usage is the turn's total (prompt + generated + thinking when
  * known); it is shown only when both prompt and completion counts
  * are known. Old messages with no metadata get the honest "no
- * details" line. First-token latency is never shown — non-streaming
+ * details" line. The whole line — date/time/model included —
+ * is Pro mode only (user, 2026-12-13); beginners see a clean
+ * menu. First-token latency is never shown — non-streaming
  * chat has no first token, and 0 would be a lie. Context usage does
  * NOT go here: it lives in the more menu's context section. */
 @Composable
@@ -3445,7 +3454,7 @@ private class SelectionActionToolbar : TextToolbar {
 
 @Composable
 private fun MessageActionsMenu(
-    detailsLine: String,
+    detailsLine: String?,
     isUser: Boolean,
     isError: Boolean,
     showReactions: Boolean = false,
@@ -3564,9 +3573,10 @@ private fun MessageActionsMenu(
             ),
         )
         // Message info inside the panel (user, 2026-12-13):
-        // date/model/tokens/speed/sampling no longer expand
-        // under the bubble — they sit here, muted, under a
-        // hairline, wrapping inside the menu width.
+        // date/model/tokens/speed/sampling sit here, muted,
+        // under a hairline — Pro mode only, whole line
+        // including date/time/model (user, 2026-12-13).
+        if (detailsLine != null) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -3582,6 +3592,7 @@ private fun MessageActionsMenu(
                 .widthIn(max = 260.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
+        }
     }
 }
 
@@ -5480,6 +5491,7 @@ private fun AttachmentMenu(
  */
 @Composable
 private fun MoreMenu(
+    proMode: Boolean,
     speaking: Boolean,
     autoRead: Boolean,
     modelName: String?,
@@ -5588,50 +5600,56 @@ private fun MoreMenu(
                 )
             },
         )
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-            ContextLimitSection(
-                modelName = modelName,
-                contextLimit = contextLimit,
-                contextUsed = contextUsed,
-                contextEstimated = contextEstimated,
-                compressed = compressed,
-                compressing = compressing,
-            )
-        }
-        // Auto compress: same switch-row shape as Auto-read.
-        // Summarises older turns past 80% of the window before a
-        // send; the visible chat is never changed.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(interactionSource = null, indication = null, onClick = onToggleAutoCompress)
-                .padding(horizontal = 12.dp, vertical = 2.dp)
-                .heightIn(min = 44.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_keyline_gauge),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.chat_more_auto_compress),
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = stringResource(R.string.chat_more_auto_compress_sub),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // Context numbers + Auto compress are Pro-mode
+        // information (user, 2026-12-13); without it this menu
+        // is just read/export/share. Auto compress itself
+        // keeps working at its stored setting either way.
+        if (proMode) {
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                ContextLimitSection(
+                    modelName = modelName,
+                    contextLimit = contextLimit,
+                    contextUsed = contextUsed,
+                    contextEstimated = contextEstimated,
+                    compressed = compressed,
+                    compressing = compressing,
                 )
             }
-            Spacer(Modifier.width(16.dp))
-            VibeSwitch(
-                checked = autoCompress,
-                onCheckedChange = { onToggleAutoCompress() },
-            )
+            // Auto compress: same switch-row shape as Auto-read.
+            // Summarises older turns past 80% of the window before a
+            // send; the visible chat is never changed.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(interactionSource = null, indication = null, onClick = onToggleAutoCompress)
+                    .padding(horizontal = 12.dp, vertical = 2.dp)
+                    .heightIn(min = 44.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_gauge),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.chat_more_auto_compress),
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Text(
+                        text = stringResource(R.string.chat_more_auto_compress_sub),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(16.dp))
+                VibeSwitch(
+                    checked = autoCompress,
+                    onCheckedChange = { onToggleAutoCompress() },
+                )
+            }
         }
     }
 }

@@ -622,7 +622,7 @@ fun ModelPalPickerSheet(
                 // a new chat starts in auto (off). The row shows the level
                 // ("Standard" / "Harder") and the switch is the same
                 // control as before — tapping anywhere on the row toggles.
-                if (state.advancedThinking) {
+                if (state.proMode) {
                     ThinkingLevelWheel(
                         level = state.generation.thinkingLevel,
                         modelLevels = state.modelThinkingLevels,
@@ -682,41 +682,45 @@ fun ModelPalPickerSheet(
                     }
                 }
 
-                // Context length: the default context for a fresh model
+                // Context length (Pro mode only — a technical
+                // number beginners never need): the default
+                // context for a fresh model
                 // load (AppPrefs.defaultCtx, 512..131072, default 4096).
                 // Opens the existing setting in Settings → Providers →
                 // Model defaults; the sheet itself edits nothing.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(interactionSource = null, indication = null, onClick = onNavigateModelDefaults)
-                        .padding(vertical = 12.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.model_settings_ctx),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Normal,
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = stringResource(
-                            R.string.picker_context_tokens,
-                            "%,d".format(state.ctx),
-                        ),
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Light,
-                        ),
-                        color = kimiMutedTextColor(),
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Icon(
-                        painter = painterResource(R.drawable.ic_keyline_chevron_right),
-                        contentDescription = null,
-                        tint = kimiMutedTextColor(),
-                        modifier = Modifier.size(26.dp),
-                    )
+                if (state.proMode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(interactionSource = null, indication = null, onClick = onNavigateModelDefaults)
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.model_settings_ctx),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.picker_context_tokens,
+                                "%,d".format(state.ctx),
+                            ),
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.Light,
+                            ),
+                            color = kimiMutedTextColor(),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_chevron_right),
+                            contentDescription = null,
+                            tint = kimiMutedTextColor(),
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
                 }
 
                 // No Close button: Kimi has none. Tap outside,
