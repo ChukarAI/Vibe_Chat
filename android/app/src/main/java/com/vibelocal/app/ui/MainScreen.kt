@@ -250,6 +250,12 @@ fun MainScreen() {
     val skillsVm: SkillsViewModel = viewModel(factory = SkillsViewModel.Factory)
 
     var destination by rememberSaveable { mutableStateOf(VibeDestination.CHAT) }
+    // A child screen one level deep (Settings sub-page, project
+    // detail) owns system back itself; while it reports open, the
+    // destination-level handler below stays disabled so back can
+    // never skip the middle level (sub-page -> Chat, user
+    // 2026-12-13) regardless of handler registration order.
+    var childBackOpen by remember { mutableStateOf(false) }
     // Chat search query, shared by the drawer's bottom search field
     // and the Chat history section it filters.
     var chatSearchQuery by rememberSaveable { mutableStateOf("") }
@@ -330,11 +336,17 @@ fun MainScreen() {
         if (goTo(dest)) setDrawerOpen(false)
     }
 
-    // Back on any destination other than Chat returns home instead of
-    // leaving the app. Child screens register their own handlers later
-    // (a Settings sub-page, an open project detail), so those win
-    // while they are enabled and this one only fires at top level.
-    BackHandler(enabled = destination != VibeDestination.CHAT && !drawerOpenTarget) {
+    // Back hierarchy, explicit: drawer first, then a child screen
+    // one level deep (Settings sub-page -> Settings landing,
+    // project detail -> list; those screens handle it and report
+    // via childBackOpen), then any destination -> Chat. The model
+    // picker lives on Chat, where this handler is disabled, so its
+    // own handler closes it first.
+    BackHandler(
+        enabled = destination != VibeDestination.CHAT &&
+            !drawerOpenTarget && drawerProgress.value <= 0.01f &&
+            !childBackOpen,
+    ) {
         navigateTo(VibeDestination.CHAT)
     }
 
@@ -342,6 +354,7 @@ fun MainScreen() {
     // edited on another screen (Settings, Models) must not stay stale.
     // (Chat refreshes itself in ChatScreen; it is not listed here.)
     LaunchedEffect(destination) {
+        childBackOpen = false
         // Navigating anywhere (including the direct destination
         // assignments that bypass navigateTo, e.g. chat -> Models)
         // leaves the previous screen's text field behind.
@@ -721,6 +734,7 @@ fun MainScreen() {
                                 }
                             },
                             onBack = { navigateTo(VibeDestination.CHAT) },
+                            onDetailOpenChanged = { childBackOpen = it },
                             viewModel = projectsVm,
                             openProjectId = projectsOpenId,
                             openProjectToken = projectsOpenToken,
@@ -777,6 +791,7 @@ fun MainScreen() {
                             onNavigateProjects = { goTo(VibeDestination.PROJECTS) },
                             onNavigateInfo = { goTo(VibeDestination.INFO) },
                             onBack = { navigateTo(VibeDestination.CHAT) },
+                            onSubPageOpenChanged = { childBackOpen = it },
                             initialPage = settingsStartPage,
                             onInitialPageConsumed = { settingsStartPage = null },
                             viewModel = settingsVm,

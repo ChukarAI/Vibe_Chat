@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +109,10 @@ fun SettingsScreen(
     // model picker's Context length row). Null = the landing page.
     // Consumed once via [onInitialPageConsumed] so a later plain
     // visit to Settings lands on the landing page again.
+    // Reports whether a sub-page (or provider detail) is open so
+    // MainScreen's destination back handler stays out of the way:
+    // system back goes sub-page -> landing -> Chat, never skipping.
+    onSubPageOpenChanged: (Boolean) -> Unit = {},
     initialPage: SettingsPage? = null,
     onInitialPageConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -149,6 +154,12 @@ fun SettingsScreen(
 
     BackHandler(enabled = providerDetail || page != null) {
         settingsBack()
+    }
+    LaunchedEffect(page, providerDetail) {
+        onSubPageOpenChanged(page != null || providerDetail)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSubPageOpenChanged(false) }
     }
 
     // Folder picker for the "Models folder" row: the picked folder IS

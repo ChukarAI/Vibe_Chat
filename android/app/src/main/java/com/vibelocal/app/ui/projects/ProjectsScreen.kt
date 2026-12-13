@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +73,7 @@ fun ProjectsScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: ProjectsViewModel = viewModel(factory = ProjectsViewModel.Factory),
+    onDetailOpenChanged: (Boolean) -> Unit = {},
     openProjectId: String? = null,
     openProjectToken: Int = 0,
 ) {
@@ -85,6 +87,10 @@ fun ProjectsScreen(
 
     BackHandler(enabled = selectedId != null) {
         if (NavigationGuard.tryNavigate()) selectedId = null
+    }
+    LaunchedEffect(selectedId) { onDetailOpenChanged(selectedId != null) }
+    DisposableEffect(Unit) {
+        onDispose { onDetailOpenChanged(false) }
     }
 
     val selected = state.projects.firstOrNull { it.id == selectedId }
