@@ -176,11 +176,19 @@ private fun decodeFrame(label: String, elapsedMs: Long, tick: Int, cycle: Int): 
  * (92% / 78% / 55% width) with a gentle alpha breath. Decorative
  * only — no semantics; the Decode label carries the meaning.
  * Reduced motion: static bars.
+ *
+ * [slideOut] (0 = in place, 1 = gone) slides the bars aside one
+ * after another — first line first — fading as they leave, to
+ * reveal the thinking steps underneath (user, 2026-12-14). It is
+ * a lambda read only inside each bar's graphics layer, so the
+ * slide never recomposes the bubble; running it backwards brings
+ * the bars back in reverse order.
  */
 @Composable
 fun SkeletonLines(
     color: Color,
     modifier: Modifier = Modifier,
+    slideOut: () -> Float = { 0f },
 ) {
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
@@ -208,11 +216,22 @@ fun SkeletonLines(
             .clearAndSetSemantics { },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        for (fraction in listOf(0.92f, 0.78f, 0.55f)) {
+        for ((index, fraction) in listOf(0.92f, 0.78f, 0.55f).withIndex()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
                     .height(10.dp)
+                    .graphicsLayer {
+                        // Staggered aside-slide: each bar starts
+                        // 18% of the progress after the one above
+                        // and travels a full container width, so
+                        // line 1 leaves first, then 2, then 3.
+                        val local = ((slideOut() - index * 0.18f) / 0.64f)
+                            .coerceIn(0f, 1f)
+                        val eased = EaseOutQuint.transform(local)
+                        translationX = eased * size.width / fraction
+                        alpha = 1f - eased
+                    }
                     .background(
                         color,
                         RoundedCornerShape(5.dp),

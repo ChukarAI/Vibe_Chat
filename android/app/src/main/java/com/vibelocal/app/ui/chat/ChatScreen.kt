@@ -111,6 +111,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -131,6 +132,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -2129,8 +2131,9 @@ internal fun rememberLoadNowMs(loading: Boolean, startedAtMs: Long): Long {
  * visible token it is the Thinking indicator (Decode label over
  * Skeleton lines, reduced motion respected inside those), with
  * elapsed/speed top-right of the header. Reasoning text stays
- * hidden behind the skeleton lines; tapping them swaps in the
- * thinking steps in their place (user, 2026-12-13).
+ * hidden behind the skeleton lines; tapping them slides the
+ * lines aside one after another to reveal the thinking steps
+ * underneath (user, 2026-12-13, animation 2026-12-14).
  *
  * Once visible text arrives the bubble renders it with the same
  * Markdown as finished messages. State publishes at ~10 fps (see
@@ -2169,6 +2172,30 @@ private fun StreamingBubble(
     // (user, 2026-12-13): "113s 16t/s" with the units set
     // smaller than the numbers.
     var thinkingExpanded by remember(startedAtMs) { mutableStateOf(false) }
+    // 0 = skeleton lines in place, 1 = lines slid aside and the
+    // thinking steps revealed. Tapping the lines runs it forward
+    // (line 1, then 2, then 3 leave), tapping the steps runs it
+    // back (user, 2026-12-14). Read in graphics layers and
+    // threshold derived states only — no per-frame recomposition.
+    val thinkingReveal = remember(startedAtMs) { Animatable(0f) }
+    val reducedMotion = rememberReducedMotion()
+    LaunchedEffect(thinkingExpanded, proMode, reducedMotion) {
+        val target = if (thinkingExpanded && proMode) 1f else 0f
+        if (reducedMotion) {
+            thinkingReveal.snapTo(target)
+        } else {
+            thinkingReveal.animateTo(
+                target,
+                tween(620, easing = EaseOutQuint),
+            )
+        }
+    }
+    val showThinkingSteps by remember(startedAtMs) {
+        derivedStateOf { thinkingReveal.value > 0f }
+    }
+    val showSkeletonLines by remember(startedAtMs) {
+        derivedStateOf { thinkingReveal.value < 1f }
+    }
     val unitStyle = SpanStyle(
         fontSize = MaterialTheme.typography.bodySmall.fontSize * 0.75f,
     )
@@ -2237,44 +2264,84 @@ private fun StreamingBubble(
                             .replace(SPECIAL_TOKEN_REGEX, "")
                             .trim()
                     }
-                    if (proMode && thinkingExpanded && cleanThinking.isNotEmpty()) {
-                        Text(
-                            text = cleanThinking.takeLast(1200),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
+                    // The steps sit under the skeleton lines;
+                    // tapping the lines slides them aside one
+                    // after another (1, 2, 3) and the steps fade
+                    // in behind them, the bubble growing with
+                    // animateContentSize. Tapping the steps runs
+                    // it backwards. Lines are clipped at the
+                    // container edge as they leave.
+                    Box(
+                        modifier = Modifier
+                            .width(248.dp)
+                            .heightIn(min = 46.dp)
+                            .clipToBounds()
+                            .animateContentSize(
+                                animationSpec = if (reducedMotion) {
+                                    snap()
+                                } else {
+                                    tween(620, easing = EaseOutQuint)
+                                },
                             ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .width(248.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                ) { thinkingExpanded = false },
-                        )
-                    } else {
-                        // Coloured accents keep the bubble pastel
-                        // exactly as before (user, 2026-12-14: it
-                        // was pretty there). BLACK is the only
-                        // exception: its dark fill #2C2C2E sits on
-                        // the #2E2E2E bubble at 1.01:1 and the
-                        // lines vanished, so it takes the readable
-                        // primary instead — the same charcoal in
-                        // light, #E5E5E5 in dark (3.44-6.77:1 on
-                        // the bubble across the breath).
-                        SkeletonLines(
-                            color = if (LocalVibeAccent.current == AccentColor.BLACK) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.primaryContainer
-                            },
-                            modifier = Modifier
-                                .width(248.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null,
-                                    enabled = proMode && cleanThinking.isNotEmpty(),
-                                ) { thinkingExpanded = true },
-                        )
+                    ) {
+                        if (showThinkingSteps && cleanThinking.isNotEmpty()) {
+                            val slideInPx = with(LocalDensity.current) {
+                                12.dp.toPx()
+                            }
+                            Text(
+                                text = cleanThinking.takeLast(1200),
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        val eased = EaseOutQuint.transform(
+                                            thinkingReveal.value,
+                                        )
+                                        alpha = eased
+                                        translationX = -(1f - eased) * slideInPx
+                                    }
+                                    .clickable(
+                                        interactionSource = remember {
+                                            MutableInteractionSource()
+                                        },
+                                        indication = null,
+                                        enabled = thinkingExpanded,
+                                    ) { thinkingExpanded = false },
+                            )
+                        }
+                        if (showSkeletonLines) {
+                            // Coloured accents keep the bubble pastel
+                            // exactly as before (user, 2026-12-14: it
+                            // was pretty there). BLACK is the only
+                            // exception: its dark fill #2C2C2E sits on
+                            // the #2E2E2E bubble at 1.01:1 and the
+                            // lines vanished, so it takes the readable
+                            // primary instead — the same charcoal in
+                            // light, #E5E5E5 in dark (3.44-6.77:1 on
+                            // the bubble across the breath).
+                            SkeletonLines(
+                                color = if (LocalVibeAccent.current == AccentColor.BLACK) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(
+                                        interactionSource = remember {
+                                            MutableInteractionSource()
+                                        },
+                                        indication = null,
+                                        enabled = proMode &&
+                                            !thinkingExpanded &&
+                                            cleanThinking.isNotEmpty(),
+                                    ) { thinkingExpanded = true },
+                                slideOut = { thinkingReveal.value },
+                            )
+                        }
                     }
                 } else {
                     CompositionLocalProvider(
