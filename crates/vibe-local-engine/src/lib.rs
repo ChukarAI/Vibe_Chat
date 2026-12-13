@@ -32,8 +32,8 @@ pub use npu::NpuBackend;
 #[cfg(feature = "backend-sdt-experimental")]
 pub use sdt::SdtBackendStub;
 pub use supervisor::{
-    ChatMessage, ChatReply, EmbeddingReply, Engine, EngineConfig, EngineStatus, LoadRequest,
-    MAX_EMBED_INPUTS, SamplingParams,
+    ChatDeltaCallback, ChatMessage, ChatReply, EmbeddingReply, Engine, EngineConfig, EngineStatus,
+    LoadRequest, LoadStageCallback, MAX_EMBED_INPUTS, SamplingParams,
 };
 pub use thermal::{ThermalGovernor, ThermalState};
 pub use vibebench::VibeBenchResult;

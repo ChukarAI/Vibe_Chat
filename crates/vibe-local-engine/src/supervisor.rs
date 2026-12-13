@@ -287,6 +287,239 @@ pub struct ChatReply {
     /// 2026-12-13). An empty length reply is an error, not this.
     #[serde(default)]
     pub truncated: bool,
+    /// True when the caller cancelled a streaming reply mid-flight
+    /// (the delta callback returned false): `text` is the partial
+    /// reply generated up to the stop, kept honestly instead of
+    /// being discarded. It may be empty when the stop landed before
+    /// the first visible token. Never set on the non-streaming path.
+    #[serde(default)]
+    pub cancelled: bool,
+}
+
+/// Streaming delta sink for [`Engine::chat_messages_streaming`]:
+/// called with each piece of generated text as it arrives —
+/// `(text, thinking)` where `thinking` marks reasoning content
+/// (a `reasoning_content` delta, or `<think>...</think>` content
+/// when think-stripping is on) that must not be shown as the
+/// answer. Returning `false` cancels generation: the engine stops
+/// reading the server response (closing it, so the server stops
+/// generating) and returns the partial reply with
+/// [`ChatReply::cancelled`] set. Called on the engine worker
+/// thread; keep it cheap and never call back into the engine.
+pub type ChatDeltaCallback = Arc<dyn Fn(&str, bool) -> bool + Send + Sync>;
+
+/// Model-load stage sink for [`Engine::load_with_stages`]: called
+/// with `"starting"` (validating / spawning the sidecar),
+/// `"loading"` (sidecar spawned, health poll waiting for the
+/// weights to become resident) and `"ready"` (health check passed,
+/// model usable). Only real transitions are reported — there is
+/// no percentage, because the servers expose none. Called on the
+/// engine worker thread; never call back into the engine.
+pub type LoadStageCallback = Arc<dyn Fn(&str) + Send + Sync>;
+
+fn emit_stage(on_stage: Option<&LoadStageCallback>, stage: &str) {
+    if let Some(cb) = on_stage {
+        cb(stage);
+    }
+}
+
+/// Routes streamed content into visible vs thinking deltas when
+/// think-stripping is on, so `<think>...</think>` text never
+/// flashes into the visible bubble. A tag split across chunks
+/// (`<thi` + `nk>...`) is held back until it resolves: a suffix
+/// that could still become the tag is buffered, everything before
+/// it is emitted at once. With stripping off, content passes
+/// through untouched (the tags are part of the visible reply,
+/// exactly like the non-streaming path).
+struct ThinkRouter {
+    strip: bool,
+    in_think: bool,
+    pending: String,
+}
+
+impl ThinkRouter {
+    fn new(strip: bool) -> Self {
+        Self {
+            strip,
+            in_think: false,
+            pending: String::new(),
+        }
+    }
+
+    /// Feed one content chunk. Returns false when the sink asked
+    /// to cancel; the caller then stops reading the stream.
+    fn push(&mut self, chunk: &str, emit: &dyn Fn(&str, bool) -> bool) -> bool {
+        if !self.strip {
+            return chunk.is_empty() || emit(chunk, false);
+        }
+        self.pending.push_str(chunk);
+        loop {
+            let tag = if self.in_think { "</think>" } else { "<think>" };
+            if let Some(pos) = self.pending.find(tag) {
+                let before: String = self.pending.drain(..pos).collect();
+                self.pending.drain(..tag.len());
+                if !before.is_empty() && !emit(&before, self.in_think) {
+                    return false;
+                }
+                self.in_think = !self.in_think;
+                continue;
+            }
+            // No full tag: emit everything except a suffix that is
+            // a proper prefix of the tag (it may complete in the
+            // next chunk).
+            let hold = tag_prefix_suffix_len(&self.pending, tag);
+            let emit_len = self.pending.len() - hold;
+            if emit_len > 0 {
+                let out: String = self.pending.drain(..emit_len).collect();
+                if !emit(&out, self.in_think) {
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
+    /// Flush the held-back suffix at end of stream: it never
+    /// became a tag, so it is ordinary text on whichever side of
+    /// the think block the stream ended.
+    fn finish(&mut self, emit: &dyn Fn(&str, bool) -> bool) -> bool {
+        if self.pending.is_empty() {
+            return true;
+        }
+        let out = std::mem::take(&mut self.pending);
+        emit(&out, self.in_think)
+    }
+}
+
+/// Length of the longest suffix of `text` that is a proper prefix
+/// of `tag` (0 when none). `tag` is ASCII, so byte suffixes that
+/// match are always on a char boundary of `text` when the suffix
+/// itself is ASCII — checked anyway.
+fn tag_prefix_suffix_len(text: &str, tag: &str) -> usize {
+    let max = tag.len().saturating_sub(1).min(text.len());
+    (1..=max)
+        .rev()
+        .find(|&n| text.is_char_boundary(text.len() - n) && text.ends_with(&tag[..n]))
+        .unwrap_or(0)
+}
+
+/// Everything one streamed `/v1/chat/completions` response carried.
+#[derive(Debug)]
+struct StreamedChat {
+    content: String,
+    reasoning: String,
+    finish_reason: String,
+    usage: Option<serde_json::Value>,
+    timings: Option<serde_json::Value>,
+    cancelled: bool,
+}
+
+/// Read an OpenAI-style SSE chat stream (`data: {...}` lines,
+/// terminated by `data: [DONE]`) to completion, forwarding deltas
+/// to `on_delta` as they arrive: `delta.reasoning_content` (or
+/// `delta.reasoning`) as thinking, `delta.content` through the
+/// [`ThinkRouter`]. A sink returning false stops the read at once
+/// — dropping the response closes the connection, which is how
+/// llama-server learns to stop generating — and the partial text
+/// is returned with `cancelled` set instead of an error. A stream
+/// that ends without `[DONE]` or a finish reason is an honest
+/// error (the server died mid-reply), never a silent partial.
+fn read_chat_sse(
+    reader: impl BufRead,
+    strip: bool,
+    on_delta: &ChatDeltaCallback,
+) -> anyhow::Result<StreamedChat> {
+    let mut out = StreamedChat {
+        content: String::new(),
+        reasoning: String::new(),
+        finish_reason: "unknown".to_string(),
+        usage: None,
+        timings: None,
+        cancelled: false,
+    };
+    let mut router = ThinkRouter::new(strip);
+    let mut saw_done = false;
+    let mut saw_finish = false;
+    for line in reader.lines() {
+        let line = line?;
+        let Some(data) = line.trim().strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data == "[DONE]" {
+            saw_done = true;
+            break;
+        }
+        if data.is_empty() {
+            continue;
+        }
+        let json: serde_json::Value = serde_json::from_str(data)
+            .map_err(|e| anyhow::anyhow!("malformed stream chunk from server: {e}"))?;
+        if let Some(message) = json["error"]["message"]
+            .as_str()
+            .or_else(|| json["error"].as_str())
+        {
+            anyhow::bail!("server stream error: {message}");
+        }
+        if !json["usage"].is_null() {
+            out.usage = Some(json["usage"].clone());
+        }
+        if !json["timings"].is_null() {
+            out.timings = Some(json["timings"].clone());
+        }
+        let choice = &json["choices"][0];
+        if let Some(finish) = choice["finish_reason"].as_str() {
+            out.finish_reason = finish.to_string();
+            saw_finish = true;
+        }
+        let delta = &choice["delta"];
+        let reasoning = delta["reasoning_content"]
+            .as_str()
+            .or_else(|| delta["reasoning"].as_str())
+            .unwrap_or("");
+        if !reasoning.is_empty() {
+            out.reasoning.push_str(reasoning);
+            if !on_delta(reasoning, true) {
+                out.cancelled = true;
+                return Ok(out);
+            }
+        }
+        let content = delta["content"].as_str().unwrap_or("");
+        if !content.is_empty() {
+            out.content.push_str(content);
+            if !router.push(content, on_delta.as_ref()) {
+                out.cancelled = true;
+                return Ok(out);
+            }
+        }
+    }
+    if !saw_done && !saw_finish {
+        anyhow::bail!("stream ended before the reply completed (server stopped mid-reply)");
+    }
+    if saw_done && !saw_finish {
+        out.finish_reason = "stop".to_string();
+    }
+    // Held-back partial-tag text is real reply text; flush it so
+    // the live bubble ends up matching the final reply.
+    if !router.finish(on_delta.as_ref()) {
+        out.cancelled = true;
+    }
+    Ok(out)
+}
+
+/// Emit a finished reply as one delta, through the think router
+/// so a `<think>` block still lands on the thinking side. For the
+/// engines with no verified streaming shape (BitNet sidecar,
+/// builtin fallback): the reply appears when it is done — honest,
+/// never fake typing. A cancel answer here cannot un-generate
+/// anything, so it is ignored and the reply is not marked
+/// cancelled.
+fn emit_single_delta(on_delta: Option<&ChatDeltaCallback>, text: &str, strip: bool) {
+    if let Some(cb) = on_delta {
+        let mut router = ThinkRouter::new(strip);
+        let _ = router.push(text, cb.as_ref());
+        let _ = router.finish(cb.as_ref());
+    }
 }
 
 /// Token usage + prompt speed out of a llama-server
@@ -300,10 +533,9 @@ pub struct ChatReply {
 /// back to the whitespace-token estimate of the flattened prompt text,
 /// prompt speed falls back to 0.0 (unknown, not zero-measured).
 ///
-/// Time-to-first-token is NOT here and cannot be: this path is
-/// non-streaming (`"stream": false`), so the first token arrives with
-/// the whole reply. Measuring it needs a streaming engine + server
-/// path; the activity log records it as absent, never as 0.
+/// Time-to-first-token is NOT here: the streaming path could
+/// measure it, but nothing records it yet, so the activity log
+/// keeps it absent, never 0.
 fn parse_llama_chat_usage(json: &serde_json::Value, prompt_text: &str) -> (u64, u64, f64) {
     let completion = json["usage"]["completion_tokens"].as_u64().unwrap_or(0);
     let prompt = json["usage"]["prompt_tokens"]
@@ -764,13 +996,18 @@ pub struct EmbeddingReply {
 pub const MAX_EMBED_INPUTS: usize = 128;
 
 enum EngineCommand {
-    Load(LoadRequest, SyncSender<anyhow::Result<()>>),
+    Load(
+        LoadRequest,
+        Option<LoadStageCallback>,
+        SyncSender<anyhow::Result<()>>,
+    ),
     Unload(SyncSender<()>),
     Chat {
         messages: Vec<ChatMessage>,
         strip: bool,
         max_tokens: u32,
         sampling: SamplingParams,
+        on_delta: Option<ChatDeltaCallback>,
         resp: SyncSender<anyhow::Result<ChatReply>>,
     },
     VibeBench {
@@ -978,7 +1215,23 @@ impl Engine {
     }
 
     pub fn load(&self, req: LoadRequest) -> anyhow::Result<()> {
-        self.call(|tx| EngineCommand::Load(req, tx), Duration::from_secs(180))
+        self.load_with_stages(req, None)
+    }
+
+    /// [`load`](Self::load) reporting the real load stages (see
+    /// [`LoadStageCallback`]) so the UI can say what is actually
+    /// happening — starting the engine, loading the weights,
+    /// ready — with elapsed time, instead of a bare spinner or an
+    /// invented percentage.
+    pub fn load_with_stages(
+        &self,
+        req: LoadRequest,
+        on_stage: Option<LoadStageCallback>,
+    ) -> anyhow::Result<()> {
+        self.call(
+            |tx| EngineCommand::Load(req, on_stage, tx),
+            Duration::from_secs(180),
+        )
     }
 
     /// Load a catalog embedding model: refuse first when the model's
@@ -1065,6 +1318,41 @@ impl Engine {
         max_tokens: u32,
         sampling: SamplingParams,
     ) -> anyhow::Result<ChatReply> {
+        self.chat_messages_inner(messages, strip, max_tokens, sampling, None)
+    }
+
+    /// Streaming variant of
+    /// [`chat_messages_with_sampling`](Self::chat_messages_with_sampling):
+    /// `on_delta` receives each piece of the reply as it is
+    /// generated (thinking pieces flagged, see
+    /// [`ChatDeltaCallback`]) and returning false cancels
+    /// generation for real — the server connection closes and the
+    /// partial reply comes back with [`ChatReply::cancelled`].
+    /// llama-server streams token by token; the BitNet sidecar and
+    /// the builtin fallback have no verified streaming shape here,
+    /// so they emit the finished reply as a single delta (honest:
+    /// no fake typing). Final-reply semantics — text, token
+    /// counts, truncation, empty-reply errors — are identical to
+    /// the non-streaming call.
+    pub fn chat_messages_streaming(
+        &self,
+        messages: Vec<ChatMessage>,
+        strip: bool,
+        max_tokens: u32,
+        sampling: SamplingParams,
+        on_delta: ChatDeltaCallback,
+    ) -> anyhow::Result<ChatReply> {
+        self.chat_messages_inner(messages, strip, max_tokens, sampling, Some(on_delta))
+    }
+
+    fn chat_messages_inner(
+        &self,
+        messages: Vec<ChatMessage>,
+        strip: bool,
+        max_tokens: u32,
+        sampling: SamplingParams,
+        on_delta: Option<ChatDeltaCallback>,
+    ) -> anyhow::Result<ChatReply> {
         anyhow::ensure!(!messages.is_empty(), "messages must not be empty");
         for m in &messages {
             anyhow::ensure!(
@@ -1079,6 +1367,7 @@ impl Engine {
             strip,
             max_tokens,
             sampling,
+            on_delta,
             resp: tx,
         })
     }
@@ -1246,9 +1535,9 @@ fn worker_loop(
                     unload_model(&mut loaded);
                     let _ = tx.send(());
                 }
-                EngineCommand::Load(req, tx) => {
+                EngineCommand::Load(req, on_stage, tx) => {
                     unload_model(&mut loaded);
-                    let result = load_model(&req, &config, &micro);
+                    let result = load_model(&req, &config, &micro, on_stage.as_ref());
                     match result {
                         Ok(model) => {
                             loaded = Some(model);
@@ -1264,6 +1553,7 @@ fn worker_loop(
                     strip,
                     max_tokens,
                     sampling,
+                    on_delta,
                     resp,
                 } => {
                     thermal.poll();
@@ -1286,9 +1576,12 @@ fn worker_loop(
                             chat_with(
                                 model,
                                 &messages,
-                                strip,
-                                effective_max.max(16),
-                                &sampling,
+                                &ChatTurn {
+                                    strip,
+                                    max_tokens: effective_max.max(16),
+                                    sampling: &sampling,
+                                    on_delta: on_delta.as_ref(),
+                                },
                                 &micro,
                                 config.internal_port,
                             )
@@ -1510,7 +1803,9 @@ fn load_model(
     req: &LoadRequest,
     config: &EngineConfig,
     micro: &MicroEval,
+    on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<LoadedModel> {
+    emit_stage(on_stage, "starting");
     // Fail fast on a bad advanced parameter before touching the disk.
     req.validate()?;
     // SDT/NPU kinds are a configuration error here, not a fallback:
@@ -1555,13 +1850,17 @@ fn load_model(
     let _ = micro.ingest(&info.architecture);
 
     if kind == BackendKind::Bitnet {
-        return load_bitnet_model(req, config, info.context_length);
+        let model = load_bitnet_model(req, config, info.context_length, on_stage)?;
+        emit_stage(on_stage, "ready");
+        return Ok(model);
     }
 
     let Some(binary) = find_llama_server(
         config.llama_server_path.as_ref(),
         config.android_lib_dir.as_deref(),
     ) else {
+        // Builtin fallback: no weights to load, ready at once.
+        emit_stage(on_stage, "ready");
         return Ok(LoadedModel {
             req,
             child: None,
@@ -1581,23 +1880,24 @@ fn load_model(
     let decision = crate::hexagon::decide(req.use_npu.unwrap_or(true), &hexagon, &info.quant);
     let ((child, stderr_tail), device, device_note) = match decision {
         crate::hexagon::NpuDecision::UseHexagon => {
-            match spawn_llama_server(&req, config, &binary, true) {
+            match spawn_llama_server(&req, config, &binary, true, on_stage) {
                 Ok(child) => (child, Some("HTP0".to_string()), None),
                 Err(e) => {
                     // Honest CPU fallback: the reason stays visible
                     // in engine status, never a silent pretend.
                     eprintln!("[vibe-engine] Hexagon NPU load failed, CPU fallback: {e}");
                     let note = format!("{} load failed ({e}); running on CPU", hexagon.label());
-                    let child = spawn_llama_server(&req, config, &binary, false)?;
+                    let child = spawn_llama_server(&req, config, &binary, false, on_stage)?;
                     (child, Some("CPU".to_string()), Some(note))
                 }
             }
         }
         crate::hexagon::NpuDecision::UseCpu { note } => {
-            let child = spawn_llama_server(&req, config, &binary, false)?;
+            let child = spawn_llama_server(&req, config, &binary, false, on_stage)?;
             (child, Some("CPU".to_string()), note)
         }
     };
+    emit_stage(on_stage, "ready");
     Ok(LoadedModel {
         req,
         child: Some(child),
@@ -1619,7 +1919,9 @@ fn spawn_llama_server(
     config: &EngineConfig,
     binary: &Path,
     use_hexagon: bool,
+    on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<(Child, StderrTail)> {
+    emit_stage(on_stage, "starting");
     #[cfg(unix)]
     ensure_executable(binary);
     let mut effective = req.clone();
@@ -1653,6 +1955,9 @@ fn spawn_llama_server(
         .map_err(|e| anyhow::anyhow!("failed to spawn llama-server: {e}"))?;
     deprioritise_child(&child);
     let stderr_tail = capture_stderr(&mut child);
+    // Spawned: the health poll below waits while the weights load
+    // into memory — that wait IS the loading stage.
+    emit_stage(on_stage, "loading");
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
     let agent = ureq::AgentBuilder::new()
@@ -1694,7 +1999,9 @@ fn load_bitnet_model(
     mut req: LoadRequest,
     config: &EngineConfig,
     trained_context: Option<u64>,
+    on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<LoadedModel> {
+    emit_stage(on_stage, "starting");
     // Cap the context at what the model was trained for: BitNet
     // b1.58 2B4T has max_position_embeddings=2048, whatever the
     // GGUF header or the app-wide ctx setting (4096) claims.
@@ -1740,6 +2047,7 @@ fn load_bitnet_model(
         .map_err(|e| anyhow::anyhow!("failed to spawn bitnet.cpp server: {e}"))?;
     deprioritise_child(&child);
     let stderr_tail = capture_stderr(&mut child);
+    emit_stage(on_stage, "loading");
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
     let deadline = Instant::now() + Duration::from_secs(150);
     let agent = ureq::AgentBuilder::new()
@@ -1953,21 +2261,46 @@ fn bitnet_chat(
     Ok((text, tokens, prompt_tokens, prompt_speed, finish, 0))
 }
 
+/// One chat turn's generation controls, bundled for [`chat_with`].
+struct ChatTurn<'a> {
+    strip: bool,
+    max_tokens: u32,
+    sampling: &'a SamplingParams,
+    on_delta: Option<&'a ChatDeltaCallback>,
+}
+
 fn chat_with(
     model: &mut LoadedModel,
     messages: &[ChatMessage],
-    strip: bool,
-    max_tokens: u32,
-    sampling: &SamplingParams,
+    turn: &ChatTurn,
     micro: &MicroEval,
     port: u16,
 ) -> anyhow::Result<ChatReply> {
+    let (strip, max_tokens, sampling, on_delta) =
+        (turn.strip, turn.max_tokens, turn.sampling, turn.on_delta);
     let start = Instant::now();
     // (reply text, completion tokens, prompt tokens, prompt tok/s,
-    // finish reason, reasoning tokens reported beside the content).
-    let (text, tokens, prompt_tokens, prompt_speed, finish_reason, reasoning_tokens) =
+    // finish reason, reasoning tokens reported beside the content,
+    // cancelled-by-caller).
+    let (text, tokens, prompt_tokens, prompt_speed, finish_reason, reasoning_tokens, cancelled) =
         if model.engine == "bitnet-server" {
-            bitnet_chat(model, messages, max_tokens, sampling, port)?
+            // No verified streaming shape on the bitnet.cpp fork:
+            // generate as today, emit the finished reply as one
+            // delta. A stop during BitNet generation therefore
+            // still waits for the reply (the UI discards it) —
+            // same as before streaming existed.
+            let (text, tokens, prompt_tokens, prompt_speed, finish, reasoning) =
+                bitnet_chat(model, messages, max_tokens, sampling, port)?;
+            emit_single_delta(on_delta, &text, strip);
+            (
+                text,
+                tokens,
+                prompt_tokens,
+                prompt_speed,
+                finish,
+                reasoning,
+                false,
+            )
         } else if model.engine != "builtin-microeval" {
             let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
             // The model id for the Gemma 4 QAT overlay is the file stem of
@@ -1977,7 +2310,15 @@ fn chat_with(
                 .file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or(model.req.path.as_str());
-            let body = chat_completions_body(messages, max_tokens, sampling, model_id);
+            let mut body = chat_completions_body(messages, max_tokens, sampling, model_id);
+            if on_delta.is_some() {
+                body["stream"] = serde_json::json!(true);
+                // Ask for the usage chunk at the end of the stream
+                // so token counts stay server-reported; servers
+                // that ignore it fall back to the same estimates
+                // as the non-streaming path.
+                body["stream_options"] = serde_json::json!({"include_usage": true});
+            }
             // No total/read cap: generation on a phone can take many
             // minutes. Connect still fails fast if the server is dead.
             let resp = ureq::AgentBuilder::new()
@@ -2022,40 +2363,71 @@ fn chat_with(
                     anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
                 }
             };
-            let json: serde_json::Value = resp.into_json()?;
-            let text = json["choices"][0]["message"]["content"]
-                .as_str()
-                .unwrap_or("")
-                .to_string();
-            let finish = json["choices"][0]["finish_reason"]
-                .as_str()
-                .unwrap_or("unknown")
-                .to_string();
-            // Reasoning models may report thinking beside the content;
-            // a length cut can spend the whole budget there and leave
-            // content empty (the 2026-12-13 screenshot: 1024 tokens,
-            // no answer). Count it, never show it as the answer.
-            let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
-                .as_str()
-                .map(|r| tokenize(r).len() as u64)
-                .unwrap_or(0);
-            if text.trim().is_empty() {
-                // An empty completion rendered as an empty bubble is
-                // silence. Name it honestly with the finish reason —
-                // and NO stderr tail: the tail at this point is the
-                // slot timing printout, not an error cause.
-                anyhow::bail!("{}", empty_reply_error(&finish));
+            if let Some(on_delta) = on_delta {
+                let streamed = read_chat_sse(BufReader::new(resp.into_reader()), strip, on_delta)?;
+                let reasoning_tokens = tokenize(&streamed.reasoning).len() as u64;
+                if !streamed.cancelled && streamed.content.trim().is_empty() {
+                    anyhow::bail!("{}", empty_reply_error(&streamed.finish_reason));
+                }
+                let usage_json = serde_json::json!({
+                    "usage": streamed.usage,
+                    "timings": streamed.timings,
+                });
+                let (prompt_tokens, mut tokens, prompt_speed) =
+                    parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
+                if tokens == 0 {
+                    // No usage chunk (cancelled before it, or a
+                    // server that ignores include_usage): estimate
+                    // from the text actually received, like the
+                    // builtin path does.
+                    tokens = tokenize(&streamed.content).len() as u64 + reasoning_tokens;
+                }
+                (
+                    streamed.content,
+                    tokens,
+                    prompt_tokens,
+                    prompt_speed,
+                    streamed.finish_reason,
+                    reasoning_tokens,
+                    streamed.cancelled,
+                )
+            } else {
+                let json: serde_json::Value = resp.into_json()?;
+                let text = json["choices"][0]["message"]["content"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_string();
+                let finish = json["choices"][0]["finish_reason"]
+                    .as_str()
+                    .unwrap_or("unknown")
+                    .to_string();
+                // Reasoning models may report thinking beside the content;
+                // a length cut can spend the whole budget there and leave
+                // content empty (the 2026-12-13 screenshot: 1024 tokens,
+                // no answer). Count it, never show it as the answer.
+                let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
+                    .as_str()
+                    .map(|r| tokenize(r).len() as u64)
+                    .unwrap_or(0);
+                if text.trim().is_empty() {
+                    // An empty completion rendered as an empty bubble is
+                    // silence. Name it honestly with the finish reason —
+                    // and NO stderr tail: the tail at this point is the
+                    // slot timing printout, not an error cause.
+                    anyhow::bail!("{}", empty_reply_error(&finish));
+                }
+                let (prompt_tokens, tokens, prompt_speed) =
+                    parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
+                (
+                    text,
+                    tokens,
+                    prompt_tokens,
+                    prompt_speed,
+                    finish,
+                    reasoning_tokens,
+                    false,
+                )
             }
-            let (prompt_tokens, tokens, prompt_speed) =
-                parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
-            (
-                text,
-                tokens,
-                prompt_tokens,
-                prompt_speed,
-                finish,
-                reasoning_tokens,
-            )
         } else {
             // Builtin fallback has no chat template: flatten like the Vibe-Link
             // server's extract_prompt (System: prefix + user turns). It is
@@ -2066,14 +2438,26 @@ fn chat_with(
             let text = truncate_to_tokens(&micro.generate_text(&prompt_flat), max_tokens as usize);
             let tokens = tokenize(&text).len() as u64;
             let prompt_tokens = tokenize(&prompt_flat).len() as u64;
-            (text, tokens, prompt_tokens, 0.0, "stop".to_string(), 0)
+            emit_single_delta(on_delta, &text, strip);
+            (
+                text,
+                tokens,
+                prompt_tokens,
+                0.0,
+                "stop".to_string(),
+                0,
+                false,
+            )
         };
     let elapsed = start.elapsed().as_secs_f64();
     // Count the thinking before stripping removes it — the visible
     // reply below no longer contains the think block.
     let thinking_tokens = think_tokens(&text) + reasoning_tokens;
     let text = if strip { strip_think(&text) } else { text };
-    if text.trim().is_empty() {
+    // A cancelled reply may legitimately be empty (stopped before
+    // the first visible token) — that is the user's stop, not an
+    // empty-reply failure.
+    if !cancelled && text.trim().is_empty() {
         // Everything generated was thinking and the strip left no
         // answer (same length-cut shape, think block inline).
         anyhow::bail!("{}", empty_reply_error(&finish_reason));
@@ -2098,7 +2482,8 @@ fn chat_with(
         engine: model.engine.clone(),
         model: model.req.path.clone(),
         thinking_tokens,
-        truncated: finish_reason == "length",
+        truncated: !cancelled && finish_reason == "length",
+        cancelled,
     })
 }
 
@@ -3331,6 +3716,409 @@ mod tests {
             err.to_string().contains("empty reply"),
             "empty completion must error honestly, got {err}"
         );
+        engine.shutdown();
+    }
+
+    type SeenDeltas = Arc<Mutex<Vec<(String, bool)>>>;
+
+    /// Collecting delta sink for the streaming tests:
+    /// (text, thinking) pairs in arrival order.
+    fn collecting_deltas() -> (ChatDeltaCallback, SeenDeltas) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let cb: ChatDeltaCallback = Arc::new(move |text: &str, thinking: bool| {
+            sink.lock().unwrap().push((text.to_string(), thinking));
+            true
+        });
+        (cb, seen)
+    }
+
+    fn visible_text(deltas: &[(String, bool)]) -> String {
+        deltas
+            .iter()
+            .filter(|(_, thinking)| !thinking)
+            .map(|(t, _)| t.as_str())
+            .collect()
+    }
+
+    fn thinking_text(deltas: &[(String, bool)]) -> String {
+        deltas
+            .iter()
+            .filter(|(_, thinking)| *thinking)
+            .map(|(t, _)| t.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn think_router_holds_partial_tags_and_routes_thinking() {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&seen);
+        let emit = move |text: &str, thinking: bool| {
+            sink.lock().unwrap().push((text.to_string(), thinking));
+            true
+        };
+        let mut router = ThinkRouter::new(true);
+        // Tag split across chunks: nothing of "<thi" may leak into
+        // the visible side, and the think text stays thinking.
+        assert!(router.push("Hi <thi", &emit));
+        assert!(router.push("nk>secret plan</thi", &emit));
+        assert!(router.push("nk>there", &emit));
+        assert!(router.finish(&emit));
+        let deltas = seen.lock().unwrap();
+        assert_eq!(visible_text(&deltas), "Hi there");
+        assert_eq!(thinking_text(&deltas), "secret plan");
+        drop(deltas);
+
+        // A partial tag that never completes is ordinary text.
+        let seen2 = Arc::new(Mutex::new(Vec::new()));
+        let sink2 = Arc::clone(&seen2);
+        let emit2 = move |text: &str, thinking: bool| {
+            sink2.lock().unwrap().push((text.to_string(), thinking));
+            true
+        };
+        let mut router = ThinkRouter::new(true);
+        assert!(router.push("a < b and <thi", &emit2));
+        assert!(router.finish(&emit2));
+        assert_eq!(visible_text(&seen2.lock().unwrap()), "a < b and <thi");
+
+        // Unclosed think block: everything after the tag is thinking.
+        let seen3 = Arc::new(Mutex::new(Vec::new()));
+        let sink3 = Arc::clone(&seen3);
+        let emit3 = move |text: &str, thinking: bool| {
+            sink3.lock().unwrap().push((text.to_string(), thinking));
+            true
+        };
+        let mut router = ThinkRouter::new(true);
+        assert!(router.push("<think>still thinking", &emit3));
+        assert!(router.finish(&emit3));
+        let deltas = seen3.lock().unwrap();
+        assert_eq!(visible_text(&deltas), "");
+        assert_eq!(thinking_text(&deltas), "still thinking");
+        drop(deltas);
+
+        // Strip off: tags are visible content, untouched.
+        let seen4 = Arc::new(Mutex::new(Vec::new()));
+        let sink4 = Arc::clone(&seen4);
+        let emit4 = move |text: &str, thinking: bool| {
+            sink4.lock().unwrap().push((text.to_string(), thinking));
+            true
+        };
+        let mut router = ThinkRouter::new(false);
+        assert!(router.push("<think>x</think>y", &emit4));
+        assert!(router.finish(&emit4));
+        assert_eq!(visible_text(&seen4.lock().unwrap()), "<think>x</think>y");
+    }
+
+    #[test]
+    fn read_chat_sse_parses_deltas_reasoning_usage_and_finish() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"plan \"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"<think>inner</think>Hel\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":5}}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let (cb, seen) = collecting_deltas();
+        let out = read_chat_sse(std::io::Cursor::new(sse), true, &cb).unwrap();
+        assert_eq!(out.content, "<think>inner</think>Hello");
+        assert_eq!(out.reasoning, "plan ");
+        assert_eq!(out.finish_reason, "stop");
+        assert!(!out.cancelled);
+        assert_eq!(out.usage.unwrap()["completion_tokens"], 5);
+        let deltas = seen.lock().unwrap();
+        // Think content never reaches the visible side.
+        assert_eq!(visible_text(&deltas), "Hello");
+        assert_eq!(thinking_text(&deltas), "plan inner");
+    }
+
+    #[test]
+    fn read_chat_sse_cancel_stops_at_the_sink() {
+        let sse = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"first \"}}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"second\"}}]}\n\n",
+            "data: [DONE]\n\n",
+        );
+        let cb: ChatDeltaCallback = Arc::new(|_, _| false);
+        let out = read_chat_sse(std::io::Cursor::new(sse), true, &cb).unwrap();
+        assert!(out.cancelled);
+        // The chunk that triggered the cancel is kept; nothing
+        // after it was read.
+        assert_eq!(out.content, "first ");
+    }
+
+    #[test]
+    fn read_chat_sse_eof_and_error_chunks_are_honest_errors() {
+        let (cb, _) = collecting_deltas();
+        let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+        let err = read_chat_sse(std::io::Cursor::new(truncated), true, &cb).unwrap_err();
+        assert!(err.to_string().contains("stream ended"), "got {err}");
+        let (cb, _) = collecting_deltas();
+        let errored = "data: {\"error\":{\"message\":\"context full\"}}\n\n";
+        let err = read_chat_sse(std::io::Cursor::new(errored), true, &cb).unwrap_err();
+        assert!(err.to_string().contains("context full"), "got {err}");
+    }
+
+    /// Fake llama-server whose chat endpoint runs `post_body`
+    /// (Python, with `req` and a `send_sse(items)` helper in
+    /// scope). Proves the streaming wire shape without the real
+    /// binary, like `fake_bitnet_engine`.
+    #[cfg(unix)]
+    fn fake_llama_engine(dir: &Path, port: u16, post_body: &str) -> Arc<Engine> {
+        use std::os::unix::fs::PermissionsExt;
+        let model_path = synthetic_gguf(dir, "tiny-Q4_K_M.gguf", "llama");
+        let fake = dir.join("llama-server");
+        let script = format!(
+            "#!/usr/bin/env python3\n\
+             import sys, json, time\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       body = b'{{\"status\":\"ok\"}}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\
+             \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
+             \x20       self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       n = int(self.headers.get('Content-Length', 0))\n\
+             \x20       req = json.loads(self.rfile.read(n) or b'{{}}')\n\
+             \x20       assert self.path == '/v1/chat/completions', self.path\n\
+             \x20       def send_sse(items):\n\
+             \x20           self.send_response(200)\n\
+             \x20           self.send_header('Content-Type','text/event-stream')\n\
+             \x20           self.end_headers()\n\
+             \x20           for it in items:\n\
+             \x20               data = it if isinstance(it, str) else json.dumps(it)\n\
+             \x20               self.wfile.write(('data: ' + data + '\\n\\n').encode())\n\
+             \x20               self.wfile.flush()\n\
+             {post_body}\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n"
+        );
+        std::fs::write(&fake, script).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: Some(fake),
+            bitnet_server_path: None,
+            android_lib_dir: None,
+            internal_port: port,
+            idle_secs: 300,
+        });
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap();
+        engine
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn llama_streaming_end_to_end_think_usage_and_final_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = fake_llama_engine(
+            dir.path(),
+            20210,
+            "\x20       assert req.get('stream') is True, req\n\
+             \x20       assert req.get('stream_options', {}).get('include_usage') is True, req\n\
+             \x20       send_sse([\n\
+             \x20           {'choices':[{'delta':{'reasoning_content':'plan '},'finish_reason':None}]},\n\
+             \x20           {'choices':[{'delta':{'content':'<thi'},'finish_reason':None}]},\n\
+             \x20           {'choices':[{'delta':{'content':'nk>inner</think>Hello '},'finish_reason':None}]},\n\
+             \x20           {'choices':[{'delta':{'content':'world'},'finish_reason':'stop'}]},\n\
+             \x20           {'choices':[],'usage':{'prompt_tokens':11,'completion_tokens':7}},\n\
+             \x20           '[DONE]',\n\
+             \x20       ])\n",
+        );
+        let (cb, seen) = collecting_deltas();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                true,
+                128,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert_eq!(reply.text, "Hello world");
+        assert!(!reply.cancelled);
+        assert!(!reply.truncated);
+        assert_eq!(reply.prompt_tokens, 11);
+        // Visible tokens only (strip recount), thinking counted apart.
+        assert_eq!(reply.tokens_generated, 2);
+        assert!(reply.thinking_tokens >= 2, "got {}", reply.thinking_tokens);
+        let deltas = seen.lock().unwrap();
+        assert_eq!(visible_text(&deltas), "Hello world");
+        assert_eq!(thinking_text(&deltas), "plan inner");
+        drop(deltas);
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn llama_streaming_cancel_keeps_partial_and_stops_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = fake_llama_engine(
+            dir.path(),
+            20211,
+            "\x20       send_sse([{'choices':[{'delta':{'content':'partial '},'finish_reason':None}]}])\n\
+             \x20       time.sleep(1.5)\n\
+             \x20       try:\n\
+             \x20           self.wfile.write(b'data: [DONE]\\n\\n'); self.wfile.flush()\n\
+             \x20       except (BrokenPipeError, ConnectionResetError):\n\
+             \x20           pass\n",
+        );
+        // Stop at the first visible delta.
+        let cb: ChatDeltaCallback = Arc::new(|_, thinking| thinking);
+        let started = Instant::now();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                true,
+                128,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert!(reply.cancelled);
+        assert_eq!(reply.text, "partial");
+        assert!(
+            started.elapsed() < Duration::from_millis(1200),
+            "cancel must not wait for the server to finish: {:?}",
+            started.elapsed()
+        );
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn llama_streaming_empty_length_reply_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        let engine = fake_llama_engine(
+            dir.path(),
+            20212,
+            "\x20       send_sse([\n\
+             \x20           {'choices':[{'delta':{'reasoning_content':'thinking only'},'finish_reason':None}]},\n\
+             \x20           {'choices':[{'delta':{},'finish_reason':'length'}]},\n\
+             \x20           {'choices':[],'usage':{'prompt_tokens':5,'completion_tokens':128}},\n\
+             \x20           '[DONE]',\n\
+             \x20       ])\n",
+        );
+        let (cb, seen) = collecting_deltas();
+        let err = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                true,
+                128,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap_err();
+        assert!(err.to_string().contains("length limit"), "got {err}");
+        // The thinking still streamed live before the honest error.
+        assert_eq!(thinking_text(&seen.lock().unwrap()), "thinking only");
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bitnet_streaming_emits_one_delta_and_load_stages_are_real() {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, model_path) = fake_bitnet_engine(
+            dir.path(),
+            20213,
+            "\x20       status, payload = 200, {'content':'bitnet hello','tokens_predicted':2,'tokens_evaluated':3,'stop_type':'eos'}\n",
+        );
+        let (cb, seen) = collecting_deltas();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                true,
+                32,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert_eq!(reply.text, "bitnet hello");
+        assert!(!reply.cancelled);
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![("bitnet hello".to_string(), false)],
+            "BitNet emits the finished reply as a single delta"
+        );
+        // Reload with stage reporting: spawn -> health wait -> ready.
+        engine.unload();
+        let stages = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&stages);
+        let on_stage: LoadStageCallback = Arc::new(move |stage: &str| {
+            sink.lock().unwrap().push(stage.to_string());
+        });
+        engine
+            .load_with_stages(
+                LoadRequest {
+                    path: model_path.to_string_lossy().into_owned(),
+                    ..req_for(2048, 0, "cpu")
+                },
+                Some(on_stage),
+            )
+            .unwrap();
+        let stages = stages.lock().unwrap();
+        assert_eq!(stages.first().map(String::as_str), Some("starting"));
+        assert!(stages.iter().any(|s| s == "loading"), "stages: {stages:?}");
+        assert_eq!(stages.last().map(String::as_str), Some("ready"));
+        drop(stages);
+        engine.shutdown();
+    }
+
+    #[test]
+    fn builtin_streaming_single_delta_and_load_stages() {
+        if find_llama_server(None, None).is_some() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: None,
+            bitnet_server_path: None,
+            android_lib_dir: None,
+            internal_port: 20214,
+            idle_secs: 300,
+        });
+        let stages = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&stages);
+        let on_stage: LoadStageCallback = Arc::new(move |stage: &str| {
+            sink.lock().unwrap().push(stage.to_string());
+        });
+        engine
+            .load_with_stages(
+                LoadRequest {
+                    path: model_path.to_string_lossy().into_owned(),
+                    ..req_for(2048, 0, "cpu")
+                },
+                Some(on_stage),
+            )
+            .unwrap();
+        // Builtin has no weights to load: starting -> ready, and
+        // never a fake "loading" stage.
+        assert_eq!(
+            *stages.lock().unwrap(),
+            vec!["starting".to_string(), "ready".to_string()]
+        );
+        let (cb, seen) = collecting_deltas();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "What is 21 * 2?")],
+                true,
+                128,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert!(reply.text.contains("42"), "got {}", reply.text);
+        let deltas = seen.lock().unwrap();
+        assert_eq!(deltas.len(), 1, "builtin emits one delta: {deltas:?}");
+        assert_eq!(visible_text(&deltas), reply.text);
+        drop(deltas);
         engine.shutdown();
     }
 
