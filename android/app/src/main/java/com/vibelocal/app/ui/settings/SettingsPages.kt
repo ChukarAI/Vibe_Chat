@@ -1759,7 +1759,7 @@ private fun ModeCycleToggle(
     Box(
         modifier = modifier
             .size(56.dp)
-            .kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f)
+            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
             .background(MaterialTheme.colorScheme.surface, CircleShape)
             .border(1.dp, ring.copy(alpha = 0.55f), CircleShape)
             .clickable(role = Role.Button) { onModeChange(next) }

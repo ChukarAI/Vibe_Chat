@@ -756,7 +756,7 @@ private fun ModelPickerRow(
             // While this row's model loads, the detail line carries
             // the real stage + elapsed (Starting engine / Loading
             // weights, seconds) instead of the maker/size line.
-            val detail = loadingStageText
+            val detail = loadingStageText?.let { AnnotatedString(it) }
                 ?: modelDetailLine(makerLabel, parsed.size, parsed.quant)
             if (detail != null) {
                 Text(

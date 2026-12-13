@@ -897,6 +897,7 @@ private fun sortLabel(sort: HfSort): String = when (sort) {
 }
 
 /** Catalog model detail, expanded inline below its row (see the file KDoc). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CatalogDetailCard(
     entry: MobileCatalogEntry,

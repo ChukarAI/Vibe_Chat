@@ -69,6 +69,7 @@ fun rememberVibeGlass(): VibeGlass {
 }
 
 /** Soft shadow + rim light for a glass surface of [shape]. */
+@Composable
 fun Modifier.vibeGlassEdge(glass: VibeGlass, shape: Shape): Modifier =
     this
         .then(kimiSoftShadow(shape, 28.dp))
