@@ -601,7 +601,7 @@ fun MainScreen() {
                     // pushed the chat top buttons ~18 dp below
                     // the drawer's New chat row when open. Top
                     // origin keeps both top rows exactly aligned
-                    // (same status inset + 24 dp); the page
+                    // (same status inset + 12 dp); the page
                     // still shrinks away at the bottom.
                     transformOrigin = TransformOrigin(0.5f, 0f)
                     scaleY = 1f - 0.042f * progress
@@ -989,11 +989,11 @@ private fun DrawerContent(
             // white text under the default SILVER theme (5.03:1),
             // light silver with dark text in dark.
             item(key = "top_row") {
-                // 24 dp below the sheet's status-bar inset, the
-                // same camera-hole clearance as the chat top bar
-                // (2026-12-12; was 16 dp).
+                // 12 dp below the sheet's status-bar inset, the
+                // same clearance as the chat top bar (user,
+                // 2026-12-13: top buttons up a bit; was 24 dp).
                 Row(
-                    modifier = Modifier.padding(top = 24.dp),
+                    modifier = Modifier.padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DrawerTopDisc(

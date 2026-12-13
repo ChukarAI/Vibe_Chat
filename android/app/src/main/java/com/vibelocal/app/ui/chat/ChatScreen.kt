@@ -126,7 +126,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
@@ -134,7 +133,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
@@ -240,6 +238,7 @@ import com.vibelocal.app.ui.common.MakerIcon
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.rememberVibeGlass
+import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
 import com.vibelocal.app.ui.theme.LocalVibeDark
@@ -369,6 +368,10 @@ fun ChatScreen(
     // content actually sits below the fold — at rest at the
     // bottom there is nothing under the glass to blur.
     val composerBackdrop = rememberGraphicsLayer()
+    // Top band of the list, recorded for the floating top bar's
+    // glass (same material as the composer capsule): bubbles
+    // scroll under the discs/pill and blur/refract behind them.
+    val topBackdrop = rememberGraphicsLayer()
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -893,17 +896,22 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        // Horizontal margins are per-element, copied from Kimi: top
-        // bar inset 16 dp, composer and messages 12 dp. The top
-        // padding is 24 dp BELOW the status-bar inset (the Scaffold
-        // in MainScreen supplies the inset; this column adds the
-        // breathing room): at 12 dp the discs/pill crowded the
-        // status bar and the punch-hole camera on his Nothing
-        // Phone 2a — user, 2026-12-12: the top buttons have gone
-        // too far up, leave space for the camera hole too.
+        // The top bar floats over the message list like the
+        // composer capsule (user, 2026-12-13: move the top
+        // buttons up a bit and make them like the bottom
+        // capsule): 12 dp below the status-bar inset (the
+        // Scaffold in MainScreen supplies the inset, so the
+        // punch-hole camera keeps its clearance), frosted glass
+        // with bubbles blurring/refracting under the discs and
+        // pill as they scroll. The list reserves the bar's
+        // height in its top content padding, so at rest the
+        // first message sits below it. Horizontal margins are
+        // per-element, copied from Kimi: top bar inset 16 dp,
+        // composer and messages 12 dp.
+        val topBackdropActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            listState.canScrollBackward && !drawerOpen && !pickerSheet
         Column(
-            modifier = Modifier.fillMaxSize().imePadding()
-                .padding(top = 24.dp),
+            modifier = Modifier.fillMaxSize().imePadding(),
         ) {
             // Home top bar, copied from the Kimi reference: hamburger
             // disc, then a COMPACT model pill left-aligned next to it
@@ -920,143 +928,6 @@ fun ChatScreen(
             // session title no longer sits here: the session is
             // named in the drawer history and renamed from the
             // Chats long-press menu.
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CircleIconButton(
-                    iconRes = R.drawable.ic_keyline_menu,
-                    contentDescription = stringResource(R.string.chat_open_menu),
-                    onClick = onOpenDrawer,
-                    // 46 dp: same height as the drawer top row,
-                    // so the two rows align exactly.
-                    size = 46.dp,
-                )
-                Spacer(Modifier.width(12.dp))
-                val pillModel = state.models.firstOrNull {
-                    it.path == state.status?.loadedModel
-                } ?: state.models.firstOrNull { it.path == state.selectedPath }
-                val pillParsed = pillModel?.name?.let(::parseModelDisplayName)
-                    ?: state.status?.loadedModel
-                        ?.substringAfterLast('/')
-                        ?.takeIf { it.isNotEmpty() }
-                        ?.let(::parseModelDisplayName)
-                val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
-                ModelPill(
-                    // Maker mark before the name, like the
-                    // reference: GGUF organization when known,
-                    // else the family prefix; unknown = no icon.
-                    maker = makerForModel(
-                        pillModel?.path?.let { state.makers[it] },
-                        pillModel?.name ?: pillParsed?.short,
-                    ),
-                    // Robot fallback only when a model is actually
-                    // picked — "Select Model" carries no mark.
-                    fallbackMark = pillModel != null,
-                    shortName = pillParsed?.short
-                        ?: stringResource(R.string.chat_select_model),
-                    // While a model loads, the size slot carries
-                    // the real stage + elapsed instead.
-                    size = if (state.loadingModel) {
-                        loadStageLabel(state.loadingStage, state.loadingStartedAtMs, loadNowMs)
-                    } else {
-                        pillParsed?.size
-                    },
-                    onClick = { pickerSheet = true },
-                    // Sleeping breathing lives on the model pill
-                    // now (user, 2026-12-12), not the last message.
-                    sleepingBreathing = wakeActive && !state.loadingModel,
-                    modifier = Modifier
-                        // Status discs sit right, beside the ⋯
-                        // menu; the pill only gives up the width
-                        // the empty space cannot absorb (34 dp
-                        // of slack in the row).
-                        .widthIn(max = (220 - maxOf(0, (if (state.showMemoryUsage) 54 else 0) + (if (showTempWarning) 54 else 0) - 34)).dp)
-                        .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
-                )
-                Spacer(Modifier.weight(1f))
-                // Status discs beside the right ⋯ menu button
-                // (user, 2026-12-13): RAM only when its Settings
-                // toggle is on, temperature only while the
-                // warning is active. Same 46 dp disc as the top
-                // buttons, in the empty space left of ⋯.
-                if (state.showMemoryUsage) {
-                    CircleIconButton(
-                        iconRes = R.drawable.ic_keyline_cpu,
-                        contentDescription = stringResource(R.string.chat_ram_free_desc),
-                        onClick = { ramDialog = true },
-                        size = 46.dp,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                }
-                if (showTempWarning) {
-                    TempWarningButton(onClick = { tempDialog = true })
-                    Spacer(Modifier.width(8.dp))
-                }
-                // More (⋯): the chat-level actions live in its dropdown —
-                // a small floating card anchored to this button (photo 2),
-                // not a bottom sheet.
-                Box {
-                    CircleIconButton(
-                        iconRes = R.drawable.ic_keyline_more_horizontal,
-                        contentDescription = stringResource(R.string.chat_more),
-                        onClick = { moreMenu = true },
-                        size = 46.dp,
-                    )
-                    if (moreMenu) {
-                        val usage = contextUsage(
-                            turns = state.messages.filter { !it.isError }.map {
-                                ContextTurn(
-                                    it.role, it.content,
-                                    it.promptTokens, it.completionTokens,
-                                )
-                            },
-                            summary = state.compressedSummary,
-                            compressedCount = state.messages
-                                .take(state.compressedCount)
-                                .count { !it.isError },
-                        )
-                        MoreMenu(
-                            speaking = speaking,
-                            autoRead = state.voiceAutoRead,
-                            modelName = state.loadedDisplayName,
-                            contextLimit = viewModel.contextLimit(),
-                            contextUsed = usage.usedTokens,
-                            contextEstimated = usage.estimated,
-                            autoCompress = state.autoCompress,
-                            compressed = state.compressedSummary != null,
-                            compressing = state.compressing,
-                            onToggleAutoCompress = {
-                                viewModel.setAutoCompress(!state.autoCompress)
-                            },
-                            onDismiss = { moreMenu = false },
-                            onReadAloud = {
-                                if (!viewModel.toggleReadAloud()) {
-                                    Toast.makeText(
-                                        context,
-                                        R.string.chat_voice_nothing_to_read,
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            },
-                            onToggleAutoRead = { viewModel.setVoiceAutoRead(!state.voiceAutoRead) },
-                            onExport = {
-                                moreMenu = false
-                                scope.launch {
-                                    val md = viewModel.exportCurrentMarkdown()
-                                    pendingExportMarkdown = md
-                                    exportFileLauncher.launch(exportFileName(state.sessionTitle))
-                                }
-                            },
-                            onShare = {
-                                moreMenu = false
-                                scope.launch { onShareText(viewModel.exportCurrentMarkdown()) }
-                            },
-                        )
-                    }
-                }
-            }
-
             // Temporary chat: no banner box (user, 2026-12-12). The
             // mode is marked under the centre greeting on the empty
             // home instead (see HomeGreeting).
@@ -1075,7 +946,9 @@ fun ChatScreen(
                 Text(
                     text = state.loadError!!,
                     color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(
+                        start = 12.dp, end = 12.dp, top = 66.dp, bottom = 6.dp,
+                    ),
                 )
             }
 
@@ -1126,6 +999,21 @@ fun ChatScreen(
                         // can cover, for its backdrop blur. The
                         // second drawContent is clipped to the
                         // band by the layer's size.
+                        if (topBackdropActive) {
+                            // Record the top band the floating
+                            // top bar can cover, for its glass.
+                            topBackdrop.record(
+                                size = IntSize(
+                                    size.width.roundToInt(),
+                                    minOf(
+                                        size.height.roundToInt(),
+                                        150.dp.toPx().roundToInt(),
+                                    ),
+                                ),
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
                         if (backdropActive && backdropBandHeightPx > 0) {
                             val listHeightPx = size.height
                             composerBackdrop.record(
@@ -1165,6 +1053,11 @@ fun ChatScreen(
                 // message, so at rest it sits above the capsule
                 // while scrolled content passes underneath it.
                 contentPadding = PaddingValues(
+                    // Reserve the floating top bar (12 dp inset +
+                    // 48 dp touch height + air) above the first
+                    // message; scrolled bubbles pass under its
+                    // glass.
+                    top = 66.dp,
                     bottom = composerReservedHeight +
                         replyGateReservedHeight +
                         VibeSpacing.sectionGap,
@@ -1432,6 +1325,164 @@ fun ChatScreen(
             }
             }
         }
+
+        Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = 12.dp, start = 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            CircleIconButton(
+                iconRes = R.drawable.ic_keyline_menu,
+                contentDescription = stringResource(R.string.chat_open_menu),
+                onClick = onOpenDrawer,
+                // 46 dp: same height as the drawer top row,
+                // so the two rows align exactly.
+                size = 46.dp,
+                glassBackdrop = topBackdrop,
+                glassBackdropOrigin = messageAreaOriginWindow,
+                glassBackdropActive = topBackdropActive,
+            )
+            Spacer(Modifier.width(12.dp))
+            val pillModel = state.models.firstOrNull {
+                it.path == state.status?.loadedModel
+            } ?: state.models.firstOrNull { it.path == state.selectedPath }
+            val pillParsed = pillModel?.name?.let(::parseModelDisplayName)
+                ?: state.status?.loadedModel
+                    ?.substringAfterLast('/')
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(::parseModelDisplayName)
+            val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
+            ModelPill(
+                // Maker mark before the name, like the
+                // reference: GGUF organization when known,
+                // else the family prefix; unknown = no icon.
+                maker = makerForModel(
+                    pillModel?.path?.let { state.makers[it] },
+                    pillModel?.name ?: pillParsed?.short,
+                ),
+                // Robot fallback only when a model is actually
+                // picked — "Select Model" carries no mark.
+                fallbackMark = pillModel != null,
+                shortName = pillParsed?.short
+                    ?: stringResource(R.string.chat_select_model),
+                // While a model loads, the size slot carries
+                // the real stage + elapsed instead.
+                size = if (state.loadingModel) {
+                    loadStageLabel(state.loadingStage, state.loadingStartedAtMs, loadNowMs)
+                } else {
+                    pillParsed?.size
+                },
+                onClick = { pickerSheet = true },
+                // Sleeping breathing lives on the model pill
+                // now (user, 2026-12-12), not the last message.
+                sleepingBreathing = wakeActive && !state.loadingModel,
+                glassBackdrop = topBackdrop,
+                glassBackdropOrigin = messageAreaOriginWindow,
+                glassBackdropActive = topBackdropActive,
+                modifier = Modifier
+                    // Status discs sit right, beside the ⋯
+                    // menu; the pill only gives up the width
+                    // the empty space cannot absorb (34 dp
+                    // of slack in the row).
+                    .widthIn(max = (220 - maxOf(0, (if (state.showMemoryUsage) 54 else 0) + (if (showTempWarning) 54 else 0) - 34)).dp)
+                    .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
+            )
+            Spacer(Modifier.weight(1f))
+            // Status discs beside the right ⋯ menu button
+            // (user, 2026-12-13): RAM only when its Settings
+            // toggle is on, temperature only while the
+            // warning is active. Same 46 dp disc as the top
+            // buttons, in the empty space left of ⋯.
+            if (state.showMemoryUsage) {
+                CircleIconButton(
+                    iconRes = R.drawable.ic_keyline_cpu,
+                    contentDescription = stringResource(R.string.chat_ram_free_desc),
+                    onClick = { ramDialog = true },
+                    size = 46.dp,
+                    glassBackdrop = topBackdrop,
+                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropActive = topBackdropActive,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            if (showTempWarning) {
+                TempWarningButton(
+                    onClick = { tempDialog = true },
+                    glassBackdrop = topBackdrop,
+                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropActive = topBackdropActive,
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            // More (⋯): the chat-level actions live in its dropdown —
+            // a small floating card anchored to this button (photo 2),
+            // not a bottom sheet.
+            Box {
+                CircleIconButton(
+                    iconRes = R.drawable.ic_keyline_more_horizontal,
+                    contentDescription = stringResource(R.string.chat_more),
+                    onClick = { moreMenu = true },
+                    size = 46.dp,
+                    glassBackdrop = topBackdrop,
+                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropActive = topBackdropActive,
+                )
+                if (moreMenu) {
+                    val usage = contextUsage(
+                        turns = state.messages.filter { !it.isError }.map {
+                            ContextTurn(
+                                it.role, it.content,
+                                it.promptTokens, it.completionTokens,
+                            )
+                        },
+                        summary = state.compressedSummary,
+                        compressedCount = state.messages
+                            .take(state.compressedCount)
+                            .count { !it.isError },
+                    )
+                    MoreMenu(
+                        speaking = speaking,
+                        autoRead = state.voiceAutoRead,
+                        modelName = state.loadedDisplayName,
+                        contextLimit = viewModel.contextLimit(),
+                        contextUsed = usage.usedTokens,
+                        contextEstimated = usage.estimated,
+                        autoCompress = state.autoCompress,
+                        compressed = state.compressedSummary != null,
+                        compressing = state.compressing,
+                        onToggleAutoCompress = {
+                            viewModel.setAutoCompress(!state.autoCompress)
+                        },
+                        onDismiss = { moreMenu = false },
+                        onReadAloud = {
+                            if (!viewModel.toggleReadAloud()) {
+                                Toast.makeText(
+                                    context,
+                                    R.string.chat_voice_nothing_to_read,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                        onToggleAutoRead = { viewModel.setVoiceAutoRead(!state.voiceAutoRead) },
+                        onExport = {
+                            moreMenu = false
+                            scope.launch {
+                                val md = viewModel.exportCurrentMarkdown()
+                                pendingExportMarkdown = md
+                                exportFileLauncher.launch(exportFileName(state.sessionTitle))
+                            }
+                        },
+                        onShare = {
+                            moreMenu = false
+                            scope.launch { onShareText(viewModel.exportCurrentMarkdown()) }
+                        },
+                    )
+                }
+            }
+        }
+
 
         // Wake overlay: the big Zzz sits clean on the top-right
         // corner of the composer capsule (user,
@@ -1718,8 +1769,12 @@ private fun ModelPill(
     // Wake/asleep: the pill breathes slowly in its sleep
     // (user, 2026-12-12 — here, not on the last message).
     sleepingBreathing: Boolean = false,
+    glassBackdrop: GraphicsLayer? = null,
+    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropActive: Boolean = false,
 ) {
     val muted = kimiMutedTextColor()
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
     // Sleeping breathing: slow gentle scale loop while the wake
     // state shows (1.0 <-> 1.025, ~3.5 s in-out; a touch more
     // than the old bubble's 1.015 so it reads on the small
@@ -1757,13 +1812,25 @@ private fun ModelPill(
             .then(kimiSoftShadow(CircleShape, 8.dp))
             .liquidMetalRing(CircleShape, ringWidth = 1.5.dp),
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.5.dp, kimiDividerColor()),
+        // Frosted glass like the composer capsule (user,
+        // 2026-12-13): bubbles blur/refract under the pill.
+        color = glass.container,
+        border = null,
         shadowElevation = 0.dp,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            modifier = Modifier
+                .vibeGlassBackdrop(
+                    glassBackdrop,
+                    glassBackdropOrigin,
+                    glassBackdropActive,
+                    CircleShape,
+                    23.dp,
+                )
+                .vibeGlassSheen(glass, CircleShape)
+                .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape)
+                .padding(horizontal = 12.dp, vertical = 11.dp),
         ) {
             if (maker != null) {
                 MakerIcon(maker = maker, size = 18.dp)
@@ -2696,7 +2763,14 @@ private fun formatSamplingNumber(value: Double): String =
  * is the static cue, so the warning still reads with motion off.
  */
 @Composable
-private fun TempWarningButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun TempWarningButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    glassBackdrop: GraphicsLayer? = null,
+    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropActive: Boolean = false,
+) {
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
     val reducedMotion = rememberReducedMotion()
     val transition = rememberInfiniteTransition(label = "temp-fire")
     val phase by transition.animateFloat(
@@ -2724,12 +2798,25 @@ private fun TempWarningButton(onClick: () -> Unit, modifier: Modifier = Modifier
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
+            color = glass.container,
             border = BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
             ),
-        ) {}
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vibeGlassBackdrop(
+                        glassBackdrop,
+                        glassBackdropOrigin,
+                        glassBackdropActive,
+                        CircleShape,
+                        23.dp,
+                    )
+                    .vibeGlassSheen(glass, CircleShape),
+            )
+        }
         // Slightly larger than the disc: flame tips may poke out.
         Canvas(modifier = Modifier.size(58.dp)) {
             val cx = size.width / 2f
@@ -3847,11 +3934,6 @@ private fun Composer(
         bodyAlphaLight = 0.78f,
         bodyAlphaDark = 0.74f,
     )
-    // Capsule bounds (window) for aligning the recorded
-    // backdrop band under the glass; the blur layer is
-    // capsule-sized and re-recorded each draw from the band.
-    var capsuleBoundsWindow by remember { mutableStateOf<Rect?>(null) }
-    val backdropBlurLayer = rememberGraphicsLayer()
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .onGloballyPositioned { composerBoxWindow = it.positionInWindow() }
@@ -3880,9 +3962,7 @@ private fun Composer(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = sideInset)
             .onGloballyPositioned {
-                val bounds = it.boundsInWindow()
-                capsuleBoundsWindow = bounds
-                onCapsuleBounds?.invoke(bounds)
+                onCapsuleBounds?.invoke(it.boundsInWindow())
             }
             .animateContentSize(
                 // Same 280 ms FastOutSlowIn as the width inset, so
@@ -3902,42 +3982,21 @@ private fun Composer(
         color = glass.container,
         shadowElevation = 0.dp,
     ) {
-        // Blurred bubbles under the glass, then the inner sheen
-        // over the frosted body, under the content, plus the
-        // rim-light edge (see Glass.kt). The recorded list band
-        // is drawn into a capsule-sized layer with a real
-        // RenderEffect blur (BlurEffect, API 31+), aligned by
-        // window coordinates; below API 31 / at rest the
-        // frosted body alone carries the glass.
+        // Bubbles under the glass, then the inner sheen over
+        // the frosted body, under the content, plus the
+        // rim-light edge (see Glass.kt): API 33+ one AGSL pass
+        // (blur + bevel refraction + fringing + saturation +
+        // specular rim), API 31-32 platform blur, below that
+        // the frosted body alone carries the glass.
         Box(
             modifier = Modifier.fillMaxWidth()
-                .clip(composerShape)
-                .drawWithContent {
-                    val bounds = capsuleBoundsWindow
-                    if (backdropActive && backdrop != null && bounds != null &&
-                        size.width > 0f && size.height > 0f
-                    ) {
-                        val offset = backdropOriginWindow - bounds.topLeft
-                        val blurRadiusPx = 16.dp.toPx()
-                        backdropBlurLayer.renderEffect = BlurEffect(
-                            blurRadiusPx,
-                            blurRadiusPx,
-                            TileMode.Clamp,
-                        )
-                        backdropBlurLayer.record(
-                            size = IntSize(
-                                size.width.roundToInt(),
-                                size.height.roundToInt(),
-                            ),
-                        ) {
-                            translate(left = offset.x, top = offset.y) {
-                                drawLayer(backdrop)
-                            }
-                        }
-                        drawLayer(backdropBlurLayer)
-                    }
-                    drawContent()
-                }
+                .vibeGlassBackdrop(
+                    backdrop,
+                    backdropOriginWindow,
+                    backdropActive,
+                    composerShape,
+                    composerRadius,
+                )
                 .vibeGlassSheen(glass, composerShape)
                 .border(
                     width = 0.75.dp,

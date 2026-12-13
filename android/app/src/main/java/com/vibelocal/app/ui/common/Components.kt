@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,7 +31,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -171,7 +174,16 @@ fun CircleIconButton(
     // bottom discs measure ~105 px = 47 dp).
     size: androidx.compose.ui.unit.Dp = 44.dp,
     iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    // Frosted glass over a recorded backdrop band (chat top
+    // bar, like the composer capsule): passing the layer turns
+    // the plain surface disc into glass — frosted body, blurred
+    // / refracted bubbles under it, sheen and rim light.
+    glassBackdrop: GraphicsLayer? = null,
+    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropActive: Boolean = false,
 ) {
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val isGlass = glassBackdrop != null && !accent && !softAccent
     // Generous touch target: the disc stays `size` visually, but
     // the tappable box is at least 48 dp (user, 2026-12-12: the
     // hamburger only answered on its right edge — the edge-swipe
@@ -192,16 +204,34 @@ fun CircleIconButton(
         color = when {
             accent -> MaterialTheme.colorScheme.primary
             softAccent -> MaterialTheme.colorScheme.primaryContainer
+            isGlass -> glass.container
             else -> MaterialTheme.colorScheme.surface
         },
         // Barely-there edge (#F3F3F3 in light, as measured on the
         // Kimi discs) + the soft shadow — never the input `outline`
         // and never a heavy grey ring. An accent-filled circle
         // needs no border: the fill is the boundary.
-        border = if (accent) null else BorderStroke(0.5.dp, kimiDividerColor()),
+        border = if (accent || isGlass) null else BorderStroke(0.5.dp, kimiDividerColor()),
         shadowElevation = 0.dp,
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = if (isGlass) {
+                Modifier
+                    .fillMaxSize()
+                    .vibeGlassBackdrop(
+                        glassBackdrop,
+                        glassBackdropOrigin,
+                        glassBackdropActive,
+                        CircleShape,
+                        size / 2,
+                    )
+                    .vibeGlassSheen(glass, CircleShape)
+                    .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape)
+            } else {
+                Modifier
+            },
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,

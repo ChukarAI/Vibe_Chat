@@ -1,15 +1,34 @@
 package com.vibelocal.app.ui.common
 
+import android.graphics.RuntimeShader
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RuntimeShaderEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.kimiSoftShadow
@@ -86,3 +105,148 @@ fun Modifier.vibeGlassEdge(glass: VibeGlass, shape: Shape): Modifier =
 /** Inner sheen layer: paint over the glass body, under content. */
 fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =
     this.background(brush = glass.sheen, shape = shape)
+
+/**
+ * Real backdrop for a floating glass surface, drawn under its
+ * content: the recorded band of chat behind the surface,
+ * aligned by window coordinates.
+ *
+ * API 33+: one AGSL pass over the band — a soft multi-tap blur,
+ * bevel refraction (content pulled toward the centre near the
+ * rim, easing out over ~10 dp, so bubbles bend as they pass
+ * the edge), a whisper of colour fringing along that pull,
+ * saturation lifted so colours stay vivid through the frost,
+ * and a specular rim that catches light from the top-left.
+ * Techniques after modern liquid-glass materials, written
+ * natively here; no library, no Compose upgrade.
+ *
+ * API 31-32: platform blur of the same band. Below that, or
+ * while nothing scrolls under the surface ([active] false),
+ * nothing is drawn and the frosted body alone carries the
+ * glass — never a crash, never a blank.
+ */
+@Composable
+fun Modifier.vibeGlassBackdrop(
+    backdrop: GraphicsLayer?,
+    backdropOriginWindow: Offset,
+    active: Boolean,
+    shape: Shape,
+    cornerRadius: Dp,
+): Modifier {
+    val dark = LocalVibeDark.current
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    val blurLayer = rememberGraphicsLayer()
+    // Shader creation can fail on odd drivers; null falls back
+    // to the platform blur.
+    val shader = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            runCatching { RuntimeShader(GLASS_BACKDROP_AGSL) }.getOrNull()
+        } else {
+            null
+        }
+    }
+    return this
+        .onGloballyPositioned { bounds = it.boundsInWindow() }
+        .clip(shape)
+        .drawWithContent {
+            val b = bounds
+            if (active && backdrop != null && b != null &&
+                size.width > 0f && size.height > 0f
+            ) {
+                val offset = backdropOriginWindow - b.topLeft
+                blurLayer.renderEffect = when {
+                    shader != null &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                        shader.setFloatUniform("size", size.width, size.height)
+                        shader.setFloatUniform(
+                            "radius",
+                            cornerRadius.toPx(),
+                        )
+                        shader.setFloatUniform("density", density)
+                        shader.setFloatUniform("dark", if (dark) 1f else 0f)
+                        RuntimeShaderEffect(shader, "content")
+                    }
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                        val blurRadiusPx = 16.dp.toPx()
+                        BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
+                    }
+                    else -> null
+                }
+                blurLayer.record(
+                    size = IntSize(
+                        size.width.roundToInt(),
+                        size.height.roundToInt(),
+                    ),
+                ) {
+                    translate(left = offset.x, top = offset.y) {
+                        drawLayer(backdrop)
+                    }
+                }
+                drawLayer(blurLayer)
+            }
+            drawContent()
+        }
+}
+
+private const val GLASS_BACKDROP_AGSL = """
+uniform shader content;
+uniform float2 size;
+uniform float radius;
+uniform float density;
+uniform float dark;
+
+half4 sampleAt(float2 p) {
+    return content.eval(clamp(p, float2(0.5), size - 0.5));
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 p = coord - halfSize;
+    float r = min(radius, min(halfSize.x, halfSize.y));
+    float2 q = abs(p) - halfSize + r;
+    float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+    float inset = max(-sd, 0.0);
+    float2 s = float2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
+    float2 dir = (q.x > 0.0 && q.y > 0.0)
+        ? normalize(q) * s
+        : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
+    // Bevel refraction: full pull at the outline, cubic ease to
+    // nothing 10 dp in.
+    float slope = 1.0 - clamp(inset / (10.0 * density), 0.0, 1.0);
+    float2 shift = -dir * 6.0 * density * slope * slope * slope;
+    float2 c = coord + shift;
+    // Soft blur: centre + ring taps, colour fringing along the
+    // refraction pull at the centre tap.
+    float b = 6.0 * density;
+    half4 col = half4(
+        sampleAt(c + shift * -0.08).r,
+        sampleAt(c).g,
+        sampleAt(c + shift * 0.08).b,
+        sampleAt(c).a
+    ) * 0.28;
+    col += sampleAt(c + float2(b, 0.0)) * 0.12;
+    col += sampleAt(c - float2(b, 0.0)) * 0.12;
+    col += sampleAt(c + float2(0.0, b)) * 0.12;
+    col += sampleAt(c - float2(0.0, b)) * 0.12;
+    col += sampleAt(c + float2(b, b) * 0.7071) * 0.06;
+    col += sampleAt(c - float2(b, b) * 0.7071) * 0.06;
+    col += sampleAt(c + float2(b, -b) * 0.7071) * 0.06;
+    col += sampleAt(c - float2(b, -b) * 0.7071) * 0.06;
+    float a = clamp(col.a, 0.0, 1.0);
+    float3 rgb = a > 0.01 ? col.rgb / a : col.rgb;
+    // Saturation lift: colours stay vivid through the frost.
+    float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
+    rgb = mix(float3(luma), rgb, 1.25);
+    // Light veil washes toward white; dark glass deepens a touch.
+    rgb = mix(rgb, mix(rgb, float3(1.0), 0.10), 1.0 - dark);
+    rgb = mix(rgb, rgb * 0.92, dark);
+    // Specular rim catching light from the top-left.
+    float2 light = normalize(float2(-0.45, -0.89));
+    float facing = dot(dir, light);
+    float rim = 1.0 - smoothstep(0.75 * density, 1.75 * density, inset);
+    float edge = rim * (0.25 + 0.75 * abs(facing));
+    rgb += edge * mix(0.28, 0.18, dark);
+    float alpha = max(a, edge * 0.55);
+    return half4(clamp(rgb, 0.0, 1.0) * alpha, alpha);
+}
+"""
