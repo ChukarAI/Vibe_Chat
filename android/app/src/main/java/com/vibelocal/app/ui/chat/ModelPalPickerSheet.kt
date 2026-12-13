@@ -537,6 +537,8 @@ fun ModelPalPickerSheet(
                 if (state.advancedThinking) {
                     ThinkingLevelWheel(
                         level = state.generation.thinkingLevel,
+                        modelLevels = state.modelThinkingLevels,
+                        selectedEffort = state.generation.reasoningEffort,
                         onSelect = onSelectThinkingLevel,
                     )
                 } else {
@@ -951,18 +953,41 @@ private fun modelDetailLine(
  * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
  */
 @Composable
-private fun ThinkingLevelWheel(level: Int, onSelect: (Int) -> Unit) {
+private fun ThinkingLevelWheel(
+    level: Int,
+    modelLevels: List<String>,
+    selectedEffort: String?,
+    onSelect: (Int) -> Unit,
+) {
+    // The model's own levels when it declares them (low/medium/
+    // high, or off/on for an enable_thinking switch); otherwise
+    // the app's budget levels. Selected index follows the stored
+    // effort value so switching models never shows a stale pick.
+    val ownLevels = modelLevels.isNotEmpty()
+    val selectedIndex = if (ownLevels) {
+        modelLevels.indexOf(selectedEffort).takeIf { it >= 0 }
+            ?: modelLevels.lastIndex.coerceAtMost(1)
+    } else {
+        level.coerceIn(0, 2)
+    }
     val reducedMotion = rememberReducedMotion()
     val animated by animateFloatAsState(
-        targetValue = level.toFloat(),
+        targetValue = selectedIndex.toFloat(),
         animationSpec = if (reducedMotion) snap() else tween(700, easing = EaseOutExpo),
         label = "thinkingWheel",
     )
-    val labels = listOf(
-        "01" to stringResource(R.string.picker_thinking_standard),
-        "02" to stringResource(R.string.picker_thinking_harder),
-        "03" to stringResource(R.string.picker_thinking_deep),
+    val fallbackLabels = listOf(
+        stringResource(R.string.picker_thinking_standard),
+        stringResource(R.string.picker_thinking_harder),
+        stringResource(R.string.picker_thinking_deep),
     )
+    val labels = if (ownLevels) {
+        modelLevels.mapIndexed { i, l ->
+            "%02d".format(i + 1) to com.vibelocal.app.core.ThinkingLevels.label(l)
+        }
+    } else {
+        fallbackLabels.mapIndexed { i, l -> "%02d".format(i + 1) to l }
+    }
     val budgets = listOf("1,024", "4,096", "8,192")
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -972,7 +997,11 @@ private fun ThinkingLevelWheel(level: Int, onSelect: (Int) -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)]),
+                text = if (ownLevels) {
+                    stringResource(R.string.picker_thinking_model_sub)
+                } else {
+                    stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)])
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = kimiMutedTextColor(),
             )
@@ -982,7 +1011,7 @@ private fun ThinkingLevelWheel(level: Int, onSelect: (Int) -> Unit) {
                 .fillMaxWidth()
                 .height(104.dp)
                 .clickable(interactionSource = null, indication = null) {
-                    onSelect((level + 1) % 3)
+                    onSelect((selectedIndex + 1) % labels.size)
                 },
         ) {
             // Accent dot marking the centre slot.

@@ -786,6 +786,13 @@ pub struct SamplingParams {
     /// -1 = random, otherwise 0..=u32::MAX.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<i64>,
+    /// The model's own thinking level, detected from its chat
+    /// template: an effort value ("minimal"/"low"/"medium"/
+    /// "high"/"xhigh"/"max") or "off"/"on" for templates that
+    /// read an `enable_thinking` switch (e.g. LFM3, which has
+    /// no effort levels). Absent = model declares none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
 
 impl SamplingParams {
@@ -834,6 +841,15 @@ impl SamplingParams {
             anyhow::ensure!(
                 (-2.0..=2.0).contains(&p),
                 "frequency_penalty {p} is out of range (-2.0..=2.0)"
+            );
+        }
+        if let Some(e) = &self.reasoning_effort {
+            anyhow::ensure!(
+                matches!(
+                    e.as_str(),
+                    "off" | "on" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+                ),
+                "reasoning_effort {e} is not a known thinking level"
             );
         }
         if let Some(s) = self.seed {
@@ -2146,6 +2162,20 @@ fn chat_completions_body(
     if let Some(v) = resolved.seed {
         body["seed"] = serde_json::json!(v);
     }
+    if let Some(effort) = &resolved.reasoning_effort {
+        match effort.as_str() {
+            // enable_thinking switch templates (LFM3): the level
+            // is a boolean template kwarg, not an effort value.
+            "off" | "on" => {
+                body["chat_template_kwargs"] =
+                    serde_json::json!({ "enable_thinking": effort == "on" });
+            }
+            _ => {
+                body["reasoning_effort"] = serde_json::json!(effort);
+                body["chat_template_kwargs"] = serde_json::json!({ "reasoning_effort": effort });
+            }
+        }
+    }
     body
 }
 
@@ -2851,6 +2881,7 @@ mod tests {
             presence_penalty: Some(-2.0),
             frequency_penalty: Some(2.0),
             seed: Some(-1),
+            reasoning_effort: None,
         };
         assert!(ok.validate().is_ok());
         let ok = SamplingParams {
@@ -2862,6 +2893,7 @@ mod tests {
             presence_penalty: Some(2.0),
             frequency_penalty: Some(-2.0),
             seed: Some(i64::from(u32::MAX)),
+            reasoning_effort: None,
         };
         assert!(ok.validate().is_ok());
         // Default (everything absent) is valid.
@@ -2998,6 +3030,7 @@ mod tests {
             presence_penalty: Some(0.3),
             frequency_penalty: Some(-0.2),
             seed: Some(42),
+            reasoning_effort: None,
         };
         let wire = serde_json::to_value(&full).unwrap();
         let back: SamplingParams = serde_json::from_value(wire).unwrap();
@@ -3067,6 +3100,7 @@ mod tests {
                 presence_penalty: Some(0.3),
                 frequency_penalty: Some(-0.2),
                 seed: Some(42),
+                reasoning_effort: None,
             },
             "tiny-model",
         );
@@ -3079,6 +3113,49 @@ mod tests {
         assert_eq!(body["frequency_penalty"], serde_json::json!(-0.2));
         assert_eq!(body["seed"], serde_json::json!(42));
         assert_eq!(body["max_tokens"], serde_json::json!(256));
+    }
+
+    #[test]
+    fn chat_completions_body_forwards_model_thinking_level() {
+        // Effort-level model: top-level + template kwarg.
+        let body = chat_completions_body(
+            &[ChatMessage::text("user", "hi")],
+            256,
+            &SamplingParams {
+                reasoning_effort: Some("high".into()),
+                ..Default::default()
+            },
+            "tiny-model",
+        );
+        assert_eq!(body["reasoning_effort"], serde_json::json!("high"));
+        assert_eq!(
+            body["chat_template_kwargs"],
+            serde_json::json!({ "reasoning_effort": "high" })
+        );
+        // enable_thinking switch model (LFM3): boolean kwarg only.
+        let body = chat_completions_body(
+            &[ChatMessage::text("user", "hi")],
+            256,
+            &SamplingParams {
+                reasoning_effort: Some("off".into()),
+                ..Default::default()
+            },
+            "tiny-model",
+        );
+        assert!(body.get("reasoning_effort").is_none());
+        assert_eq!(
+            body["chat_template_kwargs"],
+            serde_json::json!({ "enable_thinking": false })
+        );
+        // Unknown levels are rejected, never forwarded.
+        assert!(
+            SamplingParams {
+                reasoning_effort: Some("turbo".into()),
+                ..Default::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

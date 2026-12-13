@@ -39,6 +39,7 @@ import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.ServerStatus
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.core.shortModelName
+import com.vibelocal.app.core.ThinkingLevels
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.ChatHistoryStore
@@ -123,6 +124,12 @@ data class ChatUiState(
      * or the native engine is unavailable.
      */
     val makers: Map<String, String?> = emptyMap(),
+    /** The selected/loaded model's own thinking levels, detected
+     * from its GGUF chat template (e.g. low/medium/high, or
+     * off/on for an enable_thinking switch like LFM3's). Empty =
+     * the model declares none and the wheel falls back to the
+     * app's Standard/Harder/Deep budgets. */
+    val modelThinkingLevels: List<String> = emptyList(),
     /** Where the models list above was read from — shown in the picker sheet when it is empty. */
     val modelsFolder: DataDirManager.ModelsFolderInfo? = null,
     val selectedPath: String? = null,
@@ -442,9 +449,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (models.isEmpty()) return
         viewModelScope.launch {
             val makers = mutableMapOf<String, String?>()
+            var levels: List<String> = emptyList()
+            val focusPath = _state.value.status?.loadedModel ?: _state.value.selectedPath
             for (model in models) {
-                val org = container.repository.inspectGguf(model.path)
-                    .getOrNull()
+                val inspected = container.repository.inspectGguf(model.path).getOrNull()
+                if (model.path == focusPath && inspected != null) {
+                    val kv = inspected.optJSONObject("kv")
+                    val template = kv?.optString("tokenizer.chat_template")
+                        ?.takeIf { it.isNotBlank() && it != "null" }
+                    val metaValues = mutableListOf<String>()
+                    kv?.keys()?.forEach { key ->
+                        val k = key.lowercase()
+                        if ("reasoning" in k || "thinking" in k || "effort" in k) {
+                            kv.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                                ?.let { metaValues += it }
+                        }
+                    }
+                    levels = ThinkingLevels.detect(template, metaValues)
+                }
+                val org = inspected
                     ?.let { json ->
                         // optString turns a JSON null into the literal
                         // string "null" — filter it, or the picker
@@ -459,7 +482,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 if (org != null) makers[model.path] = org
             }
-            _state.update { it.copy(makers = makers) }
+            _state.update { it.copy(makers = makers, modelThinkingLevels = levels) }
         }
     }
 
@@ -836,7 +859,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 val result = container.repository.chatDetailedStreaming(
-                    payload, stripThink, _state.value.generation.forSend(), onDelta,
+                    payload, stripThink, _state.value.generation.forSend(_state.value.modelThinkingLevels), onDelta,
                 )
                 container.idleTimer.touch()
                 result.fold(
@@ -2192,14 +2215,37 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         persistCurrent()
     }
 
-    /** Advanced thinking level (0 Standard, 1 Harder, 2 Deep). */
+    /** Advanced thinking level. When the model declares its own
+     * levels, [level] indexes those and the chosen value is kept
+     * as reasoningEffort; the 0..2 budget index follows the
+     * position so the token budget still scales. Without model
+     * levels it is 0 Standard, 1 Harder, 2 Deep. */
     fun setThinkingLevel(level: Int) {
-        val clamped = level.coerceIn(0, 2)
-        _state.update {
-            it.copy(generation = it.generation.copy(
-                thinkingLevel = clamped,
-                thinkHarder = clamped > 0,
-            ))
+        val levels = _state.value.modelThinkingLevels
+        if (levels.isNotEmpty()) {
+            val idx = level.coerceIn(0, levels.lastIndex)
+            val budgetIdx = when {
+                levels.size == 1 -> 0
+                idx == 0 -> 0
+                idx == levels.lastIndex -> 2
+                else -> 1
+            }
+            _state.update {
+                it.copy(generation = it.generation.copy(
+                    thinkingLevel = budgetIdx,
+                    thinkHarder = budgetIdx > 0,
+                    reasoningEffort = levels[idx],
+                ))
+            }
+        } else {
+            val clamped = level.coerceIn(0, 2)
+            _state.update {
+                it.copy(generation = it.generation.copy(
+                    thinkingLevel = clamped,
+                    thinkHarder = clamped > 0,
+                    reasoningEffort = null,
+                ))
+            }
         }
         persistCurrent()
     }

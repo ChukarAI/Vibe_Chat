@@ -55,6 +55,13 @@ data class GenerationSettings(
      * Kept in sync with [thinkHarder] (level > 0) so the simple
      * switch and old saves keep working. */
     val thinkingLevel: Int = if (thinkHarder) 1 else 0,
+    /** The model's own thinking level when it declares one
+     * (e.g. "low"/"medium"/"high", or "off"/"on" for an
+     * enable_thinking switch), detected from its GGUF chat
+     * template. Null = model declares none; the token budget
+     * above is the only lever. Sent only when the loaded model
+     * still declares this exact value. */
+    val reasoningEffort: String? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -70,6 +77,7 @@ data class GenerationSettings(
         o.put("include_thinking", includeThinkingInContext)
         o.put("think_harder", thinkHarder)
         o.put("thinking_level", thinkingLevel.coerceIn(0, 2))
+        reasoningEffort?.let { o.put("reasoning_effort", it) }
         return o
     }
 
@@ -89,6 +97,7 @@ data class GenerationSettings(
         repeatPenalty?.let { o.put("repeat_penalty", it.toDouble()) }
         frequencyPenalty?.let { o.put("frequency_penalty", it.toDouble()) }
         presencePenalty?.let { o.put("presence_penalty", it.toDouble()) }
+        reasoningEffort?.let { o.put("reasoning_effort", it) }
         return o
     }
 
@@ -98,9 +107,14 @@ data class GenerationSettings(
      * is kept); otherwise the session's own `maxTokens` (or the engine
      * default 1024 when null) stands. The `thinkHarder` flag itself
      * is never sent — the server has no such field. */
-    fun forSend(): GenerationSettings {
+    fun forSend(modelLevels: List<String> = emptyList()): GenerationSettings {
         val budget = THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
-        return if (budget > 0) copy(maxTokens = maxOf(maxTokens ?: 0, budget)) else this
+        // Only send the model's own level when the loaded model
+        // still declares it — a level picked for another model
+        // must not leak into this one's template.
+        val effort = reasoningEffort?.takeIf { it in modelLevels }
+        val base = copy(reasoningEffort = effort)
+        return if (budget > 0) base.copy(maxTokens = maxOf(maxTokens ?: 0, budget)) else base
     }
 
     companion object {
@@ -144,6 +158,8 @@ data class GenerationSettings(
                 thinkingLevel = if (o.has("thinking_level")) {
                     o.optInt("thinking_level", 0).coerceIn(0, 2)
                 } else if (o.optBoolean("think_harder", false)) 1 else 0,
+                reasoningEffort = o.optString("reasoning_effort")
+                    .takeIf { it.isNotBlank() && it != "null" },
             )
         }
 
