@@ -81,6 +81,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.material3.AlertDialog
@@ -111,6 +112,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -194,6 +196,7 @@ import com.vibelocal.app.ui.common.rememberShakeToWake
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.EaseInOutSoft
 import com.vibelocal.app.ui.common.rememberCascadeElapsedMs
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rmsToLevel
 import com.vibelocal.app.R
@@ -208,6 +211,8 @@ import com.vibelocal.app.core.displayReaction
 import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.core.shortModelName
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.roundToInt
 import com.vibelocal.app.data.AvatarSize
@@ -4119,6 +4124,79 @@ private fun ComposerTrailing(
     onWake: () -> Unit = {},
 ) {
     val stopDescription = stringResource(R.string.chat_stop)
+    val sendDescription = stringResource(R.string.chat_send)
+    val wakeDescription = stringResource(R.string.chat_wake_model)
+
+    // One breathing motion for the single action disc
+    // (user, 2026-12-13): a gentle scale/float loop at idle,
+    // the same motion at a quicker tempo while the model is
+    // responding. Phase is integrated from a frequency that
+    // ramps smoothly between the two tempos, so sending or
+    // finishing never makes the disc jump or restart its
+    // breath. Progress is read only inside graphicsLayer,
+    // keeping frames out of recomposition and layout.
+    val reducedMotion = rememberReducedMotion()
+    val resumed = rememberLifecycleResumed()
+    val sendingState = rememberUpdatedState(sending)
+    val breathPhase = remember { mutableFloatStateOf(0f) }
+    val breathFrequency = remember { mutableFloatStateOf(1f / 3f) }
+    val breathProgress = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(reducedMotion, resumed) {
+        if (reducedMotion) {
+            breathPhase.floatValue = 0f
+            breathFrequency.floatValue = 1f / 3f
+            breathProgress.floatValue = 0f
+            return@LaunchedEffect
+        }
+        if (!resumed) return@LaunchedEffect
+        var lastFrameMs = -1L
+        while (true) {
+            withFrameMillis { frameMs ->
+                // ~30 fps is plenty for this slow breath and
+                // keeps it from competing with generation.
+                if (lastFrameMs >= 0L && frameMs - lastFrameMs < 33L) {
+                    return@withFrameMillis
+                }
+                if (lastFrameMs >= 0L) {
+                    // Cap long frame gaps so a hitch or return
+                    // from background cannot leap the phase.
+                    val dtSeconds = ((frameMs - lastFrameMs) / 1000f)
+                        .coerceIn(0f, 0.05f)
+                    val targetFrequency = if (sendingState.value) {
+                        1f / 1.2f
+                    } else {
+                        1f / 3f
+                    }
+                    val ramp = 1f - exp(-dtSeconds / 0.35f)
+                    breathFrequency.floatValue +=
+                        (targetFrequency - breathFrequency.floatValue) * ramp
+                    breathPhase.floatValue =
+                        (breathPhase.floatValue +
+                            breathFrequency.floatValue * dtSeconds) % 1f
+                    breathProgress.floatValue =
+                        (1f - cos(breathPhase.floatValue * 2f * Math.PI.toFloat())) / 2f
+                }
+                lastFrameMs = frameMs
+            }
+        }
+    }
+
+    val actionDescription = when {
+        !sending && wakeIdle -> wakeDescription
+        sending && !followUpStarted -> stopDescription
+        else -> sendDescription
+    }
+    val actionEnabled = when {
+        !sending && wakeIdle -> !wakeLoading
+        sending && !followUpStarted -> true
+        else -> canSend
+    }
+    val actionOnClick = when {
+        !sending && wakeIdle -> onWake
+        sending && !followUpStarted -> onStop
+        else -> onSend
+    }
+
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (!hideMic) {
             ComposerPlainIcon(
@@ -4130,41 +4208,62 @@ private fun ComposerTrailing(
             )
             Spacer(Modifier.width(3.dp))
         }
-        when {
-            !sending -> ComposerSendDisc(
-                iconRes = R.drawable.ic_keyline_arrow_up,
-                contentDescription = if (wakeIdle) {
-                    stringResource(R.string.chat_wake_model)
-                } else {
-                    stringResource(R.string.chat_send)
+        // The fixed 40 dp outer box owns the tap target and
+        // semantics; only the visual disc inside breathes, so
+        // motion never shifts layout or the touch area.
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    enabled = actionEnabled,
+                    role = Role.Button,
+                    onClick = actionOnClick,
+                )
+                .semantics(mergeDescendants = true) {
+                    contentDescription = actionDescription
                 },
-                onClick = if (wakeIdle) onWake else onSend,
-                enabled = if (wakeIdle) !wakeLoading else canSend,
-                accent = canSend || wakeIdle,
-            )
-            followUpStarted -> LavaOrbDisc(
-                onClick = onSend,
-                enabled = canSend,
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .graphicsLayer {
+                        val progress = breathProgress.floatValue
+                        val scale = 1f + 0.03f * progress
+                        scaleX = scale
+                        scaleY = scale
+                        translationY = -1.dp.toPx() * progress
+                    },
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_arrow_up),
-                    contentDescription = stringResource(R.string.chat_send),
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
-            else -> LavaOrbDisc(onClick = onStop) {
-                // The stop square: a filled rounded square,
-                // unmistakable over the moving blobs.
-                Box(
-                    modifier = Modifier
-                        .size(12.dp)
-                        .background(
-                            MaterialTheme.colorScheme.onPrimaryContainer,
-                            RoundedCornerShape(3.dp),
+                when {
+                    !sending -> ComposerSendDisc(
+                        iconRes = R.drawable.ic_keyline_arrow_up,
+                        accent = canSend || wakeIdle,
+                    )
+                    followUpStarted -> LavaOrbDisc {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_arrow_up),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp),
                         )
-                        .semantics { contentDescription = stopDescription },
-                )
+                    }
+                    else -> LavaOrbDisc {
+                        // The stop square: a filled rounded square,
+                        // unmistakable over the moving blobs.
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .background(
+                                    MaterialTheme.colorScheme.onPrimaryContainer,
+                                    RoundedCornerShape(3.dp),
+                                ),
+                        )
+                    }
+                }
             }
         }
     }
@@ -4197,18 +4296,15 @@ private fun ComposerPlainIcon(
 
 /** The Gemini send disc: 40 dp circle. Disabled is the measured
  * #E0E0E0 with a #8E8E8E arrow; active is the theme accent fill
- * (PEACH by default) with its on-colour arrow. */
+ * (PEACH by default) with its on-colour arrow. Visual only —
+ * ComposerTrailing owns the fixed tap target and semantics so
+ * the breathing transform cannot move either. */
 @Composable
 private fun ComposerSendDisc(
     @DrawableRes iconRes: Int,
-    contentDescription: String?,
-    onClick: () -> Unit,
-    enabled: Boolean,
     accent: Boolean,
 ) {
     Surface(
-        onClick = onClick,
-        enabled = enabled,
         // Liquid-metal ring flows slowly/subtly at idle and
         // faster on the lava disc while the model answers
         // (user, 2026-12-13). Muted (static) on the disabled
@@ -4230,7 +4326,7 @@ private fun ComposerSendDisc(
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 painter = painterResource(iconRes),
-                contentDescription = contentDescription,
+                contentDescription = null,
                 tint = if (accent) {
                     MaterialTheme.colorScheme.onPrimaryContainer
                 } else {

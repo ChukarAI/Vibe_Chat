@@ -723,7 +723,9 @@ fun VibePrimaryButton(
  */
 @Composable
 fun LavaOrbDisc(
-    onClick: () -> Unit,
+    // Null when a fixed outer target owns the tap (the composer
+    // breathing disc), so the visual transform cannot move it.
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
@@ -750,15 +752,10 @@ fun LavaOrbDisc(
     val deepAccent = LocalVibeAccent.current.primaryLight
     val bubble = MaterialTheme.colorScheme.primaryContainer
     val dark = LocalVibeDark.current
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = CircleShape,
-        color = bubble,
-        modifier = modifier
-            .size(40.dp)
-            .liquidMetalRing(CircleShape, animated = true, fast = true)
-            .drawWithContent {
+    val discModifier = modifier
+        .size(40.dp)
+        .liquidMetalRing(CircleShape, animated = true, fast = true)
+        .drawWithContent {
                 // Lava blobs: three soft radial washes orbiting
                 // the centre at different radii/speeds. The clock
                 // is read here, in the draw phase, so frames
@@ -804,7 +801,21 @@ fun LavaOrbDisc(
                     )
                 }
                 drawContent()
+            }
+    Surface(
+        shape = CircleShape,
+        color = bubble,
+        modifier = discModifier.then(
+            if (onClick != null) {
+                Modifier.clickable(
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+            } else {
+                Modifier
             },
+        ),
     ) {
         Box(contentAlignment = Alignment.Center) { content() }
     }
