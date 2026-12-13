@@ -1672,7 +1672,15 @@ private fun AppearancePreview(
     // 2026-12-13): recorded bubble backdrop + the real glass
     // material, so Glass vs Frosted is visible live here.
     val previewBackdrop = rememberGraphicsLayer()
-    var previewOrigin by remember { mutableStateOf(Offset.Zero) }
+    // Plain holder, NOT snapshot state: this preview sits in the
+    // scrolling Settings page, so its window position changes on
+    // every scroll frame — as snapshot state read in composition
+    // it recomposed the whole preview per frame (the chat-bubble
+    // bug, Settings edition). The glass backdrop reads it in the
+    // draw phase via the provider below.
+    val previewOrigin = remember {
+        object { var value = Offset.Zero }
+    }
     val previewGlass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
     // Same gate as the chat surfaces: the backdrop blur needs
     // API 31+ (below that Glass.kt has no blur to apply and the
@@ -1693,7 +1701,7 @@ private fun AppearancePreview(
             modifier = Modifier
                 .width(190.dp)
                 .height(210.dp)
-                .onGloballyPositioned { previewOrigin = it.positionInWindow() }
+                .onGloballyPositioned { previewOrigin.value = it.positionInWindow() }
                 .previewBottomFade(60.dp)
                 .background(frameSurface, frameShape)
                 .drawBehind {
@@ -1806,7 +1814,7 @@ private fun AppearancePreview(
                 .background(previewGlass.container, CircleShape)
                 .vibeGlassBackdrop(
                     previewBackdrop,
-                    previewOrigin,
+                    { previewOrigin.value },
                     previewBackdropActive,
                     CircleShape,
                     18.dp,
@@ -2728,14 +2736,18 @@ private fun HwSkeletonCard(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val visible = LocalVibeAnimationsVisible.current
-    // Infinite transition only while actually visible.
-    val alpha = if (reduced || !resumed || !visible) {
-        0.55f
+    // Infinite transition only while actually visible. The
+    // breath is read in each bar's graphicsLayer (draw phase):
+    // read in composition it recomposed every skeleton card on
+    // every animation frame. Bar colour alpha 0.10 x layer
+    // alpha = the old 0.10f * breath exactly.
+    val alphaValue: () -> Float = if (reduced || !resumed || !visible) {
+        { 0.55f }
     } else {
         val transition = androidx.compose.animation.core.rememberInfiniteTransition(
             label = "hwSkeleton",
         )
-        val breath by transition.animateFloat(
+        val breath = transition.animateFloat(
             initialValue = 0.45f,
             targetValue = 0.75f,
             animationSpec = androidx.compose.animation.core.infiniteRepeatable(
@@ -2747,28 +2759,30 @@ private fun HwSkeletonCard(
             ),
             label = "hwSkeletonAlpha",
         )
-        breath
+        ({ breath.value })
     }
-    val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)
+    val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val barAlpha = Modifier.graphicsLayer { alpha = alphaValue() }
     HwCard(modifier, Arrangement.SpaceBetween) {
         Box(
-            Modifier.width(72.dp).height(12.dp).clip(CircleShape)
-                .background(bar),
+            Modifier.width(72.dp).height(12.dp).then(barAlpha)
+                .clip(CircleShape).background(bar),
         )
         // Logo rows reserve the real 56 dp logo box height.
         Box(
             Modifier.fillMaxWidth()
                 .height(if (logoBlock) 56.dp else 40.dp)
+                .then(barAlpha)
                 .clip(RoundedCornerShape(16.dp)).background(bar),
         )
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Box(
                 Modifier.fillMaxWidth(0.78f).height(16.dp)
-                    .clip(CircleShape).background(bar),
+                    .then(barAlpha).clip(CircleShape).background(bar),
             )
             Box(
                 Modifier.fillMaxWidth(0.5f).height(12.dp)
-                    .clip(CircleShape).background(bar),
+                    .then(barAlpha).clip(CircleShape).background(bar),
             )
         }
     }

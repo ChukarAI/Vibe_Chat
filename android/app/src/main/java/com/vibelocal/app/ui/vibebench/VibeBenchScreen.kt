@@ -251,6 +251,11 @@ private fun HistoryRow(
     onShare: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    // getDateTimeInstance does a locale lookup per call; up to 50
+    // history rows compose together, so build the formatter once.
+    val dateFormat = remember {
+        DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
+    }
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Text(record.model, style = MaterialTheme.typography.bodyMedium)
         Text(
@@ -258,8 +263,7 @@ private fun HistoryRow(
                 R.string.vb_history_line,
                 record.decodeTps,
                 record.prefillTps,
-                DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
-                    .format(Date(record.savedAtMs)),
+                dateFormat.format(Date(record.savedAtMs)),
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

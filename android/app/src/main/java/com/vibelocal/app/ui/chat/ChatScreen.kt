@@ -119,7 +119,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1402,7 +1401,7 @@ fun ChatScreen(
                 onWake = viewModel::wakePreviousModel,
                 onCapsuleBounds = { bounds -> composerBounds = bounds },
                 backdrop = chatBackdrop,
-                backdropOriginWindow = messageAreaOriginWindow,
+                backdropOriginWindow = { messageAreaOriginWindow },
                 backdropActive = backdropActive,
             )
             }
@@ -1424,7 +1423,7 @@ fun ChatScreen(
                 // so the two rows align exactly.
                 size = 46.dp,
                 glassBackdrop = chatBackdrop,
-                glassBackdropOrigin = messageAreaOriginWindow,
+                glassBackdropOrigin = { messageAreaOriginWindow },
                 glassBackdropActive = topBackdropActive,
             )
             Spacer(Modifier.width(12.dp))
@@ -1462,7 +1461,7 @@ fun ChatScreen(
                 // now (user, 2026-12-12), not the last message.
                 sleepingBreathing = wakeActive && !state.loadingModel,
                 glassBackdrop = chatBackdrop,
-                glassBackdropOrigin = messageAreaOriginWindow,
+                glassBackdropOrigin = { messageAreaOriginWindow },
                 glassBackdropActive = topBackdropActive,
                 modifier = Modifier
                     // Status discs sit right, beside the ⋯
@@ -1487,7 +1486,7 @@ fun ChatScreen(
                     expanded = ramExpanded,
                     onToggle = { ramExpanded = !ramExpanded },
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropOrigin = { messageAreaOriginWindow },
                     glassBackdropActive = topBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1496,7 +1495,7 @@ fun ChatScreen(
                 TempWarningButton(
                     onClick = { tempDialog = true },
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropOrigin = { messageAreaOriginWindow },
                     glassBackdropActive = topBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
@@ -1511,7 +1510,7 @@ fun ChatScreen(
                     onClick = { viewModel.refreshProMode(); moreMenu = true },
                     size = 46.dp,
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = messageAreaOriginWindow,
+                    glassBackdropOrigin = { messageAreaOriginWindow },
                     glassBackdropActive = topBackdropActive,
                 )
                 if (moreMenu) {
@@ -1967,7 +1966,7 @@ private fun ModelPill(
     // (user, 2026-12-12 — here, not on the last message).
     sleepingBreathing: Boolean = false,
     glassBackdrop: GraphicsLayer? = null,
-    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
     val muted = kimiMutedTextColor()
@@ -3198,7 +3197,7 @@ private fun RamFreeDisc(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     glassBackdrop: GraphicsLayer? = null,
-    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
     val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
@@ -3319,7 +3318,7 @@ private fun TempWarningButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     glassBackdrop: GraphicsLayer? = null,
-    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
     val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
@@ -4436,7 +4435,7 @@ private fun Composer(
     // bubbles pass underneath (API 31+; inactive otherwise,
     // when the frosted body alone carries the glass).
     backdrop: GraphicsLayer? = null,
-    backdropOriginWindow: Offset = Offset.Zero,
+    backdropOriginWindow: () -> Offset = { Offset.Zero },
     backdropActive: Boolean = false,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
@@ -4571,7 +4570,11 @@ private fun Composer(
         mutableStateOf<List<DepartingAttachment>>(emptyList())
     }
     var departingSeq by remember { mutableLongStateOf(0L) }
-    val thumbWindowPositions = remember { mutableStateMapOf<String, Offset>() }
+    // Plain map, not snapshot state: thumbs write their window
+    // position on every strip-scroll frame, and the only reader
+    // is the removal handler at tap time — snapshot writes there
+    // bought nothing but invalidation bookkeeping per frame.
+    val thumbWindowPositions = remember { mutableMapOf<String, Offset>() }
     var composerBoxWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var composerBoxHeightPx by remember { mutableStateOf(0) }
     var attachmentRowWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -5016,13 +5019,25 @@ private fun Composer(
     // each arcs from the bottom of the phone into its slot, then
     // the real thumbnail (hidden until now) takes over in place.
     // Typing and sending are never blocked by a flight.
-    val rowOffset = attachmentRowWindow - composerBoxWindow
+    // Read the measured positions ONLY while a flight exists:
+    // they change per frame while the capsule grows / keyboard
+    // moves, and reading them unconditionally recomposed the
+    // whole composer per frame even with nothing flying. With
+    // no flight the values are unused, so behaviour is identical.
+    val flightActive = flyingAttachments.isNotEmpty() ||
+        departingAttachments.isNotEmpty()
+    val rowOffset = if (flightActive) {
+        attachmentRowWindow - composerBoxWindow
+    } else {
+        Offset.Zero
+    }
     // Only fly once the slot row has actually been measured.
     // Before that the offset is garbage (row at window origin
     // minus a composer near the bottom of the phone), and the
     // old code burned the first frames of the flight aiming
     // off-screen. The real thumbnail stays hidden meanwhile.
-    val slotMeasured = attachmentRowWindow != androidx.compose.ui.geometry.Offset.Zero &&
+    val slotMeasured = flightActive &&
+        attachmentRowWindow != androidx.compose.ui.geometry.Offset.Zero &&
         composerBoxWindow != androidx.compose.ui.geometry.Offset.Zero &&
         composerBoxHeightPx > 0
     if (slotMeasured) flyingAttachments.forEach { flying ->

@@ -369,7 +369,10 @@ private fun SkillMetaLines(skill: Skill) {
         Text(
             text = stringResource(
                 R.string.skills_modified,
-                SimpleDateFormat("d MMM yyyy", Locale.getDefault()).format(Date(modified)),
+                remember(modified) {
+                    SimpleDateFormat("d MMM yyyy", Locale.getDefault())
+                        .format(Date(modified))
+                },
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -492,13 +495,19 @@ private fun WorkspaceBrowser(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Column(
+            // Lazy: a workspace directory is unbounded, and the
+            // old Column+verticalScroll composed and measured
+            // every entry up front for a 320 dp viewport.
+            LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 320.dp),
             ) {
-                browser.entries.forEach { entry ->
+                items(
+                    browser.entries,
+                    key = { it.path },
+                    contentType = { "workspace_entry" },
+                ) { entry ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),

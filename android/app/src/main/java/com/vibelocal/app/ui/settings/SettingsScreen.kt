@@ -31,12 +31,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -393,7 +395,7 @@ fun SettingsScreen(
             // instead of being hard-clipped. Taller here because
             // the landing header scrolls with the list.
             SettingsTopFade(
-                offsetPx = landingFade.offsetPx,
+                offsetPx = { landingFade.offsetPx },
                 height = 72.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
@@ -538,7 +540,7 @@ private class SettingsScrollFade {
     // worth of fade instead of the full band popping in
     // (user, 2026-12-14 — the gradient appeared in one frame
     // over the first card).
-    var offsetPx by mutableStateOf(0f)
+    var offsetPx by mutableFloatStateOf(0f)
         private set
 
     val connection = object : NestedScrollConnection {
@@ -568,7 +570,11 @@ private fun rememberSettingsScrollFade(
  */
 @Composable
 private fun SettingsTopFade(
-    offsetPx: Float,
+    // Provider read in the draw phase: a plain Float read the
+    // scroll offset in composition, recomposing this fade (and
+    // allocating a gradient) on every nested-scroll frame for
+    // the whole scroll, long after the alpha had saturated.
+    offsetPx: () -> Float,
     height: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -578,20 +584,22 @@ private fun SettingsTopFade(
     val heightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
         height.toPx()
     }
-    val alpha = (offsetPx / heightPx).coerceIn(0f, 1f)
-    if (alpha <= 0.003f) return
     val background = settingsPageBackground()
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .background(
-                Brush.verticalGradient(
-                    0f to background.copy(alpha = alpha),
-                    0.55f to background.copy(alpha = alpha * 0.72f),
-                    1f to background.copy(alpha = 0f),
-                ),
-            ),
+            .drawBehind {
+                val alpha = (offsetPx() / heightPx).coerceIn(0f, 1f)
+                if (alpha <= 0.003f) return@drawBehind
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to background.copy(alpha = alpha),
+                        0.55f to background.copy(alpha = alpha * 0.72f),
+                        1f to background.copy(alpha = 0f),
+                    ),
+                )
+            },
     )
 }
 
@@ -685,7 +693,7 @@ private fun SettingsSubPage(
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
             }
             SettingsTopFade(
-                offsetPx = contentFade.offsetPx,
+                offsetPx = { contentFade.offsetPx },
                 height = 36.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )

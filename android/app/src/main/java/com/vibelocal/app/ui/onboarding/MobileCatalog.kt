@@ -23,6 +23,11 @@ import com.vibelocal.app.core.ModelCandidate
  * `isOnboarding` flags the three first-run defaults: LFM 2 (700M),
  * Gemma 3 (1B), Qwen 3.5 (0.8B).
  */
+/** Precompiled: toCandidate() runs per catalog card composition
+ * and per fit-filter pass; the pattern never changes. */
+private val CATALOG_QUANT_REGEX =
+    Regex("(UD-Q2_K_XL|Q2_0_g64|Q\\d+_K_M|Q\\d+_K_S|Q\\d+_0|Q1_0)")
+
 data class MobileCatalogEntry(
     /** "<hf-repo>/<file.gguf>" — the download id. */
     val id: String,
@@ -61,8 +66,7 @@ data class MobileCatalogEntry(
     fun toCandidate(): ModelCandidate {
         // Quant tag parsed from the filename (Q4_K_M, Q4_0, Q1_0,
         // Q2_0_g64, UD-Q2_K_XL, …); the catalog carries no quant field.
-        val quant = Regex("(UD-Q2_K_XL|Q2_0_g64|Q\\d+_K_M|Q\\d+_K_S|Q\\d+_0|Q1_0)")
-            .find(filename)?.value ?: "unknown"
+        val quant = CATALOG_QUANT_REGEX.find(filename)?.value ?: "unknown"
         return ModelCandidate(
             modelId = name,
             hfRepo = repo,

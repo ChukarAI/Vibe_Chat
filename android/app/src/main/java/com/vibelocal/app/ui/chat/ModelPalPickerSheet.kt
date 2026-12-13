@@ -407,11 +407,25 @@ fun ModelPalPickerSheet(
                     // 500 ms) instead of teleporting — the load
                     // action rides it. Row bounds are measured,
                     // so variable detail heights stay exact.
+                    // Row bounds in a PLAIN map, not snapshot
+                    // state: each row's onGloballyPositioned used
+                    // to write a snapshot map read in this scope,
+                    // so first layout recomposed the whole column
+                    // once per row. Only the selected row's bounds
+                    // are snapshot state ([gliderBounds]), updated
+                    // when that row measures or the selection
+                    // moves — the glider looks identical.
                     val rowBounds = remember {
-                        mutableStateOf<Map<String, Pair<Float, Float>>>(emptyMap())
+                        mutableMapOf<String, Pair<Float, Float>>()
                     }
-                    val gliderTarget = actionPath?.let { rowBounds.value[it] }
-                    val gliderY by animateFloatAsState(
+                    var gliderBounds by remember {
+                        mutableStateOf<Pair<Float, Float>?>(null)
+                    }
+                    LaunchedEffect(actionPath) {
+                        gliderBounds = actionPath?.let { rowBounds[it] }
+                    }
+                    val gliderTarget = gliderBounds
+                    val gliderYState = animateFloatAsState(
                         targetValue = gliderTarget?.first ?: 0f,
                         animationSpec = if (reducedMotion) snap() else tween(
                             500,
@@ -419,7 +433,7 @@ fun ModelPalPickerSheet(
                         ),
                         label = "pickerGliderY",
                     )
-                    val gliderH by animateFloatAsState(
+                    val gliderHState = animateFloatAsState(
                         targetValue = gliderTarget?.second ?: 0f,
                         animationSpec = if (reducedMotion) snap() else tween(
                             500,
@@ -428,46 +442,15 @@ fun ModelPalPickerSheet(
                         label = "pickerGliderH",
                     )
                     Box {
-                        if (gliderTarget != null && gliderH > 0f) {
-                            val gliderShape = RoundedCornerShape(16.dp)
-                            Box(
-                                modifier = Modifier
-                                    .offset {
-                                        IntOffset(x = 0, y = gliderY.roundToInt())
-                                    }
-                                    .layout { measurable, constraints ->
-                                        val extra = 24.dp.roundToPx()
-                                        val placeable = measurable.measure(
-                                            constraints.copy(
-                                                maxWidth = constraints.maxWidth + extra,
-                                            ),
-                                        )
-                                        layout(constraints.maxWidth, placeable.height) {
-                                            placeable.place(-extra / 2, 0)
-                                        }
-                                    }
-                                    .fillMaxWidth()
-                                    .height(with(density) { gliderH.toDp() })
-                                    .background(
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(
-                                                MaterialTheme.colorScheme.primaryContainer
-                                                    .copy(alpha = 0.55f),
-                                                MaterialTheme.colorScheme.primaryContainer
-                                                    .copy(alpha = 0.28f),
-                                            ),
-                                        ),
-                                        shape = gliderShape,
-                                    )
-                                    .vibeGlassSheen(
-                                        rememberVibeGlass(
-                                            bodyAlphaLight = 0.9f,
-                                            bodyAlphaDark = 0.86f,
-                                        ),
-                                        gliderShape,
-                                    ),
-                            )
-                        }
+                        // Isolated composable: the animated height
+                        // is read inside it, so the 500 ms glide
+                        // recomposes only the glider, not every row
+                        // in this Box's scope.
+                        PickerGlider(
+                            visible = gliderTarget != null,
+                            yValue = { gliderYState.value },
+                            heightValue = { gliderHState.value },
+                        )
                         Column {
                     state.models.forEach { model ->
                         val isLoaded = model.path == loadedPath
@@ -524,10 +507,12 @@ fun ModelPalPickerSheet(
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val y = coords.positionInParent().y
                                 val h = coords.size.height.toFloat()
-                                val prev = rowBounds.value[model.path]
+                                val prev = rowBounds[model.path]
                                 if (prev == null || prev.first != y || prev.second != h) {
-                                    rowBounds.value =
-                                        rowBounds.value + (model.path to (y to h))
+                                    rowBounds[model.path] = y to h
+                                    if (model.path == actionPath) {
+                                        gliderBounds = y to h
+                                    }
                                 }
                             },
                         )
@@ -735,25 +720,95 @@ fun ModelPalPickerSheet(
         // clicks), and gone entirely after 600 ms, so it never blocks
         // a tap or muddies the rows. The colour is the theme accent
         // (silver with the default SILVER accent) — never a blue disc.
-        val haloDiameter = HALO_START_DP + (HALO_END_DP - HALO_START_DP) * halo.value
-        val haloDiameterPx = with(density) { haloDiameter.toPx() }
-        val accent = MaterialTheme.colorScheme.primary
+        PickerHalo(haloValue = { halo.value }, pillCenter = pillCenter)
+    }
+}
+
+/**
+ * The expanding halo, isolated in its own composable: reading
+ * [haloValue] here confines the 600 ms of per-frame recomposition
+ * to this one box. Read in the sheet's root scope (as before) it
+ * invalidated the whole card — every model row recomposed per
+ * halo frame, re-parsing its name, while the sheet was sliding.
+ */
+@Composable
+private fun PickerHalo(haloValue: () -> Float, pillCenter: Offset) {
+    val density = LocalDensity.current
+    val halo = haloValue()
+    val haloDiameter = HALO_START_DP + (HALO_END_DP - HALO_START_DP) * halo
+    val haloDiameterPx = with(density) { haloDiameter.toPx() }
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier = Modifier
+            .size(haloDiameter)
+            .offset {
+                IntOffset(
+                    (pillCenter.x - haloDiameterPx / 2).roundToInt(),
+                    (pillCenter.y - haloDiameterPx / 2).roundToInt(),
+                )
+            }
+            .graphicsLayer { alpha = HALO_ALPHA * (1f - halo) }
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(accent, accent.copy(alpha = 0f)),
+                    center = Offset(haloDiameterPx / 2, haloDiameterPx / 2),
+                    radius = haloDiameterPx / 2,
+                ),
+            ),
+    )
+}
+
+/**
+ * The glass glider behind the selected model row, isolated so
+ * its animated Y/height reads recompose only this box during
+ * the 500 ms glide — read in the rows' Box scope (as before),
+ * every glide frame recomposed every model row.
+ */
+@Composable
+private fun PickerGlider(
+    visible: Boolean,
+    yValue: () -> Float,
+    heightValue: () -> Float,
+) {
+    val gliderH = heightValue()
+    if (visible && gliderH > 0f) {
+        val density = LocalDensity.current
+        val gliderShape = RoundedCornerShape(16.dp)
         Box(
             modifier = Modifier
-                .size(haloDiameter)
                 .offset {
-                    IntOffset(
-                        (pillCenter.x - haloDiameterPx / 2).roundToInt(),
-                        (pillCenter.y - haloDiameterPx / 2).roundToInt(),
-                    )
+                    IntOffset(x = 0, y = yValue().roundToInt())
                 }
-                .graphicsLayer { alpha = HALO_ALPHA * (1f - halo.value) }
+                .layout { measurable, constraints ->
+                    val extra = 24.dp.roundToPx()
+                    val placeable = measurable.measure(
+                        constraints.copy(
+                            maxWidth = constraints.maxWidth + extra,
+                        ),
+                    )
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.place(-extra / 2, 0)
+                    }
+                }
+                .fillMaxWidth()
+                .height(with(density) { gliderH.toDp() })
                 .background(
-                    Brush.radialGradient(
-                        colors = listOf(accent, accent.copy(alpha = 0f)),
-                        center = Offset(haloDiameterPx / 2, haloDiameterPx / 2),
-                        radius = haloDiameterPx / 2,
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer
+                                .copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.primaryContainer
+                                .copy(alpha = 0.28f),
+                        ),
                     ),
+                    shape = gliderShape,
+                )
+                .vibeGlassSheen(
+                    rememberVibeGlass(
+                        bodyAlphaLight = 0.9f,
+                        bodyAlphaDark = 0.86f,
+                    ),
+                    gliderShape,
                 ),
         )
     }
@@ -808,7 +863,9 @@ private fun ModelPickerRow(
     onCancelLoad: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val parsed = parseModelDisplayName(modelName)
+    // Pure per name; rows recompose on every sheet state change
+    // (selection tap, load tick), so don't re-parse each time.
+    val parsed = remember(modelName) { parseModelDisplayName(modelName) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
@@ -825,7 +882,9 @@ private fun ModelPickerRow(
         // Unknown maker gets the generic robot disc (user,
         // 2026-12-12) so every row carries a mark and the text
         // column stays aligned.
-        val resolvedMaker = makerForModel(maker, modelName)
+        val resolvedMaker = remember(maker, modelName) {
+            makerForModel(maker, modelName)
+        }
         if (resolvedMaker != null) {
             MakerDisc(maker = resolvedMaker, discSize = 38.dp, iconSize = 22.dp)
         } else {

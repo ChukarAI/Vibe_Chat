@@ -40,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -368,9 +369,7 @@ fun ProfileAvatar(
     modifier: Modifier = Modifier,
 ) {
     val bitmap = remember(photoPath, photoVersion) {
-        photoPath?.let { path ->
-            runCatching { BitmapFactory.decodeFile(path) }.getOrNull()
-        }
+        photoPath?.let { path -> profileAvatarBitmap(path, photoVersion) }
     }
     Box(
         modifier = modifier
@@ -381,7 +380,7 @@ fun ProfileAvatar(
     ) {
         when {
             bitmap != null -> Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = bitmap,
                 contentDescription = stringResource(R.string.profile_photo),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -399,4 +398,31 @@ fun ProfileAvatar(
             )
         }
     }
+}
+
+/**
+ * Process-wide one-entry avatar cache. The avatar lives in a
+ * LazyColumn item, so scrolling it off-screen disposed the old
+ * remember and scrolling back re-decoded the photo file on the
+ * main thread mid-scroll — the chat-thumbnail re-decode, Settings
+ * edition. The stored photo is at most 512 px (UserProfile
+ * scales on import), so one cached bitmap is bounded. Keyed by
+ * path + version + file stamp: the version counter restarts with
+ * the page, so the stamp is what stops a re-imported photo from
+ * hitting the previous photo's cache entry.
+ */
+private object ProfileAvatarCache {
+    var key: List<Any>? = null
+    var bitmap: ImageBitmap? = null
+}
+
+private fun profileAvatarBitmap(path: String, version: Int): ImageBitmap? {
+    val file = File(path)
+    val key = listOf(path, version, file.lastModified(), file.length())
+    if (ProfileAvatarCache.key == key) return ProfileAvatarCache.bitmap
+    val decoded = runCatching { BitmapFactory.decodeFile(path) }
+        .getOrNull()?.asImageBitmap()
+    ProfileAvatarCache.key = key
+    ProfileAvatarCache.bitmap = decoded
+    return decoded
 }

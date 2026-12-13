@@ -123,6 +123,15 @@ enum class Maker(val displayName: String) {
     ZYPHRA("Zyphra"),
 }
 
+// Precompiled: makerFromModelName runs per picker row / catalog
+// card composition; compiling these per call was pure waste.
+private val NON_ALNUM = Regex("[^a-z0-9]")
+private val PHI_FAMILY = Regex("^phi[-_.0-9]")
+private val YI_FAMILY = Regex("^yi[-_.0-9]")
+private val STEP_FAMILY = Regex("^step[-_.0-9]")
+private val LING_FAMILY = Regex("(^|[-_.])ling[-_.0-9]")
+private val XING_FAMILY = Regex("^xing[0-9]")
+
 private fun String.hasAny(vararg needles: String): Boolean =
     needles.any { contains(it) }
 
@@ -131,7 +140,7 @@ private fun String.startsAny(vararg prefixes: String): Boolean =
 
 /** Maker from a GGUF `general.organization` value, or null. */
 fun makerFromOrganization(organization: String?): Maker? {
-    val org = organization?.lowercase()?.replace(Regex("[^a-z0-9]"), "") ?: return null
+    val org = organization?.lowercase()?.replace(NON_ALNUM, "") ?: return null
     // JSON null read through JSONObject.optString arrives as the
     // literal string "null" — that is unknown, not a maker (the
     // picker showed "null · 1.7B · Q4_K_M", user report 2026-12-12).
@@ -299,7 +308,7 @@ fun makerFromModelName(name: String?): Maker? {
             "mistral", "mixtral", "ministral", "codestral",
             "devstral", "magistral",
         ) -> Maker.MISTRAL_AI
-        Regex("^phi[-_.0-9]").containsMatchIn(n) -> Maker.MICROSOFT
+        PHI_FAMILY.containsMatchIn(n) -> Maker.MICROSOFT
         n.startsAny("orca-") -> Maker.MICROSOFT
         // BitNet is Microsoft's family; its official GGUF ships as
         // ggml-model-i2_s.gguf with no organization metadata.
@@ -321,7 +330,7 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsAny("ernie") -> Maker.BAIDU
         n.startsAny("hunyuan") -> Maker.TENCENT
         n.startsAny("seed-", "seed_", "doubao") -> Maker.BYTEDANCE
-        Regex("^yi[-_.0-9]").containsMatchIn(n) -> Maker.YI_01AI
+        YI_FAMILY.containsMatchIn(n) -> Maker.YI_01AI
         n.startsAny("internvl") -> Maker.OPENGVLAB
         // Intern-S1/S2 are Shanghai AI Laboratory's, like InternLM
         // (huggingface.co/internlm/Intern-S1) — not SenseTime.
@@ -344,11 +353,11 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("mellum") -> Maker.JETBRAINS
         n.hasAny("xlam") -> Maker.SALESFORCE
         n.startsAny("starcoder") -> Maker.BIGCODE
-        Regex("^step[-_.0-9]").containsMatchIn(n) -> Maker.STEPFUN
+        STEP_FAMILY.containsMatchIn(n) -> Maker.STEPFUN
         n.startsAny("skywork") -> Maker.SKYWORK
         n.hasAny("mimo") -> Maker.XIAOMI
         n.hasAny("longcat") -> Maker.MEITUAN_LONGCAT
-        Regex("(^|[-_.])ling[-_.0-9]").containsMatchIn(n) -> Maker.INCLUSION_AI
+        LING_FAMILY.containsMatchIn(n) -> Maker.INCLUSION_AI
         n.hasAny("apertus") -> Maker.SWISS_AI
         n.hasAny("eurollm") -> Maker.UTTER
         n.hasAny("sea-lion", "sealion") -> Maker.AI_SINGAPORE
@@ -377,7 +386,7 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsAny("instella") -> Maker.AMD
         n.startsAny("raon") -> Maker.KRAFTON
         n.startsAny("clef", "clairic") -> Maker.CLOUDFLARE
-        n.startsAny("xingchen") || Regex("^xing[0-9]").containsMatchIn(n) ->
+        n.startsAny("xingchen") || XING_FAMILY.containsMatchIn(n) ->
             Maker.XINGCHEN
         else -> null
     }

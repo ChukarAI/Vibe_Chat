@@ -164,6 +164,8 @@ import com.vibelocal.app.ui.theme.sidebarBackground
 import com.vibelocal.app.ui.theme.sidebarForeground
 import com.vibelocal.app.ui.vibebench.VibeBenchScreen
 import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -1018,18 +1020,32 @@ private fun DrawerContent(
     var deleteTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteSelectedPending by rememberSaveable { mutableStateOf(false) }
     var renameText by rememberSaveable { mutableStateOf("") }
-    // Chat/monitor/projects state, read here (not in MainScreen) so
-    // poll updates recompose only the drawer subtree.
-    val chatState by chatVm.state.collectAsStateWithLifecycle()
-    val monitorState by monitorVm.state.collectAsStateWithLifecycle()
-    val projectsState by projectsVm.state.collectAsStateWithLifecycle()
+    // Only the slices the drawer actually renders, distinct-filtered:
+    // collecting the whole chat state recomposed the (closed,
+    // under-the-page) drawer on every streaming token, and the
+    // whole monitor state on every 5 s poll. The status strip
+    // collects the monitor itself, inside its own lazy item.
+    val sessions by remember(chatVm) {
+        chatVm.state.map { it.sessions }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.sessions)
+    val selectionMode by remember(chatVm) {
+        chatVm.state.map { it.selectionMode }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.selectionMode)
+    val selectedSessionIds by remember(chatVm) {
+        chatVm.state.map { it.selectedSessionIds }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = chatVm.state.value.selectedSessionIds,
+    )
+    val projects by remember(projectsVm) {
+        projectsVm.state.map { it.projects }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = projectsVm.state.value.projects)
     val drawerListState = rememberLazyListState()
 
-    val filtered = remember(chatState.sessions, chatSearchQuery) {
+    val filtered = remember(sessions, chatSearchQuery) {
         if (chatSearchQuery.isBlank()) {
-            chatState.sessions
+            sessions
         } else {
-            chatState.sessions.filter { it.title.contains(chatSearchQuery, ignoreCase = true) }
+            sessions.filter { it.title.contains(chatSearchQuery, ignoreCase = true) }
         }
     }
     // Pinned first, then by last message, newest on top — the flat
@@ -1044,10 +1060,10 @@ private fun DrawerContent(
     // strip (1) + menu rows (4: Models, Skills,
     // Connectors, Workspace) + the Workspace section — New workspace
     // row (1) + project rows, or the empty line (1) — when expanded.
-    val chatHeaderIndex = remember(projectsExpanded, projectsState.projects.size) {
+    val chatHeaderIndex = remember(projectsExpanded, projects.size) {
         var index = 1 + 1 + 4
         if (projectsExpanded) {
-            index += 1 + if (projectsState.projects.isEmpty()) 1 else projectsState.projects.size
+            index += 1 + if (projects.isEmpty()) 1 else projects.size
         }
         index
     }
@@ -1064,23 +1080,32 @@ private fun DrawerContent(
         searchScrollPending = false
     }
 
+    // Stable lambdas: fresh inline ones made every thread row
+    // unskippable, so any drawer recomposition redid every row.
+    val onRequestRename = remember {
+        { target: ChatSessionMeta ->
+            renameTargetId = target.id
+            renameText = target.title
+        }
+    }
+    val onRequestDelete = remember {
+        { id: String -> deleteTargetId = id }
+    }
+
     // One thread row, shared by the pinned and unpinned lists.
     val threadRow: @Composable (ChatSessionMeta) -> Unit = { session ->
         ChatHistoryThreadRow(
             session = session,
-            selectionMode = chatState.selectionMode,
-            selected = session.id in chatState.selectedSessionIds,
+            selectionMode = selectionMode,
+            selected = session.id in selectedSessionIds,
             onOpenSession = onOpenSession,
             onToggleSelectSession = onToggleSelectSession,
             onPinSession = onPinSession,
-            onRequestRename = { target ->
-                renameTargetId = target.id
-                renameText = target.title
-            },
+            onRequestRename = onRequestRename,
             onArchiveSession = onArchiveSession,
             onExportSession = onExportSession,
             onToggleSelectionMode = onToggleSelectionMode,
-            onDeleteSession = { id -> deleteTargetId = id },
+            onDeleteSession = onRequestDelete,
         )
     }
 
@@ -1136,6 +1161,8 @@ private fun DrawerContent(
                 // of air above the rings and 32 dp below the labels
                 // before the first menu row (breathing-space step
                 // 2026-12-12; was 20/28, originally 12 below).
+                val monitorState by monitorVm.state
+                    .collectAsStateWithLifecycle()
                 LiveStatusStrip(
                     state = monitorState,
                     modifier = Modifier.padding(top = 24.dp, bottom = 32.dp),
@@ -1144,7 +1171,7 @@ private fun DrawerContent(
             // Kimi-style plain rows: icon + label, no card, no
             // selected pill. The current destination reads via the
             // accent tint + Regular weight instead of a background.
-            items(drawerItems, key = { it.first.name }) { (dest, labelRes) ->
+            items(drawerItems, key = { it.first.name }, contentType = { "drawer_menu" }) { (dest, labelRes) ->
                 val selected = destination == dest
                 DrawerPlainRow(
                     iconRes = dest.iconRes,
@@ -1217,7 +1244,7 @@ private fun DrawerContent(
                         )
                     }
                 }
-                if (projectsState.projects.isEmpty()) {
+                if (projects.isEmpty()) {
                     item(key = "projects_empty") {
                         Text(
                             text = stringResource(R.string.projects_empty),
@@ -1227,7 +1254,7 @@ private fun DrawerContent(
                         )
                     }
                 } else {
-                    items(projectsState.projects, key = { it.id }) { project ->
+                    items(projects, key = { it.id }, contentType = { "drawer_project" }) { project ->
                         ProjectRow(
                             project = project,
                             onOpen = { onOpenProject(project.id) },
@@ -1264,7 +1291,7 @@ private fun DrawerContent(
                 }
             }
             if (chatHistoryExpanded) {
-                if (chatState.selectionMode) {
+                if (selectionMode) {
                     item(key = "chat_selection_actions") {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = onSelectAllSessions) {
@@ -1272,16 +1299,16 @@ private fun DrawerContent(
                             }
                             TextButton(
                                 onClick = { deleteSelectedPending = true },
-                                enabled = chatState.selectedSessionIds.isNotEmpty(),
+                                enabled = selectedSessionIds.isNotEmpty(),
                             ) { Text(stringResource(R.string.drawer_delete_selected)) }
                             TextButton(
                                 onClick = onExportSelected,
-                                enabled = chatState.selectedSessionIds.isNotEmpty(),
+                                enabled = selectedSessionIds.isNotEmpty(),
                             ) { Text(stringResource(R.string.drawer_export_selected)) }
                         }
                     }
                 }
-                if (chatState.sessions.isEmpty()) {
+                if (sessions.isEmpty()) {
                     item(key = "chats_empty") {
                         Text(
                             text = stringResource(R.string.chats_empty),
@@ -1318,11 +1345,11 @@ private fun DrawerContent(
                                 modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                             )
                         }
-                        items(pinnedSessions, key = { it.id }) { session ->
+                        items(pinnedSessions, key = { it.id }, contentType = { "drawer_chat" }) { session ->
                             threadRow(session)
                         }
                     }
-                    items(unpinnedSessions, key = { it.id }) { session ->
+                    items(unpinnedSessions, key = { it.id }, contentType = { "drawer_chat" }) { session ->
                         threadRow(session)
                     }
                     item(key = "chat_history_bottom") { Spacer(Modifier.height(16.dp)) }
@@ -1456,7 +1483,7 @@ private fun DrawerContent(
     }
 
     val renameSession = renameTargetId?.let { id ->
-        chatState.sessions.firstOrNull { it.id == id }
+        sessions.firstOrNull { it.id == id }
     }
     renameSession?.let { session ->
         AlertDialog(

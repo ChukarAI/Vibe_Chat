@@ -172,7 +172,12 @@ val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
 @Composable
 fun Modifier.vibeGlassBackdrop(
     backdrop: GraphicsLayer?,
-    backdropOriginWindow: Offset,
+    // Provider, read in the draw phase only: a plain Offset
+    // parameter forced callers to read their measured origin in
+    // composition, so a surface inside a scrolling page (the
+    // Settings appearance preview) recomposed per scroll frame
+    // as its window position changed.
+    backdropOriginWindow: () -> Offset,
     active: Boolean,
     shape: Shape,
     cornerRadius: Dp,
@@ -229,7 +234,7 @@ fun Modifier.vibeGlassBackdrop(
             if (strength.value > 0.003f && backdrop != null && b != null &&
                 size.width > 0f && size.height > 0f
             ) {
-                val offset = backdropOriginWindow - b.topLeft
+                val offset = backdropOriginWindow() - b.topLeft
                 val layerSize = IntSize(
                     size.width.roundToInt(),
                     size.height.roundToInt(),

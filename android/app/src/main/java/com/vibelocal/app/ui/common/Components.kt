@@ -188,7 +188,7 @@ fun CircleIconButton(
     // the plain surface disc into glass — frosted body, blurred
     // / refracted bubbles under it, sheen and rim light.
     glassBackdrop: GraphicsLayer? = null,
-    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
     val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)

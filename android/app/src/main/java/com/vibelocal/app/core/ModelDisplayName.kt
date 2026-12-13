@@ -56,10 +56,16 @@ private fun findSizeToken(stem: String): TokenHit? {
     return TokenHit(m.range.first + lead, m.groupValues[1].uppercase())
 }
 
+/** Precompiled quant-token patterns: compiling 29 regexes per
+ * parse (every picker row / catalog card composition) was the
+ * same re-parse cost the chat markdown cache removed. */
+private val QUANT_REGEXES = QUANT_TAGS.map { tag ->
+    Regex("""(?:^|[-_.])($tag)(?:[-_.]|$)""", RegexOption.IGNORE_CASE)
+}
+
 private fun findQuantToken(stem: String): TokenHit? {
     var best: TokenHit? = null
-    for (tag in QUANT_TAGS) {
-        val re = Regex("""(?:^|[-_.])($tag)(?:[-_.]|$)""", RegexOption.IGNORE_CASE)
+    for (re in QUANT_REGEXES) {
         val m = re.find(stem) ?: continue
         val lead = if (m.value.first() == '-' || m.value.first() == '_' || m.value.first() == '.') 1 else 0
         val hit = TokenHit(m.range.first + lead, m.groupValues[1].uppercase())
@@ -95,6 +101,10 @@ fun splitQuantHeadTail(quant: String): Pair<String, String?> {
     return if (idx <= 0) quant to null else quant.substring(0, idx) to quant.substring(idx)
 }
 
+private val VERSION_AFTER_HYPHEN = Regex("""\d+\.\d+.*""")
+private val LETTER_VERSION_AFTER_HYPHEN = Regex("""[A-Za-z]\d+\.\d+.*""")
+private val WHITESPACE_RUN = Regex("""\s+""")
+
 /** Hyphens to spaces, keeping version hyphens (`llama-3.2`,
  * `BitNet-b1.58`): a hyphen before `digit.digit` or
  * `letter digit.digit` binds a version to its name. */
@@ -107,9 +117,9 @@ private fun displayShort(short: String): String {
             continue
         }
         val rest = short.substring(i + 1)
-        val version = rest.matches(Regex("""\d+\.\d+.*""")) ||
-            rest.matches(Regex("""[A-Za-z]\d+\.\d+.*"""))
+        val version = rest.matches(VERSION_AFTER_HYPHEN) ||
+            rest.matches(LETTER_VERSION_AFTER_HYPHEN)
         out.append(if (version) '-' else ' ')
     }
-    return out.toString().replace(Regex("""\s+"""), " ").trim()
+    return out.toString().replace(WHITESPACE_RUN, " ").trim()
 }

@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -234,12 +235,19 @@ private fun ApiActivity(
     var filter by rememberSaveable { mutableStateOf(ApiActivityFilter.ALL) }
     val activity = state.activity
     val entries = activity?.entries ?: emptyList()
-    val shown = entries.filter { entry ->
-        when (filter) {
-            ApiActivityFilter.ALL -> true
-            ApiActivityFilter.IN_FLIGHT -> entry.status == null
-            ApiActivityFilter.COMPLETED -> entry.status != null && entry.status < 400
-            ApiActivityFilter.ERRORS -> entry.status != null && entry.status >= 400
+    // Remembered: the activity poll recomposes this tab every
+    // few seconds; re-filtering the whole ring buffer each time
+    // (and handing the LazyColumn a fresh list) was waste.
+    val shown = remember(entries, filter) {
+        entries.filter { entry ->
+            when (filter) {
+                ApiActivityFilter.ALL -> true
+                ApiActivityFilter.IN_FLIGHT -> entry.status == null
+                ApiActivityFilter.COMPLETED ->
+                    entry.status != null && entry.status < 400
+                ApiActivityFilter.ERRORS ->
+                    entry.status != null && entry.status >= 400
+            }
         }
     }
     Column(
@@ -289,8 +297,14 @@ private fun activityFilterLabel(filter: ApiActivityFilter): String = when (filte
 
 @Composable
 private fun ActivityRow(entry: ApiActivityEntry) {
-    val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
-        .format(Date(entry.startedUnixMs))
+    // Formatter construction loads locale data; every visible
+    // row re-ran it on each activity poll.
+    val timeFormat = remember {
+        SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+    }
+    val time = remember(entry.startedUnixMs) {
+        timeFormat.format(Date(entry.startedUnixMs))
+    }
     val statusText = if (entry.status == null) {
         stringResource(R.string.api_activity_filter_inflight)
     } else {

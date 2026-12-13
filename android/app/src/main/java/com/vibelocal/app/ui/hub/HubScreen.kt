@@ -1470,8 +1470,13 @@ private fun CapabilityChip(label: String) {
 /** Display name for a catalog card: the entry name without its
  * parenthetical parameter count ("LFM 2 (700M)" -> "LFM 2"), which
  * moves to the small subtitle line under the name. */
+// Precompiled: these run per catalog card composition.
+private val CATALOG_PARENTHETICAL = Regex("""\s*\([^)]*\)""")
+private val CATALOG_PARAMS_PAREN = Regex("""\((\d+(?:\.\d+)?[BM])\)""")
+private val CATALOG_PARAMS_EFFECTIVE = Regex("""\b(E\d+B)\b""")
+
 private fun catalogCardName(entry: MobileCatalogEntry): String =
-    entry.name.replace(Regex("""\s*\([^)]*\)"""), "").trim()
+    entry.name.replace(CATALOG_PARENTHETICAL, "").trim()
         .ifEmpty { entry.name }
 
 /** Parameter count for the card subtitle, from real catalog data
@@ -1479,8 +1484,8 @@ private fun catalogCardName(entry: MobileCatalogEntry): String =
  * token (Gemma "E2B"), or the filename's size token. Null when the
  * catalog carries none — never invented. */
 private fun catalogCardParams(entry: MobileCatalogEntry): String? =
-    Regex("""\((\d+(?:\.\d+)?[BM])\)""").find(entry.name)?.groupValues?.get(1)
-        ?: Regex("""\b(E\d+B)\b""").find(entry.name)?.groupValues?.get(1)
+    CATALOG_PARAMS_PAREN.find(entry.name)?.groupValues?.get(1)
+        ?: CATALOG_PARAMS_EFFECTIVE.find(entry.name)?.groupValues?.get(1)
         ?: parseModelDisplayName(entry.filename).size
 
 /**
@@ -1513,13 +1518,22 @@ private fun CatalogCard(
     onResumeDownload: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val quant = entry.toCandidate().quant
-    val maker = makerFromModelName(entry.name)
-        ?: makerFromModelName(entry.filename)
-    val subtitle = listOfNotNull(
-        catalogCardParams(entry),
-        maker?.displayName,
-    ).joinToString(" · ")
+    // Name parsing is pure per entry; without remember every
+    // recomposition (each download-progress tick recomposes the
+    // visible cards) re-parsed it — the catalog twin of the chat
+    // markdown re-parse.
+    val quant = remember(entry.id) { entry.toCandidate().quant }
+    val maker = remember(entry.id) {
+        makerFromModelName(entry.name)
+            ?: makerFromModelName(entry.filename)
+    }
+    val subtitle = remember(entry.id, maker) {
+        listOfNotNull(
+            catalogCardParams(entry),
+            maker?.displayName,
+        ).joinToString(" · ")
+    }
+    val cardName = remember(entry.id) { catalogCardName(entry) }
     val cardShape = RoundedCornerShape(12.dp)
     Surface(
         shape = cardShape,
@@ -1577,7 +1591,7 @@ private fun CatalogCard(
             }
             Spacer(Modifier.height(10.dp))
             Text(
-                text = catalogCardName(entry),
+                text = cardName,
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Normal,

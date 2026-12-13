@@ -546,9 +546,14 @@ private fun PalEditorSheet(
                     )
                     PalStore.PALETTE.forEach { hex ->
                         val selected = hex == colorHex
-                        val color = runCatching {
-                            Color(android.graphics.Color.parseColor(hex))
-                        }.getOrDefault(MaterialTheme.colorScheme.primary)
+                        // Parsed once per swatch, not per editor
+                        // recomposition (every keystroke).
+                        val fallback = MaterialTheme.colorScheme.primary
+                        val color = remember(hex, fallback) {
+                            runCatching {
+                                Color(android.graphics.Color.parseColor(hex))
+                            }.getOrDefault(fallback)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(36.dp)

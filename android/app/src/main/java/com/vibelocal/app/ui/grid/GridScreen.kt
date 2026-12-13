@@ -84,15 +84,19 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
             )
         }
 
-        state.error?.let { item { ErrorBanner(it) } }
+        // Keyed items: the conditional error banner used to shift
+        // every following item's index, moving the cards'
+        // rememberSaveable state (typed URL/key/params, expanded)
+        // onto the wrong card or resetting it.
+        state.error?.let { item(key = "error") { ErrorBanner(it) } }
 
-        item { ConnectionCard(state, vm) }
-        item { WorkerCard(state, vm) }
-        item { FleetCard(state) }
-        item { PlannerCard(state, vm) }
-        item { JobsCard(state, vm) }
-        item { SubmitCard(state, vm) }
-        item { CoordinatorCard(state, vm) }
+        item(key = "connection") { ConnectionCard(state, vm) }
+        item(key = "worker") { WorkerCard(state, vm) }
+        item(key = "fleet") { FleetCard(state) }
+        item(key = "planner") { PlannerCard(state, vm) }
+        item(key = "jobs") { JobsCard(state, vm) }
+        item(key = "submit") { SubmitCard(state, vm) }
+        item(key = "coordinator") { CoordinatorCard(state, vm) }
         item {
             Text(
                 stringResource(R.string.grid_footer),

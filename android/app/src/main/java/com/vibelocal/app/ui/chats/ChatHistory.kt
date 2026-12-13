@@ -60,14 +60,6 @@ internal fun ChatHistoryThreadRow(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    // The header date: the chat's LAST-message time. updatedAtMs is
-    // exactly that — persistCurrent() rewrites it after every turn,
-    // and rename/pin/archive deliberately do not touch it — and a
-    // chat with no messages yet keeps its creation time there, which
-    // is the fallback the header wants.
-    val dateFormat = remember {
-        SimpleDateFormat("d MMMM yyyy 'at' HH:mm", Locale.getDefault())
-    }
     Box(modifier = modifier) {
         Row(
             modifier = Modifier
@@ -126,6 +118,18 @@ internal fun ChatHistoryThreadRow(
             expanded = menuExpanded,
             onDismissRequest = { menuExpanded = false },
         ) {
+            // Built inside the menu content (composed only when
+            // expanded): constructing a SimpleDateFormat for every
+            // row that scrolls into the drawer was pure waste for
+            // a header most rows never show. The header date is
+            // the chat's LAST-message time — updatedAtMs is exactly
+            // that (persistCurrent() rewrites it after every turn;
+            // rename/pin/archive deliberately do not touch it), and
+            // a chat with no messages yet keeps its creation time
+            // there, which is the fallback the header wants.
+            val dateFormat = remember {
+                SimpleDateFormat("d MMMM yyyy 'at' HH:mm", Locale.getDefault())
+            }
             Text(
                 text = dateFormat.format(Date(session.updatedAtMs)),
                 style = MaterialTheme.typography.bodySmall,
