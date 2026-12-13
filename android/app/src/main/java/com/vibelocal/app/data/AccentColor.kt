@@ -65,8 +65,17 @@ import androidx.compose.ui.graphics.Color
  *   hue — between PEACH (30°) and PINK (329°) in the row.
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
- * - YELLOW 16.86 / 5.50 / 15.95 — lemon (user, 2026-12-12);
- *   pickable only, SILVER stays the grey default.
+ * - YELLOW 14.74 / 5.15 / 13.95 — lemon (user, 2026-12-12;
+ *   reviewed 2026-12-13 with the colour skill: the old bubble
+ *   #FFEF7A was the lightest (OKLCH L 0.94) and most chromatic
+ *   (C 0.14) pastel in the row — neon next to the others, and
+ *   its dot separated least from the white card, 1.17:1). The
+ *   bubble is now #F0DF8C (L 0.90, C 0.11 — yellow keeps a
+ *   little extra chroma or it stops reading yellow at pastel
+ *   lightness), the ring #DCC45A (1.74:1 on white, was 1.42:1)
+ *   and the light primary #816C00, hue-aligned with the bubble
+ *   instead of olive-brown. Pickable only, SILVER stays the
+ *   grey default.
  * Worst text pair overall is 5.03:1 (PINK light primary on white).
  * Light primaries are also ≥ 5.0:1 against white and dark primaries
  * ≥ 11.8:1 against #121212, so accent icons and ring arcs stay
@@ -179,13 +188,13 @@ enum class AccentColor(
         heartEmoji = "💚",
     ),
     YELLOW(
-        bubble = Color(0xFFFFEF7A),
+        bubble = Color(0xFFF0DF8C),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF806600),
+        primaryLight = Color(0xFF816C00),
         onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFFFEF7A),
+        primaryDark = Color(0xFFF0DF8C),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFF2D93B),
+        ring = Color(0xFFDCC45A),
         heartEmoji = "💛",
     ),
     BLACK(
