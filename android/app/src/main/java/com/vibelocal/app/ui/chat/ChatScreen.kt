@@ -3761,15 +3761,16 @@ private fun splitCodeFences(text: String): List<Pair<Boolean, String>> {
  * The inset animates (280 ms FastOutSlowIn) from the IME
  * insets, so it tracks the keyboard instead of hard-cutting —
  * and snaps under reduced motion (animator duration scale 0).
- * The expanded form (any draft text, reply chip, attachments,
- * voice listening) keeps the same capsule look at the grown
- * (keyboard-open) inset, so the capsule never exceeds Gemini's
- * grown width: plain +/mic, mic and send both present. A
- * non-empty draft NEVER shrinks back to the 70% pill when the
- * keyboard closes (user, 2026-12-13, his screenshot: a short
- * draft crammed into three narrow lines in the shrunk capsule;
- * the Muse app keeps its tall form while text is inside) —
- * only an empty, unfocused composer shrinks. Voice
+ * The expanded form (draft wrapped past one line, reply chip,
+ * attachments, voice listening) keeps the same capsule look at
+ * the grown (keyboard-open) inset, so the capsule never
+ * exceeds Gemini's grown width: plain +/mic, mic and send both
+ * present. A short draft stays in the single-row pill — typing
+ * must not jump the text up (user, 2026-12-13) — but the pill
+ * NEVER shrinks back to 70% while text is inside and the
+ * keyboard closes (his screenshot: a short draft crammed into
+ * three narrow lines in the shrunk capsule); only an empty,
+ * unfocused composer shrinks. Voice
  * is a section inside this capsule (VoiceInputSection), never
  * a separate bar above it.
  *
@@ -3835,20 +3836,28 @@ private fun Composer(
     backdropActive: Boolean = false,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
-    // Any draft text forces the tall form (user, 2026-12-13):
-    // while text is inside, the composer keeps the expanded
-    // 90.2% form even unfocused with the keyboard closed, like
-    // the Muse app — it must not shrink to the 70% pill and
-    // cram the draft into a narrow column (his screenshot).
-    // Attachments and a reply do the same (the chip/preview is
-    // the composer's top section, above the input row), and
-    // voice listening too (user, 2026-12-12): the waveform is a
-    // section INSIDE this capsule, like an attachment preview —
-    // never a separate bar above it. Only an empty composer
-    // (no draft, no attachments, no reply, not listening) uses
-    // the single-row pill, which shrinks to 70% unfocused.
-    val expanded = input.isNotEmpty() || hasAttachments ||
-        replyTarget != null || voiceListening
+    // The tall form is only for content that does not fit the
+    // single-row pill (user, 2026-12-13): typing "HI" must not
+    // jump the text up into the expanded capsule — it expands
+    // when the draft wraps past one line (or contains a
+    // newline), and attachments / a reply / voice listening
+    // force it too (their chip/preview/waveform is the
+    // composer's top section, above the input row; voice is a
+    // section INSIDE this capsule, never a separate bar above
+    // it). A short draft keeps the single-row pill at the grown
+    // 90.2% width even unfocused (see sideInset below), so it
+    // never shrinks to the 70% pill and crams the draft into a
+    // narrow column; only an empty composer shrinks.
+    // [textNeedsTall] is latched by the fields' onTextLayout:
+    // the single-row field sets it when the text wraps, the
+    // tall field clears it once the text is one line that fits
+    // the single-row field's measured width again — the tall
+    // field is wider, so without that width check boundary
+    // text would flip forms every frame.
+    var textNeedsTall by remember { mutableStateOf(false) }
+    var singleRowFieldWidthPx by remember { mutableIntStateOf(0) }
+    val expanded = hasAttachments || replyTarget != null || voiceListening ||
+        (input.isNotEmpty() && (textNeedsTall || input.contains('\n')))
     // Something sendable: text, a text file (its content is the
     // message), or a video — the video shows the send button so the
     // tap can explain why it cannot be sent.
@@ -3879,6 +3888,9 @@ private fun Composer(
         if (fieldValue.text != input) {
             fieldValue = TextFieldValue(input, TextRange(input.length))
         }
+        // Cleared draft: forget the tall latch so the next
+        // keystroke starts in the single-row pill again.
+        if (input.isEmpty()) textNeedsTall = false
     }
     val onFieldValueChange: (TextFieldValue) -> Unit = { value ->
         fieldValue = value
@@ -3893,7 +3905,7 @@ private fun Composer(
     // Grow-on-focus, driven by the IME insets. Grown keeps the
     // measured Gemini proportion (keyboard open side insets
     // 53/1084 = 4.9% of the width, capsule 90.2%); the expanded
-    // form (any draft / attachments / reply / voice) uses the
+    // form (wrapped draft / attachments / reply / voice) uses the
     // same grown inset, focused or not, keyboard open or
     // closed. Empty and unfocused is SMALLER than Gemini's
     // closed 80.4% at the user's request (2026-12-12: make the
@@ -4060,7 +4072,10 @@ private fun Composer(
         // flips [expanded] and it grows as normal; waking
         // returns the plain "ask" pill.
         targetValue = when {
-            expanded || keyboardOpen -> maxWidth * 0.049f
+            // A short draft keeps the grown width in the
+            // single-row pill too (never the 70% shrink while
+            // text is inside).
+            expanded || keyboardOpen || input.isNotEmpty() -> maxWidth * 0.049f
             else -> maxWidth * 0.15f
         },
         animationSpec = if (reducedMotion) {
@@ -4195,8 +4210,27 @@ private fun Composer(
                     modifier = Modifier.fillMaxWidth()
                         .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
-                    minLines = 3,
+                    // One line minimum: the capsule grows line by
+                    // line with the draft (animateContentSize
+                    // smooths each step) instead of jumping to a
+                    // three-line box the moment it expands.
+                    minLines = 1,
                     maxLines = Int.MAX_VALUE,
+                    onTextLayout = { layout ->
+                        if (layout.lineCount > 1) textNeedsTall = true
+                        // Back to the pill once the draft is a
+                        // single line narrow enough for the
+                        // single-row field (measured there; 0 =
+                        // never measured, e.g. a restored long
+                        // draft — stay tall until cleared).
+                        if (layout.lineCount <= 1 && !input.contains('\n') &&
+                            singleRowFieldWidthPx > 0 &&
+                            layout.getLineRight(0) - layout.getLineLeft(0) <=
+                            singleRowFieldWidthPx
+                        ) {
+                            textNeedsTall = false
+                        }
+                    },
                     textStyle = inputStyle,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { innerTextField ->
@@ -4297,9 +4331,15 @@ private fun Composer(
                     value = fieldValue,
                     onValueChange = onFieldValueChange,
                     modifier = Modifier.weight(1f).padding(start = 9.dp, end = 4.dp)
+                        .onSizeChanged { singleRowFieldWidthPx = it.width }
                         .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     maxLines = 5,
+                    onTextLayout = { layout ->
+                        // Expand only once the draft no longer
+                        // fits this row (user, 2026-12-13).
+                        if (layout.lineCount > 1) textNeedsTall = true
+                    },
                     textStyle = inputStyle,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { innerTextField ->
