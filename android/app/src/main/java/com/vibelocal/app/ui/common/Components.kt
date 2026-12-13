@@ -75,6 +75,7 @@ fun VibeDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    width: androidx.compose.ui.unit.Dp? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
@@ -82,17 +83,24 @@ fun VibeDropdownMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        modifier = modifier.vibeGlassEdge(glass, shape),
+        // Body + sheen painted on the menu modifier itself, with
+        // a transparent container: M3 pads the menu column
+        // vertically inside its surface, and a sheen box around
+        // the content stopped short of that padding, leaving a
+        // plain white bar along the bottom edge (user,
+        // 2026-12-13). Painting the whole modifier covers the
+        // padding too, so the frost runs edge to edge.
+        modifier = modifier
+            .then(if (width != null) Modifier.width(width) else Modifier)
+            .then(kimiSoftShadow(shape, 28.dp))
+            .background(glass.container, shape)
+            .vibeGlassSheen(glass, shape)
+            .border(width = 0.75.dp, brush = glass.rim, shape = shape),
         shape = shape,
-        containerColor = glass.container,
+        containerColor = Color.Transparent,
         shadowElevation = 0.dp,
     ) {
-        // Sheen layer over the frosted body, under the items —
-        // a modifier background would paint BEHIND the menu's
-        // container colour and never be seen.
-        Box(modifier = Modifier.fillMaxWidth().vibeGlassSheen(glass, shape)) {
-            Column(content = content)
-        }
+        Column(content = content)
     }
 }
 

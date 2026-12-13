@@ -5476,15 +5476,20 @@ private fun MoreMenu(
     VibeDropdownMenu(
         expanded = true,
         onDismissRequest = onDismiss,
+        // Compact panel (user, 2026-12-13: the menu had grown
+        // too large) — fixed narrow width, tighter rows below.
+        width = 264.dp,
     ) {
         // Small muted header, like the per-chat menu's date header.
         Text(
             text = stringResource(R.string.chat_more_title),
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
         DropdownMenuItem(
+            modifier = Modifier.height(44.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
             text = {
                 Text(
                     stringResource(
@@ -5516,8 +5521,8 @@ private fun MoreMenu(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(interactionSource = null, indication = null, onClick = onToggleAutoRead)
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .height(48.dp),
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .height(44.dp),
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_volume),
@@ -5535,6 +5540,8 @@ private fun MoreMenu(
             VibeSwitch(checked = autoRead, onCheckedChange = { onToggleAutoRead() })
         }
         DropdownMenuItem(
+            modifier = Modifier.height(44.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
             text = { Text(stringResource(R.string.chat_more_export)) },
             onClick = onExport,
             leadingIcon = {
@@ -5546,6 +5553,8 @@ private fun MoreMenu(
             },
         )
         DropdownMenuItem(
+            modifier = Modifier.height(44.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
             text = { Text(stringResource(R.string.chat_more_share)) },
             onClick = onShare,
             leadingIcon = {
@@ -5556,7 +5565,7 @@ private fun MoreMenu(
                 )
             },
         )
-        Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Box(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
             ContextLimitSection(
                 modelName = modelName,
                 contextLimit = contextLimit,
@@ -5574,8 +5583,8 @@ private fun MoreMenu(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable(interactionSource = null, indication = null, onClick = onToggleAutoCompress)
-                .padding(horizontal = 12.dp, vertical = 4.dp)
-                .height(48.dp),
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .heightIn(min = 44.dp),
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_gauge),
@@ -5623,7 +5632,7 @@ private fun ContextLimitSection(
     compressed: Boolean,
     compressing: Boolean,
 ) {
-    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_gauge),
@@ -5642,6 +5651,9 @@ private fun ContextLimitSection(
                     text = modelName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 96.dp),
                 )
             }
         }
@@ -5650,18 +5662,18 @@ private fun ContextLimitSection(
         } else {
             0f
         }
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(6.dp))
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(8.dp)
+                .height(6.dp)
                 .clip(RoundedCornerShape(4.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth(fraction)
-                    .height(8.dp)
+                    .height(6.dp)
                     .clip(RoundedCornerShape(4.dp))
                     // Exact theme bubble, like the Hardware
                     // usage bars (2026-12-12 sweep).
@@ -5678,7 +5690,7 @@ private fun ContextLimitSection(
             ),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 40.dp),
+            modifier = Modifier.padding(start = 36.dp),
         )
         val note = when {
             compressing -> R.string.chat_more_context_compressing
@@ -5691,7 +5703,7 @@ private fun ContextLimitSection(
                 text = stringResource(note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 40.dp, top = 2.dp),
+                modifier = Modifier.padding(start = 36.dp, top = 2.dp),
             )
         }
     }
