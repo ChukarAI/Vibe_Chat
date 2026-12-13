@@ -108,6 +108,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
@@ -2764,11 +2765,29 @@ private fun MessageBubble(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(
+                                            // Opaque, like the models
+                                            // segmented pill: the old
+                                            // translucent start let the
+                                            // page bleed through, and
+                                            // the default TextButton
+                                            // colour (primary) IS the
+                                            // pill colour in dark
+                                            // (pastel on pastel) and in
+                                            // BLACK light (charcoal on
+                                            // charcoal) — Copy/Quote
+                                            // were invisible there.
+                                            // Text takes the on-bubble
+                                            // pairing instead.
                                             brush = Brush.linearGradient(
                                                 colors = listOf(
-                                                    MaterialTheme.colorScheme.primaryContainer
-                                                        .copy(alpha = 0.55f),
-                                                    MaterialTheme.colorScheme.primaryContainer,
+                                                    androidx.compose.ui.graphics.lerp(
+                                                        MaterialTheme.colorScheme
+                                                            .primaryContainer,
+                                                        Color.White,
+                                                        0.16f,
+                                                    ),
+                                                    MaterialTheme.colorScheme
+                                                        .primaryContainer,
                                                 ),
                                             ),
                                         )
@@ -2779,8 +2798,16 @@ private fun MessageBubble(
                                             selectionToolbar.copySelection()
                                             clearSelection()
                                         },
+                                        colors = TextButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme
+                                                .colorScheme.onPrimaryContainer,
+                                        ),
                                     ) { Text(stringResource(R.string.chat_msg_copy)) }
                                     TextButton(
+                                        colors = TextButtonDefaults.textButtonColors(
+                                            contentColor = MaterialTheme
+                                                .colorScheme.onPrimaryContainer,
+                                        ),
                                         onClick = {
                                             if (selectionToolbar.copySelection()) {
                                                 val excerpt = bubbleClipboard
@@ -5933,8 +5960,23 @@ private fun ContextLimitSection(
                     .height(6.dp)
                     .clip(RoundedCornerShape(4.dp))
                     // Exact theme bubble, like the Hardware
-                    // usage bars (2026-12-12 sweep).
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                    // usage bars (2026-12-12 sweep) — except
+                    // BLACK in dark, where the charcoal fill
+                    // #2C2C2E sits on the #3A3A3A track at
+                    // 1.23:1 and the filled part vanished (same
+                    // class as the skeleton lines). There it
+                    // takes the readable primary, #E5E5E5 at
+                    // 9.03:1 on the track. Coloured themes and
+                    // BLACK light are untouched.
+                    .background(
+                        if (LocalVibeAccent.current == AccentColor.BLACK &&
+                            LocalVibeDark.current
+                        ) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.primaryContainer
+                        },
+                    ),
             )
         }
         Spacer(Modifier.height(6.dp))
