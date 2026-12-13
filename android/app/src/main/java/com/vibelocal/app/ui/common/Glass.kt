@@ -30,6 +30,11 @@ import com.vibelocal.app.ui.theme.kimiSoftShadow
  * read well, stays glassier at 93%. The accent pastel is mixed
  * in at a few percent for the saturated tint real frosted glass
  * picks up from its surroundings.
+ *
+ * The composer capsule is the one surface with a real backdrop:
+ * bubbles scroll under it and (API 31+) are blurred behind it,
+ * so it may run glassier — it passes lower body alphas. Menus
+ * keep the near-opaque defaults above.
  */
 class VibeGlass internal constructor(
     val container: Color,
@@ -38,16 +43,19 @@ class VibeGlass internal constructor(
 )
 
 @Composable
-fun rememberVibeGlass(): VibeGlass {
+fun rememberVibeGlass(
+    bodyAlphaLight: Float = 0.97f,
+    bodyAlphaDark: Float = 0.93f,
+): VibeGlass {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalVibeDark.current
-    return remember(scheme, dark) {
+    return remember(scheme, dark, bodyAlphaLight, bodyAlphaDark) {
         val body = if (dark) {
             lerp(scheme.surface, scheme.primaryContainer, 0.06f)
-                .copy(alpha = 0.93f)
+                .copy(alpha = bodyAlphaDark)
         } else {
             lerp(Color.White, scheme.primaryContainer, 0.07f)
-                .copy(alpha = 0.97f)
+                .copy(alpha = bodyAlphaLight)
         }
         VibeGlass(
             container = body,

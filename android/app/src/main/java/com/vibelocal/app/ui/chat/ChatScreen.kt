@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.RecognitionListener
@@ -125,6 +126,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Color
@@ -132,9 +134,14 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.layer.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -345,6 +352,23 @@ fun ChatScreen(
     // its top-right corner and follows it as the capsule grows
     // (onGloballyPositioned re-fires).
     var composerBounds by remember { mutableStateOf<Rect?>(null) }
+    // The message list now runs to the bottom edge, behind the
+    // floating composer (user, 2026-12-13): its bottom fade sits
+    // at the phone's bottom edge, not above the capsule, and
+    // bubbles passing under the capsule show through its frosted
+    // glass. Measured list/composer geometry reserves exactly
+    // the composer's height in the list's bottom padding, so at
+    // rest the last message still sits above the capsule.
+    var messageAreaOriginWindow by remember { mutableStateOf(Offset.Zero) }
+    var messageAreaSize by remember { mutableStateOf(IntSize.Zero) }
+    var composerOverlayHeightPx by remember { mutableIntStateOf(0) }
+    var replyGateHeightPx by remember { mutableIntStateOf(0) }
+    // Bottom band of the list, recorded for the composer's real
+    // backdrop blur (API 31+ RenderEffect via BlurEffect). Only
+    // the band the capsule can cover is recorded, and only while
+    // content actually sits below the fold — at rest at the
+    // bottom there is nothing under the glass to blur.
+    val composerBackdrop = rememberGraphicsLayer()
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -879,7 +903,7 @@ fun ChatScreen(
         // too far up, leave space for the camera hole too.
         Column(
             modifier = Modifier.fillMaxSize().imePadding()
-                .padding(top = 24.dp, bottom = 12.dp),
+                .padding(top = 24.dp),
         ) {
             // Home top bar, copied from the Kimi reference: hamburger
             // disc, then a COMPACT model pill left-aligned next to it
@@ -1055,11 +1079,70 @@ fun ChatScreen(
                 )
             }
 
-            LazyColumn(
-                state = listState,
+            // Message area runs to the bottom edge; the composer
+            // floats over it (below), so bubbles pass under the
+            // glass capsule and the list's bottom fade lands at
+            // the phone's bottom edge — no fade band above the
+            // composer any more (user, 2026-12-13).
+            val chatDensity = LocalDensity.current
+            // Measured capsule height + its 12 dp bottom inset.
+            val composerReservedHeight = if (composerOverlayHeightPx > 0) {
+                with(chatDensity) { composerOverlayHeightPx.toDp() } + 12.dp
+            } else {
+                92.dp
+            }
+            val replyGateReservedHeight = if (state.replyGate) {
+                with(chatDensity) { replyGateHeightPx.toDp() } + 8.dp
+            } else {
+                0.dp
+            }
+            val backdropActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                listState.canScrollForward && !drawerOpen && !pickerSheet
+            val backdropBandHeightPx = minOf(
+                messageAreaSize.height,
+                composerOverlayHeightPx +
+                    with(chatDensity) { 64.dp.toPx() }.roundToInt(),
+            ).coerceAtLeast(0)
+            val backdropOriginWindow = messageAreaOriginWindow + Offset(
+                x = 0f,
+                y = (messageAreaSize.height - backdropBandHeightPx).toFloat(),
+            )
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .onGloballyPositioned {
+                        messageAreaOriginWindow = it.positionInWindow()
+                    }
+                    .onSizeChanged { messageAreaSize = it },
+            ) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithContent {
+                        drawContent()
+                        // Record only the bottom band the capsule
+                        // can cover, for its backdrop blur. The
+                        // second drawContent is clipped to the
+                        // band by the layer's size.
+                        if (backdropActive && backdropBandHeightPx > 0) {
+                            val listHeightPx = size.height
+                            composerBackdrop.record(
+                                size = IntSize(
+                                    size.width.roundToInt(),
+                                    backdropBandHeightPx,
+                                ),
+                            ) {
+                                translate(
+                                    left = 0f,
+                                    top = -(listHeightPx - backdropBandHeightPx),
+                                ) {
+                                    this@drawWithContent.drawContent()
+                                }
+                            }
+                        }
+                    }
                     .padding(horizontal = 12.dp)
                     .chatListFadingEdges(
                         fadeTop = listState.canScrollBackward,
@@ -1076,14 +1159,16 @@ fun ChatScreen(
                 // content shorter than the viewport — indices,
                 // grouping is untouched.
                 verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.Bottom),
-                // Air above the composer capsule (user,
-                // 2026-12-12: the last message / Thinking bubble
-                // sat stuck to the capsule). One design-system
-                // section gap of bottom content padding, in
-                // every state — bottom-anchored short chats,
-                // long scrolled chats and keyboard-open alike,
-                // since the list itself shrinks above the IME.
-                contentPadding = PaddingValues(bottom = VibeSpacing.sectionGap),
+                // Reserve the floating composer's measured
+                // height (plus the reply gate when it shows and
+                // one section gap of air) below the last
+                // message, so at rest it sits above the capsule
+                // while scrolled content passes underneath it.
+                contentPadding = PaddingValues(
+                    bottom = composerReservedHeight +
+                        replyGateReservedHeight +
+                        VibeSpacing.sectionGap,
+                ),
             ) {
                 if (state.messages.isEmpty()) {
                     // Home empty state: the centered greeting fills the list
@@ -1188,7 +1273,17 @@ fun ChatScreen(
             // it, so the card shows the loading state; only with nothing
             // selected does it ask the user to pick a model.
             if (state.replyGate) {
-              Box(modifier = Modifier.padding(horizontal = 12.dp)) {
+              Box(
+                  modifier = Modifier
+                      .align(Alignment.BottomCenter)
+                      .fillMaxWidth()
+                      .padding(
+                          start = 12.dp,
+                          end = 12.dp,
+                          bottom = composerReservedHeight + 8.dp,
+                      )
+                      .onSizeChanged { replyGateHeightPx = it.height },
+              ) {
                 SectionCard(
                     title = stringResource(
                         if (state.loadingModel) R.string.chat_loading_model else R.string.chat_gate_title,
@@ -1224,6 +1319,13 @@ fun ChatScreen(
               }
             }
 
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .onSizeChanged { composerOverlayHeightPx = it.height },
+            ) {
             Composer(
                 input = state.composerDraft,
                 onInputChange = viewModel::onComposerDraftChange,
@@ -1323,7 +1425,12 @@ fun ChatScreen(
                 wakeLoading = state.loadingModel,
                 onWake = viewModel::wakePreviousModel,
                 onCapsuleBounds = { bounds -> composerBounds = bounds },
+                backdrop = composerBackdrop,
+                backdropOriginWindow = backdropOriginWindow,
+                backdropActive = backdropActive,
             )
+            }
+            }
         }
 
         // Wake overlay: the big Zzz sits clean on the top-right
@@ -1464,15 +1571,19 @@ fun ChatScreen(
 
 /**
  * Telegram-style fade edges for the message list: as messages scroll
- * under the top bar / above the composer they fade out with a
- * gradient instead of being hard-clipped. The fade is scroll-aware:
- * the top edge fades only once the list has scrolled down, the bottom
- * edge only while more content sits below — so at rest the first and
- * last messages are fully visible, and the "Thinking…" indicator
- * (the last item) never fades while it is on screen. The mask is
- * drawn into an offscreen layer so it only affects the list, never
- * the screen background behind it. The reply-gate card, attachments
- * and composer sit outside the list and are never faded. No per-frame
+ * under the top bar they fade out with a gradient instead of being
+ * hard-clipped, and the bottom fade sits at the phone's bottom
+ * edge — the list runs behind the floating composer, so there is
+ * no fade band above the capsule (user, 2026-12-13); bubbles pass
+ * under its frosted glass and only dissolve at the very bottom.
+ * The fade is scroll-aware: the top edge fades only once the list
+ * has scrolled down, the bottom edge only while more content sits
+ * below — so at rest the first and last messages are fully
+ * visible, and the "Thinking…" indicator (the last item) never
+ * fades while it is on screen. The mask is drawn into an
+ * offscreen layer so it only affects the list, never the screen
+ * background behind it. The reply-gate card, attachments and
+ * composer sit outside the list and are never faded. No per-frame
  * work at rest: Compose only redraws on state change.
  */
 private fun Modifier.chatListFadingEdges(
@@ -3576,6 +3687,13 @@ private fun Composer(
     // Capsule bounds (window) so the wake Zzz can anchor to
     // its top-right corner.
     onCapsuleBounds: ((Rect) -> Unit)? = null,
+    // Recorded bottom band of the message list + its window
+    // origin, for the capsule's real backdrop blur while
+    // bubbles pass underneath (API 31+; inactive otherwise,
+    // when the frosted body alone carries the glass).
+    backdrop: GraphicsLayer? = null,
+    backdropOriginWindow: Offset = Offset.Zero,
+    backdropActive: Boolean = false,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
     // Any draft text forces the tall form (user, 2026-12-13):
@@ -3720,9 +3838,20 @@ private fun Composer(
     )
     // Normal capsule outline always (pillow removed 2026-12-13).
     val composerShape = RoundedCornerShape(composerRadius)
-    // Frosted glass, same material as the dropdown menus, both
-    // themes (user, 2026-12-13: readability first, apply in both).
-    val glass = rememberVibeGlass()
+    // Frosted glass, same material family as the dropdown
+    // menus but glassier: bubbles scroll under this capsule
+    // and are blurred behind it (API 31+), so the body can run
+    // more translucent while the frost + sheen keep the text
+    // readable in both themes (user, 2026-12-13).
+    val glass = rememberVibeGlass(
+        bodyAlphaLight = 0.78f,
+        bodyAlphaDark = 0.74f,
+    )
+    // Capsule bounds (window) for aligning the recorded
+    // backdrop band under the glass; the blur layer is
+    // capsule-sized and re-recorded each draw from the band.
+    var capsuleBoundsWindow by remember { mutableStateOf<Rect?>(null) }
+    val backdropBlurLayer = rememberGraphicsLayer()
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .onGloballyPositioned { composerBoxWindow = it.positionInWindow() }
@@ -3750,7 +3879,11 @@ private fun Composer(
     Surface(
         modifier = Modifier.fillMaxWidth()
             .padding(horizontal = sideInset)
-            .onGloballyPositioned { onCapsuleBounds?.invoke(it.boundsInWindow()) }
+            .onGloballyPositioned {
+                val bounds = it.boundsInWindow()
+                capsuleBoundsWindow = bounds
+                onCapsuleBounds?.invoke(bounds)
+            }
             .animateContentSize(
                 // Same 280 ms FastOutSlowIn as the width inset, so
                 // growing into the tall form (voice included) and
@@ -3769,10 +3902,42 @@ private fun Composer(
         color = glass.container,
         shadowElevation = 0.dp,
     ) {
-        // Inner sheen over the frosted body, under the content,
-        // plus the rim-light edge (see Glass.kt).
+        // Blurred bubbles under the glass, then the inner sheen
+        // over the frosted body, under the content, plus the
+        // rim-light edge (see Glass.kt). The recorded list band
+        // is drawn into a capsule-sized layer with a real
+        // RenderEffect blur (BlurEffect, API 31+), aligned by
+        // window coordinates; below API 31 / at rest the
+        // frosted body alone carries the glass.
         Box(
             modifier = Modifier.fillMaxWidth()
+                .clip(composerShape)
+                .drawWithContent {
+                    val bounds = capsuleBoundsWindow
+                    if (backdropActive && backdrop != null && bounds != null &&
+                        size.width > 0f && size.height > 0f
+                    ) {
+                        val offset = backdropOriginWindow - bounds.topLeft
+                        val blurRadiusPx = 16.dp.toPx()
+                        backdropBlurLayer.renderEffect = BlurEffect(
+                            blurRadiusPx,
+                            blurRadiusPx,
+                            TileMode.Clamp,
+                        )
+                        backdropBlurLayer.record(
+                            size = IntSize(
+                                size.width.roundToInt(),
+                                size.height.roundToInt(),
+                            ),
+                        ) {
+                            translate(left = offset.x, top = offset.y) {
+                                drawLayer(backdrop)
+                            }
+                        }
+                        drawLayer(backdropBlurLayer)
+                    }
+                    drawContent()
+                }
                 .vibeGlassSheen(glass, composerShape)
                 .border(
                     width = 0.75.dp,
