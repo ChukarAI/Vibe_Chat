@@ -61,6 +61,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** One image attached to the composer (downscaled JPEG as a data URL). */
 data class AttachedImage(val name: String, val dataUrl: String)
@@ -81,6 +82,30 @@ data class AttachedTextFile(val name: String, val content: String)
 data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     val sending: Boolean = false,
+    /**
+     * The reply being generated right now, streamed piece by piece
+     * (visible text only — thinking lands in [streamingThinking]).
+     * Published at most every ~100 ms so the bubble re-renders at
+     * ~10 fps and menus keep their frame rate. Cleared when the
+     * finished reply lands in [messages]. Empty while the model is
+     * still processing the prompt / thinking.
+     */
+    val streamingText: String = "",
+    /** Reasoning text streamed so far this generation. Shown as a
+     * quiet live line under Thinking, never as the answer. */
+    val streamingThinking: String = "",
+    /** When the current generation started (epoch ms, 0 = none):
+     * the Thinking indicator's honest elapsed clock. */
+    val streamingStartedAtMs: Long = 0L,
+    /** Deltas received this generation. One delta is roughly one
+     * token on llama-server, so chunks/elapsed is the live speed
+     * estimate (labelled with ≈ in the UI — speculative decoding
+     * can pack several tokens into one chunk). */
+    val streamingChunks: Int = 0,
+    /** The last finished reply arrived live, piece by piece: the
+     * cascade reveal would only replay text the user already read,
+     * so the screen skips it then. */
+    val lastReplyStreamed: Boolean = false,
     val stripThink: Boolean = true,
     val status: ServerStatus? = null,
     val models: List<ModelFile> = emptyList(),
@@ -280,17 +305,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Multi-message: a follow-up sent while a reply is generating.
-     * The in-flight reply no longer covers everything, so when it
-     * finishes it is discarded (never shown, never spoken) and one
-     * fresh generation runs with the full history — the model then
-     * answers taking all messages into account. The flag is set by
-     * [send] and consumed in [sendInternal]'s finally block; [stop]
-     * clears it. The engine cannot abort a running generation (one
-     * worker thread, serial commands, no cancel), so the restart
-     * waits for the in-flight one to finish — its compute is wasted,
-     * which is the cost of this method (see the contract).
+     * The in-flight reply no longer covers everything, so it is
+     * aborted natively (the delta sink starts returning false, the
+     * engine closes the server connection), discarded (never
+     * shown, never spoken), and one fresh generation runs with the
+     * full history — the model then answers taking all messages
+     * into account. The flag is set by [send] and consumed in
+     * [sendInternal]'s finally block; [stop] clears it.
      */
     private var followUpPending: Boolean = false
+
+    /**
+     * Generation counter + its cancel switch. Every [sendInternal]
+     * takes the next number; a stale generation's finally block
+     * (stopped, then a new send started before the native call
+     * unwound) must not clear the new generation's state. The
+     * switch is read by the delta sink on the native worker
+     * thread: [stop] and a follow-up set it, and generation stops
+     * at the next delta instead of running to completion.
+     */
+    private var activeGeneration: Int = 0
+
+    @Volatile
+    private var activeStreamCancel: AtomicBoolean? = null
 
     init {
         refreshModels()
@@ -608,14 +645,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             replyTo = replyTo,
         )
         // Multi-message: a follow-up while a reply is generating does
-        // NOT start a second generation (the engine runs one at a time
-        // and cannot abort the running one). The message is appended
-        // and the flag marks the in-flight reply stale; when it
-        // finishes it is discarded and one fresh generation runs with
-        // the full history. The reply gate cannot trigger here — a
-        // generation is running, so a model is loaded.
+        // NOT start a second generation (the engine runs one at a
+        // time). The message is appended, the flag marks the
+        // in-flight reply stale, and the cancel switch aborts it
+        // natively at the next delta; its partial text is discarded
+        // and one fresh generation runs with the full history. The
+        // reply gate cannot trigger here — a generation is running,
+        // so a model is loaded.
         if (_state.value.sending) {
             followUpPending = true
+            activeStreamCancel?.set(true)
             _state.update { it.copy(messages = history) }
             persistCurrent()
             return
@@ -659,9 +698,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 m
             }
         }
+        val generation = ++activeGeneration
+        val cancel = AtomicBoolean(false)
+        activeStreamCancel = cancel
         _state.update {
             it.copy(
                 messages = cleanedHistory,
+                streamingText = "",
+                streamingThinking = "",
+                streamingChunks = 0,
+                streamingStartedAtMs = System.currentTimeMillis(),
                 // A truncation below the summarised prefix (edit /
                 // regenerate of an old turn) invalidates the summary.
                 compressedSummary = if (cleanedHistory.size < it.compressedCount) {
@@ -696,10 +742,61 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // the global switch decides.
                 val stripThink = _state.value.stripThink &&
                     !_state.value.generation.includeThinkingInContext
-                val result = container.repository.chatDetailed(payload, stripThink, _state.value.generation.forSend())
+                // Live reply: deltas accumulate on the native worker
+                // thread and publish into state at most every
+                // ~100 ms (~10 fps bubble re-render; menus keep
+                // their frame rate while the model generates).
+                // The sink returns false once stop()/a follow-up
+                // set the cancel switch, which stops generation
+                // natively at the next delta.
+                val visible = StringBuilder()
+                val thinking = StringBuilder()
+                var chunks = 0
+                var lastPublishMs = 0L
+                val onDelta: (String, Boolean) -> Boolean = { text, isThinking ->
+                    if (cancel.get()) {
+                        false
+                    } else {
+                        val now = System.currentTimeMillis()
+                        val snapshot = synchronized(visible) {
+                            if (isThinking) thinking.append(text) else visible.append(text)
+                            chunks++
+                            if (now - lastPublishMs >= STREAM_PUBLISH_MS) {
+                                lastPublishMs = now
+                                Triple(visible.toString(), thinking.toString(), chunks)
+                            } else {
+                                null
+                            }
+                        }
+                        if (snapshot != null && generation == activeGeneration) {
+                            _state.update {
+                                it.copy(
+                                    streamingText = snapshot.first,
+                                    streamingThinking = snapshot.second,
+                                    streamingChunks = snapshot.third,
+                                )
+                            }
+                        }
+                        !cancel.get()
+                    }
+                }
+                val result = container.repository.chatDetailedStreaming(
+                    payload, stripThink, _state.value.generation.forSend(), onDelta,
+                )
                 container.idleTimer.touch()
                 result.fold(
                     onSuccess = { stats ->
+                        if (generation != activeGeneration) {
+                            // A newer generation owns the state now
+                            // (stop, then send again before this
+                            // native call unwound): drop the result.
+                            return@fold
+                        }
+                        if (cancel.get() && !followUpPending) {
+                            // stop() already kept the partial reply
+                            // and appended the Interrupted note.
+                            return@fold
+                        }
                         if (followUpPending) {
                             // Multi-message: a follow-up arrived while
                             // this reply was generating, so the reply
@@ -718,21 +815,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         // the marker is missing/malformed, the text
                         // stands as-is and there is no reaction.
                         val (parsedContent, aiReaction) =
-                            if (_state.value.aiReactionsEnabled) {
+                            if (_state.value.aiReactionsEnabled && !stats.cancelled) {
                                 parseAiReactionMarker(stats.content)
                             } else {
                                 stats.content to null
                             }
-                        // Partial reply cut at the token cap: show
-                        // the real text with an honest note, never
-                        // present it as complete (2026-12-13).
-                        val cleanContent = if (stats.truncated) {
-                            parsedContent.trimEnd() + "\n\n_(" +
-                                container.appContext.getString(
-                                    R.string.chat_reply_truncated_note,
-                                ) + ")_"
-                        } else {
-                            parsedContent
+                        // Partial replies — cut at the token cap, or
+                        // stopped by the user — show the real text
+                        // with an honest note, never presented as
+                        // complete (2026-12-13).
+                        val cleanContent = when {
+                            stats.cancelled && parsedContent.isBlank() ->
+                                container.appContext.getString(R.string.chat_interrupted)
+                            stats.cancelled ->
+                                parsedContent.trimEnd() + "\n\n_(" +
+                                    container.appContext.getString(
+                                        R.string.chat_interrupted,
+                                    ) + ")_"
+                            stats.truncated ->
+                                parsedContent.trimEnd() + "\n\n_(" +
+                                    container.appContext.getString(
+                                        R.string.chat_reply_truncated_note,
+                                    ) + ")_"
+                            else -> parsedContent
                         }
                         _state.update { current ->
                             val withReply = current.messages + ChatMessage(
@@ -767,20 +872,32 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 withReply
                             }
-                            current.copy(messages = withAiReaction)
+                            current.copy(
+                                messages = withAiReaction,
+                                streamingText = "",
+                                streamingThinking = "",
+                                streamingChunks = 0,
+                                streamingStartedAtMs = 0L,
+                                lastReplyStreamed = chunks > 1,
+                            )
                         }
                         persistCurrent()
-                        // Auto-read: when the user opted in, the reply
-                        // is read aloud sentence by sentence as soon as
-                        // it arrives. Chat is not token-streamed (the
-                        // full reply arrives at once), so this is
-                        // chunked playback of the finished reply, not
-                        // live synthesis while the model generates.
-                        if (container.prefs.voiceAutoRead) {
+                        // Auto-read: when the user opted in, the
+                        // finished reply is read aloud sentence by
+                        // sentence. Playback waits for completion
+                        // (chunked playback of the finished reply,
+                        // not live synthesis while tokens stream) and
+                        // never reads a stopped partial.
+                        if (container.prefs.voiceAutoRead && !stats.cancelled) {
                             container.voiceReader.speak(cleanContent)
                         }
                     },
                     onFailure = { e ->
+                        if (generation != activeGeneration || cancel.get()) {
+                            // Stale generation, or stop() already
+                            // handled the UI: no error bubble.
+                            return@fold
+                        }
                         val raw = e.message.orEmpty()
                         if (raw.contains("no model loaded")) {
                             // The model went away between the status poll
@@ -801,45 +918,109 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     },
                 )
             } catch (e: CancellationException) {
-                // Stopped by the user (see stop()): no bubble here, the
-                // "Interrupted" note is appended by stop() itself.
+                // Stopped by the user (see stop()): the partial reply
+                // and "Interrupted" note are appended by stop()
+                // itself; the cancel switch already told the engine
+                // to stop generating.
                 throw e
             } finally {
-                _state.update { it.copy(sending = false) }
-                refreshStatus()
-                // Multi-message restart: a follow-up arrived while this
-                // reply was generating. The stale reply was discarded
-                // above; generate once with the full history, so the
-                // one answer takes all messages into account. The
-                // restart runs here (not in onSuccess) so the
-                // sending=false above does not clobber the new
-                // generation's sending=true. Still-attached images ride
-                // along (the follow-up branch leaves them in state).
-                // Guard: only restart when the transcript ends in a
-                // user turn — the follow-up may have been deleted while
-                // generating, and answering an assistant turn is noise.
-                if (followUpPending) {
-                    followUpPending = false
-                    val current = _state.value.messages
-                    val lastTurn = current.lastOrNull { !it.isError }
-                    if (lastTurn?.role == ChatRoles.USER) {
-                        sendInternal(current, _state.value.attachedImages)
+                // A stale generation (stop, then a new send before
+                // this native call unwound) owns nothing here: the
+                // new generation's state and follow-up flag are not
+                // this one's to clear or consume.
+                if (generation == activeGeneration) {
+                    _state.update {
+                        it.copy(
+                            sending = false,
+                            streamingText = "",
+                            streamingThinking = "",
+                            streamingChunks = 0,
+                            streamingStartedAtMs = 0L,
+                        )
+                    }
+                    // Multi-message restart: a follow-up arrived while
+                    // this reply was generating. The stale reply was
+                    // aborted and discarded above; generate once with
+                    // the full history, so the one answer takes all
+                    // messages into account. The restart runs here
+                    // (not in onSuccess) so the sending=false above
+                    // does not clobber the new generation's
+                    // sending=true. Still-attached images ride along
+                    // (the follow-up branch leaves them in state).
+                    // Guard: only restart when the transcript ends in
+                    // a user turn — the follow-up may have been
+                    // deleted while generating, and answering an
+                    // assistant turn is noise.
+                    if (followUpPending) {
+                        followUpPending = false
+                        val current = _state.value.messages
+                        val lastTurn = current.lastOrNull { !it.isError }
+                        if (lastTurn?.role == ChatRoles.USER) {
+                            sendInternal(current, _state.value.attachedImages)
+                        }
+                    } else {
+                        try {
+                            refreshStatus()
+                        } catch (e: CancellationException) {
+                            // Stopped: the status poll refreshes on
+                            // its own schedule.
+                        }
                     }
                 }
             }
         }
     }
 
-    /** Cancels the in-flight generation (client-side; see stop() note). */
+    /**
+     * Stops the in-flight generation for real: the cancel switch
+     * makes the delta sink return false, the engine closes the
+     * server connection, and the model stops generating at the
+     * next token instead of running to completion in the
+     * background. The partial reply streamed so far stays in the
+     * chat with an Interrupted note; with nothing streamed yet
+     * (still processing the prompt / thinking) only the note
+     * lands, as before. The UI settles immediately — it does not
+     * wait for the native call to unwind.
+     */
     fun stop() {
-        // No restart after a user stop: the follow-up (if any) stays as
-        // a held user turn and the user sends it when they choose.
+        // No restart after a user stop: the follow-up (if any) stays
+        // as a held user turn and the user sends it when they
+        // choose. Its presence also means the partial text answers
+        // only the earlier message, so it is not kept as a reply
+        // sitting after the follow-up.
+        val hadFollowUp = followUpPending
         followUpPending = false
+        activeStreamCancel?.set(true)
         sendJob?.cancel()
         sendJob = null
         if (_state.value.sending) {
-            _state.update { it.copy(sending = false) }
-            appendError(container.appContext.getString(R.string.chat_interrupted))
+            val partial = _state.value.streamingText.trim()
+            val streamedLive = _state.value.streamingChunks > 1
+            _state.update {
+                it.copy(
+                    sending = false,
+                    streamingText = "",
+                    streamingThinking = "",
+                    streamingChunks = 0,
+                    streamingStartedAtMs = 0L,
+                    lastReplyStreamed = streamedLive,
+                )
+            }
+            if (partial.isNotEmpty() && !hadFollowUp) {
+                val note = container.appContext.getString(R.string.chat_interrupted)
+                _state.update {
+                    it.copy(
+                        messages = it.messages + ChatMessage(
+                            role = ChatRoles.ASSISTANT,
+                            content = partial + "\n\n_(" + note + ")_",
+                            createdAtMs = System.currentTimeMillis(),
+                            modelName = currentModelName(),
+                        ),
+                    )
+                }
+            } else {
+                appendError(container.appContext.getString(R.string.chat_interrupted))
+            }
             persistCurrent()
         }
     }
@@ -1575,6 +1756,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     // -------------------------------------------------------------- sessions
 
     fun newChat() {
+        activeStreamCancel?.set(true)
+        activeGeneration++
+        followUpPending = false
         sendJob?.cancel()
         sendJob = null
         container.voiceReader.stop()
@@ -1584,6 +1768,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 messages = emptyList(),
                 sending = false,
+                streamingText = "",
+                streamingThinking = "",
+                streamingChunks = 0,
+                streamingStartedAtMs = 0L,
                 currentSessionId = container.chatHistory.newId(),
                 currentCreatedAtMs = System.currentTimeMillis(),
                 currentPinned = false,
@@ -1620,6 +1808,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun openSession(id: String) {
+        // Switching chats mid-generation aborts it: the reply
+        // belongs to the chat being left, never the one opened.
+        activeStreamCancel?.set(true)
+        activeGeneration++
+        followUpPending = false
+        sendJob?.cancel()
+        sendJob = null
         viewModelScope.launch {
             val session = container.chatHistory.load(id) ?: run { newChat(); return@launch }
             val pal = session.palId?.let { palId ->
@@ -1628,6 +1823,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.update {
                 it.copy(
                     messages = session.messages,
+                    sending = false,
+                    streamingText = "",
+                    streamingThinking = "",
+                    streamingChunks = 0,
+                    streamingStartedAtMs = 0L,
                     currentSessionId = session.id,
                     currentCreatedAtMs = session.createdAtMs,
                     currentPinned = session.pinned,
@@ -1991,6 +2191,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        /** Streaming state publish throttle: ~10 fps bubble
+         * re-render while generating, so menus keep their frame
+         * rate (the delta sink accumulates between publishes). */
+        private const val STREAM_PUBLISH_MS = 100L
         private const val STATUS_POLL_MS = 5_000L
         private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5

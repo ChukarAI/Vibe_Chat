@@ -336,6 +336,8 @@
     <string name="picker_loading">Loading…</string>
     <string name="picker_unloading">Unloading…</string>
     <string name="chat_thinking">Thinking...</string>
+    <string name="chat_streaming_elapsed">%1$ds</string>
+    <string name="chat_streaming_speed">\u2248%1$.1f tok/s</string>
     <string name="chat_status_line">Model: %1$s · Backend: %2$s · Engine: %3$s</string>
     <string name="chat_no_model_loaded">none loaded</string>
     <string name="chat_lan_on">LAN worker online on port %1$d</string>

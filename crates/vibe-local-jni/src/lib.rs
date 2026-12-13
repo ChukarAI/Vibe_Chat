@@ -248,10 +248,17 @@ fn api_chat(prompt: &str, strip_think: bool) -> Value {
 }
 
 fn api_load_model(config_json: &str) -> Value {
+    api_load_model_stages(config_json, None)
+}
+
+fn api_load_model_stages(
+    config_json: &str,
+    on_stage: Option<vibe_local_engine::LoadStageCallback>,
+) -> Value {
     wrap(with_state(None, |s| {
         let req: vibe_local_engine::LoadRequest = serde_json::from_str(config_json)
             .map_err(|e| anyhow::anyhow!("invalid load config JSON: {e}"))?;
-        s.engine.load(req)?;
+        s.engine.load_with_stages(req, on_stage)?;
         let status = s.engine.status()?;
         Ok(json!({
             "loaded_model": status.loaded_model,
@@ -304,6 +311,35 @@ fn api_chat_messages(messages_json: &str, strip_think: bool, sampling_json: &str
         let reply =
             s.engine
                 .chat_messages_with_sampling(messages, strip_think, max_tokens, sampling)?;
+        Ok(serde_json::to_value(reply)?)
+    }))
+}
+
+/// Streaming twin of [`api_chat_messages`]: deltas go to
+/// `on_delta` as they are generated; the returned envelope is the
+/// same final ChatReply JSON (with `cancelled` when the sink
+/// stopped the generation).
+fn api_chat_messages_streaming(
+    messages_json: &str,
+    strip_think: bool,
+    sampling_json: &str,
+    on_delta: vibe_local_engine::ChatDeltaCallback,
+) -> Value {
+    wrap(with_state(None, |s| {
+        let messages: Vec<vibe_local_engine::ChatMessage> = serde_json::from_str(messages_json)
+            .map_err(|e| {
+                anyhow::anyhow!(
+                    "invalid messages JSON (expected [{{\"role\":...,\"content\":...}}]): {e}"
+                )
+            })?;
+        let (sampling, max_tokens) = parse_chat_sampling(sampling_json)?;
+        let reply = s.engine.chat_messages_streaming(
+            messages,
+            strip_think,
+            max_tokens,
+            sampling,
+            on_delta,
+        )?;
         Ok(serde_json::to_value(reply)?)
     }))
 }
@@ -379,7 +415,7 @@ fn api_set_native_lib_dir(lib_dir: &str) -> Value {
 // ---------------------------------------------------------------------------
 
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
+use jni::objects::{JClass, JObject, JString, JValue};
 use jni::sys::{jboolean, jdouble, jint, jlong, jstring};
 
 fn jstr(env: &mut JNIEnv, s: &JString) -> String {
@@ -400,6 +436,88 @@ fn guarded(env: &mut JNIEnv, f: impl FnOnce() -> Value + std::panic::UnwindSafe)
     let value = std::panic::catch_unwind(f)
         .unwrap_or_else(|_| json!({"ok": false, "error": "native panic"}));
     respond(env, value)
+}
+
+/// Build the engine delta sink around a Kotlin
+/// `ChatStreamCallback` (`onDelta(text: String, thinking: Boolean):
+/// Boolean`). The callback runs on the engine worker thread, so
+/// each delta attaches that thread to the JVM, calls through, and
+/// detaches (which also frees the local refs). A Kotlin exception
+/// is cleared and read as "stop" — a broken sink cancels the
+/// generation instead of crashing the worker or leaving a pending
+/// exception behind. The sink must never call back into the
+/// bridge: the state lock is held for the whole chat call, so a
+/// re-entrant bridge call would deadlock.
+fn delta_callback(
+    env: &mut JNIEnv,
+    callback: &JObject,
+) -> Option<vibe_local_engine::ChatDeltaCallback> {
+    if callback.as_raw().is_null() {
+        return None;
+    }
+    let vm = env.get_java_vm().ok()?;
+    let global = env.new_global_ref(callback).ok()?;
+    Some(Arc::new(move |text: &str, thinking: bool| -> bool {
+        let Ok(mut guard) = vm.attach_current_thread() else {
+            return false;
+        };
+        let env = &mut *guard;
+        let Ok(jtext) = env.new_string(text) else {
+            let _ = env.exception_clear();
+            return false;
+        };
+        let obj: JObject = jtext.into();
+        let result = env.call_method(
+            &global,
+            "onDelta",
+            "(Ljava/lang/String;Z)Z",
+            &[JValue::Object(&obj), JValue::Bool(thinking as jboolean)],
+        );
+        match result {
+            Ok(value) => value.z().unwrap_or(false),
+            Err(_) => {
+                let _ = env.exception_clear();
+                false
+            }
+        }
+    }))
+}
+
+/// Build the engine load-stage sink around a Kotlin
+/// `LoadStageCallback` (`onStage(stage: String)`). Same threading
+/// and exception rules as [`delta_callback`]; a broken sink is
+/// ignored, the load itself continues.
+fn stage_callback(
+    env: &mut JNIEnv,
+    callback: &JObject,
+) -> Option<vibe_local_engine::LoadStageCallback> {
+    if callback.as_raw().is_null() {
+        return None;
+    }
+    let vm = env.get_java_vm().ok()?;
+    let global = env.new_global_ref(callback).ok()?;
+    Some(Arc::new(move |stage: &str| {
+        let Ok(mut guard) = vm.attach_current_thread() else {
+            return;
+        };
+        let env = &mut *guard;
+        let Ok(jstage) = env.new_string(stage) else {
+            let _ = env.exception_clear();
+            return;
+        };
+        let obj: JObject = jstage.into();
+        if env
+            .call_method(
+                &global,
+                "onStage",
+                "(Ljava/lang/String;)V",
+                &[JValue::Object(&obj)],
+            )
+            .is_err()
+        {
+            let _ = env.exception_clear();
+        }
+    }))
 }
 
 #[unsafe(no_mangle)]
@@ -544,6 +662,53 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_chatMessages(
     guarded(&mut env, move || {
         api_chat_messages(&messages, strip, &sampling)
     })
+}
+
+/// `loadModel` with real load stages reported to a Kotlin
+/// `LoadStageCallback` ("starting" / "loading" / "ready").
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_loadModelWithStages(
+    mut env: JNIEnv,
+    _class: JClass,
+    config_json: JString,
+    callback: JObject,
+) -> jstring {
+    let cfg = jstr(&mut env, &config_json);
+    let on_stage = stage_callback(&mut env, &callback);
+    guarded(
+        &mut env,
+        std::panic::AssertUnwindSafe(move || api_load_model_stages(&cfg, on_stage)),
+    )
+}
+
+/// Streaming `chatMessages`: deltas go to a Kotlin
+/// `ChatStreamCallback` as they generate; its false return stops
+/// generation natively and the partial reply returns in the usual
+/// envelope with `cancelled: true`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_chatMessagesStreaming(
+    mut env: JNIEnv,
+    _class: JClass,
+    messages_json: JString,
+    strip_think: jboolean,
+    sampling_json: JString,
+    callback: JObject,
+) -> jstring {
+    let messages = jstr(&mut env, &messages_json);
+    let sampling = jstr(&mut env, &sampling_json);
+    let strip = strip_think != 0;
+    let Some(on_delta) = delta_callback(&mut env, &callback) else {
+        return respond(
+            &mut env,
+            json!({"ok": false, "error": "streaming callback is null or unusable"}),
+        );
+    };
+    guarded(
+        &mut env,
+        std::panic::AssertUnwindSafe(move || {
+            api_chat_messages_streaming(&messages, strip, &sampling, on_delta)
+        }),
+    )
 }
 
 #[unsafe(no_mangle)]
@@ -1152,6 +1317,69 @@ mod tests {
         )));
         assert_eq!(reply["ok"], true, "{reply}");
         assert!(reply["data"]["text"].as_str().unwrap().contains("42"));
+        let unloaded = api_unload();
+        assert_eq!(unloaded["ok"], true);
+    }
+
+    #[test]
+    fn streaming_chat_and_load_stages_via_api() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        temp_data_dir();
+        if vibe_local_engine::supervisor::find_llama_server(None, android_lib_dir().as_deref())
+            .is_some()
+        {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tiny-Q4_K_M.gguf");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&vibe_local_core::gguf::GGUF_MAGIC.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"general.architecture";
+        bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(key);
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        let val = b"llama";
+        bytes.extend_from_slice(&(val.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(val);
+        std::fs::write(&path, bytes).unwrap();
+
+        // Load stages reach the sink in order (builtin: no
+        // weights stage, honestly).
+        let stages = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&stages);
+        let on_stage: vibe_local_engine::LoadStageCallback = Arc::new(move |stage: &str| {
+            sink.lock().unwrap().push(stage.to_string());
+        });
+        let cfg = json!({"path": path.to_string_lossy(), "backend": "cpu", "ngl": 0});
+        let loaded = api_load_model_stages(&cfg.to_string(), Some(on_stage));
+        assert_eq!(loaded["ok"], true, "{loaded}");
+        assert_eq!(
+            *stages.lock().unwrap(),
+            vec!["starting".to_string(), "ready".to_string()]
+        );
+
+        // Streaming chat: the builtin reply arrives as one delta
+        // and the envelope carries the same final reply.
+        let deltas = Arc::new(Mutex::new(Vec::new()));
+        let sink = Arc::clone(&deltas);
+        let on_delta: vibe_local_engine::ChatDeltaCallback =
+            Arc::new(move |text: &str, thinking: bool| {
+                sink.lock().unwrap().push((text.to_string(), thinking));
+                true
+            });
+        let single = json!([{"role": "user", "content": "What is 21 * 2?"}]);
+        let reply = api_chat_messages_streaming(&single.to_string(), true, "", on_delta);
+        assert_eq!(reply["ok"], true, "{reply}");
+        assert!(reply["data"]["text"].as_str().unwrap().contains("42"));
+        assert_eq!(reply["data"]["cancelled"], false);
+        let deltas = deltas.lock().unwrap();
+        assert_eq!(deltas.len(), 1);
+        assert_eq!(deltas[0].0, reply["data"]["text"].as_str().unwrap());
+        assert!(!deltas[0].1);
+        drop(deltas);
         let unloaded = api_unload();
         assert_eq!(unloaded["ok"], true);
     }

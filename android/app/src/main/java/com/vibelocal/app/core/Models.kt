@@ -355,11 +355,19 @@ data class ChatReplyStats(
     /** Server stopped at the token cap with partial text
      * (`finish_reason: "length"`): show it, with an honest note. */
     val truncated: Boolean = false,
+    /** The user stopped a streaming reply: [content] is the
+     * partial text generated up to the stop (may be empty when
+     * stopped before the first visible token). */
+    val cancelled: Boolean = false,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
     val o = data as? JSONObject ?: return null
-    val content = extractChatContent(o) ?: return null
+    // A cancelled stream may carry empty content (stopped before
+    // the first visible token) — that is a real reply shape, not
+    // a parse failure. Anything else without content stays null.
+    val content = extractChatContent(o)
+        ?: if (o.optBoolean("cancelled", false)) "" else return null
     val usage = o.optJSONObject("usage")
     val timings = o.optJSONObject("timings")
     val promptTokens = if (!o.isNull("prompt_tokens")) {
@@ -397,6 +405,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     val truncated = o.optBoolean("truncated", false) ||
         o.optJSONArray("choices")?.optJSONObject(0)
             ?.optString("finish_reason") == "length"
+    val cancelled = o.optBoolean("cancelled", false)
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -406,6 +415,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         thinkingTokens = thinkingTokens,
         model = model,
         truncated = truncated,
+        cancelled = cancelled,
     )
 }
 

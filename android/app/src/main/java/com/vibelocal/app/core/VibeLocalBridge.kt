@@ -14,6 +14,30 @@ package com.vibelocal.app.core
  * NEVER call these directly from UI code — go through [SafeBridge], which
  * catches UnsatisfiedLinkError / JSON errors and wraps results in [BridgeResult].
  */
+/**
+ * Sink for streamed reply deltas, called from the native engine
+ * worker thread (never the UI thread) as each piece of the reply
+ * is generated. [thinking] marks reasoning text that must not be
+ * shown as the answer. Return false to stop generation: the
+ * engine closes the server connection, generation really stops,
+ * and the partial reply comes back with `cancelled: true`.
+ * Implementations must be cheap, thread-safe, and must NEVER call
+ * back into the bridge (the native state lock is held for the
+ * whole chat call — re-entry would deadlock).
+ */
+interface ChatStreamCallback {
+    fun onDelta(text: String, thinking: Boolean): Boolean
+}
+
+/**
+ * Sink for real model-load stages ("starting" / "loading" /
+ * "ready"), called from the native engine worker thread. Same
+ * threading rules as [ChatStreamCallback].
+ */
+interface LoadStageCallback {
+    fun onStage(stage: String)
+}
+
 object VibeLocalBridge {
 
     init {
@@ -54,6 +78,21 @@ object VibeLocalBridge {
      *  [samplingJson] is the `GenerationSettings` wire object (sampling
      *  fields plus optional `max_tokens`); "{}" = engine defaults. */
     external fun chatMessages(messagesJson: String, stripThink: Boolean, samplingJson: String): String
+
+    /** Streaming [chatMessages]: deltas go to [callback] as they
+     *  generate; the return value is the same final-reply envelope.
+     *  A false return from the callback stops generation natively
+     *  and the partial reply returns with `cancelled: true`. */
+    external fun chatMessagesStreaming(
+        messagesJson: String,
+        stripThink: Boolean,
+        samplingJson: String,
+        callback: ChatStreamCallback,
+    ): String
+
+    /** [loadModel] with real load stages reported to [callback]
+     *  ("starting" / "loading" / "ready" — no invented %). */
+    external fun loadModelWithStages(configJson: String, callback: LoadStageCallback): String
 
     external fun unloadModel(): String
 

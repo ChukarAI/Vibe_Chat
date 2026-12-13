@@ -4,6 +4,7 @@ import android.content.Context
 import com.vibelocal.app.R
 import com.vibelocal.app.core.BridgeResult
 import com.vibelocal.app.core.ChatMessage
+import com.vibelocal.app.core.ChatStreamCallback
 import com.vibelocal.app.core.ChatReplyStats
 import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.LeaderboardData
@@ -371,6 +372,51 @@ class VibeRepository(
             } else {
                 http.chatRaw(prepareHttp(), messagesJson, model = null, stripThink = stripThink, sampling = sampling)
                     .mapCatching { parseChatReply(it) ?: throw JSONException("No content in chat response") }
+            }
+        }
+
+    /**
+     * Streaming [chatDetailed]: [onDelta] receives each piece of
+     * the reply as it generates (thinking pieces flagged) on a
+     * native worker thread — it must be cheap and thread-safe.
+     * Returning false stops generation natively; the result is
+     * then the partial reply with `cancelled = true`. The HTTP
+     * fallback has no streaming shape, so it emits the finished
+     * reply as a single delta (honest: no fake typing) and a stop
+     * there only discards the result, as before.
+     */
+    suspend fun chatDetailedStreaming(
+        messagesJson: JSONArray,
+        stripThink: Boolean,
+        sampling: GenerationSettings = GenerationSettings.DEFAULT,
+        onDelta: (text: String, thinking: Boolean) -> Boolean,
+    ): Result<ChatReplyStats> =
+        withContext(Dispatchers.IO) {
+            if (nativeAvailable) {
+                bridgeToResult(
+                    SafeBridge.chatMessagesStreaming(
+                        messagesJson.toString(),
+                        stripThink,
+                        sampling.toSamplingJson().toString(),
+                        object : ChatStreamCallback {
+                            override fun onDelta(text: String, thinking: Boolean): Boolean =
+                                onDelta(text, thinking)
+                        },
+                    ),
+                ) { data ->
+                    parseChatReply(data) ?: throw JSONException("No content in chat response")
+                }
+            } else {
+                val result = http.chatRaw(
+                    prepareHttp(), messagesJson, model = null,
+                    stripThink = stripThink, sampling = sampling,
+                ).mapCatching {
+                    parseChatReply(it) ?: throw JSONException("No content in chat response")
+                }
+                result.getOrNull()?.let { stats ->
+                    if (stats.content.isNotEmpty()) onDelta(stats.content, false)
+                }
+                result
             }
         }
 

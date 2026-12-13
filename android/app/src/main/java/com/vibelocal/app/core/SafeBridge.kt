@@ -44,6 +44,17 @@ object SafeBridge {
     fun chatMessages(messagesJson: String, stripThink: Boolean, samplingJson: String = "{}"): BridgeResult =
         invoke { VibeLocalBridge.chatMessages(messagesJson, stripThink, samplingJson) }
 
+    fun chatMessagesStreaming(
+        messagesJson: String,
+        stripThink: Boolean,
+        samplingJson: String = "{}",
+        callback: ChatStreamCallback,
+    ): BridgeResult =
+        invoke { VibeLocalBridge.chatMessagesStreaming(messagesJson, stripThink, samplingJson, callback) }
+
+    fun loadModelWithStages(configJson: String, callback: LoadStageCallback): BridgeResult =
+        invoke { VibeLocalBridge.loadModelWithStages(configJson, callback) }
+
     fun unloadModel(): BridgeResult = invoke { VibeLocalBridge.unloadModel() }
 
     fun setThermalReading(celsius: Double): BridgeResult =

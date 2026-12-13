@@ -104,6 +104,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -352,7 +353,9 @@ fun ChatScreen(
     var revealDoneKey by remember { mutableStateOf<String?>(null) }
     var wasSending by remember { mutableStateOf(false) }
     LaunchedEffect(state.sending, state.messages.size) {
-        if (wasSending && !state.sending) {
+        if (wasSending && !state.sending && !state.lastReplyStreamed) {
+            // A reply that streamed live was already read as it
+            // arrived; the cascade would only replay it.
             val last = state.messages.lastOrNull()
             if (last != null && last.role == ChatRoles.ASSISTANT && !last.isError) {
                 revealKey = "${state.messages.lastIndex}:" +
@@ -812,6 +815,19 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(state.streamingText.length) {
+        // Follow the live bubble as it grows, only when the user
+        // is already near the bottom (same rule as new messages):
+        // scrolling up to read history must not yank them down.
+        if (state.sending && state.messages.isNotEmpty()) {
+            val target = state.messages.lastIndex + 1
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
+            if (lastVisible == null || lastVisible >= target - 1) {
+                listState.scrollToItem(target, Int.MAX_VALUE)
+            }
+        }
+    }
+
     // The chat column sits in a Box so the picker sheet can overlay
     // it: the sheet descends from the top over the top bar, with its
     // halo expanding from the model pill.
@@ -1139,46 +1155,14 @@ fun ChatScreen(
                 }
                 if (state.sending) {
                     item {
-                        // The "Thinking…" indicator sits in an assistant-side
-                        // bubble, like a message that has not arrived yet.
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Start,
-                        ) {
-                            // Generative loaders: Decode label
-                            // (scramble-resolve) over Skeleton
-                            // lines anticipating the reply's
-                            // shape. No spinner — the label and
-                            // lines carry the wait, calmly.
-                            // Reduced motion: plain label, static
-                            // lines.
-                            Box(
-                                modifier = Modifier
-                                    .clip(
-                                        RoundedCornerShape(
-                                            topStart = 16.dp,
-                                            topEnd = 16.dp,
-                                            bottomStart = 4.dp,
-                                            bottomEnd = 16.dp,
-                                        ),
-                                    )
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                            ) {
-                                Column(modifier = Modifier.width(248.dp)) {
-                                    DecodeText(
-                                        label = stringResource(R.string.chat_thinking),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(Modifier.height(12.dp))
-                                    SkeletonLines(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        modifier = Modifier.fillMaxWidth(),
-                                    )
-                                }
-                            }
-                        }
+                        StreamingBubble(
+                            text = state.streamingText,
+                            thinking = state.streamingThinking,
+                            startedAtMs = state.streamingStartedAtMs,
+                            chunks = state.streamingChunks,
+                            fontScale = fontScale,
+                            onShareText = onShareText,
+                        )
                     }
                 }
             }
@@ -1693,6 +1677,121 @@ private enum class BubbleGroupPosition { SINGLE, FIRST, MIDDLE, LAST }
  * keeps its long-standing form (16 dp, 4 dp sender-side corner) and
  * gains the sharp meeting corner only inside a group.
  */
+/**
+ * The live reply bubble while a generation runs. Before the first
+ * visible token it is the Thinking indicator (Decode label over
+ * Skeleton lines, reduced motion respected inside those) plus an
+ * honest status line: elapsed seconds from the real start, and —
+ * once deltas are flowing — the live speed estimate from delta
+ * count over elapsed (one delta is roughly one token; the ≈ says
+ * it is an estimate, speculative decoding can pack more into a
+ * chunk). Reasoning text, when the model streams it, shows as a
+ * quiet muted preview so a long think still shows real progress;
+ * it is never presented as the answer.
+ *
+ * Once visible text arrives the bubble renders it with the same
+ * Markdown as finished messages. State publishes at ~10 fps (see
+ * ChatViewModel), so the hand-rolled parser re-runs at most ten
+ * times a second — cheap enough, and code fences / lists form
+ * live instead of popping in at the end.
+ */
+@Composable
+private fun StreamingBubble(
+    text: String,
+    thinking: String,
+    startedAtMs: Long,
+    chunks: Int,
+    fontScale: Float,
+    onShareText: (String) -> Unit,
+) {
+    var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(startedAtMs) {
+        while (true) {
+            delay(500)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val elapsedMs = if (startedAtMs > 0L) (nowMs - startedAtMs).coerceAtLeast(0L) else 0L
+    val elapsedSecs = elapsedMs / 1000L
+    val speed = if (chunks > 1 && elapsedMs >= 1000L) {
+        chunks * 1000.0 / elapsedMs
+    } else {
+        null
+    }
+    val statusLine = when {
+        speed != null -> stringResource(R.string.chat_streaming_elapsed, elapsedSecs) +
+            " \u00B7 " + stringResource(R.string.chat_streaming_speed, speed)
+        elapsedSecs >= 1L -> stringResource(R.string.chat_streaming_elapsed, elapsedSecs)
+        else -> null
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Start,
+    ) {
+        Box(
+            modifier = Modifier
+                .widthIn(max = 320.dp)
+                .clip(
+                    RoundedCornerShape(
+                        topStart = 16.dp,
+                        topEnd = 16.dp,
+                        bottomStart = 4.dp,
+                        bottomEnd = 16.dp,
+                    ),
+                )
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Column {
+                if (text.isEmpty()) {
+                    DecodeText(
+                        label = stringResource(R.string.chat_thinking),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    if (thinking.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            // The tail of the reasoning: the newest
+                            // thought, not the whole chain.
+                            text = thinking.trim().takeLast(280),
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    SkeletonLines(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.width(248.dp),
+                    )
+                } else {
+                    CompositionLocalProvider(
+                        LocalContentColor provides MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        MessageContent(
+                            text = text,
+                            fontScale = fontScale,
+                            onShareText = onShareText,
+                        )
+                    }
+                }
+                if (statusLine != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = statusLine,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
