@@ -846,13 +846,13 @@ private val PARTICLE_SEEDS: List<ParticleSeed> = run {
         ParticleSeed(
             xFraction = next(),
             // Deliberately slow (user, 2026-12-12: "سرعتش زیاد
-            // نباشه") — a full rise takes ~80-250 s.
-            speed = 0.004f + next() * 0.008f,
+            // نباشه"), +10% speed (user, 2026-12-13: count is
+            // right, speed is what he meant) — a full rise takes
+            // ~73-227 s.
+            speed = 0.0044f + next() * 0.0088f,
             phase = next(),
             radiusDp = 0.8f + next() * 1.7f,
-            // +10% presence (user, 2026-12-13) — alpha only, so
-            // the field reads a touch stronger, nothing more.
-            alpha = 0.11f + next() * 0.33f,
+            alpha = 0.10f + next() * 0.30f,
             sway = 2f + next() * 6f,
         )
     }
