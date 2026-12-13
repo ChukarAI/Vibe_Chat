@@ -162,6 +162,9 @@ fun makerFromOrganization(organization: String?): Maker? {
         org.hasAny("beaverai") -> Maker.BEAVERAI
         org.hasAny("lewdiculous") -> Maker.LEWDICULOUS
         org.hasAny("arcee") -> Maker.ARCEE_AI
+        // Nex AGI before Nexa AI: stripped "nexagi" contains "nexa",
+        // so the Nexa check would otherwise swallow it (2026-12-13).
+        org.hasAny("nexagi") -> Maker.NEX_AGI
         org.hasAny("nexa") -> Maker.NEXA_AI
         org.hasAny("berkeleynest", "berkeley") -> Maker.BERKELEY_NEST
         org.hasAny("tngtech") -> Maker.TNG_TECH
@@ -238,7 +241,6 @@ fun makerFromOrganization(organization: String?): Maker? {
         org.hasAny("moondream") -> Maker.MOONDREAM
         org.hasAny("motif") -> Maker.MOTIF
         org.hasAny("nanbeige") -> Maker.NANBEIGE
-        org.hasAny("nexagi") -> Maker.NEX_AGI
         org.hasAny("sarvam") -> Maker.SARVAM_AI
         org.hasAny("sensetime") -> Maker.SENSETIME
         org.hasAny("xingchen") -> Maker.XINGCHEN
@@ -281,6 +283,10 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("thebloke") -> Maker.THEBLOKE
         n.hasAny("unsloth") -> Maker.UNSLOTH
         n.hasAny("arcee", "virtuoso") -> Maker.ARCEE_AI
+        // Nex-N1 etc. are post-trains on other bases
+        // (DeepSeek-V3.1-Nex-N1, Qwen3-32B-Nex-N1), so the marker
+        // anywhere in the name wins over the base family.
+        n.hasAny("nex-n", "nex_n", "nex-agi") -> Maker.NEX_AGI
         n.hasAny("nexa") -> Maker.NEXA_AI
         n.hasAny("chimera") -> Maker.TNG_TECH
         n.hasAny("zephyr") -> Maker.HUGGING_FACE
@@ -317,7 +323,9 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsAny("seed-", "seed_", "doubao") -> Maker.BYTEDANCE
         Regex("^yi[-_.0-9]").containsMatchIn(n) -> Maker.YI_01AI
         n.startsAny("internvl") -> Maker.OPENGVLAB
-        n.startsAny("internlm") -> Maker.INTERNLM
+        // Intern-S1/S2 are Shanghai AI Laboratory's, like InternLM
+        // (huggingface.co/internlm/Intern-S1) — not SenseTime.
+        n.startsAny("internlm", "intern-s", "intern_s") -> Maker.INTERNLM
         n.startsAny("minicpm") -> Maker.OPENBMB
         n.startsAny("reka") -> Maker.REKA_AI
         n.startsAny("jamba") -> Maker.AI21
@@ -360,8 +368,17 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsAny("nanbeige") -> Maker.NANBEIGE
         n.startsAny("nex-", "nex_") -> Maker.NEX_AGI
         n.startsAny("sarvam") -> Maker.SARVAM_AI
-        n.startsAny("sense", "intern-s") -> Maker.SENSETIME
+        n.startsAny("sensenova", "sensetime") -> Maker.SENSETIME
         n.hasAny("zyphra", "zamba") -> Maker.ZYPHRA
+        // Family names for the makers added 2026-12-13, so a local
+        // file with no organization metadata still resolves:
+        // AMD Instella, Krafton Raon, Cloudflare Clef/Clairic,
+        // XingChen Xing4.x.
+        n.startsAny("instella") -> Maker.AMD
+        n.startsAny("raon") -> Maker.KRAFTON
+        n.startsAny("clef", "clairic") -> Maker.CLOUDFLARE
+        n.startsAny("xingchen") || Regex("^xing[0-9]").containsMatchIn(n) ->
+            Maker.XINGCHEN
         else -> null
     }
 }
