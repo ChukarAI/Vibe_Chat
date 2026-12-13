@@ -972,7 +972,10 @@ fun ChatScreen(
         if (wakeActive) {
             WakeZParticles(
                 loading = state.loadingModel,
-                paused = drawerOpen || pickerSheet,
+                // Picker descends over the top bar only; the
+                // field and capsule stay visible under it, so
+                // they keep animating (user, 2026-12-14).
+                paused = drawerOpen,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1612,6 +1615,9 @@ fun ChatScreen(
                             .roundToInt(),
                     )
                 }
+                CompositionLocalProvider(
+                    LocalVibeAnimationsVisible provides !drawerOpen,
+                ) {
                 WakeZzz(
                     // Linger counts as loading so the fall is not
                     // reset when the model lands mid-fall.
@@ -1625,6 +1631,7 @@ fun ChatScreen(
                         .align(Alignment.TopStart)
                         .offset { zzzOffset },
                 )
+                }
             }
         }
 

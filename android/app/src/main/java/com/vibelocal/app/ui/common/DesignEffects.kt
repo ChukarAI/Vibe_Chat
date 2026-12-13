@@ -878,9 +878,10 @@ private val WAKE_Z_SEEDS: List<ParticleSeed> = run {
     List(44) {
         ParticleSeed(
             xFraction = next(),
-            // Slow drift, like the home dots (full rise ~80-250 s
-            // across the page).
-            speed = 0.004f + next() * 0.008f,
+            // Clear drift (user, 2026-12-14: the z's no longer
+            // read as rising) — full rise ~40-125 s across the
+            // page, still slow, just unmistakably moving.
+            speed = 0.008f + next() * 0.016f,
             phase = next(),
             // radiusDp slot carries the letter size in sp here.
             radiusDp = 9f + next() * 8f,
@@ -1197,7 +1198,7 @@ fun WakeZzz(
                 val bob = if (reduced || loading) {
                     0f
                 } else {
-                    sin(timeState.floatValue * 1.6f + index * 1.1f) * 2.5f
+                    sin(timeState.floatValue * 1.6f + index * 1.1f) * 4.5f
                 }
                 val hop = sin(shock.value * PI.toFloat()) *
                     (1f - shock.value)
