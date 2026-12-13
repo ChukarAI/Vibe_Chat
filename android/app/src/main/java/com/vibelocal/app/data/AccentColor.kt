@@ -65,17 +65,26 @@ import androidx.compose.ui.graphics.Color
  *   hue — between PEACH (30°) and PINK (329°) in the row.
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
- * - YELLOW 14.74 / 5.15 / 13.95 — lemon (user, 2026-12-12;
+ * - YELLOW 14.74 / 5.99 / 11.70 — lemon (user, 2026-12-12;
  *   reviewed 2026-12-13 with the colour skill: the old bubble
  *   #FFEF7A was the lightest (OKLCH L 0.94) and most chromatic
  *   (C 0.14) pastel in the row — neon next to the others, and
  *   its dot separated least from the white card, 1.17:1). The
  *   bubble is now #F0DF8C (L 0.90, C 0.11 — yellow keeps a
  *   little extra chroma or it stops reading yellow at pastel
- *   lightness), the ring #DCC45A (1.74:1 on white, was 1.42:1)
- *   and the light primary #816C00, hue-aligned with the bubble
- *   instead of olive-brown. Pickable only, SILVER stays the
- *   grey default.
+ *   lightness). Readability audit 2026-12-13 (user: not just
+ *   softer — readable in light AND dark): the light primary
+ *   deepened #816C00 -> #756200 so accent text/icons pass
+ *   4.5:1 on every light surface, not just white (5.99 white /
+ *   5.50 #F5F5F5 drawer / 4.76 #E5E5E5 container; slider dots
+ *   on the bubble fill 4.46:1), and the selected-dot ring
+ *   deepened #DCC45A -> #A98F1F so the selection indicator
+ *   passes the 3:1 non-text rule on the white card (3.16:1,
+ *   was 1.74:1). Dark already passed everywhere: primaryDark
+ *   (= bubble) 11.70:1 on the #232323 card, 8.47:1 even on
+ *   #3A3A3A; near-black text on the bubble 14.74:1 both themes;
+ *   switch thumb dot (primaryLight on white) 5.99:1. Pickable
+ *   only, SILVER stays the grey default.
  * Worst text pair overall is 5.03:1 (PINK light primary on white).
  * Light primaries are also ≥ 5.0:1 against white and dark primaries
  * ≥ 11.8:1 against #121212, so accent icons and ring arcs stay
@@ -190,11 +199,11 @@ enum class AccentColor(
     YELLOW(
         bubble = Color(0xFFF0DF8C),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF816C00),
+        primaryLight = Color(0xFF756200),
         onPrimaryLight = Color(0xFFFFFFFF),
         primaryDark = Color(0xFFF0DF8C),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFDCC45A),
+        ring = Color(0xFFA98F1F),
         heartEmoji = "💛",
     ),
     BLACK(
