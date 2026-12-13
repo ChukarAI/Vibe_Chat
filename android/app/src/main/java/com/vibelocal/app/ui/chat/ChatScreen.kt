@@ -49,6 +49,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
 import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -60,6 +61,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.PaddingValues
@@ -3833,6 +3835,12 @@ private fun Composer(
         fieldValue = value
         onInputChange(value.text)
     }
+    // Scroll for the expanded text area: the field itself grows
+    // with the draft and this viewport caps it at eight lines, so
+    // the fade edges below know exactly when more text sits above
+    // or below (user, 2026-12-13: letters hard-cut while scrolling
+    // inside the capsule — they should fade).
+    val composerTextScroll = rememberScrollState()
     // Grow-on-focus, driven by the IME insets. Grown keeps the
     // measured Gemini proportion (keyboard open side insets
     // 53/1084 = 4.9% of the width, capsule 90.2%); the expanded
@@ -4050,15 +4058,36 @@ private fun Composer(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
+                // Eight-line viewport over the growing field, with
+                // the same scroll-aware fade mask as the message
+                // list: the top edge fades only once text has
+                // scrolled up, the bottom only while more sits
+                // below, so at rest the first and last lines are
+                // fully visible and letters dissolve instead of
+                // hard-cutting mid-scroll (user, 2026-12-13).
+                Box(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .heightIn(
+                            max = with(density) {
+                                (inputStyle.lineHeight.value * fontScale * 8).sp.toDp()
+                            },
+                        )
+                        .verticalScroll(composerTextScroll)
+                        .chatListFadingEdges(
+                            fadeTop = composerTextScroll.canScrollBackward,
+                            fadeBottom = composerTextScroll.canScrollForward,
+                            fadeHeight = 18.dp,
+                        ),
+                ) {
                 BasicTextField(
                     value = fieldValue,
                     onValueChange = onFieldValueChange,
                     modifier = Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
                         .then(focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                     minLines = 3,
-                    maxLines = 8,
+                    maxLines = Int.MAX_VALUE,
                     textStyle = inputStyle,
                     cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                     decorationBox = { innerTextField ->
@@ -4088,6 +4117,7 @@ private fun Composer(
                         }
                     },
                 )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 7.dp, end = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
