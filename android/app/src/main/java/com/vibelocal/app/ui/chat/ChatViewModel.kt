@@ -1459,12 +1459,26 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         ),
                 )
                 .put(JSONObject().put("role", ChatRoles.USER).put("content", transcript))
+            // Thinking OFF for the summary, explicitly: this
+            // call bypasses forSend, and a switch-thinking
+            // model that thinks by default (MiniCPM5) would
+            // otherwise burn the whole small summary budget
+            // inside <think> and return nothing. "off" is the
+            // wire form the engine turns into
+            // enable_thinking=false; a model whose levels
+            // start at none/low gets that lowest level.
+            val levels = _state.value.modelThinkingLevels
             val result = container.repository.chatDetailed(
                 payload,
                 stripThink = true,
                 sampling = GenerationSettings(
                     temperature = 0.2f,
                     maxTokens = (limit / 8).coerceIn(128, 512),
+                    reasoningEffort = when {
+                        levels.isEmpty() || "off" in levels -> "off"
+                        "none" in levels -> "none"
+                        else -> levels.first()
+                    },
                 ),
             )
             val text = result.getOrNull()?.content?.trim()
