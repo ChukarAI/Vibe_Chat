@@ -179,23 +179,38 @@ data class GenerationSettings(
             // model still declares it — a level picked for
             // another model must not leak into this one's
             // template. An explicit wheel pick wins; without
-            // one, a switch model follows the switch state.
+            // one, a switch model follows the switch state and
+            // a level model gets the same default the wheel
+            // displays (medium, else the second level).
+            // Sending nothing here was the 2026-12-13 length
+            // error: the wheel showed Medium while the model
+            // thought at its own uncapped default inside the
+            // 1,024-token engine budget and never answered.
             reasoningEffort?.takeIf { it in modelLevels }
-                ?: if (switchOnly) {
-                    if (thinkingLevel > 0 || thinkHarder) "on" else "off"
-                } else {
-                    null
+                ?: when {
+                    switchOnly ->
+                        if (thinkingLevel > 0 || thinkHarder) "on" else "off"
+                    modelLevels.isEmpty() -> null
+                    "medium" in modelLevels -> "medium"
+                    else -> modelLevels[minOf(1, modelLevels.lastIndex)]
                 }
         }
-        // LFM3 levels are budget-realised: send the reasoning cap
-        // for the context tier the model was loaded with (the
-        // measured definitions are per-tier; the 32k table does
-        // not fit a 4k window) and leave room for the answer.
-        val lfm3Budget = effort?.takeIf {
-            com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
-        }?.let {
+        // Every named thinking level gets a reasoning cap, not
+        // only LFM3's budget-realised set: a named effort alone
+        // tells the template how hard to think but nothing
+        // stops the thinking at a token count, so a looping
+        // small model spends the whole reply budget inside
+        // <think> (the 2026-12-13 reaction question: the model
+        // understood the 🔥 in its thinking, then hit the
+        // length limit before any answer). The cap is the
+        // per-context-tier table (the measured LFM3
+        // definitions; the 32k table does not fit a 4k
+        // window), and the answer room added below keeps at
+        // least 1,024 tokens after the cap. "off"/"none"
+        // budget to 0 and send no cap.
+        val levelBudget = effort?.let {
             com.vibelocal.app.core.ThinkingLevels.budgetFor(it, contextTokens)
-        }
+        }?.takeIf { it > 0 }
         // Thinking ON for a switch model still needs a cap:
         // uncapped, a 1B reasoner loops in <think> past any
         // max_tokens. Cap reasoning at half the reply budget
@@ -207,9 +222,22 @@ data class GenerationSettings(
         } else {
             null
         }
-        val reasoningBudget = lfm3Budget ?: switchBudget
+        val reasoningBudget = levelBudget ?: switchBudget
         val base = copy(reasoningEffort = effort, reasoningBudgetTokens = reasoningBudget)
-        val wanted = maxOf(budget, (reasoningBudget ?: 0).let { if (it > 0) it + 1024 else 0 })
+        // Answer-room floor: with no explicit session budget
+        // the reply gets at least 2,048 tokens, not the
+        // engine's 1,024 — a model that thinks by default
+        // with no declared level to cap or switch off (the
+        // unknown-model case) otherwise spends the whole
+        // 1,024 thinking and answers nothing. An explicit
+        // session maxTokens is the user's own setting and
+        // stands unless a thinking cap needs its answer room.
+        val floor = if (maxTokens == null) 2048 else 0
+        val wanted = maxOf(
+            budget,
+            floor,
+            (reasoningBudget ?: 0).let { if (it > 0) it + 1024 else 0 },
+        )
         // Never ask for more generation than the window can hold
         // beside a minimal prompt; an explicitly larger session
         // maxTokens is the user's own setting and stays.

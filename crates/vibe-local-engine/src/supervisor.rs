@@ -2260,17 +2260,24 @@ fn chat_completions_body(
                     body["reasoning_budget_tokens"] = serde_json::json!(cap);
                 }
             }
-            _ if resolved.reasoning_budget_tokens.is_some() => {
-                // Budget-realised level (LFM3 minimal..max): the
-                // template only reads enable_thinking, so think
-                // on + the reasoning token cap is the mechanism.
-                body["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": true });
-                body["reasoning_budget_tokens"] =
-                    serde_json::json!(resolved.reasoning_budget_tokens);
-            }
             _ => {
+                // Named level: send the effort AND the reasoning
+                // token cap when one was set. The effort tells
+                // the template how hard to think (LFM3's
+                // template ignores it and reads enable_thinking,
+                // sent alongside); the cap is what actually
+                // stops the thinking so answer room remains —
+                // effort alone let a small model think past the
+                // whole reply budget and answer nothing
+                // (2026-12-13 reaction question).
                 body["reasoning_effort"] = serde_json::json!(effort);
-                body["chat_template_kwargs"] = serde_json::json!({ "reasoning_effort": effort });
+                body["chat_template_kwargs"] = serde_json::json!({
+                    "enable_thinking": effort != "none",
+                    "reasoning_effort": effort,
+                });
+                if let Some(cap) = resolved.reasoning_budget_tokens {
+                    body["reasoning_budget_tokens"] = serde_json::json!(cap);
+                }
             }
         }
     }
@@ -3232,9 +3239,25 @@ mod tests {
         assert_eq!(body["reasoning_effort"], serde_json::json!("high"));
         assert_eq!(
             body["chat_template_kwargs"],
-            serde_json::json!({ "reasoning_effort": "high" })
+            serde_json::json!({ "enable_thinking": true, "reasoning_effort": "high" })
         );
-        // LFM3 budget level: enable_thinking on + token cap.
+        // Named level WITH a cap: effort and cap both sent, so
+        // the thinking stops and answer room remains.
+        let body = chat_completions_body(
+            &[ChatMessage::text("user", "hi")],
+            2048,
+            &SamplingParams {
+                reasoning_effort: Some("medium".into()),
+                reasoning_budget_tokens: Some(1024),
+                ..Default::default()
+            },
+            "tiny-model",
+        );
+        assert_eq!(body["reasoning_effort"], serde_json::json!("medium"));
+        assert_eq!(body["reasoning_budget_tokens"], serde_json::json!(1024));
+        // LFM3 budget level: enable_thinking on + token cap
+        // (the effort fields ride along; its template ignores
+        // them).
         let body = chat_completions_body(
             &[ChatMessage::text("user", "hi")],
             256,
@@ -3247,10 +3270,10 @@ mod tests {
         );
         assert_eq!(
             body["chat_template_kwargs"],
-            serde_json::json!({ "enable_thinking": true })
+            serde_json::json!({ "enable_thinking": true, "reasoning_effort": "xhigh" })
         );
         assert_eq!(body["reasoning_budget_tokens"], serde_json::json!(14336));
-        assert!(body.get("reasoning_effort").is_none());
+        assert_eq!(body["reasoning_effort"], serde_json::json!("xhigh"));
         // enable_thinking switch model: boolean kwarg only.
         let body = chat_completions_body(
             &[ChatMessage::text("user", "hi")],

@@ -1151,7 +1151,7 @@ private fun ThinkingLevelWheel(
     } else {
         fallbackLabels.mapIndexed { i, l -> "%02d".format(i + 1) to l }
     }
-    val budgets = listOf("1,024", "4,096", "8,192")
+    val budgets = listOf("2,048", "4,096", "8,192")
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

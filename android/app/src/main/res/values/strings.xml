@@ -414,7 +414,7 @@
     <string name="chat_interrupted">Interrupted.</string>
     <string name="chat_error_timeout">The model took too long to answer. Try sending again.</string>
     <string name="chat_error_send_failed">Couldn\'t get a reply. Try sending again.</string>
-    <string name="chat_error_length">The reply hit the length limit before finishing. Try Think harder or raise max tokens.</string>
+    <string name="chat_error_length">The reply hit the length limit before finishing. Try a lower thinking level or raise max tokens.</string>
     <string name="chat_reply_truncated_note">Reply hit the length limit and may be cut off.</string>
     <string name="chat_wake_hint">Shake it to Wake it</string>
     <string name="chat_wake_reload">Model asleep. Shake your device, or tap here, to reload %1$s</string>
