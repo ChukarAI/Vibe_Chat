@@ -282,6 +282,13 @@ data class ChatUiState(
 
 class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
+    /** Thinking levels per model path, detected from each file's
+     * GGUF template when the picker inspects the folder. Cached
+     * for every model — not only the loaded one — so tapping a
+     * row (LFM3 while another model is loaded) shows that
+     * model's own levels immediately, before any load. */
+    private val thinkingLevelsByPath = mutableMapOf<String, List<String>>()
+
     private val _state = MutableStateFlow(
         ChatUiState(
             stripThink = container.prefs.stripThink,
@@ -457,31 +464,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (models.isEmpty()) return
         viewModelScope.launch {
             val makers = mutableMapOf<String, String?>()
-            var levels: List<String> = emptyList()
-            val focusPath = _state.value.status?.loadedModel ?: _state.value.selectedPath
             for (model in models) {
                 val inspected = container.repository.inspectGguf(model.path).getOrNull()
-                if (model.path == focusPath && inspected != null) {
-                    val kv = inspected.optJSONObject("kv")
-                    val template = kv?.optString("tokenizer.chat_template")
-                        ?.takeIf { it.isNotBlank() && it != "null" }
-                    val metaValues = mutableListOf<String>()
-                    kv?.keys()?.forEach { key ->
-                        val k = key.lowercase()
-                        if ("reasoning" in k || "thinking" in k || "effort" in k ||
-                            "generation_config" in k || "sampling" in k
-                        ) {
-                            kv.optString(key).takeIf { it.isNotBlank() && it != "null" }
-                                ?.let { metaValues += it }
-                        }
-                    }
-                    val identity = listOf(
-                        model.path.substringAfterLast('/'),
-                        kv?.optString("general.name").orEmpty(),
-                        kv?.optString("general.architecture").orEmpty(),
-                        kv?.optString("general.organization").orEmpty(),
-                    ).joinToString(" ")
-                    levels = ThinkingLevels.detect(template, metaValues, identity)
+                if (inspected != null) {
+                    thinkingLevelsByPath[model.path] =
+                        detectThinkingLevels(model.path, inspected)
                 }
                 val org = inspected
                     ?.let { json ->
@@ -498,7 +485,74 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 if (org != null) makers[model.path] = org
             }
-            _state.update { it.copy(makers = makers, modelThinkingLevels = levels) }
+            // Focus is read at completion, not captured at start:
+            // the user may have tapped another row while the
+            // folder was being inspected.
+            _state.update {
+                val focusPath = it.selectedPath ?: it.status?.loadedModel
+                it.copy(
+                    makers = makers,
+                    modelThinkingLevels =
+                        focusPath?.let { path -> thinkingLevelsByPath[path] }
+                            ?: it.modelThinkingLevels,
+                )
+            }
+        }
+    }
+
+    /** Levels from one file's GGUF header: embedded chat
+     * template + reasoning/thinking metadata + identity. */
+    private fun detectThinkingLevels(
+        path: String,
+        inspected: org.json.JSONObject,
+    ): List<String> {
+        val kv = inspected.optJSONObject("kv")
+        val template = kv?.optString("tokenizer.chat_template")
+            ?.takeIf { it.isNotBlank() && it != "null" }
+        val metaValues = mutableListOf<String>()
+        kv?.keys()?.forEach { key ->
+            val k = key.lowercase()
+            if ("reasoning" in k || "thinking" in k || "effort" in k ||
+                "generation_config" in k || "sampling" in k
+            ) {
+                kv.optString(key).takeIf { it.isNotBlank() && it != "null" }
+                    ?.let { metaValues += it }
+            }
+        }
+        val identity = listOf(
+            path.substringAfterLast('/'),
+            kv?.optString("general.name").orEmpty(),
+            kv?.optString("general.architecture").orEmpty(),
+            kv?.optString("general.organization").orEmpty(),
+        ).joinToString(" ")
+        return ThinkingLevels.detect(template, metaValues, identity)
+    }
+
+    /** Show [path]'s own levels now: from the picker cache when
+     * present, else inspect that one file (header only). */
+    private fun refreshThinkingLevelsFor(path: String) {
+        thinkingLevelsByPath[path]?.let { levels ->
+            _state.update {
+                if (it.selectedPath == path) {
+                    it.copy(modelThinkingLevels = levels)
+                } else {
+                    it
+                }
+            }
+            return
+        }
+        viewModelScope.launch {
+            val inspected =
+                container.repository.inspectGguf(path).getOrNull() ?: return@launch
+            val levels = detectThinkingLevels(path, inspected)
+            thinkingLevelsByPath[path] = levels
+            _state.update {
+                if (it.selectedPath == path) {
+                    it.copy(modelThinkingLevels = levels)
+                } else {
+                    it
+                }
+            }
         }
     }
 
@@ -1772,6 +1826,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun selectModel(path: String) {
         _state.update { it.copy(selectedPath = path, loadError = null) }
+        // The wheel belongs to the tapped model, loaded or not:
+        // LFM3 showed off/on (the loaded model's switch) until
+        // it was loaded and the picker reopened.
+        refreshThinkingLevelsFor(path)
     }
 
     fun setBackendOverride(value: String) {
@@ -1953,6 +2011,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 } ?: it.generation,
             )
         }
+        _state.value.selectedPath?.let { refreshThinkingLevelsFor(it) }
         persistCurrent()
     }
 

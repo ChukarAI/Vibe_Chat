@@ -1204,11 +1204,9 @@ private fun ThinkingLevelWheel(
         stringResource(R.string.picker_thinking_deep),
     )
     val labels = if (ownLevels) {
-        modelLevels.mapIndexed { i, l ->
-            "%02d".format(i + 1) to com.vibelocal.app.core.ThinkingLevels.label(l)
-        }
+        modelLevels.map { com.vibelocal.app.core.ThinkingLevels.label(it) }
     } else {
-        fallbackLabels.mapIndexed { i, l -> "%02d".format(i + 1) to l }
+        fallbackLabels
     }
     val budgets = listOf("2,048", "4,096", "8,192")
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
@@ -1254,7 +1252,7 @@ private fun ThinkingLevelWheel(
                     .size(6.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
             )
-            labels.forEachIndexed { index, (num, label) ->
+            labels.forEachIndexed { index, label ->
                 val distance = index - animated
                 val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
                 Column(
@@ -1276,11 +1274,6 @@ private fun ThinkingLevelWheel(
                         .clickable(interactionSource = null, indication = null) { onSelect(index) }
                         .semantics { contentDescription = label },
                 ) {
-                    Text(
-                        text = num,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
                     Text(
                         text = label,
                         style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal),
