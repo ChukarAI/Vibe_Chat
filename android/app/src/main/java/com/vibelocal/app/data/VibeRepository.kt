@@ -5,6 +5,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.core.BridgeResult
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.ChatStreamCallback
+import com.vibelocal.app.core.LoadStageCallback
 import com.vibelocal.app.core.ChatReplyStats
 import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.LeaderboardData
@@ -194,6 +195,7 @@ class VibeRepository(
         flashAttn: String? = null,
         cacheTypeK: String? = null,
         cacheTypeV: String? = null,
+        onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             if (nativeAvailable) {
@@ -216,19 +218,40 @@ class VibeRepository(
                 flashAttn?.takeIf { it.isNotBlank() }?.let { config.put("flash_attn", it) }
                 cacheTypeK?.takeIf { it.isNotBlank() }?.let { config.put("cache_type_k", it) }
                 cacheTypeV?.takeIf { it.isNotBlank() }?.let { config.put("cache_type_v", it) }
-                return@withContext bridgeToResult(SafeBridge.loadModel(config.toString())) { }
+                return@withContext if (onStage != null) {
+                    // Real stages from the engine (starting /
+                    // loading weights / ready), called on the
+                    // native worker thread.
+                    bridgeToResult(
+                        SafeBridge.loadModelWithStages(
+                            config.toString(),
+                            object : LoadStageCallback {
+                                override fun onStage(stage: String) = onStage(stage)
+                            },
+                        ),
+                    ) { }
+                } else {
+                    bridgeToResult(SafeBridge.loadModel(config.toString())) { }
+                }
             }
+            // HTTP fallback: the only honest stages are the ones
+            // this side can see — starting the local server, then
+            // waiting on the load request, then ready.
+            onStage?.invoke("starting")
             val base = prepareHttp()
             val ensured = ensureLocalServer()
             if (ensured.isFailure) {
                 return@withContext Result.failure(ensured.exceptionOrNull() ?: IOException("Server start failed"))
             }
-            http.load(
+            onStage?.invoke("loading")
+            val loaded = http.load(
                 base, path, backend, ngl, ctx,
                 nBatch = nBatch, nUbatch = nUbatch, nThreads = nThreads,
                 useMlock = useMlock, useMmap = useMmap, flashAttn = flashAttn,
                 cacheTypeK = cacheTypeK, cacheTypeV = cacheTypeV,
             )
+            if (loaded.isSuccess) onStage?.invoke("ready")
+            loaded
         }
 
     /**
@@ -245,6 +268,7 @@ class VibeRepository(
         draftModelPath: String? = null,
         mmprojPath: String? = null,
         embedding: Boolean = false,
+        onStage: ((String) -> Unit)? = null,
     ): Result<Unit> = loadModel(
         path, backend, ngl, ctx,
         draftModelPath = draftModelPath,
@@ -258,6 +282,7 @@ class VibeRepository(
         flashAttn = prefs.defaultFlashAttn,
         cacheTypeK = prefs.defaultCacheTypeK,
         cacheTypeV = prefs.defaultCacheTypeV,
+        onStage = onStage,
     )
 
     suspend fun unloadModel(): Result<Unit> = withContext(Dispatchers.IO) {

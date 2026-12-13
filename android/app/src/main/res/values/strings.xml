@@ -166,6 +166,9 @@
     <string name="chat_load_button">Load</string>
     <string name="chat_unload_button">Unload</string>
     <string name="chat_loading_model">Loading model…</string>
+    <string name="chat_load_stage_starting">Starting engine\u2026</string>
+    <string name="chat_load_stage_loading">Loading weights\u2026</string>
+    <string name="chat_load_stage_ready">Ready</string>
     <string name="chat_load_blocked_memory">Load blocked: only %1$d MB free; this model needs %2$d MB plus a 512 MB safety margin.</string>
     <string name="chat_load_failed">Load failed: %1$s</string>
     <string name="chat_unload_failed">Unload failed: %1$s</string>

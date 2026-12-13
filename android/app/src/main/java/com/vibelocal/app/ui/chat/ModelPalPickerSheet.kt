@@ -339,6 +339,7 @@ fun ModelPalPickerSheet(
                 // on that row as a Load retry.
                 var actionPath by remember { mutableStateOf(loadedPath) }
                 LaunchedEffect(loadedPath) { actionPath = loadedPath }
+                val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
                 if (state.models.isEmpty()) {
                     Text(stringResource(R.string.picker_no_models))
                     // Which folder was actually read — without this, a model
@@ -398,12 +399,22 @@ fun ModelPalPickerSheet(
                         // the spinner lands on that row honestly.
                         val isLoading = state.loadingModel &&
                             model.path == state.selectedPath
+                        val loadingStageText = if (isLoading) {
+                            loadStageLabel(
+                                state.loadingStage,
+                                state.loadingStartedAtMs,
+                                loadNowMs,
+                            )
+                        } else {
+                            null
+                        }
                         val isUnloading = state.unloadingModel && isLoaded
                         ModelPickerRow(
                             modelName = model.name,
                             maker = state.makers[model.path],
                             loaded = isLoaded,
                             loading = isLoading,
+                            loadingStageText = loadingStageText,
                             unloading = isUnloading,
                             // The single action slot: only this row
                             // may show an icon, every other row's
@@ -673,6 +684,7 @@ private fun ModelPickerRow(
     maker: String?,
     loaded: Boolean,
     loading: Boolean,
+    loadingStageText: String? = null,
     unloading: Boolean,
     showAction: Boolean,
     loadEnabled: Boolean,
@@ -741,7 +753,11 @@ private fun ModelPickerRow(
             // the literal "null" optString makes of a JSON null.
             val makerLabel = resolvedMaker?.displayName
                 ?: maker?.takeIf { it.isNotBlank() && it != "null" }
-            val detail = modelDetailLine(makerLabel, parsed.size, parsed.quant)
+            // While this row's model loads, the detail line carries
+            // the real stage + elapsed (Starting engine / Loading
+            // weights, seconds) instead of the maker/size line.
+            val detail = loadingStageText
+                ?: modelDetailLine(makerLabel, parsed.size, parsed.quant)
             if (detail != null) {
                 Text(
                     text = detail,

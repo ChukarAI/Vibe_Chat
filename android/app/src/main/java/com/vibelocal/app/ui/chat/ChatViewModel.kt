@@ -126,6 +126,12 @@ data class ChatUiState(
     val mmprojPath: String? = null,
     val embedding: Boolean = false,
     val loadingModel: Boolean = false,
+    /** Real load stage from the engine ("starting" / "loading" /
+     * "ready") while [loadingModel]; null otherwise. The servers
+     * expose no percentage, so the UI shows the stage plus elapsed
+     * seconds from [loadingStartedAtMs] — never an invented %. */
+    val loadingStage: String? = null,
+    val loadingStartedAtMs: Long = 0L,
     /** An unload is in flight: the picker disc spins until the
      * engine confirms, so the tap never looks dead (user,
      * 2026-12-12: "Unload button doesn't work" — it gave no
@@ -1647,7 +1653,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(loadError = container.appContext.getString(R.string.chat_paused_thermal)) }
             return
         }
-        _state.update { it.copy(loadingModel = true, loadError = null) }
+        _state.update {
+            it.copy(
+                loadingModel = true,
+                loadingStage = "starting",
+                loadingStartedAtMs = System.currentTimeMillis(),
+                loadError = null,
+            )
+        }
         viewModelScope.launch {
             val backend = s.backendOverride.takeIf { it.isNotBlank() }
             val result = container.repository.loadModelWithDefaults(
@@ -1655,6 +1668,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 draftModelPath = s.draftModelPath,
                 mmprojPath = s.mmprojPath,
                 embedding = s.embedding,
+                // Called on the native worker thread; state
+                // updates are thread-safe.
+                onStage = { stage ->
+                    _state.update {
+                        if (it.loadingModel) it.copy(loadingStage = stage) else it
+                    }
+                },
             )
             result.fold(
                 onSuccess = {
@@ -1662,7 +1682,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     container.idleTimer.touch()
                     container.prefs.lastLoadedModelPath = model.path
                     _state.update {
-                        it.copy(loadingModel = false, previousModelPath = model.path)
+                        it.copy(
+                            loadingModel = false,
+                            loadingStage = null,
+                            loadingStartedAtMs = 0L,
+                            previousModelPath = model.path,
+                        )
                     }
                     refreshStatus()
                     // Reply gate: a message held while no model was
@@ -1682,6 +1707,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     _state.update {
                         it.copy(
                             loadingModel = false,
+                            loadingStage = null,
+                            loadingStartedAtMs = 0L,
                             loadError = container.appContext.getString(
                                 R.string.chat_load_failed,
                                 e.message ?: "?",

@@ -908,6 +908,7 @@ fun ChatScreen(
                         ?.substringAfterLast('/')
                         ?.takeIf { it.isNotEmpty() }
                         ?.let(::parseModelDisplayName)
+                val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
                 ModelPill(
                     // Maker mark before the name, like the
                     // reference: GGUF organization when known,
@@ -921,7 +922,13 @@ fun ChatScreen(
                     fallbackMark = pillModel != null,
                     shortName = pillParsed?.short
                         ?: stringResource(R.string.chat_select_model),
-                    size = pillParsed?.size,
+                    // While a model loads, the size slot carries
+                    // the real stage + elapsed instead.
+                    size = if (state.loadingModel) {
+                        loadStageLabel(state.loadingStage, state.loadingStartedAtMs, loadNowMs)
+                    } else {
+                        pillParsed?.size
+                    },
                     onClick = { pickerSheet = true },
                     // Sleeping breathing lives on the model pill
                     // now (user, 2026-12-12), not the last message.
@@ -1182,7 +1189,20 @@ fun ChatScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 1.5.dp)
                             Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.chat_gate_loading_body))
+                            Column {
+                                Text(
+                                    loadStageLabel(
+                                        state.loadingStage,
+                                        state.loadingStartedAtMs,
+                                        rememberLoadNowMs(true, state.loadingStartedAtMs),
+                                    ),
+                                )
+                                Text(
+                                    stringResource(R.string.chat_gate_loading_body),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     } else {
                         Text(stringResource(R.string.chat_gate_body))
@@ -1677,6 +1697,40 @@ private enum class BubbleGroupPosition { SINGLE, FIRST, MIDDLE, LAST }
  * keeps its long-standing form (16 dp, 4 dp sender-side corner) and
  * gains the sharp meeting corner only inside a group.
  */
+/**
+ * Honest model-load label: the real engine stage plus elapsed
+ * seconds once it passes one second. No percentage — the servers
+ * expose none, and inventing one would be fake progress.
+ */
+@Composable
+internal fun loadStageLabel(stage: String?, startedAtMs: Long, nowMs: Long): String {
+    val base = when (stage) {
+        "loading" -> stringResource(R.string.chat_load_stage_loading)
+        "ready" -> stringResource(R.string.chat_load_stage_ready)
+        else -> stringResource(R.string.chat_load_stage_starting)
+    }
+    val secs = if (startedAtMs > 0L) ((nowMs - startedAtMs) / 1000L).coerceAtLeast(0L) else 0L
+    return if (secs >= 1L) {
+        base + " \u00B7 " + stringResource(R.string.chat_streaming_elapsed, secs)
+    } else {
+        base
+    }
+}
+
+/** Half-second clock while a model loads, for the stage label's
+ * elapsed seconds. Idle (no ticking) when nothing is loading. */
+@Composable
+internal fun rememberLoadNowMs(loading: Boolean, startedAtMs: Long): Long {
+    var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(loading, startedAtMs) {
+        while (loading) {
+            delay(500)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    return nowMs
+}
+
 /**
  * The live reply bubble while a generation runs. Before the first
  * visible token it is the Thinking indicator (Decode label over
