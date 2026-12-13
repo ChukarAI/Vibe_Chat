@@ -20,7 +20,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.DrawableRes
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -70,6 +77,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -496,7 +504,7 @@ fun ChatScreen(
     }
     val showTempWarning = state.tempWarningEnabled && tempWarnVisible
     var tempDialog by remember { mutableStateOf(false) }
-    var ramDialog by remember { mutableStateOf(false) }
+    var ramExpanded by remember { mutableStateOf(false) }
 
     // Reply: the message being replied to, shown as a chip inside the
     // composer and prepended to the next send as a `> quote` block (the
@@ -1400,11 +1408,13 @@ fun ChatScreen(
             // warning is active. Same 46 dp disc as the top
             // buttons, in the empty space left of ⋯.
             if (state.showMemoryUsage) {
-                CircleIconButton(
-                    iconRes = R.drawable.ic_keyline_cpu,
-                    contentDescription = stringResource(R.string.chat_ram_free_desc),
-                    onClick = { ramDialog = true },
-                    size = 46.dp,
+                // No dialog (user, 2026-12-13): the disc itself
+                // carries the free GB ("3.7"); tapping it lets a
+                // small "RAM free: 3361 MB" label out below it.
+                RamFreeDisc(
+                    availMb = state.availMb,
+                    expanded = ramExpanded,
+                    onToggle = { ramExpanded = !ramExpanded },
                     glassBackdrop = topBackdrop,
                     glassBackdropOrigin = messageAreaOriginWindow,
                     glassBackdropActive = topBackdropActive,
@@ -1559,32 +1569,6 @@ fun ChatScreen(
                 onDismiss = { pickerSheet = false },
             )
         }
-    }
-
-    if (ramDialog) {
-        AlertDialog(
-            onDismissRequest = { ramDialog = false },
-            icon = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_cpu),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            },
-            title = { Text(stringResource(R.string.chat_ram_free_title)) },
-            text = {
-                Text(
-                    state.availMb?.let { stringResource(R.string.chat_ram_free, it) }
-                        ?: stringResource(R.string.chat_ram_free_unknown),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { ramDialog = false }) {
-                    Text(stringResource(R.string.common_got_it))
-                }
-            },
-        )
     }
 
     if (tempDialog) {
@@ -2802,6 +2786,128 @@ private fun messageDetailsLine(message: ChatMessage): String {
  * stays "1.12" (one decimal would lose it). */
 private fun formatSamplingNumber(value: Double): String =
     String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+
+/**
+ * The free-RAM disc beside the ⋯ menu (user, 2026-12-13): no
+ * Memory dialog — the disc itself shows the free gigabytes with
+ * one decimal ("3.7"), live from the same poll that fed the
+ * dialog, and tapping it lets a small label out below the disc
+ * with the exact megabytes ("RAM free: 3361 MB"); tapping again
+ * folds it back in. The label hangs below the top row without
+ * pushing it (unbounded wrap, right edge on the disc's right
+ * edge, growing leftward so it never leaves the screen).
+ */
+@Composable
+private fun RamFreeDisc(
+    availMb: Long?,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+    glassBackdrop: GraphicsLayer? = null,
+    glassBackdropOrigin: Offset = Offset.Zero,
+    glassBackdropActive: Boolean = false,
+) {
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val reducedMotion = rememberReducedMotion()
+    val gbText = availMb?.let { String.format(Locale.US, "%.1f", it / 1024f) } ?: "–"
+    val labelText = availMb?.let { stringResource(R.string.chat_ram_free, it) }
+        ?: stringResource(R.string.chat_ram_free_unknown)
+    Box(modifier = modifier.size(48.dp)) {
+        Surface(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(46.dp)
+                .then(kimiSoftShadow(CircleShape, 8.dp))
+                .clip(CircleShape)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggle,
+                )
+                .semantics { contentDescription = labelText },
+            shape = CircleShape,
+            color = glass.container,
+            shadowElevation = 0.dp,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .vibeGlassBackdrop(
+                        glassBackdrop,
+                        glassBackdropOrigin,
+                        glassBackdropActive,
+                        CircleShape,
+                        23.dp,
+                    )
+                    .vibeGlassSheen(glass, CircleShape)
+                    .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = gbText,
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(y = 52.dp)
+                .wrapContentSize(align = Alignment.TopEnd, unbounded = true),
+            enter = if (reducedMotion) {
+                fadeIn(snap())
+            } else {
+                fadeIn(tween(180)) +
+                    expandVertically(tween(220, easing = FastOutSlowInEasing)) +
+                    slideInVertically(tween(220, easing = FastOutSlowInEasing)) { -it / 2 }
+            },
+            exit = if (reducedMotion) {
+                fadeOut(snap())
+            } else {
+                fadeOut(tween(140)) +
+                    shrinkVertically(tween(180, easing = FastOutSlowInEasing)) +
+                    slideOutVertically(tween(180, easing = FastOutSlowInEasing)) { -it / 2 }
+            },
+        ) {
+            Surface(
+                modifier = Modifier
+                    .then(kimiSoftShadow(RoundedCornerShape(999.dp), 8.dp))
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onToggle,
+                    ),
+                shape = RoundedCornerShape(999.dp),
+                color = glass.container,
+                shadowElevation = 0.dp,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .vibeGlassSheen(glass, RoundedCornerShape(999.dp))
+                        .border(
+                            width = 0.75.dp,
+                            brush = glass.rim,
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = labelText,
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
 
 /**
  * The temperature warning button: a red-hot Keyline thermometer

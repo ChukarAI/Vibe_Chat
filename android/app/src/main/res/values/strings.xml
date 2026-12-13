@@ -446,8 +446,6 @@
     <string name="chat_camera_permission">Camera permission is needed to take a photo.</string>
     <string name="chat_remove_attachment">Remove attachment</string>
     <string name="chat_ram_free">RAM free: %1$d MB</string>
-    <string name="chat_ram_free_desc">Free RAM</string>
-    <string name="chat_ram_free_title">Memory</string>
     <string name="chat_ram_free_unknown">Free RAM is not available right now.</string>
 
     <!-- Generation settings -->
