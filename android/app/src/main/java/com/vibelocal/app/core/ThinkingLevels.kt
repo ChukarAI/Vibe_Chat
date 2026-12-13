@@ -22,15 +22,60 @@ object ThinkingLevels {
      * the levels are realised the way they are measured: off =
      * enable_thinking false, every other level = thinking on
      * with a llama-server `reasoning_budget_tokens` cap.
-     * Budgets match the measured mode definitions.
+     * Budgets match the measured mode definitions, which are
+     * defined per context tier — the 22,528-token max budget is
+     * the 32k-context definition, not a budget that fits the
+     * app's default 4,096-token window. [budgetFor] therefore
+     * takes the loaded context and returns that tier's budget,
+     * so every level stays distinct and reachable at the
+     * context the model was actually loaded with.
      */
     val LFM3_LEVELS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
-    val LFM3_BUDGETS = mapOf(
-        "off" to 0, "minimal" to 512, "low" to 1536, "medium" to 4096,
-        "high" to 8192, "xhigh" to 14336, "max" to 22528,
-    )
 
     fun isLfm3Levels(levels: List<String>): Boolean = levels == LFM3_LEVELS
+
+    /**
+     * Reasoning-token budget for an LFM3 [level] at a loaded
+     * context of [contextTokens]: the measured tier table
+     * (32k / 24k / 16k / 8k / below), capped so the budget plus
+     * a 1,024-token answer and a minimal prompt still fit the
+     * window. At the default 4,096 context the levels are
+     * 256 / 512 / 1,024 / 1,536 / 2,048 / 2,560 — distinct,
+     * where the fixed 32k table put medium and above beyond
+     * the whole window. Unknown level = 0.
+     */
+    fun budgetFor(level: String, contextTokens: Int): Int {
+        if (level == "off") return 0
+        val tier = when {
+            contextTokens >= 32768 -> mapOf(
+                "minimal" to 512, "low" to 1536, "medium" to 4096,
+                "high" to 8192, "xhigh" to 14336, "max" to 22528,
+            )
+            contextTokens >= 24576 -> mapOf(
+                "minimal" to 512, "low" to 1536, "medium" to 4096,
+                "high" to 7168, "xhigh" to 11264, "max" to 16384,
+            )
+            contextTokens >= 16384 -> mapOf(
+                "minimal" to 384, "low" to 1024, "medium" to 2560,
+                "high" to 5120, "xhigh" to 7680, "max" to 10240,
+            )
+            contextTokens >= 8192 -> mapOf(
+                "minimal" to 256, "low" to 640, "medium" to 1536,
+                "high" to 2560, "xhigh" to 3840, "max" to 5120,
+            )
+            else -> mapOf(
+                "minimal" to 256, "low" to 512, "medium" to 1024,
+                "high" to 1536, "xhigh" to 2048, "max" to 2560,
+            )
+        }
+        val budget = tier[level] ?: return 0
+        // Leave room for the answer (1,024) and at least a
+        // short prompt (512); never below the smallest tier
+        // budget, so a tiny window still thinks a little
+        // instead of sending a disabling 0 cap.
+        val cap = maxOf(256, contextTokens - 1536)
+        return minOf(budget, cap)
+    }
 
     /**
      * Generic detection for an unknown model — the app reads what

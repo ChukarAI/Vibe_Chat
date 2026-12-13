@@ -111,19 +111,30 @@ data class GenerationSettings(
      * is kept); otherwise the session's own `maxTokens` (or the engine
      * default 1024 when null) stands. The `thinkHarder` flag itself
      * is never sent — the server has no such field. */
-    fun forSend(modelLevels: List<String> = emptyList()): GenerationSettings {
+    fun forSend(
+        modelLevels: List<String> = emptyList(),
+        contextTokens: Int = 32768,
+    ): GenerationSettings {
         val budget = THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
         // Only send the model's own level when the loaded model
         // still declares it — a level picked for another model
         // must not leak into this one's template.
         val effort = reasoningEffort?.takeIf { it in modelLevels }
         // LFM3 levels are budget-realised: send the reasoning cap
-        // and leave room for the answer after it.
+        // for the context tier the model was loaded with (the
+        // measured definitions are per-tier; the 32k table does
+        // not fit a 4k window) and leave room for the answer.
         val lfm3Budget = effort?.takeIf {
             com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
-        }?.let { com.vibelocal.app.core.ThinkingLevels.LFM3_BUDGETS[it] }
+        }?.let {
+            com.vibelocal.app.core.ThinkingLevels.budgetFor(it, contextTokens)
+        }
         val base = copy(reasoningEffort = effort, reasoningBudgetTokens = lfm3Budget)
-        val needed = maxOf(budget, (lfm3Budget ?: 0).let { if (it > 0) it + 1024 else 0 })
+        val wanted = maxOf(budget, (lfm3Budget ?: 0).let { if (it > 0) it + 1024 else 0 })
+        // Never ask for more generation than the window can hold
+        // beside a minimal prompt; an explicitly larger session
+        // maxTokens is the user's own setting and stays.
+        val needed = minOf(wanted, maxOf(1024, contextTokens - 512))
         return if (needed > 0) base.copy(maxTokens = maxOf(maxTokens ?: 0, needed)) else base
     }
 
