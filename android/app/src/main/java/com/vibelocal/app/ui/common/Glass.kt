@@ -3,10 +3,15 @@ package com.vibelocal.app.ui.common
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -147,6 +152,13 @@ fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =
  * while nothing scrolls under the surface ([active] false),
  * nothing is drawn and the frosted body alone carries the
  * glass — never a crash, never a blank.
+ *
+ * [active] flips the moment the list can scroll a single
+ * pixel, so the backdrop strength fades in/out over ~280 ms
+ * instead of popping: a 1 px scroll used to switch the whole
+ * tint/rim on in one frame (user, 2026-12-14). The fade reads
+ * in the draw phase only — no recomposition, and nothing runs
+ * once it settles. Reduced motion snaps.
  */
 @Composable
 fun Modifier.vibeGlassBackdrop(
@@ -160,6 +172,18 @@ fun Modifier.vibeGlassBackdrop(
     // FROSTED: no backdrop pass at all — the frosted body
     // alone carries the surface (and no shader runs).
     val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
+    val reducedMotion = rememberReducedMotion()
+    val strength = remember { Animatable(0f) }
+    LaunchedEffect(active, glassEffect, reducedMotion) {
+        strength.animateTo(
+            targetValue = if (active && glassEffect) 1f else 0f,
+            animationSpec = if (reducedMotion) {
+                snap()
+            } else {
+                tween(280, easing = FastOutSlowInEasing)
+            },
+        )
+    }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val blurLayer = rememberGraphicsLayer()
     // Shader creation can fail on odd drivers; null falls back
@@ -176,7 +200,10 @@ fun Modifier.vibeGlassBackdrop(
         .clip(shape)
         .drawWithContent {
             val b = bounds
-            if (glassEffect && active && backdrop != null && b != null &&
+            // Keep drawing the last recorded band while the
+            // strength fades out, so the tint melts away
+            // instead of cutting off with [active].
+            if (strength.value > 0.003f && backdrop != null && b != null &&
                 size.width > 0f && size.height > 0f
             ) {
                 val offset = backdropOriginWindow - b.topLeft
@@ -208,6 +235,7 @@ fun Modifier.vibeGlassBackdrop(
                         drawLayer(backdrop)
                     }
                 }
+                blurLayer.alpha = strength.value
                 drawLayer(blurLayer)
             }
             drawContent()

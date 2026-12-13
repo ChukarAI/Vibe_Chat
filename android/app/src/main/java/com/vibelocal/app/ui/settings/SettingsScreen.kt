@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
@@ -394,7 +393,7 @@ fun SettingsScreen(
             // instead of being hard-clipped. Taller here because
             // the landing header scrolls with the list.
             SettingsTopFade(
-                scrolled = landingFade.scrolled,
+                offsetPx = landingFade.offsetPx,
                 height = 72.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
@@ -534,9 +533,13 @@ private fun SettingsSearchPill(
  * fade is fully transparent and the first card is untouched.
  */
 private class SettingsScrollFade {
-    var scrolled by mutableStateOf(false)
+    // Scroll distance in px, as state so the fade strength
+    // can track the finger: a 1 px scroll gives a ~1 px
+    // worth of fade instead of the full band popping in
+    // (user, 2026-12-14 — the gradient appeared in one frame
+    // over the first card).
+    var offsetPx by mutableStateOf(0f)
         private set
-    private var offsetPx = 0f
 
     val connection = object : NestedScrollConnection {
         override fun onPostScroll(
@@ -546,7 +549,6 @@ private class SettingsScrollFade {
         ): Offset {
             // Finger up (content moving up) consumes negative y.
             offsetPx = (offsetPx - consumed.y).coerceAtLeast(0f)
-            scrolled = offsetPx > 1f
             return Offset.Zero
         }
     }
@@ -566,15 +568,18 @@ private fun rememberSettingsScrollFade(
  */
 @Composable
 private fun SettingsTopFade(
-    scrolled: Boolean,
+    offsetPx: Float,
     height: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
-    val alpha by animateFloatAsState(
-        targetValue = if (scrolled) 1f else 0f,
-        label = "settingsTopFade",
-    )
-    if (alpha <= 0f) return
+    // Strength is proportional to how far the page has
+    // scrolled, reaching full over the fade's own height —
+    // no boolean pop on the first pixel.
+    val heightPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        height.toPx()
+    }
+    val alpha = (offsetPx / heightPx).coerceIn(0f, 1f)
+    if (alpha <= 0.003f) return
     val background = settingsPageBackground()
     Box(
         modifier = modifier
@@ -680,7 +685,7 @@ private fun SettingsSubPage(
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
             }
             SettingsTopFade(
-                scrolled = contentFade.scrolled,
+                offsetPx = contentFade.offsetPx,
                 height = 36.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )

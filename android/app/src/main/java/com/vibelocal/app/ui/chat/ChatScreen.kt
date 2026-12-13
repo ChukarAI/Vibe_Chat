@@ -1695,42 +1695,65 @@ fun ChatScreen(
  * composer sit outside the list and are never faded. No per-frame
  * work at rest: Compose only redraws on state change.
  */
+@Composable
 private fun Modifier.chatListFadingEdges(
     fadeTop: Boolean,
     fadeBottom: Boolean,
     fadeHeight: Dp = 24.dp,
-): Modifier = drawWithContent {
-    if (!fadeTop && !fadeBottom) {
-        drawContent()
-        return@drawWithContent
+): Modifier {
+    // Strength fades over ~280 ms: the scroll flags flip on a
+    // 1 px scroll, and the mask used to pop in at full
+    // strength in one frame (user, 2026-12-14).
+    val reducedMotion = rememberReducedMotion()
+    val topStrength = remember { Animatable(0f) }
+    val bottomStrength = remember { Animatable(0f) }
+    LaunchedEffect(fadeTop, reducedMotion) {
+        topStrength.animateTo(
+            if (fadeTop) 1f else 0f,
+            if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
+        )
     }
-    val fadePx = fadeHeight.toPx()
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(Rect(Offset.Zero, size), Paint())
-        drawContent()
-        if (fadeTop) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    1f to Color.Black,
-                    startY = 0f,
-                    endY = fadePx,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+    LaunchedEffect(fadeBottom, reducedMotion) {
+        bottomStrength.animateTo(
+            if (fadeBottom) 1f else 0f,
+            if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
+        )
+    }
+    return drawWithContent {
+        val top = topStrength.value
+        val bottom = bottomStrength.value
+        if (top <= 0.003f && bottom <= 0.003f) {
+            drawContent()
+            return@drawWithContent
         }
-        if (fadeBottom) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    0f to Color.Black,
-                    1f to Color.Transparent,
-                    startY = size.height - fadePx,
-                    endY = size.height,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+        val fadePx = fadeHeight.toPx()
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+            drawContent()
+            if (top > 0.003f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 1f - top),
+                        1f to Color.Black,
+                        startY = 0f,
+                        endY = fadePx,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (bottom > 0.003f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black,
+                        1f to Color.Black.copy(alpha = 1f - bottom),
+                        startY = size.height - fadePx,
+                        endY = size.height,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            canvas.restore()
         }
-        canvas.restore()
     }
 }
 
@@ -1743,42 +1766,64 @@ private fun Modifier.chatListFadingEdges(
  * only while more attachments sit beyond it, so at rest the first
  * and last thumbnails are fully visible.
  */
+@Composable
 private fun Modifier.horizontalFadingEdges(
     fadeStart: Boolean,
     fadeEnd: Boolean,
     fadeWidth: Dp = 28.dp,
-): Modifier = drawWithContent {
-    if (!fadeStart && !fadeEnd) {
-        drawContent()
-        return@drawWithContent
+): Modifier {
+    // Same eased strength as the vertical mask — no pop on
+    // the first pixel of scroll.
+    val reducedMotion = rememberReducedMotion()
+    val startStrength = remember { Animatable(0f) }
+    val endStrength = remember { Animatable(0f) }
+    LaunchedEffect(fadeStart, reducedMotion) {
+        startStrength.animateTo(
+            if (fadeStart) 1f else 0f,
+            if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
+        )
     }
-    val fadePx = fadeWidth.toPx()
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(Rect(Offset.Zero, size), Paint())
-        drawContent()
-        if (fadeStart) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to Color.Transparent,
-                    1f to Color.Black,
-                    startX = 0f,
-                    endX = fadePx,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+    LaunchedEffect(fadeEnd, reducedMotion) {
+        endStrength.animateTo(
+            if (fadeEnd) 1f else 0f,
+            if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
+        )
+    }
+    return drawWithContent {
+        val start = startStrength.value
+        val end = endStrength.value
+        if (start <= 0.003f && end <= 0.003f) {
+            drawContent()
+            return@drawWithContent
         }
-        if (fadeEnd) {
-            drawRect(
-                brush = Brush.horizontalGradient(
-                    0f to Color.Black,
-                    1f to Color.Transparent,
-                    startX = size.width - fadePx,
-                    endX = size.width,
-                ),
-                blendMode = BlendMode.DstIn,
-            )
+        val fadePx = fadeWidth.toPx()
+        drawIntoCanvas { canvas ->
+            canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+            drawContent()
+            if (start > 0.003f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 1f - start),
+                        1f to Color.Black,
+                        startX = 0f,
+                        endX = fadePx,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            if (end > 0.003f) {
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        0f to Color.Black,
+                        1f to Color.Black.copy(alpha = 1f - end),
+                        startX = size.width - fadePx,
+                        endX = size.width,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
+            canvas.restore()
         }
-        canvas.restore()
     }
 }
 
