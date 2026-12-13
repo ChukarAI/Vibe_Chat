@@ -183,6 +183,14 @@ class AppPrefs(context: Context) {
      * the default — the strip shows the bare number ("30" means
      * Celsius); the System Monitor screen shows the value with its
      * unit symbol. */
+    /** Floating-surface material (Settings -> Customization).
+     * GLASS (default) is the refraction/prism backdrop effect;
+     * FROSTED is the near-opaque frosted body the menus use. */
+    var surfaceEffect: SurfaceEffect
+        get() = runCatching { SurfaceEffect.valueOf(sp.getString(KEY_SURFACE_EFFECT, null) ?: "GLASS") }
+            .getOrDefault(SurfaceEffect.GLASS)
+        set(value) = sp.edit().putString(KEY_SURFACE_EFFECT, value.name).apply()
+
     var temperatureUnit: TemperatureUnit
         get() = runCatching { TemperatureUnit.valueOf(sp.getString(KEY_TEMPERATURE_UNIT, null) ?: "CELSIUS") }
             .getOrDefault(TemperatureUnit.CELSIUS)
@@ -581,6 +589,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_ACCENT_SILVER_MIGRATED = "accent_silver_migrated"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
+        private const val KEY_SURFACE_EFFECT = "surface_effect"
         private const val KEY_TEMP_RING_CEILING = "temp_ring_ceiling_celsius"
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
         private const val KEY_ATTACHMENT_IMAGE_LIMIT = "attachment_image_limit"

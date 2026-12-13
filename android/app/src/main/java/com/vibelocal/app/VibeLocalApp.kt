@@ -52,6 +52,10 @@ class AppContainer(val appContext: Context) {
      * (user, 2026-12-12). */
     val themeModeFlow = MutableStateFlow(prefs.themeMode)
 
+    /** Floating-surface material, reactive like the accent:
+     * picking Glass/Frosted in Customization applies live. */
+    val surfaceEffectFlow = MutableStateFlow(prefs.surfaceEffect)
+
     /** True while any activity is started. Every periodic poll
      * and decorative clock gates on this (or on its own
      * visibility) so nothing burns CPU the model could use

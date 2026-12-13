@@ -32,7 +32,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.ui.theme.LocalVibeDark
+import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 
@@ -74,13 +76,19 @@ fun rememberVibeGlass(
 ): VibeGlass {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalVibeDark.current
-    return remember(scheme, dark, bodyAlphaLight, bodyAlphaDark, edgeStrength) {
+    // FROSTED (user's second effect): the menu material
+    // everywhere — near-opaque body, no backdrop. The caller's
+    // glassier alphas only apply under GLASS.
+    val frosted = LocalVibeSurfaceEffect.current == SurfaceEffect.FROSTED
+    val alphaLight = if (frosted) maxOf(bodyAlphaLight, 0.97f) else bodyAlphaLight
+    val alphaDark = if (frosted) maxOf(bodyAlphaDark, 0.93f) else bodyAlphaDark
+    return remember(scheme, dark, alphaLight, alphaDark, edgeStrength) {
         val body = if (dark) {
             lerp(scheme.surface, scheme.primaryContainer, 0.06f)
-                .copy(alpha = bodyAlphaDark)
+                .copy(alpha = alphaDark)
         } else {
             lerp(Color.White, scheme.primaryContainer, 0.07f)
-                .copy(alpha = bodyAlphaLight)
+                .copy(alpha = alphaLight)
         }
         VibeGlass(
             container = body,
@@ -149,6 +157,9 @@ fun Modifier.vibeGlassBackdrop(
     cornerRadius: Dp,
 ): Modifier {
     val dark = LocalVibeDark.current
+    // FROSTED: no backdrop pass at all — the frosted body
+    // alone carries the surface (and no shader runs).
+    val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val blurLayer = rememberGraphicsLayer()
     // Shader creation can fail on odd drivers; null falls back
@@ -165,7 +176,7 @@ fun Modifier.vibeGlassBackdrop(
         .clip(shape)
         .drawWithContent {
             val b = bounds
-            if (active && backdrop != null && b != null &&
+            if (glassEffect && active && backdrop != null && b != null &&
                 size.width > 0f && size.height > 0f
             ) {
                 val offset = backdropOriginWindow - b.topLeft

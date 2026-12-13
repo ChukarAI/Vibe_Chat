@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import com.vibelocal.app.data.AccentColor
+import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.ThemeMode
 
 /** The theme VibeLocalTheme resolved (AUTO → system). Screens read it for
@@ -33,6 +34,10 @@ val LocalVibeDark = staticCompositionLocalOf { false }
  * the full token set (bubble / primary / ring) read it here — the
  * Material scheme only carries primary + primaryContainer. */
 val LocalVibeAccent = staticCompositionLocalOf { AccentColor.SILVER }
+
+/** Floating-surface material the user picked (GLASS default).
+ * Glass surfaces read it to decide backdrop vs frosted body. */
+val LocalVibeSurfaceEffect = staticCompositionLocalOf { SurfaceEffect.GLASS }
 
 /** Functional status colours (measured ≥ 4.5:1 on bg and card, both themes). */
 @Composable
@@ -270,6 +275,7 @@ private val RefDarkScheme = darkColorScheme(
 fun VibeLocalTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
     accent: AccentColor = AccentColor.SILVER,
+    surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -320,6 +326,7 @@ fun VibeLocalTheme(
         CompositionLocalProvider(
             LocalVibeDark provides darkTheme,
             LocalVibeAccent provides accent,
+            LocalVibeSurfaceEffect provides surfaceEffect,
             // Default content colour for anything not inside a
             // Surface/Scaffold (drawer sheet, onboarding): without
             // this, uncoloured Text falls back to black and vanishes

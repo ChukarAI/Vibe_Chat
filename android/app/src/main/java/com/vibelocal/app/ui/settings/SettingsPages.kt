@@ -126,6 +126,7 @@ import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.GenerationSettings
+import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.ui.chat.ChatViewModel
@@ -1107,6 +1108,25 @@ fun InterfacePage(
                 AccentColorRow(
                     selected = state.accentColor,
                     onSelect = viewModel::setAccentColor,
+                )
+            }
+        }
+        // Surface effect (user, 2026-12-13): Glass is the
+        // refraction/prism backdrop on composer + top discs;
+        // Frosted is the menus' near-opaque material everywhere.
+        item(key = "customization-surfaceEffect") {
+            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_surface_effect_title)) {
+                ThemeOption(
+                    iconRes = R.drawable.ic_keyline_sparkles,
+                    label = stringResource(R.string.settings_surface_effect_glass),
+                    selected = state.surfaceEffect == SurfaceEffect.GLASS,
+                    onSelect = { viewModel.setSurfaceEffect(SurfaceEffect.GLASS) },
+                )
+                ThemeOption(
+                    iconRes = R.drawable.ic_keyline_circle_dashed,
+                    label = stringResource(R.string.settings_surface_effect_frosted),
+                    selected = state.surfaceEffect == SurfaceEffect.FROSTED,
+                    onSelect = { viewModel.setSurfaceEffect(SurfaceEffect.FROSTED) },
                 )
             }
         }

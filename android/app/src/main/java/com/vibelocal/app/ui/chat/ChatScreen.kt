@@ -235,6 +235,7 @@ import kotlin.math.sin
 import kotlin.math.roundToInt
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
+import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.format
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -255,6 +256,7 @@ import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
 import com.vibelocal.app.ui.theme.LocalVibeDark
+import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.geminiSendArrowColor
 import com.vibelocal.app.ui.theme.geminiSendDiscColor
@@ -926,7 +928,11 @@ fun ChatScreen(
         // first message sits below it. Horizontal margins are
         // per-element, copied from Kimi: top bar inset 16 dp,
         // composer and messages 12 dp.
-        val topBackdropActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        // FROSTED effect: no backdrop recording at all — the
+        // frosted body carries the surfaces, CPU stays free.
+        val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
+        val topBackdropActive = glassEffect &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
             listState.canScrollBackward && !drawerOpen && !pickerSheet
         Column(
             modifier = Modifier.fillMaxSize().imePadding(),
@@ -988,7 +994,8 @@ fun ChatScreen(
             } else {
                 0.dp
             }
-            val backdropActive = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            val backdropActive = glassEffect &&
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 listState.canScrollForward && !drawerOpen && !pickerSheet
             val backdropBandHeightPx = minOf(
                 messageAreaSize.height,

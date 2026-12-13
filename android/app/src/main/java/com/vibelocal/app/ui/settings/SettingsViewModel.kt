@@ -17,6 +17,7 @@ import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.encodeManualOrder
 import com.vibelocal.app.data.AccentColor
+import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
@@ -72,6 +73,8 @@ data class SettingsUiState(
     val accentColor: AccentColor = AccentColor.SILVER,
     /** Temperature display unit (Settings → Customization). */
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
+    /** Floating-surface material (Settings -> Customization). */
+    val surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
     /** Temperature ring ceiling °C (Settings → Customization). */
     val tempRingCeilingCelsius: Int = 45,
     val appVersion: String = "?",
@@ -156,6 +159,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             themeMode = container.prefs.themeMode,
             accentColor = container.prefs.accentColor,
             temperatureUnit = container.prefs.temperatureUnit,
+            surfaceEffect = container.prefs.surfaceEffect,
             tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
             appVersion = readAppVersion(container),
             attachmentsEnabled = container.prefs.attachmentsEnabled,
@@ -263,6 +267,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 themeMode = container.prefs.themeMode,
                 accentColor = container.prefs.accentColor,
                 temperatureUnit = container.prefs.temperatureUnit,
+                surfaceEffect = container.prefs.surfaceEffect,
             tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
@@ -455,6 +460,15 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(accentColor = color) }
     }
 
+    /** Floating-surface material: Glass (refraction/prism
+     * backdrop) or Frosted (the menu material everywhere).
+     * Writes prefs + the container flow, applies live. */
+    fun setSurfaceEffect(effect: SurfaceEffect) {
+        container.prefs.surfaceEffect = effect
+        container.surfaceEffectFlow.value = effect
+        _state.update { it.copy(surfaceEffect = effect) }
+    }
+
     /** Temperature display unit (strip + System Monitor screen). */
     fun setTemperatureUnit(unit: TemperatureUnit) {
         container.prefs.temperatureUnit = unit
@@ -496,6 +510,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.accentColorFlow.value = container.prefs.accentColor
         LauncherIcon.request(container.prefs.accentColor)
         container.themeModeFlow.value = container.prefs.themeMode
+        container.surfaceEffectFlow.value = container.prefs.surfaceEffect
         refresh()
     }
 

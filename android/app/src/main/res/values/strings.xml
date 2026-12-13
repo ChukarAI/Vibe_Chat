@@ -987,6 +987,9 @@
     <string name="settings_avatar_body">Size of the assistant avatar next to replies. Hidden removes it.</string>
     <string name="settings_mode_title">Mode</string>
     <string name="settings_mode_cycle">Mode: %1$s. Tap to switch to %2$s</string>
+    <string name="settings_surface_effect_title">Surface effect</string>
+    <string name="settings_surface_effect_glass">Glass</string>
+    <string name="settings_surface_effect_frosted">Frosted</string>
     <string name="settings_font_size_title">Font size</string>
     <string name="settings_font_size_body">Chat text and composer input. Drag to a stop — it applies in chat.</string>
     <string name="settings_reactions_title">Reactions</string>

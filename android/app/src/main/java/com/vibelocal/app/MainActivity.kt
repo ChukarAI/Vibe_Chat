@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
             // mode changes recreated it).
             val accent by container.accentColorFlow.collectAsStateWithLifecycle()
             val liveThemeMode by container.themeModeFlow.collectAsStateWithLifecycle()
+            val surfaceEffect by container.surfaceEffectFlow.collectAsStateWithLifecycle()
             val liveDark = resolveDarkTheme(liveThemeMode, systemDark)
             // Touch the bar appearance only when it actually
             // flips: re-applying it on every recomposition (every
@@ -62,7 +63,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-            VibeLocalTheme(themeMode = liveThemeMode, accent = accent) {
+            VibeLocalTheme(themeMode = liveThemeMode, accent = accent, surfaceEffect = surfaceEffect) {
                 MainScreen()
             }
         }
