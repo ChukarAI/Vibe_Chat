@@ -4410,8 +4410,13 @@ private fun Composer(
     // measured window position (falling back to the row slot
     // math the fly-in uses), spawn the departing copy, then
     // remove for real right away.
-    LaunchedEffect(departingAttachments.size) {
-        if (departingAttachments.isNotEmpty()) {
+    // Keyed on the removal sequence, not the departing list
+    // size: a copy landing shrinks the list, and keying on
+    // size re-armed the 400 ms hold from the landing in a
+    // multi-remove. The hold runs from the last removal —
+    // departingSeq only moves when a removal starts.
+    LaunchedEffect(departingSeq) {
+        if (departingSeq > 0L) {
             departingHold = true
             delay(400L)
             departingHold = false
