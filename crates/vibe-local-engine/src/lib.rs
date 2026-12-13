@@ -33,7 +33,8 @@ pub use npu::NpuBackend;
 pub use sdt::SdtBackendStub;
 pub use supervisor::{
     ChatDeltaCallback, ChatMessage, ChatReply, EmbeddingReply, Engine, EngineConfig, EngineStatus,
-    LoadRequest, LoadStageCallback, MAX_EMBED_INPUTS, SamplingParams,
+    LOAD_CANCELLED_MSG, LoadRequest, LoadStageCallback, MAX_EMBED_INPUTS, SamplingParams,
+    request_load_cancel,
 };
 pub use thermal::{ThermalGovernor, ThermalState};
 pub use vibebench::VibeBenchResult;

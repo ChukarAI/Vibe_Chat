@@ -1565,6 +1565,7 @@ fun ChatScreen(
                 onSelectModel = { path -> viewModel.selectModel(path) },
                 onLoadModel = viewModel::loadSelected,
                 onUnloadModel = viewModel::unload,
+                onCancelLoad = viewModel::cancelLoad,
                 onToggleThinkHarder = viewModel::setThinkHarder,
                 onSelectThinkingLevel = viewModel::setThinkingLevel,
                 onManageModels = {

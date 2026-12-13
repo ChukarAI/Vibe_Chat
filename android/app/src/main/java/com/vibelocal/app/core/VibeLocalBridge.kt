@@ -94,6 +94,12 @@ object VibeLocalBridge {
      *  ("starting" / "loading" / "ready" — no invented %). */
     external fun loadModelWithStages(configJson: String, callback: LoadStageCallback): String
 
+    /** Abort an in-flight [loadModel]/[loadModelWithStages]: the
+     *  engine kills the sidecar mid-load and the load call returns
+     *  a "load cancelled by user" error. Safe to call while a load
+     *  is blocked on another thread; no-op when idle. */
+    external fun cancelLoad(): String
+
     external fun unloadModel(): String
 
     external fun setThermalReading(celsius: Double): String

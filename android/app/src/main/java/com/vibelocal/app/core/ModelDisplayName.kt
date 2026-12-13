@@ -15,6 +15,11 @@ package com.vibelocal.app.core
  *   `llama-3.2-1b-instruct-q4_k_m` -> short `llama-3.2`, size `1B`, quant `Q4_K_M`
  *   `model.gguf`                   -> short `model`, no size, no quant
  *
+ * Hyphens in the short name read as spaces (`Ternary-Bonsai-2` ->
+ * `Ternary Bonsai 2`, user 2026-12-13), except version hyphens:
+ * before a dotted version (`llama-3.2`, `BitNet-b1.58`) the hyphen
+ * stays, so version names never break apart.
+ *
  * A filename with no size or quant token shows its bare stem — the
  * name is never invented, and a token at position 0 (e.g. a file
  * named just `Q4_K_M.gguf`) falls back to the whole stem rather than
@@ -74,7 +79,7 @@ fun parseModelDisplayName(filename: String): ModelDisplayName {
     } else {
         stem.substring(0, cut).trimEnd('-', '_', '.', ' ').takeIf { it.isNotEmpty() } ?: stem
     }
-    return ModelDisplayName(short = short, size = size?.token, quant = quant?.token)
+    return ModelDisplayName(short = displayShort(short), size = size?.token, quant = quant?.token)
 }
 
 /** The short name of a model file or full path, e.g. `LFM3`. */
@@ -88,4 +93,23 @@ fun shortModelName(filename: String): String = parseModelDisplayName(filename).s
 fun splitQuantHeadTail(quant: String): Pair<String, String?> {
     val idx = quant.indexOf('_')
     return if (idx <= 0) quant to null else quant.substring(0, idx) to quant.substring(idx)
+}
+
+/** Hyphens to spaces, keeping version hyphens (`llama-3.2`,
+ * `BitNet-b1.58`): a hyphen before `digit.digit` or
+ * `letter digit.digit` binds a version to its name. */
+private fun displayShort(short: String): String {
+    val out = StringBuilder(short.length)
+    for (i in short.indices) {
+        val c = short[i]
+        if (c != '-') {
+            out.append(c)
+            continue
+        }
+        val rest = short.substring(i + 1)
+        val version = rest.matches(Regex("""\d+\.\d+.*""")) ||
+            rest.matches(Regex("""[A-Za-z]\d+\.\d+.*"""))
+        out.append(if (version) '-' else ' ')
+    }
+    return out.toString().replace(Regex("""\s+"""), " ").trim()
 }

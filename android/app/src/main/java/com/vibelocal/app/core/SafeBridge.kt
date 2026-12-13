@@ -55,6 +55,8 @@ object SafeBridge {
     fun loadModelWithStages(configJson: String, callback: LoadStageCallback): BridgeResult =
         invoke { VibeLocalBridge.loadModelWithStages(configJson, callback) }
 
+    fun cancelLoad(): BridgeResult = invoke { VibeLocalBridge.cancelLoad() }
+
     fun unloadModel(): BridgeResult = invoke { VibeLocalBridge.unloadModel() }
 
     fun setThermalReading(celsius: Double): BridgeResult =

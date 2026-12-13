@@ -152,6 +152,10 @@ data class ChatUiState(
      * 2026-12-12: "Unload button doesn't work" — it gave no
      * feedback at all and its result was ignored). */
     val unloadingModel: Boolean = false,
+    /** The user cancelled the in-flight load; the picker disc
+     * shows the cancel settling until the engine confirms the
+     * sidecar is dead and the load call returns. */
+    val cancellingLoad: Boolean = false,
     val loadError: String? = null,
     val idleTimeoutSecs: Int = 300,
     // sessions
@@ -868,7 +872,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 val result = container.repository.chatDetailedStreaming(
-                    payload, stripThink, _state.value.generation.forSend(_state.value.modelThinkingLevels), onDelta,
+                    payload, stripThink,
+                    _state.value.generation.forSend(
+                        _state.value.modelThinkingLevels, contextLimit(),
+                    ),
+                    onDelta,
                 )
                 container.idleTimer.touch()
                 result.fold(
@@ -1765,6 +1773,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     _state.update {
                         it.copy(
                             loadingModel = false,
+                            cancellingLoad = false,
                             loadingStage = null,
                             loadingStartedAtMs = 0L,
                             previousModelPath = model.path,
@@ -1785,20 +1794,40 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 },
                 onFailure = { e ->
+                    // A user cancel is not a failure: no error
+                    // banner, the picker just settles back.
+                    val cancelled = e.message?.contains("load cancelled") == true
                     _state.update {
                         it.copy(
                             loadingModel = false,
+                            cancellingLoad = false,
                             loadingStage = null,
                             loadingStartedAtMs = 0L,
-                            loadError = container.appContext.getString(
-                                R.string.chat_load_failed,
-                                e.message ?: "?",
-                            ),
+                            loadError = if (cancelled) {
+                                null
+                            } else {
+                                container.appContext.getString(
+                                    R.string.chat_load_failed,
+                                    e.message ?: "?",
+                                )
+                            },
                         )
                     }
+                    if (cancelled) refreshStatus()
                 },
             )
         }
+    }
+
+    /** Abort the in-flight load (user, 2026-12-13: an accidental
+     * tap on a heavy model could not be undone until it finished
+     * loading). The engine kills the sidecar mid-load; the load
+     * call returns a cancelled error and the picker settles. */
+    fun cancelLoad() {
+        val s = _state.value
+        if (!s.loadingModel || s.cancellingLoad) return
+        _state.update { it.copy(cancellingLoad = true) }
+        container.repository.cancelLoad()
     }
 
     fun unload() {

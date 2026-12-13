@@ -337,6 +337,8 @@
     <string name="chat_manage">Manage</string>
     <string name="chat_unload">Unload</string>
     <string name="picker_loading">Loading…</string>
+    <string name="picker_cancel_load">Cancel load</string>
+    <string name="picker_cancelling">Cancelling…</string>
     <string name="picker_unloading">Unloading…</string>
     <string name="chat_thinking">Thinking...</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

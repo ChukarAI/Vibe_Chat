@@ -455,6 +455,11 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   gradient and glow → the Models Catalog/Installed/Remote
   segmented indicator animation only (added 2026-12-13 at the
   user's request; theme pastel gradient, our bar unchanged).
+- **smooth-robin-3** (by _1380) — glass radio group with a
+  springy vertical glider (overshoot cubic-bezier, gradient,
+  glow) → the model picker's selected-row highlight animation
+  only (added 2026-12-13 at the user's request; theme pastel
+  gradient inside our glass, rows unchanged).
 - **modern-mouse-31** — gradient tile with inner frosted-glass
   icon square → the About page link tiles (`AppInfoScreen.kt`),
   recoloured to the theme accent.

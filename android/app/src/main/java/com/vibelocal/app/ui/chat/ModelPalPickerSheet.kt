@@ -2,6 +2,7 @@ package com.vibelocal.app.ui.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
@@ -50,11 +51,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -74,6 +76,9 @@ import com.vibelocal.app.ui.common.EaseOutExpo
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.neumorphicDiscPress
 import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.common.rememberVibeGlass
+import com.vibelocal.app.ui.common.vibeGlassEdge
+import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.R
 import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.core.parseModelDisplayName
@@ -153,6 +158,7 @@ fun ModelPalPickerSheet(
     onSelectModel: (String) -> Unit,
     onLoadModel: () -> Unit,
     onUnloadModel: () -> Unit,
+    onCancelLoad: () -> Unit,
     onToggleThinkHarder: (Boolean) -> Unit,
     onSelectThinkingLevel: (Int) -> Unit,
     onManageModels: () -> Unit,
@@ -393,6 +399,74 @@ fun ModelPalPickerSheet(
                         }
                     }
                 } else {
+                    // Glass glider behind the selected row: when
+                    // the user taps between models the highlight
+                    // springs to the new row (overshoot easing,
+                    // 500 ms) instead of teleporting — the load
+                    // action rides it. Row bounds are measured,
+                    // so variable detail heights stay exact.
+                    val rowBounds = remember {
+                        mutableStateOf<Map<String, Pair<Float, Float>>>(emptyMap())
+                    }
+                    val gliderTarget = actionPath?.let { rowBounds.value[it] }
+                    val gliderY by animateFloatAsState(
+                        targetValue = gliderTarget?.first ?: 0f,
+                        animationSpec = if (reducedMotion) snap() else tween(
+                            500,
+                            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+                        ),
+                        label = "pickerGliderY",
+                    )
+                    val gliderH by animateFloatAsState(
+                        targetValue = gliderTarget?.second ?: 0f,
+                        animationSpec = if (reducedMotion) snap() else tween(
+                            500,
+                            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+                        ),
+                        label = "pickerGliderH",
+                    )
+                    Box {
+                        if (gliderTarget != null && gliderH > 0f) {
+                            val gliderShape = RoundedCornerShape(16.dp)
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(x = 0, y = gliderY.roundToInt())
+                                    }
+                                    .layout { measurable, constraints ->
+                                        val extra = 24.dp.roundToPx()
+                                        val placeable = measurable.measure(
+                                            constraints.copy(
+                                                maxWidth = constraints.maxWidth + extra,
+                                            ),
+                                        )
+                                        layout(constraints.maxWidth, placeable.height) {
+                                            placeable.place(-extra / 2, 0)
+                                        }
+                                    }
+                                    .fillMaxWidth()
+                                    .height(with(density) { gliderH.toDp() })
+                                    .background(
+                                        brush = Brush.linearGradient(
+                                            colors = listOf(
+                                                MaterialTheme.colorScheme.primaryContainer
+                                                    .copy(alpha = 0.55f),
+                                                MaterialTheme.colorScheme.primaryContainer
+                                                    .copy(alpha = 0.28f),
+                                            ),
+                                        ),
+                                        shape = gliderShape,
+                                    )
+                                    .vibeGlassSheen(
+                                        rememberVibeGlass(
+                                            bodyAlphaLight = 0.9f,
+                                            bodyAlphaDark = 0.86f,
+                                        ),
+                                        gliderShape,
+                                    ),
+                            )
+                        }
+                        Column {
                     state.models.forEach { model ->
                         val isLoaded = model.path == loadedPath
                         // The viewmodel exposes one loading flag;
@@ -442,7 +516,20 @@ fun ModelPalPickerSheet(
                                 onLoadModel()
                             },
                             onUnload = onUnloadModel,
+                            cancelling = state.cancellingLoad && isLoading,
+                            onCancelLoad = onCancelLoad,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                val y = coords.positionInParent().y
+                                val h = coords.size.height.toFloat()
+                                val prev = rowBounds.value[model.path]
+                                if (prev == null || prev.first != y || prev.second != h) {
+                                    rowBounds.value =
+                                        rowBounds.value + (model.path to (y to h))
+                                }
+                            },
                         )
+                    }
+                        }
                     }
                 }
                 // Load failures (memory guard, thermal pause,
@@ -539,6 +626,13 @@ fun ModelPalPickerSheet(
                         level = state.generation.thinkingLevel,
                         modelLevels = state.modelThinkingLevels,
                         selectedEffort = state.generation.reasoningEffort,
+                        // Engine-reported window first, then the
+                        // context setting — the same limit the
+                        // send path budgets against, so the
+                        // number under the wheel is the budget
+                        // that will actually be sent.
+                        contextTokens = state.status?.contextTokens
+                            ?.takeIf { it > 0 } ?: state.ctx,
                         onSelect = onSelectThinkingLevel,
                     )
                 } else {
@@ -702,11 +796,14 @@ private fun ModelPickerRow(
     onClick: () -> Unit,
     onLoad: () -> Unit,
     onUnload: () -> Unit,
+    cancelling: Boolean = false,
+    onCancelLoad: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     val parsed = parseModelDisplayName(modelName)
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(vertical = 13.dp),
@@ -793,29 +890,53 @@ private fun ModelPickerRow(
         ) {
             when {
                 loading || unloading -> {
-                    // Same disc as Load/Unload while loading or
-                    // unloading, so the slot never changes style
-                    // family mid-action — and an unload tap always
-                    // answers with motion (user, 2026-12-12).
-                    val loadingLabel = stringResource(
-                        if (unloading) R.string.picker_unloading
-                        else R.string.picker_loading,
+                    // Same glass disc family as Load/Unload. While
+                    // loading it is the Cancel button (user,
+                    // 2026-12-13: an accidental tap on a heavy
+                    // model must be undoable before it finishes):
+                    // progress ring around a stop square, tap
+                    // aborts the load for real. Unloading and the
+                    // cancel settling keep the plain spinner.
+                    val glass = rememberVibeGlass(
+                        bodyAlphaLight = 0.9f,
+                        bodyAlphaDark = 0.86f,
+                    )
+                    val canCancel = loading && !cancelling
+                    val discLabel = stringResource(
+                        when {
+                            cancelling -> R.string.picker_cancelling
+                            canCancel -> R.string.picker_cancel_load
+                            else -> R.string.picker_unloading
+                        },
                     )
                     Surface(
+                        onClick = onCancelLoad,
+                        enabled = canCancel,
                         shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
+                        color = glass.container,
                         modifier = Modifier.size(44.dp)
-                            .then(kimiSoftShadow(CircleShape, 8.dp, strength = 0.9f))
+                            .vibeGlassEdge(glass, CircleShape)
+                            .vibeGlassSheen(glass, CircleShape)
                             .liquidMetalRing(CircleShape, active = true, fast = true),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .semantics { contentDescription = loadingLabel },
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    .size(30.dp)
+                                    .semantics { contentDescription = discLabel },
+                                color = MaterialTheme.colorScheme.primary,
                                 strokeWidth = 2.dp,
                             )
+                            if (canCancel) {
+                                Icon(
+                                    painter = painterResource(
+                                        R.drawable.ic_keyline_square,
+                                    ),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(13.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -840,19 +961,17 @@ private fun ModelPickerRow(
 }
 
 /**
- * The single Load/Unload action in a model row's right slot: a soft
- * disc, icon only — NO written Load/Unload label (user,
+ * The single Load/Unload action in a model row's right slot: a
+ * glass disc, icon only — NO written Load/Unload label (user,
  * 2026-12-12; the words live in the content description only) —
  * 44 dp touch target. Whichever model the user selects, its row
  * shows the Load up-arrow; once loaded, the same slot becomes
  * the Unload ban mark. Load and Unload are ONE disc family
- * (user, 2026-12-12): same 44 dp disc, shadow, ring, icon size
- * and neumorphic sink — the only difference is saturation.
- * Load is bright: accent container fill, dark up-arrow, animated
- * liquid-metal ring. Unload is the same disc desaturated: the
- * accent fill washed toward the soft surface, the glyph washed
- * toward muted, and the ring in its muted static silver form.
- * Pressing sinks the disc neumorphically (Figma frame 06).
+ * (user, 2026-12-12), restyled 2026-12-13 to the glass family
+ * of the top-bar discs and composer capsule: frosted body, rim
+ * light, sheen, liquid-metal ring, neumorphic sink. Load adds
+ * a theme-gradient wash and the readable accent glyph; Unload
+ * is the same disc plain with a muted glyph and muted ring.
  */
 @Composable
 private fun PickerSlotIcon(
@@ -864,26 +983,38 @@ private fun PickerSlotIcon(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    // One disc, two saturations: Unload/disabled wash the Load
-    // colours toward the soft surface / muted grey instead of
-    // switching to a different surface altogether.
+    // Glass disc, same family as the top-bar discs and the
+    // composer capsule (user, 2026-12-13: the old solid accent
+    // disc did not read as one family with the rest). Load
+    // carries a theme-gradient wash inside the glass and the
+    // readable accent glyph; Unload is the same disc plain,
+    // glyph muted. Liquid-metal ring and neumorphic sink stay.
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.9f, bodyAlphaDark = 0.86f)
     val accentFill = MaterialTheme.colorScheme.primaryContainer
-    val accentGlyph = MaterialTheme.colorScheme.onPrimaryContainer
     Surface(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interaction,
         shape = CircleShape,
-        color = when {
-            accent && enabled -> accentFill
-            enabled -> lerp(accentFill, kimiSoftSurfaceColor(), 0.65f)
-            else -> lerp(accentFill, kimiSoftSurfaceColor(), 0.85f)
-        },
-        // Same liquid-metal ring on both discs; Unload/disabled
-        // get its muted static form, Load the animated bright one.
-        // The neumorphic sink rides on top while pressed.
+        color = glass.container,
         modifier = Modifier.size(44.dp)
-            .then(kimiSoftShadow(CircleShape, 8.dp, strength = 0.9f))
+            .vibeGlassEdge(glass, CircleShape)
+            .then(
+                if (accent && enabled) {
+                    Modifier.background(
+                        brush = Brush.linearGradient(
+                            colors = listOf(
+                                accentFill.copy(alpha = 0.75f),
+                                accentFill.copy(alpha = 0.35f),
+                            ),
+                        ),
+                        shape = CircleShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .vibeGlassSheen(glass, CircleShape)
             .liquidMetalRing(
                 CircleShape,
                 active = true,
@@ -896,11 +1027,11 @@ private fun PickerSlotIcon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,
                 tint = when {
-                    accent && enabled -> accentGlyph
-                    enabled -> lerp(accentGlyph, kimiMutedTextColor(), 0.45f)
-                    else -> kimiMutedTextColor()
+                    accent && enabled -> MaterialTheme.colorScheme.primary
+                    enabled -> kimiMutedTextColor()
+                    else -> kimiMutedTextColor().copy(alpha = 0.5f)
                 },
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(21.dp),
             )
         }
     }
@@ -957,6 +1088,7 @@ private fun ThinkingLevelWheel(
     level: Int,
     modelLevels: List<String>,
     selectedEffort: String?,
+    contextTokens: Int,
     onSelect: (Int) -> Unit,
 ) {
     // The model's own levels when it declares them (the full
@@ -1003,7 +1135,7 @@ private fun ThinkingLevelWheel(
                     com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
                 ) {
                     val b = com.vibelocal.app.core.ThinkingLevels
-                        .LFM3_BUDGETS[modelLevels[selectedIndex]] ?: 0
+                        .budgetFor(modelLevels[selectedIndex], contextTokens)
                     if (b > 0) stringResource(
                         R.string.picker_thinking_budget_sub, "%,d".format(b),
                     ) else stringResource(R.string.picker_thinking_off_sub)

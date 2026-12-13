@@ -301,6 +301,14 @@ class VibeRepository(
         onStage = onStage,
     )
 
+    /** Abort an in-flight load (native: kills the sidecar
+     *  mid-load; the load call then returns a cancelled error).
+     *  HTTP fallback has no cancel endpoint, so this is a no-op
+     *  there and the load finishes or fails on its own. */
+    fun cancelLoad() {
+        if (nativeAvailable) SafeBridge.cancelLoad()
+    }
+
     suspend fun unloadModel(): Result<Unit> = withContext(Dispatchers.IO) {
         val result = if (nativeAvailable) {
             bridgeToResult(SafeBridge.unloadModel()) { }

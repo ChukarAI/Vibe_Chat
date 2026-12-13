@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -28,6 +28,44 @@ use crate::thermal::{ThermalGovernor, ThermalState};
 use crate::vibebench::{self, ProbeOutcome, VibeBenchResult};
 
 pub const DEFAULT_IDLE_SECS: u64 = 300;
+
+/// Load cancellation, settable from any thread while a load is
+/// blocked in the health poll (the engine worker owns the child
+/// process, so a queued Unload command cannot interrupt it).
+/// Generation-scoped: each load takes a generation number and a
+/// cancel targets the generation active at request time, so a
+/// cancel can never leak into a later load. One engine per
+/// process in the app, so process-wide state is the honest shape.
+static LOAD_ACTIVE_GEN: AtomicU64 = AtomicU64::new(0);
+static LOAD_CANCELLED_GEN: AtomicU64 = AtomicU64::new(0);
+
+thread_local! {
+    /// Generation of the load running on this thread, if any.
+    static CURRENT_LOAD_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Ask the in-flight model load (if any) to abort: the health
+/// poll notices within one tick, kills the sidecar child and
+/// the load returns [`LOAD_CANCELLED_MSG`]. No-op when idle.
+pub fn request_load_cancel() {
+    LOAD_CANCELLED_GEN.store(LOAD_ACTIVE_GEN.load(Ordering::SeqCst), Ordering::SeqCst);
+}
+
+/// Error text a cancelled load returns; callers match on it to
+/// tell a user cancel apart from a real load failure.
+pub const LOAD_CANCELLED_MSG: &str = "load cancelled by user";
+
+fn load_cancelled() -> bool {
+    let generation = CURRENT_LOAD_GEN.with(|g| g.get());
+    generation != 0 && LOAD_CANCELLED_GEN.load(Ordering::SeqCst) == generation
+}
+
+fn check_load_cancelled() -> anyhow::Result<()> {
+    if load_cancelled() {
+        anyhow::bail!(LOAD_CANCELLED_MSG);
+    }
+    Ok(())
+}
 pub const DEFAULT_INTERNAL_PORT: u16 = 20130;
 const COMMAND_CHANNEL_CAPACITY: usize = 16;
 
@@ -1082,6 +1120,9 @@ pub struct Engine {
     tx: SyncSender<EngineCommand>,
     thermal: Arc<ThermalGovernor>,
     stopped: Arc<AtomicBool>,
+    /// Generation of this engine's current/last load, for
+    /// [`Engine::cancel_load`] to target exactly.
+    load_generation: Arc<AtomicU64>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -1187,13 +1228,15 @@ impl Engine {
         let (tx, rx) = sync_channel::<EngineCommand>(COMMAND_CHANNEL_CAPACITY);
         let thermal = Arc::new(ThermalGovernor::new());
         let stopped = Arc::new(AtomicBool::new(false));
+        let load_generation = Arc::new(AtomicU64::new(0));
         let worker = {
             let thermal = Arc::clone(&thermal);
             let stopped = Arc::clone(&stopped);
+            let load_generation = Arc::clone(&load_generation);
             std::thread::Builder::new()
                 .name("vibe-engine".into())
                 .spawn(move || {
-                    worker_loop(rx, config, thermal, stopped);
+                    worker_loop(rx, config, thermal, stopped, load_generation);
                 })
                 .expect("spawn engine worker")
         };
@@ -1201,8 +1244,19 @@ impl Engine {
             tx,
             thermal,
             stopped,
+            load_generation,
             worker: Mutex::new(Some(worker)),
         })
+    }
+
+    /// Abort this engine's in-flight load, if any (see
+    /// [`request_load_cancel`] for the process-wide form the
+    /// single-engine app uses).
+    pub fn cancel_load(&self) {
+        LOAD_CANCELLED_GEN.store(
+            self.load_generation.load(Ordering::SeqCst),
+            Ordering::SeqCst,
+        );
     }
 
     pub fn thermal(&self) -> Arc<ThermalGovernor> {
@@ -1536,6 +1590,7 @@ fn worker_loop(
     config: EngineConfig,
     thermal: Arc<ThermalGovernor>,
     stopped: Arc<AtomicBool>,
+    load_generation: Arc<AtomicU64>,
 ) {
     let mut loaded: Option<LoadedModel> = None;
     let mut idle_secs = config.idle_secs;
@@ -1564,7 +1619,9 @@ fn worker_loop(
                 }
                 EngineCommand::Load(req, on_stage, tx) => {
                     unload_model(&mut loaded);
-                    let result = load_model(&req, &config, &micro, on_stage.as_ref());
+                    let generation = LOAD_ACTIVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+                    load_generation.store(generation, Ordering::SeqCst);
+                    let result = load_model(&req, &config, &micro, on_stage.as_ref(), generation);
                     match result {
                         Ok(model) => {
                             loaded = Some(model);
@@ -1831,7 +1888,9 @@ fn load_model(
     config: &EngineConfig,
     micro: &MicroEval,
     on_stage: Option<&LoadStageCallback>,
+    generation: u64,
 ) -> anyhow::Result<LoadedModel> {
+    CURRENT_LOAD_GEN.with(|g| g.set(generation));
     emit_stage(on_stage, "starting");
     // Fail fast on a bad advanced parameter before touching the disk.
     req.validate()?;
@@ -1875,6 +1934,7 @@ fn load_model(
         vibe_local_core::gguf::parse_file(&mmproj_path)?;
     }
     let _ = micro.ingest(&info.architecture);
+    check_load_cancelled()?;
 
     if kind == BackendKind::Bitnet {
         let model = load_bitnet_model(req, config, info.context_length, on_stage)?;
@@ -1909,6 +1969,7 @@ fn load_model(
         crate::hexagon::NpuDecision::UseHexagon => {
             match spawn_llama_server(&req, config, &binary, true, on_stage) {
                 Ok(child) => (child, Some("HTP0".to_string()), None),
+                Err(e) if load_cancelled() => return Err(e),
                 Err(e) => {
                     // Honest CPU fallback: the reason stays visible
                     // in engine status, never a silent pretend.
@@ -1992,6 +2053,11 @@ fn spawn_llama_server(
         .build();
     let mut healthy = false;
     while Instant::now() < deadline {
+        if load_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!(LOAD_CANCELLED_MSG);
+        }
         if let Some(status) = child.try_wait().ok().flatten() {
             anyhow::bail!(
                 "llama-server exited during load (status {status}){}",
@@ -2082,6 +2148,11 @@ fn load_bitnet_model(
         .build();
     let mut healthy = false;
     while Instant::now() < deadline {
+        if load_cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!(LOAD_CANCELLED_MSG);
+        }
         if let Some(status) = child.try_wait().ok().flatten() {
             anyhow::bail!(
                 "bitnet.cpp server exited during load (status {status}){}",
@@ -3712,6 +3783,58 @@ mod tests {
         let reply = engine.chat("hi", true, 32).unwrap();
         assert_eq!(reply.text, "bitnet hello");
         assert_eq!(reply.engine, "bitnet-server");
+        engine.shutdown();
+    }
+
+    /// Cancel during the health poll kills the sidecar and the
+    /// load returns the cancelled error promptly instead of
+    /// waiting out the 150 s health deadline.
+    #[cfg(unix)]
+    #[test]
+    fn load_cancel_kills_sidecar_during_health_poll() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "slow-1b-q4_k_m.gguf", "llama");
+        let fake = dir.path().join("llama-server");
+        std::fs::write(&fake, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Arc::new(Engine::start(EngineConfig {
+            llama_server_path: Some(fake),
+            bitnet_server_path: None,
+            android_lib_dir: None,
+            internal_port: 20195,
+            idle_secs: 300,
+        }));
+        let (stage_tx, stage_rx) = sync_channel::<String>(8);
+        let on_stage: LoadStageCallback = Arc::new(move |stage: &str| {
+            let _ = stage_tx.try_send(stage.to_string());
+        });
+        let load_engine = Arc::clone(&engine);
+        let path = model_path.to_string_lossy().into_owned();
+        let started = Instant::now();
+        let handle = std::thread::spawn(move || {
+            load_engine.load_with_stages(
+                LoadRequest {
+                    path,
+                    ..req_for(2048, 0, "cpu")
+                },
+                Some(on_stage),
+            )
+        });
+        // Wait until the sidecar is spawned and health-polling.
+        loop {
+            let stage = stage_rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("load stages");
+            if stage == "loading" {
+                break;
+            }
+        }
+        engine.cancel_load();
+        let err = handle.join().unwrap().unwrap_err();
+        assert!(err.to_string().contains(LOAD_CANCELLED_MSG), "got {err}");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(engine.status().unwrap().loaded_model.is_none());
         engine.shutdown();
     }
 

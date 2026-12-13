@@ -344,6 +344,14 @@ fn api_chat_messages_streaming(
     }))
 }
 
+/// Cancel an in-flight load. Deliberately does NOT take the
+/// state lock — the load call holds it for the whole health
+/// poll, which is exactly the wait being cancelled.
+fn api_cancel_load() -> Value {
+    vibe_local_engine::request_load_cancel();
+    json!({"ok": true, "data": {"cancel_requested": true}})
+}
+
 fn api_unload() -> Value {
     wrap(with_state(None, |s| {
         s.engine.unload();
@@ -709,6 +717,14 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_chatMessagesS
             api_chat_messages_streaming(&messages, strip, &sampling, on_delta)
         }),
     )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_cancelLoad(
+    mut env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    guarded(&mut env, api_cancel_load)
 }
 
 #[unsafe(no_mangle)]
