@@ -813,8 +813,6 @@
 
     <!-- Assistants -->
     <string name="pals_title">Assistants</string>
-    <string name="pals_body">Named assistants steer the chat with a system prompt, an optional default model, a greeting and suggested prompts. Everything is stored on this device.</string>
-    <string name="pals_greeting">Greeting: %1$s</string>
     <string name="pals_start_chat">Start chat</string>
     <string name="pals_edit">Edit</string>
     <string name="pals_delete">Delete</string>

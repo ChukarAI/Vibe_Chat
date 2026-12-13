@@ -24,8 +24,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -96,101 +99,41 @@ fun AssistantListContent(
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item {
-            header?.invoke()
-            Text(
-                text = stringResource(R.string.pals_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = 4.dp),
-            )
+        if (header != null) {
+            item { header() }
         }
         items(state.pals, key = { it.id }) { pal ->
-            val isActive = pal.id == state.activeId
-            SectionCard(shape = RoundedCornerShape(24.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AssistantDisc(pal)
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = pal.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = toneLabel(pal.tone),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (isActive) {
-                        Box(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.pals_active),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            )
-                        }
-                    }
-                }
-                if (pal.description.isNotBlank()) {
-                    Text(pal.description)
-                }
-                if (pal.greeting != null) {
-                    Text(
-                        text = stringResource(R.string.pals_greeting, pal.greeting),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                ) {
-                    VibePrimaryButton(onClick = { onStartChat(pal) }) {
-                        Text(stringResource(R.string.pals_start_chat))
-                    }
-                    if (!isActive) {
-                        TextButton(onClick = { viewModel.setActive(pal) }) {
-                            Text(stringResource(R.string.pals_set_active))
-                        }
-                    }
-                    TextButton(onClick = { viewModel.startEdit(pal) }) {
-                        Text(stringResource(R.string.pals_edit))
-                    }
-                    TextButton(
-                        onClick = {
-                            viewModel.duplicate(pal, copySuffix.format(pal.name))
-                        },
-                    ) {
-                        Text(stringResource(R.string.pals_duplicate))
-                    }
-                    TextButton(onClick = { deletePal = pal }) {
-                        Text(
-                            text = stringResource(R.string.pals_delete),
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-            }
+            AssistantCard(
+                pal = pal,
+                isActive = pal.id == state.activeId,
+                onStartChat = { onStartChat(pal) },
+                onSetActive = { viewModel.setActive(pal) },
+                onEdit = { viewModel.startEdit(pal) },
+                onDuplicate = {
+                    viewModel.duplicate(pal, copySuffix.format(pal.name))
+                },
+                onDelete = { deletePal = pal },
+            )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VibePrimaryButton(
-                    onClick = { viewModel.startCreate(PalsViewModel.PalTemplate.ASSISTANT) },
-                ) {
-                    Text(stringResource(R.string.pals_create))
-                }
-                VibePrimaryButton(
-                    onClick = { viewModel.startCreate(PalsViewModel.PalTemplate.ROLEPLAY) },
-                ) {
-                    Text(stringResource(R.string.pals_create_roleplay))
-                }
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                NeutralPillButton(
+                    text = stringResource(R.string.pals_create),
+                    onClick = {
+                        viewModel.startCreate(PalsViewModel.PalTemplate.ASSISTANT)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                NeutralPillButton(
+                    text = stringResource(R.string.pals_create_roleplay),
+                    onClick = {
+                        viewModel.startCreate(PalsViewModel.PalTemplate.ROLEPLAY)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
             Spacer(Modifier.height(16.dp))
         }
@@ -225,9 +168,224 @@ fun AssistantListContent(
     }
 }
 
-/** The assistant's disc: its colour with its icon, theme-readable. */
+/**
+ * One assistant, kept deliberately quiet (user, 2026-12-13: the
+ * page was confusing and too colourful). The disc is neutral with
+ * only the icon in the theme tint, Active is a muted chip, and
+ * Start chat is the card's single coloured action. Everything
+ * else — use, edit, duplicate, delete — lives in the overflow
+ * menu, so the action row can never overflow or clip (the old
+ * row cut Duplicate off the card edge).
+ */
 @Composable
-fun AssistantDisc(pal: Pal, size: androidx.compose.ui.unit.Dp = 44.dp) {
+private fun AssistantCard(
+    pal: Pal,
+    isActive: Boolean,
+    onStartChat: () -> Unit,
+    onSetActive: () -> Unit,
+    onEdit: () -> Unit,
+    onDuplicate: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    var menuExpanded by remember(pal.id) { mutableStateOf(false) }
+    SectionCard(shape = RoundedCornerShape(24.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            AssistantDisc(pal, neutral = true)
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = pal.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = toneLabel(pal.tone),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (isActive) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    Text(
+                        text = stringResource(R.string.pals_active),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        if (pal.description.isNotBlank()) {
+            Text(
+                text = pal.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            VibePrimaryButton(onClick = onStartChat) {
+                Text(stringResource(R.string.pals_start_chat))
+            }
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(
+                    onClick = { menuExpanded = true },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            R.drawable.ic_keyline_more_horizontal,
+                        ),
+                        contentDescription = stringResource(R.string.chat_more),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                VibeDropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                ) {
+                    if (!isActive) {
+                        DropdownMenuItem(
+                            text = {
+                                Text(stringResource(R.string.pals_set_active))
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onSetActive()
+                            },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(
+                                        R.drawable.ic_keyline_circle_check,
+                                    ),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            },
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pals_edit)) },
+                        onClick = {
+                            menuExpanded = false
+                            onEdit()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(
+                                    R.drawable.ic_keyline_pen_line,
+                                ),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pals_duplicate)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDuplicate()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(
+                                    R.drawable.ic_keyline_copy,
+                                ),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pals_delete)) },
+                        onClick = {
+                            menuExpanded = false
+                            onDelete()
+                        },
+                        leadingIcon = {
+                            Icon(
+                                painter = painterResource(
+                                    R.drawable.ic_keyline_bin,
+                                ),
+                                contentDescription = null,
+                            )
+                        },
+                        colors = MenuDefaults.itemColors(
+                            textColor = MaterialTheme.colorScheme.error,
+                            leadingIconColor = MaterialTheme.colorScheme.error,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Secondary creation action: neutral pill, no accent fill. */
+@Composable
+private fun NeutralPillButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        modifier = modifier.height(48.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_plus),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * The assistant's disc. In the list it is neutral — a quiet grey
+ * disc with only the icon in the theme tint — so several
+ * assistants do not turn the page into a row of colours. The
+ * editor preview keeps the assistant's own colour, because that
+ * is where the colour is being picked.
+ */
+@Composable
+fun AssistantDisc(
+    pal: Pal,
+    size: androidx.compose.ui.unit.Dp = 44.dp,
+    neutral: Boolean = false,
+) {
     val fallback = MaterialTheme.colorScheme.primaryContainer
     val color = remember(pal.colorHex, fallback) {
         runCatching { Color(android.graphics.Color.parseColor(pal.colorHex)) }
@@ -237,13 +395,19 @@ fun AssistantDisc(pal: Pal, size: androidx.compose.ui.unit.Dp = 44.dp) {
         modifier = Modifier
             .size(size)
             .clip(CircleShape)
-            .background(color.copy(alpha = 0.22f)),
+            .background(
+                if (neutral) {
+                    MaterialTheme.colorScheme.surfaceVariant
+                } else {
+                    color.copy(alpha = 0.22f)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(assistantIconRes(pal.icon)),
             contentDescription = null,
-            tint = color,
+            tint = if (neutral) MaterialTheme.colorScheme.primary else color,
             modifier = Modifier.size(size * 0.55f),
         )
     }
