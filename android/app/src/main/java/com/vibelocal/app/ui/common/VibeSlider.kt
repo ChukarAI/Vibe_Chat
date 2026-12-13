@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -121,10 +122,29 @@ fun VibeSlider(
     // Fill and thumb are EXACTLY the theme bubble pastel — not the
     // darkened primary, not lighter (user, 2026-12-12). The deep
     // primary survives only as readable glyphs on top: stop dots
-    // and the thumb's thin defining outline.
+    // (where they read against the fill) and the thumb's thin
+    // defining outline.
     val activeColor = MaterialTheme.colorScheme.primaryContainer
     val glyphColor = MaterialTheme.colorScheme.primary
     val inactiveColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    // Stop dots ON the fill need a colour that reads against the
+    // fill itself. The deep glyph works on the light pastels
+    // (~2.7–3.5:1), but it IS the fill in two cases — BLACK in
+    // light (glyph = charcoal fill, user 2026-12-13: the dots
+    // vanished) and every pastel in dark (primaryDark = bubble).
+    // There the dot takes onPrimaryContainer instead: white on
+    // the charcoal fill, near-black on the dark pastels — the
+    // same readable pairing as text on the bubble.
+    val glyphLum = glyphColor.luminance()
+    val activeLum = activeColor.luminance()
+    val glyphOnFillContrast =
+        (maxOf(glyphLum, activeLum) + 0.05f) /
+            (minOf(glyphLum, activeLum) + 0.05f)
+    val filledDotColor = if (glyphOnFillContrast >= 2f) {
+        glyphColor
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
     val fraction = if (valueRange.endInclusive > valueRange.start) {
         ((display - valueRange.start) /
             (valueRange.endInclusive - valueRange.start)).coerceIn(0f, 1f)
@@ -241,8 +261,9 @@ fun VibeSlider(
                     cornerRadius = CornerRadius(trackHeight / 2f),
                 )
             }
-            // Stop dots, like the reference: light on the fill,
-            // accent-tinted on the empty track.
+            // Stop dots, like the reference: readable on the fill
+            // (see filledDotColor), accent-tinted on the empty
+            // track.
             if (steps in 1..40) {
                 for (i in 0..steps + 1) {
                     val stopFraction = i.toFloat() / (steps + 1)
@@ -250,9 +271,9 @@ fun VibeSlider(
                     if (abs(x - thumbX) < gap) continue
                     drawCircle(
                         color = if (x < thumbX) {
-                            glyphColor.copy(alpha = 0.85f * alpha)
+                            filledDotColor.copy(alpha = 0.85f * alpha)
                         } else {
-                            glyphColor.copy(alpha = 0.45f * alpha)
+                            glyphColor.copy(alpha = 0.6f * alpha)
                         },
                         radius = 2.dp.toPx(),
                         center = Offset(x, centreY),
