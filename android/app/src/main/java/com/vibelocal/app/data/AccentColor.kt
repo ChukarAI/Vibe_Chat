@@ -11,11 +11,15 @@ import androidx.compose.ui.graphics.Color
  *
  * The palette is taken from the Muse app's Appearance page
  * (measured from the reference screenshot 2026-12-11 — no yellow,
- * no saturated brights anywhere in the theme): seven soft pastels
- * in the Muse dots-row order, character dot excluded (we have no
- * avatar), plus SILVER first — our own addition in the same pastel
- * spirit (light silver bubble #D9DDE2, primary the same cool grey
- * darkened to #67707A). The dots show the bubble colour; the selected dot gets a
+ * no saturated brights anywhere in the theme): seven soft pastels,
+ * character dot excluded (we have no avatar), plus SILVER first —
+ * our own addition in the same pastel spirit (light silver bubble
+ * #D9DDE2, primary the same cool grey darkened to #67707A).
+ * Dots-row order (user, 2026-12-13 — black in the middle jarred):
+ * SILVER, BEIGE, PEACH, PINK, LAVENDER, ICE, OLIVE, YELLOW, BLACK
+ * last; a soft warm-to-cool sweep. Enum order IS the dots order;
+ * stored values are names, so reordering never changes a choice.
+ * The dots show the bubble colour; the selected dot gets a
  * thin ring in a slightly deeper shade of itself ([ring]) with a
  * white gap — no checkmark.
  *
@@ -91,36 +95,6 @@ enum class AccentColor(
         ring = Color(0xFFB7BFC7),
         heartEmoji = "🤍",
     ),
-    YELLOW(
-        bubble = Color(0xFFFFEF7A),
-        onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF806600),
-        onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFFFEF7A),
-        onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFF2D93B),
-        heartEmoji = "💛",
-    ),
-    ICE(
-        bubble = Color(0xFFCBE5FE),
-        onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF046DD3),
-        onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFCBE5FE),
-        onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFA8D3FD),
-        heartEmoji = "💙",
-    ),
-    BLACK(
-        bubble = Color(0xFF000000),
-        onBubble = Color(0xFFFAFAFA),
-        primaryLight = Color(0xFF000000),
-        onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFE5E5E5),
-        onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFF000000),
-        heartEmoji = "🖤",
-    ),
     BEIGE(
         bubble = Color(0xFFE4DBD2),
         onBubble = Color(0xFF0A0A0A),
@@ -131,25 +105,15 @@ enum class AccentColor(
         ring = Color(0xFFD7C9BC),
         heartEmoji = "🤎",
     ),
-    OLIVE(
-        bubble = Color(0xFFD9E4B8),
+    PEACH(
+        bubble = Color(0xFFFFD9B8),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF64751F),
+        primaryLight = Color(0xFFB35300),
         onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFD9E4B8),
+        primaryDark = Color(0xFFFFD9B8),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFB7C98A),
-        heartEmoji = "💚",
-    ),
-    LAVENDER(
-        bubble = Color(0xFFDBC6F1),
-        onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF8F4DD3),
-        onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFDBC6F1),
-        onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFC9A9EA),
-        heartEmoji = "💜",
+        ring = Color(0xFFFFC694),
+        heartEmoji = "🧡",
     ),
     PINK(
         bubble = Color(0xFFFCBADE),
@@ -161,14 +125,54 @@ enum class AccentColor(
         ring = Color(0xFFFB98CE),
         heartEmoji = "🩷",
     ),
-    PEACH(
-        bubble = Color(0xFFFFD9B8),
+    LAVENDER(
+        bubble = Color(0xFFDBC6F1),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFFB35300),
+        primaryLight = Color(0xFF8F4DD3),
         onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFFFD9B8),
+        primaryDark = Color(0xFFDBC6F1),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFFFC694),
-        heartEmoji = "🧡",
+        ring = Color(0xFFC9A9EA),
+        heartEmoji = "💜",
+    ),
+    ICE(
+        bubble = Color(0xFFCBE5FE),
+        onBubble = Color(0xFF0A0A0A),
+        primaryLight = Color(0xFF046DD3),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFCBE5FE),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFFA8D3FD),
+        heartEmoji = "💙",
+    ),
+    OLIVE(
+        bubble = Color(0xFFD9E4B8),
+        onBubble = Color(0xFF0A0A0A),
+        primaryLight = Color(0xFF64751F),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFD9E4B8),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFFB7C98A),
+        heartEmoji = "💚",
+    ),
+    YELLOW(
+        bubble = Color(0xFFFFEF7A),
+        onBubble = Color(0xFF0A0A0A),
+        primaryLight = Color(0xFF806600),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFFFEF7A),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFFF2D93B),
+        heartEmoji = "💛",
+    ),
+    BLACK(
+        bubble = Color(0xFF000000),
+        onBubble = Color(0xFFFAFAFA),
+        primaryLight = Color(0xFF000000),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFE5E5E5),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFF000000),
+        heartEmoji = "🖤",
     ),
 }
