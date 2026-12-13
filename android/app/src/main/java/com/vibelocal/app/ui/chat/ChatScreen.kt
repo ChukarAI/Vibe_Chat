@@ -990,10 +990,19 @@ fun ChatScreen(
         // composer and messages 12 dp.
         // FROSTED effect: no backdrop recording at all — the
         // frosted body carries the surfaces, CPU stays free.
+        // The picker sheet does NOT gate the glass: it descends
+        // over the top bar but leaves the composer visible, and
+        // gating on it faded the capsule's blur/prism out as
+        // the sheet came down (user, 2026-12-14). Keeping it
+        // live is ~free while the page is still — the recorded
+        // backdrop is reused as-is and only re-records while
+        // content actually moves. The drawer still gates: the
+        // page translates/scales under it, so geometry shifts
+        // every frame.
         val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
         val topBackdropActive = glassEffect &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            listState.canScrollBackward && !drawerOpen && !pickerSheet
+            listState.canScrollBackward && !drawerOpen
         Column(
             modifier = Modifier.fillMaxSize().imePadding(),
         ) {
@@ -1054,9 +1063,11 @@ fun ChatScreen(
             } else {
                 0.dp
             }
+            // Picker open keeps the capsule glass (see
+            // topBackdropActive above).
             val backdropActive = glassEffect &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                listState.canScrollForward && !drawerOpen && !pickerSheet
+                listState.canScrollForward && !drawerOpen
             Box(
                 modifier = Modifier
                     .weight(1f)
