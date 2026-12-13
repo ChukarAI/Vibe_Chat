@@ -65,7 +65,7 @@ import androidx.compose.ui.graphics.Color
  *   hue — between PEACH (30°) and PINK (329°) in the row.
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
- * - YELLOW 14.74 / 5.99 / 11.70 — lemon (user, 2026-12-12;
+ * - YELLOW 14.95 / 5.68 / 14.15 — lemon (user, 2026-12-12;
  *   reviewed 2026-12-13 with the colour skill: the old bubble
  *   #FFEF7A was the lightest (OKLCH L 0.94) and most chromatic
  *   (C 0.14) pastel in the row — neon next to the others, and
@@ -83,7 +83,18 @@ import androidx.compose.ui.graphics.Color
  *   was 1.74:1). Dark already passed everywhere: primaryDark
  *   (= bubble) 11.70:1 on the #232323 card, 8.47:1 even on
  *   #3A3A3A; near-black text on the bubble 14.74:1 both themes;
- *   switch thumb dot (primaryLight on white) 5.99:1. Pickable
+ *   switch thumb dot (primaryLight on white) 5.99:1. Family
+ *   match 2026-12-13 (user: yellow still ugly, others all
+ *   beautiful — only yellow changes): measured against the
+ *   row, yellow was the chroma outlier (OKLCH C 0.105 vs
+ *   0.044–0.088 for every other pastel) and its ring the
+ *   contrast outlier (3.16:1 dark mustard vs 1.53–2.49:1
+ *   pastel rings). Bubble now butter #EFE0A3 (L 0.904,
+ *   C 0.080 — inside the family band, still reads yellow),
+ *   ring #CDB254 (2.08:1, family range), primaryLight
+ *   warmed to #7D6408 (5.68 white / 5.21 drawer / 4.51
+ *   worst surface; dark primary 11.87:1 on #232323 card,
+ *   8.59:1 on #3A3A3A; slider dots on fill 4.29:1). Pickable
  *   only, SILVER stays the grey default.
  * Worst text pair overall is 5.03:1 (PINK light primary on white).
  * Light primaries are also ≥ 5.0:1 against white and dark primaries
@@ -197,13 +208,13 @@ enum class AccentColor(
         heartEmoji = "💚",
     ),
     YELLOW(
-        bubble = Color(0xFFF0DF8C),
+        bubble = Color(0xFFEFE0A3),
         onBubble = Color(0xFF0A0A0A),
-        primaryLight = Color(0xFF756200),
+        primaryLight = Color(0xFF7D6408),
         onPrimaryLight = Color(0xFFFFFFFF),
-        primaryDark = Color(0xFFF0DF8C),
+        primaryDark = Color(0xFFEFE0A3),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFFA98F1F),
+        ring = Color(0xFFCDB254),
         heartEmoji = "💛",
     ),
     BLACK(
