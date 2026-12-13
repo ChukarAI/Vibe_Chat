@@ -1674,6 +1674,13 @@ private fun AppearancePreview(
     val previewBackdrop = rememberGraphicsLayer()
     var previewOrigin by remember { mutableStateOf(Offset.Zero) }
     val previewGlass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    // Same gate as the chat surfaces: the backdrop blur needs
+    // API 31+ (below that Glass.kt has no blur to apply and the
+    // recorded bubbles would show sharp through the capsule),
+    // and under Frosted nothing is recorded at all — the
+    // near-opaque body carries the capsule, CPU stays free.
+    val previewBackdropActive = state.surfaceEffect == SurfaceEffect.GLASS &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // Top padding leaves room for the mode toggle, which
     // overlaps the frame's top-right corner (user,
     // 2026-12-13, circled in their screenshot).
@@ -1730,13 +1737,15 @@ private fun AppearancePreview(
                     .clip(frameShape)
                     .drawWithContent {
                         drawContent()
-                        previewBackdrop.record(
-                            size = IntSize(
-                                size.width.roundToInt(),
-                                size.height.roundToInt(),
-                            ),
-                        ) {
-                            this@drawWithContent.drawContent()
+                        if (previewBackdropActive) {
+                            previewBackdrop.record(
+                                size = IntSize(
+                                    size.width.roundToInt(),
+                                    size.height.roundToInt(),
+                                ),
+                            ) {
+                                this@drawWithContent.drawContent()
+                            }
                         }
                     }
                     .padding(start = 8.dp, end = 8.dp, top = 12.dp),
@@ -1798,7 +1807,7 @@ private fun AppearancePreview(
                 .vibeGlassBackdrop(
                     previewBackdrop,
                     previewOrigin,
-                    true,
+                    previewBackdropActive,
                     CircleShape,
                     18.dp,
                 )
@@ -1850,7 +1859,6 @@ private fun AppearancePreview(
                 .zIndex(1f),
         )
         }
-    }
     Text(
         text = stringResource(R.string.settings_surface_effect_title) + " · " +
             stringResource(
