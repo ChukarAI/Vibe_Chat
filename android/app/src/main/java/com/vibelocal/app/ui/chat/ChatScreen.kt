@@ -109,6 +109,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -3937,6 +3938,18 @@ private fun Composer(
         mutableStateOf<List<FlyingAttachment>>(emptyList())
     }
     var fadingAttachmentKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    // Attachment fly-out (user, 2026-12-13): removing a file
+    // plays the fly-in in reverse — the copy leaves its slot
+    // immediately (no half-second wait, unlike the arrival)
+    // and exits below the bottom of the phone. The file is
+    // removed from the list at once; only the copy animates,
+    // anchored in window coordinates so the capsule shrinking
+    // under it cannot make it jump. Reduced motion: instant.
+    var departingAttachments by remember {
+        mutableStateOf<List<DepartingAttachment>>(emptyList())
+    }
+    var departingSeq by remember { mutableLongStateOf(0L) }
+    val thumbWindowPositions = remember { mutableStateMapOf<String, Offset>() }
     var composerBoxWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     var composerBoxHeightPx by remember { mutableStateOf(0) }
     var attachmentRowWindow by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -3958,11 +3971,48 @@ private fun Composer(
         seenAttachmentKeys.retainAll(currentKeys)
         seenAttachmentKeys.addAll(currentKeys)
         flyingAttachments = flyingAttachments.filter { it.key in currentKeys }
+        thumbWindowPositions.keys.retainAll(currentKeys)
         if (currentKeys.isEmpty()) {
             // No row on screen: forget its position so the next
             // flight waits for a fresh measurement instead of
             // aiming at where the row used to be.
             attachmentRowWindow = androidx.compose.ui.geometry.Offset.Zero
+        }
+    }
+    // Removal with the reverse flight: capture the thumbnail's
+    // measured window position (falling back to the row slot
+    // math the fly-in uses), spawn the departing copy, then
+    // remove for real right away.
+    val startDeparture: (FlyingAttachment) -> Unit = { entry ->
+        val rowOffsetNow = attachmentRowWindow - composerBoxWindow
+        val slotWindow = thumbWindowPositions[entry.key] ?: Offset(
+            x = composerBoxWindow.x + rowOffsetNow.x +
+                with(density) { (entry.slotIndex * 80).dp.toPx() },
+            y = attachmentRowWindow.y,
+        )
+        departingSeq += 1
+        departingAttachments = departingAttachments + DepartingAttachment(
+            id = departingSeq,
+            entry = entry,
+            slotWindow = slotWindow,
+            // Exit past the composer box (at the phone's bottom)
+            // plus the thumbnail's height, fully off screen.
+            exitDistancePx = (
+                composerBoxWindow.y + composerBoxHeightPx +
+                    with(density) { 96.dp.toPx() } - slotWindow.y
+                ).coerceAtLeast(with(density) { 180.dp.toPx() }),
+        )
+    }
+    val removeAttachmentAnimated: (AttachmentKind, Int) -> Unit = { kind, index ->
+        if (!reducedMotion) {
+            attachmentEntries(images, videos, textFiles)
+                .firstOrNull { it.kind == kind && it.labelIndex == index }
+                ?.let(startDeparture)
+        }
+        when (kind) {
+            AttachmentKind.IMAGE -> onRemoveImage(index)
+            AttachmentKind.VIDEO -> onRemoveVideo(index)
+            AttachmentKind.TEXT_FILE -> onRemoveTextFile(index)
         }
     }
     // Single-row capsule height: the measured constant 80 dp.
@@ -4095,10 +4145,19 @@ private fun Composer(
                         images = images,
                         videos = videos,
                         textFiles = textFiles,
-                        onRemoveImage = onRemoveImage,
-                        onRemoveVideo = onRemoveVideo,
-                        onRemoveTextFile = onRemoveTextFile,
+                        onRemoveImage = { index ->
+                            removeAttachmentAnimated(AttachmentKind.IMAGE, index)
+                        },
+                        onRemoveVideo = { index ->
+                            removeAttachmentAnimated(AttachmentKind.VIDEO, index)
+                        },
+                        onRemoveTextFile = { index ->
+                            removeAttachmentAnimated(AttachmentKind.TEXT_FILE, index)
+                        },
                         hiddenKeys = flyingAttachments.map { it.key }.toSet(),
+                        onThumbPositioned = { key, position ->
+                            thumbWindowPositions[key] = position
+                        },
                         fadeKeys = fadingAttachmentKeys,
                         modifier = Modifier.onGloballyPositioned {
                             attachmentRowWindow = it.positionInWindow()
@@ -4329,17 +4388,49 @@ private fun Composer(
                     when (flying.kind) {
                         AttachmentKind.IMAGE -> images.indexOfFirst {
                             attachmentKey(it) == flying.key
-                        }.takeIf { it >= 0 }?.let(onRemoveImage)
+                        }.takeIf { it >= 0 }?.let { index ->
+                            removeAttachmentAnimated(AttachmentKind.IMAGE, index)
+                        }
                         AttachmentKind.VIDEO -> videos.indexOfFirst {
                             attachmentKey(it) == flying.key
-                        }.takeIf { it >= 0 }?.let(onRemoveVideo)
+                        }.takeIf { it >= 0 }?.let { index ->
+                            removeAttachmentAnimated(AttachmentKind.VIDEO, index)
+                        }
                         AttachmentKind.TEXT_FILE -> textFiles.indexOfFirst {
                             attachmentKey(it) == flying.key
-                        }.takeIf { it >= 0 }?.let(onRemoveTextFile)
+                        }.takeIf { it >= 0 }?.let { index ->
+                            removeAttachmentAnimated(AttachmentKind.TEXT_FILE, index)
+                        }
                     }
                 },
                 onLanded = {
                     flyingAttachments = flyingAttachments.filter { it.key != flying.key }
+                },
+            )
+        }
+    }
+    // Departing copies: the fly-in reversed, starting at once
+    // from the slot the file just left and exiting below the
+    // phone. Window-anchored (slot minus the composer box's
+    // current origin), so the capsule shrinking after the
+    // removal does not shift the flight.
+    departingAttachments.forEach { departing ->
+        key("departing-" + departing.id) {
+            val slot = departing.slotWindow - composerBoxWindow
+            FlyingAttachmentThumb(
+                flying = departing.entry,
+                slotOffset = IntOffset(
+                    x = slot.x.roundToInt(),
+                    y = slot.y.roundToInt(),
+                ),
+                startDistancePx = departing.exitDistancePx,
+                startCenterX = with(density) { maxWidth.toPx() } / 2f,
+                reversed = true,
+                onRemove = {},
+                onLanded = {
+                    departingAttachments = departingAttachments.filter {
+                        it.id != departing.id
+                    }
                 },
             )
         }
@@ -4677,6 +4768,7 @@ private fun AttachmentPreviewRow(
     modifier: Modifier = Modifier,
     hiddenKeys: Set<String> = emptySet(),
     fadeKeys: Set<String> = emptySet(),
+    onThumbPositioned: (String, Offset) -> Unit = { _, _ -> },
 ) {
     val stripScroll = rememberScrollState()
     Row(
@@ -4701,6 +4793,9 @@ private fun AttachmentPreviewRow(
                 onRemove = { onRemoveImage(index) },
                 hidden = attachmentKey(image) in hiddenKeys,
                 fadeIn = attachmentKey(image) in fadeKeys,
+                modifier = Modifier.onGloballyPositioned {
+                    onThumbPositioned(attachmentKey(image), it.positionInWindow())
+                },
             ) {
                 val bitmap = rememberThumbnailBitmap(image.dataUrl)
                 if (bitmap != null) {
@@ -4723,13 +4818,16 @@ private fun AttachmentPreviewRow(
             }
             }
         }
-        videos.forEachIndexed { index, video ->
+    videos.forEachIndexed { index, video ->
             key(attachmentKey(video)) {
             AttachmentThumb(
                 label = video.name,
                 onRemove = { onRemoveVideo(index) },
                 hidden = attachmentKey(video) in hiddenKeys,
                 fadeIn = attachmentKey(video) in fadeKeys,
+                modifier = Modifier.onGloballyPositioned {
+                    onThumbPositioned(attachmentKey(video), it.positionInWindow())
+                },
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_video),
@@ -4740,13 +4838,16 @@ private fun AttachmentPreviewRow(
             }
             }
         }
-        textFiles.forEachIndexed { index, file ->
+    textFiles.forEachIndexed { index, file ->
             key(attachmentKey(file)) {
             AttachmentThumb(
                 label = file.name,
                 onRemove = { onRemoveTextFile(index) },
                 hidden = attachmentKey(file) in hiddenKeys,
                 fadeIn = attachmentKey(file) in fadeKeys,
+                modifier = Modifier.onGloballyPositioned {
+                    onThumbPositioned(attachmentKey(file), it.positionInWindow())
+                },
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_file_text),
@@ -4771,6 +4872,14 @@ private data class FlyingAttachment(
     val labelIndex: Int = 0,
     val label: String = "",
     val imageDataUrl: String? = null,
+)
+
+/** One attachment on its way out (fly-out, the fly-in reversed). */
+private data class DepartingAttachment(
+    val id: Long,
+    val entry: FlyingAttachment,
+    val slotWindow: Offset,
+    val exitDistancePx: Float,
 )
 
 private fun attachmentKey(image: AttachedImage): String =
@@ -4798,19 +4907,21 @@ private fun attachmentEntries(
             imageDataUrl = image.dataUrl,
         )
     }
-    videos.forEach { video ->
+    videos.forEachIndexed { index, video ->
         entries += FlyingAttachment(
             key = attachmentKey(video),
             kind = AttachmentKind.VIDEO,
             slotIndex = entries.size,
+            labelIndex = index,
             label = video.name,
         )
     }
-    textFiles.forEach { file ->
+    textFiles.forEachIndexed { index, file ->
         entries += FlyingAttachment(
             key = attachmentKey(file),
             kind = AttachmentKind.TEXT_FILE,
             slotIndex = entries.size,
+            labelIndex = index,
             label = file.name,
         )
     }
@@ -4841,15 +4952,16 @@ private fun FlyingAttachmentThumb(
     startCenterX: Float,
     onRemove: () -> Unit,
     onLanded: () -> Unit,
+    reversed: Boolean = false,
 ) {
     val density = LocalDensity.current
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(flying.key) {
-        delay(500L + flying.stagger * 90L)
-        progress.animateTo(
-            1f,
-            tween(780, easing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)),
-        )
+    LaunchedEffect(flying.key, reversed) {
+        // Arrival waits half a second so the flight is seen;
+        // departure starts immediately (user, 2026-12-13: no
+        // delay on removal). Same 780 ms either way.
+        if (!reversed) delay(500L + flying.stagger * 90L)
+        progress.animateTo(1f, tween(780, easing = LinearEasing))
         onLanded()
     }
     val label = if (flying.kind == AttachmentKind.IMAGE) {
@@ -4862,7 +4974,16 @@ private fun FlyingAttachmentThumb(
             .offset { slotOffset }
             .zIndex(2f)
             .graphicsLayer {
-                val p = progress.value
+                // Arrival easing applied to the linear clock;
+                // departure is its exact time-reverse, so the
+                // file retraces the arc it arrived on, out
+                // through the bottom of the phone.
+                val flightEasing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)
+                val p = if (reversed) {
+                    flightEasing.transform(1f - progress.value)
+                } else {
+                    flightEasing.transform(progress.value)
+                }
                 val arc = sin(p * Math.PI.toFloat())
                 val startX = startCenterX - slotOffset.x -
                     with(density) { 36.dp.toPx() }
@@ -4924,6 +5045,7 @@ private fun AttachmentThumb(
     onRemove: () -> Unit,
     hidden: Boolean = false,
     fadeIn: Boolean = false,
+    modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {
     // Hidden while its flying copy is in the air (the slot is
@@ -4935,7 +5057,7 @@ private fun AttachmentThumb(
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.width(72.dp).graphicsLayer {
+        modifier = modifier.width(72.dp).graphicsLayer {
             alpha = if (hidden) 0f else fade.value
         },
     ) {
