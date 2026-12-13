@@ -290,8 +290,8 @@ fn parse_chat_sampling(
                 .as_u64()
                 .ok_or_else(|| anyhow::anyhow!("max_tokens must be an integer"))?;
             anyhow::ensure!(
-                (1..=8192).contains(&n),
-                "max_tokens {n} is out of range (1..=8192)"
+                (1..=32768).contains(&n),
+                "max_tokens {n} is out of range (1..=32768)"
             );
             n as u32
         }

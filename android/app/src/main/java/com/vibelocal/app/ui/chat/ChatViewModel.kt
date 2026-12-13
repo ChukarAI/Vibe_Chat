@@ -126,7 +126,8 @@ data class ChatUiState(
     val makers: Map<String, String?> = emptyMap(),
     /** The selected/loaded model's own thinking levels, detected
      * from its GGUF chat template (e.g. low/medium/high, or
-     * off/on for an enable_thinking switch like LFM3's). Empty =
+     * the full LFM3 set off/minimal/low/medium/high/xhigh/max).
+     * Empty =
      * the model declares none and the wheel falls back to the
      * app's Standard/Harder/Deep budgets. */
     val modelThinkingLevels: List<String> = emptyList(),
@@ -460,12 +461,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     val metaValues = mutableListOf<String>()
                     kv?.keys()?.forEach { key ->
                         val k = key.lowercase()
-                        if ("reasoning" in k || "thinking" in k || "effort" in k) {
+                        if ("reasoning" in k || "thinking" in k || "effort" in k ||
+                            "generation_config" in k || "sampling" in k
+                        ) {
                             kv.optString(key).takeIf { it.isNotBlank() && it != "null" }
                                 ?.let { metaValues += it }
                         }
                     }
-                    levels = ThinkingLevels.detect(template, metaValues)
+                    val identity = listOf(
+                        model.path.substringAfterLast('/'),
+                        kv?.optString("general.name").orEmpty(),
+                        kv?.optString("general.architecture").orEmpty(),
+                        kv?.optString("general.organization").orEmpty(),
+                    ).joinToString(" ")
+                    levels = ThinkingLevels.detect(template, metaValues, identity)
                 }
                 val org = inspected
                     ?.let { json ->
@@ -2227,7 +2236,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val budgetIdx = when {
                 levels.size == 1 -> 0
                 idx == 0 -> 0
-                idx == levels.lastIndex -> 2
+                idx >= levels.lastIndex - 1 -> 2
                 else -> 1
             }
             _state.update {

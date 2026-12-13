@@ -959,13 +959,15 @@ private fun ThinkingLevelWheel(
     selectedEffort: String?,
     onSelect: (Int) -> Unit,
 ) {
-    // The model's own levels when it declares them (low/medium/
-    // high, or off/on for an enable_thinking switch); otherwise
+    // The model's own levels when it declares them (the full
+    // LFM3 set off/minimal/low/medium/high/xhigh/max, effort
+    // levels, or off/on for an enable_thinking switch); otherwise
     // the app's budget levels. Selected index follows the stored
     // effort value so switching models never shows a stale pick.
     val ownLevels = modelLevels.isNotEmpty()
     val selectedIndex = if (ownLevels) {
         modelLevels.indexOf(selectedEffort).takeIf { it >= 0 }
+            ?: modelLevels.indexOf("medium").takeIf { it >= 0 }
             ?: modelLevels.lastIndex.coerceAtMost(1)
     } else {
         level.coerceIn(0, 2)
@@ -997,7 +999,15 @@ private fun ThinkingLevelWheel(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (ownLevels) {
+                text = if (ownLevels &&
+                    com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
+                ) {
+                    val b = com.vibelocal.app.core.ThinkingLevels
+                        .LFM3_BUDGETS[modelLevels[selectedIndex]] ?: 0
+                    if (b > 0) stringResource(
+                        R.string.picker_thinking_budget_sub, "%,d".format(b),
+                    ) else stringResource(R.string.picker_thinking_off_sub)
+                } else if (ownLevels) {
                     stringResource(R.string.picker_thinking_model_sub)
                 } else {
                     stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)])

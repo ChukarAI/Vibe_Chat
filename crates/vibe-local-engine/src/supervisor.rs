@@ -786,13 +786,18 @@ pub struct SamplingParams {
     /// -1 = random, otherwise 0..=u32::MAX.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<i64>,
-    /// The model's own thinking level, detected from its chat
-    /// template: an effort value ("minimal"/"low"/"medium"/
-    /// "high"/"xhigh"/"max") or "off"/"on" for templates that
-    /// read an `enable_thinking` switch (e.g. LFM3, which has
-    /// no effort levels). Absent = model declares none.
+    /// The model's own thinking level: an effort value
+    /// ("minimal"/"low"/"medium"/"high"/"xhigh"/"max"), the
+    /// full LFM3 set ("off" plus those, budget-realised via
+    /// `reasoning_budget_tokens` — its template only reads the
+    /// `enable_thinking` switch), or "off"/"on" for switch-only
+    /// templates. Absent = model declares none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<String>,
+    /// llama-server reasoning token cap for budget-realised
+    /// levels. Absent = no cap sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_budget_tokens: Option<i64>,
 }
 
 impl SamplingParams {
@@ -850,6 +855,12 @@ impl SamplingParams {
                     "off" | "on" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
                 ),
                 "reasoning_effort {e} is not a known thinking level"
+            );
+        }
+        if let Some(b) = self.reasoning_budget_tokens {
+            anyhow::ensure!(
+                (0..=32768).contains(&b),
+                "reasoning_budget_tokens {b} is out of range (0..=32768)"
             );
         }
         if let Some(s) = self.seed {
@@ -2164,11 +2175,19 @@ fn chat_completions_body(
     }
     if let Some(effort) = &resolved.reasoning_effort {
         match effort.as_str() {
-            // enable_thinking switch templates (LFM3): the level
-            // is a boolean template kwarg, not an effort value.
+            // Switch templates: boolean template kwarg. "off"
+            // also covers the LFM3 off level.
             "off" | "on" => {
                 body["chat_template_kwargs"] =
                     serde_json::json!({ "enable_thinking": effort == "on" });
+            }
+            _ if resolved.reasoning_budget_tokens.is_some() => {
+                // Budget-realised level (LFM3 minimal..max): the
+                // template only reads enable_thinking, so think
+                // on + the reasoning token cap is the mechanism.
+                body["chat_template_kwargs"] = serde_json::json!({ "enable_thinking": true });
+                body["reasoning_budget_tokens"] =
+                    serde_json::json!(resolved.reasoning_budget_tokens);
             }
             _ => {
                 body["reasoning_effort"] = serde_json::json!(effort);
@@ -2882,6 +2901,7 @@ mod tests {
             frequency_penalty: Some(2.0),
             seed: Some(-1),
             reasoning_effort: None,
+            reasoning_budget_tokens: None,
         };
         assert!(ok.validate().is_ok());
         let ok = SamplingParams {
@@ -2894,6 +2914,7 @@ mod tests {
             frequency_penalty: Some(-2.0),
             seed: Some(i64::from(u32::MAX)),
             reasoning_effort: None,
+            reasoning_budget_tokens: None,
         };
         assert!(ok.validate().is_ok());
         // Default (everything absent) is valid.
@@ -3031,6 +3052,7 @@ mod tests {
             frequency_penalty: Some(-0.2),
             seed: Some(42),
             reasoning_effort: None,
+            reasoning_budget_tokens: None,
         };
         let wire = serde_json::to_value(&full).unwrap();
         let back: SamplingParams = serde_json::from_value(wire).unwrap();
@@ -3101,6 +3123,7 @@ mod tests {
                 frequency_penalty: Some(-0.2),
                 seed: Some(42),
                 reasoning_effort: None,
+                reasoning_budget_tokens: None,
             },
             "tiny-model",
         );
@@ -3132,7 +3155,24 @@ mod tests {
             body["chat_template_kwargs"],
             serde_json::json!({ "reasoning_effort": "high" })
         );
-        // enable_thinking switch model (LFM3): boolean kwarg only.
+        // LFM3 budget level: enable_thinking on + token cap.
+        let body = chat_completions_body(
+            &[ChatMessage::text("user", "hi")],
+            256,
+            &SamplingParams {
+                reasoning_effort: Some("xhigh".into()),
+                reasoning_budget_tokens: Some(14336),
+                ..Default::default()
+            },
+            "LFM3-1.7B-Q4_K_M",
+        );
+        assert_eq!(
+            body["chat_template_kwargs"],
+            serde_json::json!({ "enable_thinking": true })
+        );
+        assert_eq!(body["reasoning_budget_tokens"], serde_json::json!(14336));
+        assert!(body.get("reasoning_effort").is_none());
+        // enable_thinking switch model: boolean kwarg only.
         let body = chat_completions_body(
             &[ChatMessage::text("user", "hi")],
             256,

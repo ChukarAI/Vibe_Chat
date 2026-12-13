@@ -57,11 +57,14 @@ data class GenerationSettings(
     val thinkingLevel: Int = if (thinkHarder) 1 else 0,
     /** The model's own thinking level when it declares one
      * (e.g. "low"/"medium"/"high", or "off"/"on" for an
-     * enable_thinking switch), detected from its GGUF chat
+     * the full LFM3 set), detected from its GGUF chat
      * template. Null = model declares none; the token budget
      * above is the only lever. Sent only when the loaded model
      * still declares this exact value. */
     val reasoningEffort: String? = null,
+    /** llama-server reasoning token cap for budget-realised
+     * levels (LFM3 minimal..max). Wire-only, set by [forSend]. */
+    val reasoningBudgetTokens: Int? = null,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -98,6 +101,7 @@ data class GenerationSettings(
         frequencyPenalty?.let { o.put("frequency_penalty", it.toDouble()) }
         presencePenalty?.let { o.put("presence_penalty", it.toDouble()) }
         reasoningEffort?.let { o.put("reasoning_effort", it) }
+        reasoningBudgetTokens?.let { o.put("reasoning_budget_tokens", it) }
         return o
     }
 
@@ -113,8 +117,14 @@ data class GenerationSettings(
         // still declares it — a level picked for another model
         // must not leak into this one's template.
         val effort = reasoningEffort?.takeIf { it in modelLevels }
-        val base = copy(reasoningEffort = effort)
-        return if (budget > 0) base.copy(maxTokens = maxOf(maxTokens ?: 0, budget)) else base
+        // LFM3 levels are budget-realised: send the reasoning cap
+        // and leave room for the answer after it.
+        val lfm3Budget = effort?.takeIf {
+            com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
+        }?.let { com.vibelocal.app.core.ThinkingLevels.LFM3_BUDGETS[it] }
+        val base = copy(reasoningEffort = effort, reasoningBudgetTokens = lfm3Budget)
+        val needed = maxOf(budget, (lfm3Budget ?: 0).let { if (it > 0) it + 1024 else 0 })
+        return if (needed > 0) base.copy(maxTokens = maxOf(maxTokens ?: 0, needed)) else base
     }
 
     companion object {
