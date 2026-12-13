@@ -296,11 +296,15 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   paths from Simple Icons (https://simpleicons.org, CC0 1.0 icon
   set; the underlying marks remain their owners' trademarks),
   converted to Android vector drawables (`ic_maker_*.xml`).
-- Liquid AI, Prism ML, Microsoft, IBM — the makers' own official
+- Liquid AI, Prism ML, Microsoft — the makers' own official
   organisation avatars from Hugging Face
-  (huggingface.co/LiquidAI, /prism-ml, /microsoft, /ibm-granite),
-  resized to 96 px PNG (`ic_maker_*.png`). Microsoft and IBM are
-  not in Simple Icons (brand-policy removal), hence the avatars.
+  (huggingface.co/LiquidAI, /prism-ml, /microsoft),
+  resized to 96 px PNG (`ic_maker_*.png`). Microsoft is
+  not in Simple Icons (brand-policy removal), hence the avatar.
+- IBM — the eight-bar wordmark without a backing square, from
+  Wikimedia Commons (File:IBM logo.svg, public-domain text logo;
+  the mark remains IBM's trademark), converted to an Android
+  vector drawable (`ic_maker_ibm.xml`, registered-sign dropped).
 - Expanded 2026-12-12 to open-weight makers and finetuners.
   Vector paths from Simple Icons (CC0 1.0 set, converted to
   `ic_maker_*.xml`, brand colour kept): Moonshot AI, MiniMax, Baidu, Tencent, ByteDance, Databricks, Snowflake, Apple, Samsung, LG AI Research, NAVER, Kakao, Xiaomi.
