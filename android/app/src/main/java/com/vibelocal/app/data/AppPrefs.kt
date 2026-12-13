@@ -111,8 +111,10 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_DEFAULT_EMBEDDING, false)
         set(value) = sp.edit().putBoolean(KEY_DEFAULT_EMBEDDING, value).apply()
 
-    /** Advanced thinking levels in the model picker (default off:
-     * the simple Think harder switch stays). */
+    /** Pro mode (My Profile, default off): more control and
+     * information for advanced users — selectable thinking
+     * levels in the model picker instead of the simple Think
+     * harder switch. Key name kept from its first home. */
     var advancedThinking: Boolean
         get() = sp.getBoolean(KEY_ADVANCED_THINKING, false)
         set(value) = sp.edit().putBoolean(KEY_ADVANCED_THINKING, value).apply()

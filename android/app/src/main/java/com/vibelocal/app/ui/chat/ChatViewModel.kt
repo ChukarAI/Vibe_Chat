@@ -2288,7 +2288,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         persistCurrent()
     }
 
-    /** Re-read the advanced-thinking toggle (Settings may have
+    /** Re-read the Pro mode toggle (My Profile may have
      * changed it while this screen was away). */
     fun refreshAdvancedThinking() {
         _state.update { it.copy(advancedThinking = container.prefs.advancedThinking) }

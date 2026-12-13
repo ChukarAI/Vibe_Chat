@@ -478,8 +478,6 @@
     <string name="picker_thinking_model_sub">This model\'s own levels. Tap a level.</string>
     <string name="picker_thinking_budget_sub">Thinking budget %1$s tokens. Tap a level.</string>
     <string name="picker_thinking_off_sub">Thinking off. Tap a level.</string>
-    <string name="settings_advanced_thinking">Thinking levels</string>
-    <string name="settings_advanced_thinking_sub">Replace the Think harder switch in the model picker with selectable levels: Standard, Harder and Deep, each with its token budget.</string>
     <string name="picker_context_tokens">%1$s tokens</string>
     <string name="picker_pals_title">Assistants</string>
     <string name="picker_no_pals">No assistants yet.</string>
@@ -877,6 +875,8 @@
     <string name="profile_share_photo">Share my photo with the model</string>
     <string name="profile_share_photo_body">Only sent when the loaded model can see images (a vision model with its projector loaded). A text-only model never receives it.</string>
     <string name="profile_saved">Profile saved</string>
+    <string name="profile_pro_mode">Pro mode</string>
+    <string name="profile_pro_mode_body">More control and information for advanced users. In the model picker, the simple Think harder switch becomes selectable thinking levels with their token budgets.</string>
 
     <!-- Settings (landing + sub-pages, §2.5) -->
     <string name="settings_group_prefs">Preferences</string>

@@ -213,6 +213,42 @@ fun ProfilePage() {
               }
             }
         }
+        // Pro mode lives here (user, 2026-12-13): he could not
+        // find the Thinking levels toggle buried in Advanced
+        // model settings, so the one Pro switch sits in
+        // My Profile, default off. It controls the thinking
+        // wheel in the model picker (and future pro info).
+        item {
+            var proMode by remember {
+                mutableStateOf(container.prefs.advancedThinking)
+            }
+            SectionCard(shape = RoundedCornerShape(24.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.profile_pro_mode),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.profile_pro_mode_body,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(16.dp))
+                    VibeSwitch(
+                        checked = proMode,
+                        onCheckedChange = { enabled ->
+                            proMode = enabled
+                            container.prefs.advancedThinking = enabled
+                        },
+                    )
+                }
+            }
+        }
         // Privacy note last (user, 2026-12-13): the form leads,
         // the reassurance sits at the bottom of the page.
         item {
