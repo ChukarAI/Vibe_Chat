@@ -311,6 +311,18 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   The makers'/finetuners' own official Hugging Face organisation
   or user avatars, resized to 96 px PNG (`ic_maker_*.png`):
   Dolphin (huggingface.co/dphn), Nous Research (huggingface.co/NousResearch), Teknium (huggingface.co/teknium), OpenChat (huggingface.co/openchat), Allen AI (huggingface.co/allenai), EleutherAI (huggingface.co/EleutherAI), Stability AI (huggingface.co/stabilityai), TII (huggingface.co/tiiuae), Cohere (huggingface.co/CohereLabs), xAI (huggingface.co/xai-org), Zhipu AI (huggingface.co/zai-org), 01.AI (huggingface.co/01-ai), InternLM (huggingface.co/internlm), OpenBMB (huggingface.co/openbmb), WizardLM (huggingface.co/WizardLM), LMSYS (huggingface.co/lmsys), Unsloth (huggingface.co/unsloth), Arcee AI (huggingface.co/arcee-ai), Sakana AI (huggingface.co/SakanaAI), Reka AI (huggingface.co/RekaAI), AI21 (huggingface.co/ai21labs), Upstage (huggingface.co/upstage), Writer (huggingface.co/Writer), Gryphe (huggingface.co/Gryphe), Sao10K (huggingface.co/Sao10K), NeverSleep (huggingface.co/NeverSleep), Undi95 (huggingface.co/Undi95), DavidAU (huggingface.co/DavidAU), OpenOrca (huggingface.co/Open-Orca), Pygmalion (huggingface.co/PygmalionAI), bartowski (huggingface.co/bartowski), TheBloke (huggingface.co/TheBloke), Nexa AI (huggingface.co/NexaAI), Berkeley Nest (huggingface.co/berkeley-nest), OpenAI (huggingface.co/openai), H2O.ai (huggingface.co/h2oai), Deci AI (huggingface.co/Deci), JetBrains (huggingface.co/JetBrains), Salesforce (huggingface.co/Salesforce), BigCode (huggingface.co/bigcode), TNG (huggingface.co/tngtech), StepFun (huggingface.co/stepfun-ai), Skywork (huggingface.co/Skywork), Meituan LongCat (huggingface.co/meituan-longcat), inclusionAI (huggingface.co/inclusionAI), Swiss AI (huggingface.co/swiss-ai), UTTER (huggingface.co/utter-project), AI Singapore (huggingface.co/aisingapore), KoboldAI (huggingface.co/KoboldAI), Infermatic (huggingface.co/Infermatic), Alignment Lab (huggingface.co/AlignmentLab-AI), BeaverAI (huggingface.co/BeaverAI), Lewdiculous (huggingface.co/Lewdiculous), Prime Intellect (huggingface.co/PrimeIntellect), QCRI (huggingface.co/QCRI), SILMA AI (huggingface.co/silma-ai), Rakuten (huggingface.co/Rakuten), SB Intuitions (huggingface.co/sbintuitions), SK Telecom (huggingface.co/skt), ServiceNow (huggingface.co/ServiceNow), OpenGVLab (huggingface.co/OpenGVLab), Poolside (huggingface.co/poolside), Reflection (huggingface.co/reflection), Thinking Machines (huggingface.co/thinkingmachines).
+  Added 2026-12-14 from the Artificial Analysis open-source list
+  cross-check, same official-HF-avatar route: Amazon
+  (huggingface.co/amazon), Institute of Foundation Models / MBZUAI
+  K2 Horizon (huggingface.co/ifm), Aleph Alpha
+  (huggingface.co/Aleph-Alpha), AMD (huggingface.co/AMD),
+  Cloudflare (huggingface.co/cloudflare), Krafton
+  (huggingface.co/KRAFTON), Moondream (huggingface.co/moondream),
+  Motif Technologies (huggingface.co/Motif-Technologies), Nanbeige
+  (huggingface.co/Nanbeige), Nex AGI (huggingface.co/nex-agi),
+  Sarvam AI (huggingface.co/sarvamai), SenseTime
+  (huggingface.co/SenseTime), XingChen AGI
+  (huggingface.co/XingChen-AGI), Zyphra (huggingface.co/zyphra).
   No mark is shown where no real logo could be verified
   (generated identicon/gravatar avatars do not count); those
   makers fall back to the generic robot mark.

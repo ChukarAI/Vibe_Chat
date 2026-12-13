@@ -107,6 +107,20 @@ enum class Maker(val displayName: String) {
     POOLSIDE("Poolside"),
     REFLECTION("Reflection"),
     THINKING_MACHINES("Thinking Machines"),
+    AMAZON("Amazon"),
+    IFM("Institute of Foundation Models"),
+    ALEPH_ALPHA("Aleph Alpha"),
+    AMD("AMD"),
+    CLOUDFLARE("Cloudflare"),
+    KRAFTON("Krafton"),
+    MOONDREAM("Moondream"),
+    MOTIF("Motif Technologies"),
+    NANBEIGE("Nanbeige"),
+    NEX_AGI("Nex AGI"),
+    SARVAM_AI("Sarvam AI"),
+    SENSETIME("SenseTime"),
+    XINGCHEN("XingChen AGI"),
+    ZYPHRA("Zyphra"),
 }
 
 private fun String.hasAny(vararg needles: String): Boolean =
@@ -215,6 +229,20 @@ fun makerFromOrganization(organization: String?): Maker? {
         org.hasAny("poolside") -> Maker.POOLSIDE
         org.hasAny("reflection") -> Maker.REFLECTION
         org.hasAny("thinkingmachines") -> Maker.THINKING_MACHINES
+        org.hasAny("amazon") -> Maker.AMAZON
+        org.hasAny("mbzuai", "instituteoffoundationmodels") || org == "ifm" -> Maker.IFM
+        org.hasAny("alephalpha") -> Maker.ALEPH_ALPHA
+        org == "amd" || org.hasAny("advancedmicrodevices") -> Maker.AMD
+        org.hasAny("cloudflare") -> Maker.CLOUDFLARE
+        org.hasAny("krafton") -> Maker.KRAFTON
+        org.hasAny("moondream") -> Maker.MOONDREAM
+        org.hasAny("motif") -> Maker.MOTIF
+        org.hasAny("nanbeige") -> Maker.NANBEIGE
+        org.hasAny("nexagi") -> Maker.NEX_AGI
+        org.hasAny("sarvam") -> Maker.SARVAM_AI
+        org.hasAny("sensetime") -> Maker.SENSETIME
+        org.hasAny("xingchen") -> Maker.XINGCHEN
+        org.hasAny("zyphra") -> Maker.ZYPHRA
         else -> null
     }
 }
@@ -302,7 +330,7 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("kanana") -> Maker.KAKAO
         n.startsAny("solar") -> Maker.UPSTAGE
         n.startsAny("palmyra") -> Maker.WRITER
-        n.startsAny("gpt-oss") -> Maker.OPENAI
+        n.startsAny("gpt-oss", "gpt_oss", "gpt oss") -> Maker.OPENAI
         n.startsAny("danube", "h2o") -> Maker.H2O_AI
         n.startsAny("deci") -> Maker.DECI_AI
         n.hasAny("mellum") -> Maker.JETBRAINS
@@ -324,6 +352,16 @@ fun makerFromModelName(name: String?): Maker? {
         n.startsAny("laguna") -> Maker.POOLSIDE
         n.startsAny("beam") -> Maker.REFLECTION
         n.startsAny("inkling") -> Maker.THINKING_MACHINES
+        n.startsAny("ergo", "nova-") || n.hasAny("amazon") -> Maker.AMAZON
+        n.startsAny("k2-horizon", "k2_horizon", "k2 horizon", "jais") -> Maker.IFM
+        n.hasAny("aleph", "bienenelfe", "kolibri", "luminous") -> Maker.ALEPH_ALPHA
+        n.hasAny("moondream") -> Maker.MOONDREAM
+        n.startsAny("motif") -> Maker.MOTIF
+        n.startsAny("nanbeige") -> Maker.NANBEIGE
+        n.startsAny("nex-", "nex_") -> Maker.NEX_AGI
+        n.startsAny("sarvam") -> Maker.SARVAM_AI
+        n.startsAny("sense", "intern-s") -> Maker.SENSETIME
+        n.hasAny("zyphra", "zamba") -> Maker.ZYPHRA
         else -> null
     }
 }

@@ -131,6 +131,20 @@ fun MakerIcon(
         Maker.POOLSIDE -> R.drawable.ic_maker_poolside
         Maker.REFLECTION -> R.drawable.ic_maker_reflection
         Maker.THINKING_MACHINES -> R.drawable.ic_maker_thinkingmachines
+        Maker.AMAZON -> R.drawable.ic_maker_amazon
+        Maker.IFM -> R.drawable.ic_maker_ifm
+        Maker.ALEPH_ALPHA -> R.drawable.ic_maker_alephalpha
+        Maker.AMD -> R.drawable.ic_maker_amd
+        Maker.CLOUDFLARE -> R.drawable.ic_maker_cloudflare
+        Maker.KRAFTON -> R.drawable.ic_maker_krafton
+        Maker.MOONDREAM -> R.drawable.ic_maker_moondream
+        Maker.MOTIF -> R.drawable.ic_maker_motif
+        Maker.NANBEIGE -> R.drawable.ic_maker_nanbeige
+        Maker.NEX_AGI -> R.drawable.ic_maker_nexagi
+        Maker.SARVAM_AI -> R.drawable.ic_maker_sarvamai
+        Maker.SENSETIME -> R.drawable.ic_maker_sensetime
+        Maker.XINGCHEN -> R.drawable.ic_maker_xingchen
+        Maker.ZYPHRA -> R.drawable.ic_maker_zyphra
     }
     val needsLightBacking = maker in setOf(
         Maker.CHUKARAI, Maker.THINKING_MACHINES, Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
@@ -138,6 +152,7 @@ fun MakerIcon(
         // Dark marks whose baked white square was removed
         // 2026-12-12 (user: white square behind some logos).
         Maker.XAI, Maker.REKA_AI, Maker.SAKANA_AI, Maker.SK_TELECOM,
+        Maker.AMAZON, Maker.IFM, Maker.ALEPH_ALPHA, Maker.NEX_AGI, Maker.ZYPHRA, Maker.XINGCHEN,
     )
     if (needsLightBacking && LocalVibeDark.current) {
         Box(
