@@ -1298,59 +1298,81 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
         }
         Spacer(Modifier.height(12.dp))
         Text(text = stringResource(R.string.settings_reactions_skin_tone))
-        Text(
-            text = stringResource(R.string.settings_reactions_skin_tone_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(4.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            for (tone in SKIN_TONE_MODIFIERS.indices) {
-                ReactionChoiceChip(
-                    emoji = displayReaction("👍", tone, shownHeart),
-                    selected = state.reactionSkinTone == tone,
-                    onSelect = { viewModel.setReactionSkinTone(tone) },
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(text = stringResource(R.string.settings_reactions_heart_colour))
-        Spacer(Modifier.height(4.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            // Theme (default): the heart follows the accent colour
-            // live; picking a heart below sticks until Theme is
-            // chosen again.
-            Row(
-                modifier = Modifier
-                    .height(44.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (state.reactionHeartColour == HEART_COLOUR_THEME) {
-                            MaterialTheme.colorScheme.primaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        },
-                    )
-                    .clickable { viewModel.setReactionHeartColour(HEART_COLOUR_THEME) }
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = state.accentColor.heartEmoji,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-                Text(
-                    text = stringResource(R.string.settings_reactions_heart_theme),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-            }
-            for (heart in HEART_COLOURS) {
-                ReactionChoiceChip(
-                    emoji = heart,
-                    selected = state.reactionHeartColour == heart,
-                    onSelect = { viewModel.setReactionHeartColour(heart) },
-                )
+        Spacer(Modifier.height(8.dp))
+        // One shared 6-column grid for skin tones and hearts
+        // (user, 2026-12-13: respect the margins and the spacing
+        // between the heart buttons): equal cells, equal gaps,
+        // flush with the card's content margins on both sides.
+        // The Theme pill spans exactly two cells plus one gap, so
+        // row 1 (Theme + 4 hearts) and row 2 (6 hearts) align
+        // column for column.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val gap = 8.dp
+            val cell = (maxWidth - gap * 5) / 6
+            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (tone in SKIN_TONE_MODIFIERS.indices) {
+                        ReactionChoiceChip(
+                            emoji = displayReaction("👍", tone, shownHeart),
+                            selected = state.reactionSkinTone == tone,
+                            onSelect = { viewModel.setReactionSkinTone(tone) },
+                            modifier = Modifier.size(cell),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(text = stringResource(R.string.settings_reactions_heart_colour))
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    // Theme (default): the heart follows the accent
+                    // colour live; picking a heart sticks until
+                    // Theme is chosen again.
+                    Row(
+                        modifier = Modifier
+                            .width(cell * 2 + gap)
+                            .height(cell)
+                            .clip(CircleShape)
+                            .background(
+                                if (state.reactionHeartColour == HEART_COLOUR_THEME) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                            )
+                            .clickable {
+                                viewModel.setReactionHeartColour(HEART_COLOUR_THEME)
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        Text(
+                            text = state.accentColor.heartEmoji,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.settings_reactions_heart_theme),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                    }
+                    for (heart in HEART_COLOURS.take(4)) {
+                        ReactionChoiceChip(
+                            emoji = heart,
+                            selected = state.reactionHeartColour == heart,
+                            onSelect = { viewModel.setReactionHeartColour(heart) },
+                            modifier = Modifier.size(cell),
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    for (heart in HEART_COLOURS.drop(4)) {
+                        ReactionChoiceChip(
+                            emoji = heart,
+                            selected = state.reactionHeartColour == heart,
+                            onSelect = { viewModel.setReactionHeartColour(heart) },
+                            modifier = Modifier.size(cell),
+                        )
+                    }
+                }
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -1546,16 +1568,18 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
     }
 }
 
-/** One 44 dp emoji choice (double-tap emoji, skin tone, heart colour). */
+/** One emoji choice (double-tap emoji, skin tone, heart colour).
+ * 44 dp by default; the skin-tone/heart grid passes its cell size
+ * so every button shares the grid's margins and gaps. */
 @Composable
 private fun ReactionChoiceChip(
     emoji: String,
     selected: Boolean,
     onSelect: () -> Unit,
+    modifier: Modifier = Modifier.size(44.dp),
 ) {
     Box(
-        modifier = Modifier
-            .size(44.dp)
+        modifier = modifier
             .clip(CircleShape)
             .background(
                 if (selected) {

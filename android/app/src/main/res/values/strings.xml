@@ -991,7 +991,6 @@
     <string name="settings_reactions_double_tap_body">Double-tap a reply to react with the emoji below. Single taps still show the message details.</string>
     <string name="settings_reactions_double_tap_emoji">Double-tap emoji</string>
     <string name="settings_reactions_skin_tone">Skin tone for hand emoji</string>
-    <string name="settings_reactions_skin_tone_body">Applies to 👍 👏 💪 🤝 👋 🤘 in the quick row, the picker and badges. The stored reaction is always the plain emoji.</string>
     <string name="settings_reactions_heart_colour">Heart colour</string>
     <string name="settings_reactions_heart_theme">Theme</string>
     <string name="settings_reactions_order">Quick-row order</string>
