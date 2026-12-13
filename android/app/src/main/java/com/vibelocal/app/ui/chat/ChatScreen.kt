@@ -2157,8 +2157,15 @@ private fun StreamingBubble(
                                 ) { thinkingExpanded = false },
                         )
                     } else {
+                        // Readable primary shade, not the bubble
+                        // pastel: under BLACK the pastel is
+                        // #2C2C2E on the #2E2E2E bubble (1.01:1,
+                        // invisible — user, 2026-12-14), and in
+                        // light every pastel is ~1.1:1 on the
+                        // bubble. Primary at the skeleton alpha
+                        // measures 1.46-3.93:1 across themes.
                         SkeletonLines(
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier
                                 .width(248.dp)
                                 .clickable(
