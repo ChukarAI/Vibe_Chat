@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -152,6 +153,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -358,6 +360,10 @@ fun ChatScreen(
     val context = LocalContext.current
 
     var pickerSheet by remember { mutableStateOf(false) }
+    // One text selection at a time across all bubbles, and
+    // tap-elsewhere dismissal for it (see
+    // MessageSelectionCoordinator).
+    val selectionCoordinator = remember { MessageSelectionCoordinator() }
     // Pill centre (window) + chat-area origin (window): the picker
     // sheet's halo expands from the pill, so the sheet needs the
     // pill's centre in the overlay's coordinates (window minus
@@ -895,7 +901,41 @@ fun ChatScreen(
         modifier = modifier
             .fillMaxSize()
             .onGloballyPositioned { chatBoxTopLeft = it.positionInWindow() }
-            .onSizeChanged { chatBoxSize = it },
+            .onSizeChanged { chatBoxSize = it }
+            // Tap-elsewhere clears a text selection, wherever
+            // the tap lands — another message, the composer,
+            // the top bar. Observed in the Initial pass and
+            // never consumed, so the tapped control still
+            // works; only a message menu on that same tap is
+            // suppressed (the coordinator records it and the
+            // row/badge click checks). A drag (scroll, swipe,
+            // selection handle) moves past touch slop and
+            // clears nothing.
+            .pointerInput(selectionCoordinator) {
+                awaitPointerEventScope {
+                    var downPosition: Offset? = null
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        when {
+                            change.pressed && !change.previousPressed ->
+                                downPosition = change.position
+                            !change.pressed && change.previousPressed -> {
+                                val down = downPosition
+                                if (down != null &&
+                                    (change.position - down).getDistance() <=
+                                    viewConfiguration.touchSlop
+                                ) {
+                                    selectionCoordinator.clearIfTapOutside(
+                                        chatBoxTopLeft + change.position,
+                                    )
+                                }
+                                downPosition = null
+                            }
+                        }
+                    }
+                }
+            },
     ) {
         // Empty-home rising silver particles (Figma frame 10):
         // behind everything, only before the chat starts; they
@@ -1176,6 +1216,7 @@ fun ChatScreen(
                         heartColour = state.reactionHeartColour,
                         onSetReaction = { emoji -> viewModel.setReaction(index, emoji) },
                         onDoubleTapLike = { viewModel.doubleTapLike(index) },
+                        selectionCoordinator = selectionCoordinator,
                     )
                 }
                 if (state.sending) {
@@ -2169,6 +2210,7 @@ private fun MessageBubble(
     heartColour: String = "❤️",
     onSetReaction: (String?) -> Unit = {},
     onDoubleTapLike: () -> Unit = {},
+    selectionCoordinator: MessageSelectionCoordinator,
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
     val rowInteraction = remember { MutableInteractionSource() }
@@ -2190,6 +2232,14 @@ private fun MessageBubble(
         selectionResetKey++
     }
     BackHandler(enabled = selectionToolbar.hasSelection) { clearSelection() }
+    // Register with the chat-wide coordinator while this
+    // bubble holds the selection, so a tap anywhere outside
+    // it clears it and a new selection elsewhere replaces it.
+    val selectionOwner = remember { Any() }
+    var selectionBounds by remember { mutableStateOf<Rect?>(null) }
+    DisposableEffect(selectionOwner) {
+        onDispose { selectionCoordinator.unregister(selectionOwner) }
+    }
     val reducedMotion = rememberReducedMotion()
     // Double-tap pop: the badge briefly scales up when a double-tap
     // lands (subtle — 1.3 → 1.0 on a medium-low spring; nothing
@@ -2250,6 +2300,25 @@ private fun MessageBubble(
     // Measured bubble width: the reaction badge anchors to the
     // bubble's own end, not the 320 dp column's.
     var bubbleWidthPx by remember { mutableIntStateOf(0) }
+    // Bounds inflated a little: the selection handles sit on
+    // the bubble's edge and a tap on one must not read as
+    // tap-elsewhere.
+    val selectionBoundsInflatePx = with(density) { 56.dp.toPx() }
+    LaunchedEffect(
+        selectionToolbar.hasSelection,
+        selectionBounds,
+        selectionBoundsInflatePx,
+    ) {
+        if (selectionToolbar.hasSelection) {
+            selectionCoordinator.register(
+                selectionOwner,
+                clearSelection,
+                selectionBounds?.inflate(selectionBoundsInflatePx),
+            )
+        } else {
+            selectionCoordinator.unregister(selectionOwner)
+        }
+    }
     val swipeOffset = remember { Animatable(0f) }
     // Animatable.snapTo/animateTo are suspending member calls, which the
     // pointer-input restricted scope forbids — the gesture detector runs
@@ -2291,7 +2360,11 @@ private fun MessageBubble(
         )
     }
     // The outer Box anchors the long-press menu to the bubble.
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { selectionBounds = it.boundsInWindow() },
+    ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Reply header above the bubble (only user messages are
             // replies): curved arrow + "You replied to <model>".
@@ -2312,10 +2385,16 @@ private fun MessageBubble(
                         onClickLabel = stringResource(R.string.chat_msg_title),
                     ) {
                         // Tap elsewhere while selecting dismisses
-                        // the selection instead of opening the menu.
+                        // the selection instead of opening the
+                        // menu — on this message (own selection,
+                        // here) and on any other (the root tap
+                        // observer cleared it and left a
+                        // suppression for this click).
                         if (selectionToolbar.hasSelection) {
                             clearSelection()
-                        } else {
+                        } else if (!selectionCoordinator
+                                .consumeMenuSuppression()
+                        ) {
                             actionsMenu = true
                         }
                     },
@@ -2572,154 +2651,206 @@ private fun MessageBubble(
                         }
                     }
                     val badgeEmoji = if (isUser) message.aiReaction else message.reaction
-                    // Selection actions: only Copy / Quote, on
-                    // the right under the bubble, gliding in with
-                    // the model picker's overshoot easing (500 ms
-                    // cubic-bezier) on a theme-gradient pill like
-                    // the picker glider. No Done — tapping
-                    // elsewhere dismisses. The pill stops short
-                    // of the reaction badge's column so it never
-                    // sits over/under the emoji.
-                    AnimatedVisibility(
-                        visible = selectionToolbar.hasSelection,
-                        enter = if (reducedMotion) {
-                            fadeIn(tween(0))
-                        } else {
-                            expandVertically(
-                                animationSpec = tween(
-                                    500,
-                                    easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
-                                ),
-                            ) + slideInVertically(
-                                animationSpec = tween(
-                                    500,
-                                    easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
-                                ),
-                                initialOffsetY = { -it / 2 },
-                            ) + fadeIn(tween(300))
-                        },
-                        exit = if (reducedMotion) {
-                            fadeOut(tween(0))
-                        } else {
-                            shrinkVertically(tween(250)) + fadeOut(tween(200))
-                        },
+                    // Badge and selection pill share one overlay
+                    // Box anchored to the measured bubble width
+                    // (at least the pill's own width, so a narrow
+                    // bubble still has room for Copy / Quote
+                    // under itself). The badge is aligned to the
+                    // top of the box — the bubble's bottom
+                    // corner — whether or not the pill is
+                    // showing; in the old column order the pill
+                    // pushed the badge a pill-height below the
+                    // corner. The box reserves the badge's
+                    // 33 dp when the pill is hidden, exactly as
+                    // the badge row did before.
+                    val bubbleWidthDp = if (bubbleWidthPx > 0) {
+                        with(density) { bubbleWidthPx.toDp() }
+                    } else {
+                        320.dp
+                    }
+                    // Room for the pill (192 dp) beside the
+                    // badge's 48 dp column.
+                    val pillBesideBadge = bubbleWidthDp >= 240.dp
+                    Box(
+                        modifier = Modifier.width(
+                            maxOf(bubbleWidthDp, 192.dp)
+                                .coerceAtMost(320.dp),
+                        ),
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(
-                                    top = 4.dp,
-                                    end = if (badgeEmoji != null) {
-                                        48.dp
-                                    } else {
-                                        0.dp
-                                    },
-                                ),
-                            horizontalArrangement = Arrangement.End,
+                        // Selection actions: only Copy / Quote,
+                        // under the bubble itself, gliding in with
+                        // the model picker's overshoot easing
+                        // (500 ms cubic-bezier) on a theme-gradient
+                        // pill like the picker glider. No Done —
+                        // tapping elsewhere dismisses. Wide bubble:
+                        // right side, stopping short of the badge's
+                        // column. Narrow bubble: aligned to the
+                        // bubble's own side (assistant start, user
+                        // end) below the badge's reserve, never
+                        // flung to the far end of the 320 dp
+                        // column.
+                        AnimatedVisibility(
+                            visible = selectionToolbar.hasSelection,
+                            enter = if (reducedMotion) {
+                                fadeIn(tween(0))
+                            } else {
+                                expandVertically(
+                                    animationSpec = tween(
+                                        500,
+                                        easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+                                    ),
+                                ) + slideInVertically(
+                                    animationSpec = tween(
+                                        500,
+                                        easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+                                    ),
+                                    initialOffsetY = { -it / 2 },
+                                ) + fadeIn(tween(300))
+                            },
+                            exit = if (reducedMotion) {
+                                fadeOut(tween(0))
+                            } else {
+                                shrinkVertically(tween(250)) + fadeOut(tween(200))
+                            },
                         ) {
                             Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        brush = Brush.linearGradient(
-                                            colors = listOf(
-                                                MaterialTheme.colorScheme.primaryContainer
-                                                    .copy(alpha = 0.55f),
-                                                MaterialTheme.colorScheme.primaryContainer,
-                                            ),
-                                        ),
-                                    )
-                                    .padding(horizontal = 4.dp),
+                                    .fillMaxWidth()
+                                    .padding(
+                                        top = if (badgeEmoji != null &&
+                                            !pillBesideBadge
+                                        ) {
+                                            37.dp
+                                        } else {
+                                            4.dp
+                                        },
+                                        end = if (badgeEmoji != null &&
+                                            pillBesideBadge
+                                        ) {
+                                            48.dp
+                                        } else {
+                                            0.dp
+                                        },
+                                    ),
+                                horizontalArrangement = if (!isUser &&
+                                    !pillBesideBadge
+                                ) {
+                                    Arrangement.Start
+                                } else {
+                                    Arrangement.End
+                                },
                             ) {
-                                TextButton(
-                                    onClick = {
-                                        selectionToolbar.copySelection()
-                                        clearSelection()
-                                    },
-                                ) { Text(stringResource(R.string.chat_msg_copy)) }
-                                TextButton(
-                                    onClick = {
-                                        if (selectionToolbar.copySelection()) {
-                                            val excerpt = bubbleClipboard
-                                                .getText()?.text?.trim().orEmpty()
-                                            if (excerpt.isNotEmpty()) {
-                                                onQuote(excerpt)
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            brush = Brush.linearGradient(
+                                                colors = listOf(
+                                                    MaterialTheme.colorScheme.primaryContainer
+                                                        .copy(alpha = 0.55f),
+                                                    MaterialTheme.colorScheme.primaryContainer,
+                                                ),
+                                            ),
+                                        )
+                                        .padding(horizontal = 4.dp),
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            selectionToolbar.copySelection()
+                                            clearSelection()
+                                        },
+                                    ) { Text(stringResource(R.string.chat_msg_copy)) }
+                                    TextButton(
+                                        onClick = {
+                                            if (selectionToolbar.copySelection()) {
+                                                val excerpt = bubbleClipboard
+                                                    .getText()?.text?.trim().orEmpty()
+                                                if (excerpt.isNotEmpty()) {
+                                                    onQuote(excerpt)
+                                                }
                                             }
-                                        }
-                                        clearSelection()
-                                    },
-                                ) { Text(stringResource(R.string.chat_msg_quote)) }
+                                            clearSelection()
+                                        },
+                                    ) { Text(stringResource(R.string.chat_msg_quote)) }
+                                }
                             }
                         }
-                    }
-                    // Reaction badge: one emoji per message — the
-                    // user's reaction on an assistant bubble, the AI's
-                    // reaction on a user bubble. Reference form
-                    // (user, 2026-12-13): a light circular badge
-                    // overlapping the bubble's bottom corner, ringed
-                    // in the page background so it separates from
-                    // the bubble, emoji centred inside. The circle
-                    // is 32 dp; its centre sits 11 dp below the
-                    // bubble's bottom edge (5 dp of overlap, like
-                    // the reference) and its right edge 6 dp inside
-                    // the bubble's end. The row reserves 33 dp
-                    // below the bubble — more than the circle's
-                    // lowest point even mid-pop (1.3x) — so the
-                    // badge is never clipped by the next row. The
-                    // invisible clickable stays 44 dp (WCAG 2.5.8).
-                    // Tap re-opens the actions menu, whose row
-                    // shows the current reaction highlighted;
-                    // tapping that same emoji again removes it.
-                                        if (badgeEmoji != null) {
-                        Row(
-                            modifier = Modifier
-                                .then(
-                                    if (bubbleWidthPx > 0) {
-                                        Modifier.width(with(density) { bubbleWidthPx.toDp() })
-                                    } else {
-                                        Modifier.fillMaxWidth()
-                                    },
-                                )
-                                .height(33.dp),
-                            horizontalArrangement = Arrangement.End,
-                        ) {
-                            Box(
+                        // Reaction badge: one emoji per message — the
+                        // user's reaction on an assistant bubble, the AI's
+                        // reaction on a user bubble. Reference form
+                        // (user, 2026-12-13): a light circular badge
+                        // overlapping the bubble's bottom corner, ringed
+                        // in the page background so it separates from
+                        // the bubble, emoji centred inside. The circle
+                        // is 32 dp; its centre sits 11 dp below the
+                        // bubble's bottom edge (5 dp of overlap, like
+                        // the reference) and its right edge 6 dp inside
+                        // the bubble's end. The row reserves 33 dp
+                        // below the bubble — more than the circle's
+                        // lowest point even mid-pop (1.3x) — so the
+                        // badge is never clipped by the next row. The
+                        // invisible clickable stays 44 dp (WCAG 2.5.8).
+                        // Tap re-opens the actions menu, whose row
+                        // shows the current reaction highlighted;
+                        // tapping that same emoji again removes it.
+                        if (badgeEmoji != null) {
+                            Row(
                                 modifier = Modifier
-                                    // Centre the 44 dp touch box 11 dp
-                                    // below the bubble's bottom edge.
-                                    .offset(y = (-11).dp)
-                                    .size(44.dp)
-                                    .graphicsLayer {
-                                        scaleX = badgePop.value
-                                        scaleY = badgePop.value
-                                    }
-                                    .clickable(interactionSource = null, indication = null,
-                                        onClickLabel = stringResource(R.string.chat_reaction_change),
-                                    ) { actionsMenu = true },
-                                contentAlignment = Alignment.Center,
+                                    .align(
+                                        if (isUser) {
+                                            Alignment.TopEnd
+                                        } else {
+                                            Alignment.TopStart
+                                        },
+                                    )
+                                    .width(bubbleWidthDp)
+                                    .height(33.dp),
+                                horizontalArrangement = Arrangement.End,
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(32.dp)
-                                        .shadow(2.dp, CircleShape)
-                                        .background(
-                                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                                            CircleShape,
-                                        )
-                                        .border(
-                                            2.dp,
-                                            MaterialTheme.colorScheme.background,
-                                            CircleShape,
-                                        ),
+                                        // Centre the 44 dp touch box 11 dp
+                                        // below the bubble's bottom edge.
+                                        .offset(y = (-11).dp)
+                                        .size(44.dp)
+                                        .graphicsLayer {
+                                            scaleX = badgePop.value
+                                            scaleY = badgePop.value
+                                        }
+                                        .clickable(interactionSource = null, indication = null,
+                                            onClickLabel = stringResource(R.string.chat_reaction_change),
+                                        ) {
+                                            if (!selectionCoordinator
+                                                    .consumeMenuSuppression()
+                                            ) {
+                                                actionsMenu = true
+                                            }
+                                        },
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text(
-                                        text = displayReaction(badgeEmoji, skinTone, heartColour),
-                                        style = MaterialTheme.typography.bodyLarge.copy(
-                                            lineHeight = 22.sp,
-                                        ),
-                                        fontSize = 17.sp,
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .shadow(2.dp, CircleShape)
+                                            .background(
+                                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                CircleShape,
+                                            )
+                                            .border(
+                                                2.dp,
+                                                MaterialTheme.colorScheme.background,
+                                                CircleShape,
+                                            ),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = displayReaction(badgeEmoji, skinTone, heartColour),
+                                            style = MaterialTheme.typography.bodyLarge.copy(
+                                                lineHeight = 22.sp,
+                                            ),
+                                            fontSize = 17.sp,
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3415,6 +3546,64 @@ private fun EmojiPickerSheet(
  * dropdown's 280 dp cap). The full emoji picker ("+") stays a
  * sheet: it is a grid to browse, not a menu.
  */
+/**
+ * Chat-wide text-selection coordinator. Each bubble owns its
+ * SelectionContainer, so without this a selection could only
+ * be dismissed from its own message: tapping another message,
+ * the composer or the top bar left the handles up. The bubble
+ * holding the selection registers its clear action and its
+ * window bounds; the chat root observes taps (never consuming
+ * them) and clears when one lands outside those bounds.
+ * Clearing that way suppresses a message menu from the same
+ * tap — the tap's job was dismissal — while every other
+ * control the tap hit still works. Registering a new
+ * selection clears the previous one, so handles never stack
+ * on two messages.
+ */
+private class MessageSelectionCoordinator {
+    private var owner: Any? = null
+    private var clearActive: (() -> Unit)? = null
+    private var activeBounds: Rect? = null
+    private var suppressMenuUntilMs = 0L
+
+    fun register(owner: Any, clear: () -> Unit, bounds: Rect?) {
+        if (this.owner != null && this.owner !== owner) {
+            clearActive?.invoke()
+        }
+        this.owner = owner
+        clearActive = clear
+        activeBounds = bounds
+    }
+
+    fun unregister(owner: Any) {
+        if (this.owner === owner) {
+            this.owner = null
+            clearActive = null
+            activeBounds = null
+        }
+    }
+
+    fun clearIfTapOutside(windowPosition: Offset) {
+        val clear = clearActive ?: return
+        val bounds = activeBounds ?: return
+        if (bounds.contains(windowPosition)) return
+        owner = null
+        clearActive = null
+        activeBounds = null
+        suppressMenuUntilMs = SystemClock.elapsedRealtime() + 300L
+        clear.invoke()
+    }
+
+    /** True once, for the menu click of the dismissing tap. */
+    fun consumeMenuSuppression(): Boolean {
+        if (SystemClock.elapsedRealtime() > suppressMenuUntilMs) {
+            return false
+        }
+        suppressMenuUntilMs = 0L
+        return true
+    }
+}
+
 /** Captures SelectionContainer's copy callback so the selection
  * action row can Copy the selected part, or Quote it (copy, then
  * read the excerpt back from the clipboard — the toolbar API does
