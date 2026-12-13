@@ -126,15 +126,6 @@ fun ProfilePage() {
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
     ) {
-        item {
-            SectionCard(shape = RoundedCornerShape(24.dp)) {
-                Text(
-                    text = stringResource(R.string.profile_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
         if (current != null) {
             item {
                 SectionCard(shape = RoundedCornerShape(24.dp)) {
@@ -209,6 +200,17 @@ fun ProfilePage() {
                             ).show()
                         }
                     },
+                )
+            }
+        }
+        // Privacy note last (user, 2026-12-13): the form leads,
+        // the reassurance sits at the bottom of the page.
+        item {
+            SectionCard(shape = RoundedCornerShape(24.dp)) {
+                Text(
+                    text = stringResource(R.string.profile_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
