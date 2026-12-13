@@ -977,7 +977,6 @@
 
     <!-- Customization (accent colour) -->
     <string name="settings_appearance_title">Customization</string>
-    <string name="settings_appearance_body">Pick a colour for the app accent and your chat bubbles. It applies right away.</string>
     <string name="settings_chat_theme_title">Chat theme</string>
     <string name="settings_avatar_title">Avatar size</string>
     <string name="settings_avatar_body">Size of the assistant avatar next to replies. Hidden removes it.</string>

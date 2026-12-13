@@ -270,11 +270,13 @@ fun SettingsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    // 24 dp below the status-bar inset the Scaffold
-                    // supplies — the chat top bar's camera-hole
-                    // clearance (was 12 dp; the back disc crowded
-                    // the punch-hole camera).
-                    .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+                    // 12 dp below the status-bar inset the Scaffold
+                    // supplies — the same offset as the chat top
+                    // bar, so Settings no longer sits lower than
+                    // Chat (user, 2026-12-13; was 24 dp). The inset
+                    // itself keeps the back disc clear of the
+                    // status bar / punch-hole camera strip.
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 84.dp),
             ) {
@@ -581,11 +583,14 @@ private fun SettingsSubPage(
         modifier = modifier
             .fillMaxSize()
             .background(settingsPageBackground())
-            // 24 dp below the status-bar inset the Scaffold
-            // supplies — the chat top bar's camera-hole clearance,
-            // shared by every sub-page header (Customization
-            // included; was 8 dp, crowding the punch-hole camera).
-            .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),
+            // 12 dp below the status-bar inset the Scaffold
+            // supplies — the same offset as the chat top bar and
+            // the Settings landing, shared by every sub-page
+            // header (Customization included; user, 2026-12-13,
+            // was 24 dp and sat too far from the top). The inset
+            // itself keeps the back disc clear of the status
+            // bar / punch-hole camera strip.
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             CircleIconButton(

@@ -1078,12 +1078,6 @@ fun InterfacePage(
         }
         item(key = "customization-chatTheme") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_chat_theme_title)) {
-                Text(
-                    text = stringResource(R.string.settings_appearance_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
                 AccentColorRow(
                     selected = state.accentColor,
                     onSelect = viewModel::setAccentColor,
