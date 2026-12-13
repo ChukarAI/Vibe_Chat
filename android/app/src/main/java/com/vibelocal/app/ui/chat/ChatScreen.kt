@@ -958,11 +958,12 @@ fun ChatScreen(
             // the phone's bottom edge — no fade band above the
             // composer any more (user, 2026-12-13).
             val chatDensity = LocalDensity.current
-            // Measured capsule height + its 12 dp bottom inset.
+            // Measured capsule height + its 22 dp bottom inset
+            // (raised a bit off the bottom edge, user 2026-12-13).
             val composerReservedHeight = if (composerOverlayHeightPx > 0) {
-                with(chatDensity) { composerOverlayHeightPx.toDp() } + 12.dp
+                with(chatDensity) { composerOverlayHeightPx.toDp() } + 22.dp
             } else {
-                92.dp
+                102.dp
             }
             val replyGateReservedHeight = if (state.replyGate) {
                 with(chatDensity) { replyGateHeightPx.toDp() } + 8.dp
@@ -1216,7 +1217,7 @@ fun ChatScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .padding(bottom = 12.dp)
+                    .padding(bottom = 22.dp)
                     .onSizeChanged { composerOverlayHeightPx = it.height },
             ) {
             Composer(
