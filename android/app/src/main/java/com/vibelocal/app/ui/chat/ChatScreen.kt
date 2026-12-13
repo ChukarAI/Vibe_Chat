@@ -393,27 +393,18 @@ fun ChatScreen(
     var messageAreaSize by remember { mutableStateOf(IntSize.Zero) }
     var composerOverlayHeightPx by remember { mutableIntStateOf(0) }
     var replyGateHeightPx by remember { mutableIntStateOf(0) }
-    // Bottom band of the list, recorded for the composer's real
-    // backdrop blur (API 31+ RenderEffect via BlurEffect). Only
-    // the band the capsule can cover is recorded, and only while
-    // content actually sits below the fold — at rest at the
-    // bottom there is nothing under the glass to blur.
-    val composerBackdrop = rememberGraphicsLayer()
-    // Top band of the list, recorded for the floating top bar's
-    // glass (same material as the composer capsule): bubbles
-    // scroll under the discs/pill and blur/refract behind them.
-    val topBackdrop = rememberGraphicsLayer()
-    // Backdrop recording gate: bands re-record only while the
-    // list moves (scroll / streaming) or the content/theme key
-    // changes — a static page reuses the recorded bands, so the
-    // list is drawn once, not three times (user, 2026-12-14).
-    val backdropRecorded = remember {
-        object {
-            var key: String? = null
-            var topSize: IntSize? = null
-            var bottomSize: IntSize? = null
-        }
-    }
+    // One recorded copy of the message list, shared by every
+    // glass surface (composer capsule + top discs/pill): the
+    // list is drawn ONCE into this layer and the layer is what
+    // shows on screen, while the glass surfaces sample the same
+    // layer behind themselves. The old scheme drew the list
+    // three times per scroll frame (itself + a top band + a
+    // bottom band for the glass) — the main scroll cost.
+    // Recorded on every list redraw while glass is live —
+    // redraws only happen when something actually changes
+    // (scroll, streaming, an edit, the badge pop), so a still
+    // page pays nothing and in-list animations stay exact.
+    val chatBackdrop = rememberGraphicsLayer()
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -1065,17 +1056,6 @@ fun ChatScreen(
             val backdropActive = glassEffect &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 listState.canScrollForward && !drawerOpen && !pickerSheet
-            val backdropBandHeightPx = minOf(
-                messageAreaSize.height,
-                composerOverlayHeightPx +
-                    with(chatDensity) { 64.dp.toPx() }.roundToInt(),
-            ).coerceAtLeast(0)
-            val backdropOriginWindow = messageAreaOriginWindow + Offset(
-                x = 0f,
-                y = (messageAreaSize.height - backdropBandHeightPx).toFloat(),
-            )
-            val backdropThemeKey =
-                MaterialTheme.colorScheme.primaryContainer.value
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1091,56 +1071,24 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        drawContent()
-                        // Record the bands the glass surfaces can
-                        // cover — only while content moves or the
-                        // content/theme key changed. Static page:
-                        // the recorded bands are reused as-is.
-                        val moving = listState.isScrollInProgress ||
-                            state.sending
-                        val recordKey = "${state.currentSessionId}:" +
-                            "${state.messages.size}:$glassEffect:" +
-                            "${backdropThemeKey}"
-                        val keyChanged = backdropRecorded.key != recordKey
-                        if (topBackdropActive) {
-                            val bandSize = IntSize(
-                                size.width.roundToInt(),
-                                minOf(
+                        // Glass live: draw the list once into
+                        // the shared backdrop layer and show
+                        // that layer; glass surfaces sample it.
+                        // Glass off / covered / nothing under
+                        // the glass: plain draw, no layer.
+                        if (topBackdropActive || backdropActive) {
+                            chatBackdrop.record(
+                                size = IntSize(
+                                    size.width.roundToInt(),
                                     size.height.roundToInt(),
-                                    150.dp.toPx().roundToInt(),
                                 ),
-                            )
-                            if (moving || keyChanged ||
-                                backdropRecorded.topSize != bandSize
                             ) {
-                                topBackdrop.record(size = bandSize) {
-                                    this@drawWithContent.drawContent()
-                                }
-                                backdropRecorded.topSize = bandSize
+                                this@drawWithContent.drawContent()
                             }
+                            drawLayer(chatBackdrop)
+                        } else {
+                            drawContent()
                         }
-                        if (backdropActive && backdropBandHeightPx > 0) {
-                            val bandSize = IntSize(
-                                size.width.roundToInt(),
-                                backdropBandHeightPx,
-                            )
-                            if (moving || keyChanged ||
-                                backdropRecorded.bottomSize != bandSize
-                            ) {
-                                val listHeightPx = size.height
-                                composerBackdrop.record(size = bandSize) {
-                                    translate(
-                                        left = 0f,
-                                        top = -(listHeightPx -
-                                            backdropBandHeightPx),
-                                    ) {
-                                        this@drawWithContent.drawContent()
-                                    }
-                                }
-                                backdropRecorded.bottomSize = bandSize
-                            }
-                        }
-                        backdropRecorded.key = recordKey
                     }
                     .padding(horizontal = 12.dp)
                     .chatListFadingEdges(
@@ -1182,7 +1130,7 @@ fun ChatScreen(
                     // height. No mascot, no Upgrade Plan pill, no
                     // suggested-prompt chips — the pal's prompts stay in the
                     // pal itself.
-                    item {
+                    item(key = "home-greeting", contentType = "greeting") {
                         HomeGreeting(
                             fontScale = fontScale,
                             temporary = state.temporary,
@@ -1190,7 +1138,25 @@ fun ChatScreen(
                         )
                     }
                 }
-                itemsIndexed(state.messages) { index, message ->
+                itemsIndexed(
+                    state.messages,
+                    // Stable identity + reuse pool per side: a
+                    // bubble scrolling back in reuses its slot
+                    // instead of recomposing from scratch, and
+                    // appending/streaming never shifts the
+                    // identity of the messages above.
+                    key = { index, message ->
+                        "$index:${message.createdAtMs}:" +
+                            "${message.content.hashCode()}"
+                    },
+                    contentType = { _, message ->
+                        if (message.isError) {
+                            "error"
+                        } else {
+                            message.role
+                        }
+                    },
+                ) { index, message ->
                     val isEditing = editingIndex == index
                     // Grouped-bubble position: a run is maximal consecutive
                     // messages from the same side (user vs assistant/error);
@@ -1264,7 +1230,7 @@ fun ChatScreen(
                     )
                 }
                 if (state.sending) {
-                    item {
+                    item(key = "streaming", contentType = "streaming") {
                         StreamingBubble(
                             text = state.streamingText,
                             thinking = state.streamingThinking,
@@ -1435,8 +1401,8 @@ fun ChatScreen(
                 wakeLoading = state.loadingModel,
                 onWake = viewModel::wakePreviousModel,
                 onCapsuleBounds = { bounds -> composerBounds = bounds },
-                backdrop = composerBackdrop,
-                backdropOriginWindow = backdropOriginWindow,
+                backdrop = chatBackdrop,
+                backdropOriginWindow = messageAreaOriginWindow,
                 backdropActive = backdropActive,
             )
             }
@@ -1457,7 +1423,7 @@ fun ChatScreen(
                 // 46 dp: same height as the drawer top row,
                 // so the two rows align exactly.
                 size = 46.dp,
-                glassBackdrop = topBackdrop,
+                glassBackdrop = chatBackdrop,
                 glassBackdropOrigin = messageAreaOriginWindow,
                 glassBackdropActive = topBackdropActive,
             )
@@ -1495,7 +1461,7 @@ fun ChatScreen(
                 // Sleeping breathing lives on the model pill
                 // now (user, 2026-12-12), not the last message.
                 sleepingBreathing = wakeActive && !state.loadingModel,
-                glassBackdrop = topBackdrop,
+                glassBackdrop = chatBackdrop,
                 glassBackdropOrigin = messageAreaOriginWindow,
                 glassBackdropActive = topBackdropActive,
                 modifier = Modifier
@@ -1520,7 +1486,7 @@ fun ChatScreen(
                     availMb = state.availMb,
                     expanded = ramExpanded,
                     onToggle = { ramExpanded = !ramExpanded },
-                    glassBackdrop = topBackdrop,
+                    glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = messageAreaOriginWindow,
                     glassBackdropActive = topBackdropActive,
                 )
@@ -1529,7 +1495,7 @@ fun ChatScreen(
             if (showTempWarning) {
                 TempWarningButton(
                     onClick = { tempDialog = true },
-                    glassBackdrop = topBackdrop,
+                    glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = messageAreaOriginWindow,
                     glassBackdropActive = topBackdropActive,
                 )
@@ -1544,7 +1510,7 @@ fun ChatScreen(
                     contentDescription = stringResource(R.string.chat_more),
                     onClick = { viewModel.refreshProMode(); moreMenu = true },
                     size = 46.dp,
-                    glassBackdrop = topBackdrop,
+                    glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = messageAreaOriginWindow,
                     glassBackdropActive = topBackdropActive,
                 )
@@ -2384,7 +2350,14 @@ private fun MessageBubble(
     // bubble holds the selection, so a tap anywhere outside
     // it clears it and a new selection elsewhere replaces it.
     val selectionOwner = remember { Any() }
-    var selectionBounds by remember { mutableStateOf<Rect?>(null) }
+    // Plain holder, NOT snapshot state: onGloballyPositioned
+    // fires on every scroll frame, and a state write there
+    // recomposed every visible bubble every frame. The bounds
+    // are only read when a tap lands (via the coordinator's
+    // provider), never during composition.
+    val selectionBounds = remember {
+        object { var value: Rect? = null }
+    }
     DisposableEffect(selectionOwner) {
         onDispose { selectionCoordinator.unregister(selectionOwner) }
     }
@@ -2444,7 +2417,11 @@ private fun MessageBubble(
     val swipeTriggerPx = with(density) { 56.dp.toPx() }
     val swipeNudgePx = with(density) { 16.dp.toPx() }
     val swipeEdgeGuardPx = with(density) { 40.dp.toPx() }
-    var bubbleWindowX by remember { mutableFloatStateOf(Float.NaN) }
+    // Holder for the same reason as selectionBounds: read only
+    // inside the swipe gesture, written every scroll frame.
+    val bubbleWindowX = remember {
+        object { var value = Float.NaN }
+    }
     // Measured bubble width: the reaction badge anchors to the
     // bubble's own end, not the 320 dp column's.
     var bubbleWidthPx by remember { mutableIntStateOf(0) }
@@ -2452,17 +2429,14 @@ private fun MessageBubble(
     // the bubble's edge and a tap on one must not read as
     // tap-elsewhere.
     val selectionBoundsInflatePx = with(density) { 56.dp.toPx() }
-    LaunchedEffect(
-        selectionToolbar.hasSelection,
-        selectionBounds,
-        selectionBoundsInflatePx,
-    ) {
+    LaunchedEffect(selectionToolbar.hasSelection) {
         if (selectionToolbar.hasSelection) {
             selectionCoordinator.register(
                 selectionOwner,
                 clearSelection,
-                selectionBounds?.inflate(selectionBoundsInflatePx),
-            )
+            ) {
+                selectionBounds.value?.inflate(selectionBoundsInflatePx)
+            }
         } else {
             selectionCoordinator.unregister(selectionOwner)
         }
@@ -2511,7 +2485,7 @@ private fun MessageBubble(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .onGloballyPositioned { selectionBounds = it.boundsInWindow() },
+            .onGloballyPositioned { selectionBounds.value = it.boundsInWindow() },
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Reply header above the bubble (only user messages are
@@ -2682,7 +2656,7 @@ private fun MessageBubble(
                                 if (selectionToolbar.hasSelection) return@pointerInput
                                 awaitEachGesture {
                                     val down = awaitFirstDown()
-                                    val startX = bubbleWindowX + down.position.x
+                                    val startX = bubbleWindowX.value + down.position.x
                                     if (!startX.isNaN() && startX < swipeEdgeGuardPx) {
                                         return@awaitEachGesture
                                     }
@@ -2723,7 +2697,7 @@ private fun MessageBubble(
                                 }
                             }
                             .onGloballyPositioned {
-                                bubbleWindowX = it.positionInWindow().x
+                                bubbleWindowX.value = it.positionInWindow().x
                             }
                             .onSizeChanged { bubbleWidthPx = it.width }
                             .offset {
@@ -3737,10 +3711,13 @@ private fun EmojiPickerSheet(
 private class MessageSelectionCoordinator {
     private var owner: Any? = null
     private var clearActive: (() -> Unit)? = null
-    private var activeBounds: Rect? = null
+    // Provider, not a snapshot: read at tap time so the bounds
+    // are fresh even after scrolling with a selection up, and
+    // no state write happens per scroll frame.
+    private var activeBounds: (() -> Rect?)? = null
     private var suppressMenuUntilMs = 0L
 
-    fun register(owner: Any, clear: () -> Unit, bounds: Rect?) {
+    fun register(owner: Any, clear: () -> Unit, bounds: () -> Rect?) {
         if (this.owner != null && this.owner !== owner) {
             clearActive?.invoke()
         }
@@ -3759,7 +3736,7 @@ private class MessageSelectionCoordinator {
 
     fun clearIfTapOutside(windowPosition: Offset) {
         val clear = clearActive ?: return
-        val bounds = activeBounds ?: return
+        val bounds = activeBounds?.invoke() ?: return
         if (bounds.contains(windowPosition)) return
         owner = null
         clearActive = null
@@ -4000,12 +3977,9 @@ private fun MessageContent(
     revealKey: String? = null,
     onRevealFinished: () -> Unit = {},
 ) {
-    val segments = remember(text) { splitCodeFences(text) }
-    val parsedBlocks = remember(text) {
-        segments.map { (isCode, content) ->
-            if (isCode) emptyList() else splitMarkdownBlocks(content)
-        }
-    }
+    val parsed = remember(text) { MarkdownCache.parse(text) }
+    val segments = parsed.first
+    val parsedBlocks = parsed.second
     // Cascade reveal for a just-landed reply: blocks fade/rise in
     // a quick stagger (see GenerativeLoaders). The full reply is
     // laid out from the first frame — honest reveal of a finished
@@ -4040,7 +4014,7 @@ private fun MessageContent(
                             }
                             CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 Text(
-                                    text = remember(block.text) { inlineAnnotated(block.text) },
+                                    text = remember(block.text) { MarkdownCache.annotated(block.text) },
                                     style = style.copy(
                                         fontWeight = FontWeight.Medium,
                                         fontSize = style.fontSize * fontScale,
@@ -4059,7 +4033,7 @@ private fun MessageContent(
                                                 modifier = Modifier.width(24.dp),
                                             )
                                             Text(
-                                                text = remember(item.text) { inlineAnnotated(item.text) },
+                                                text = remember(item.text) { MarkdownCache.annotated(item.text) },
                                                 style = bodyStyle,
                                                 modifier = Modifier.weight(1f),
                                             )
@@ -4070,7 +4044,7 @@ private fun MessageContent(
                         }
                         is MarkdownBlock.Paragraph -> {
                             CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
-                                Text(text = remember(block.text) { inlineAnnotated(block.text) }, style = bodyStyle)
+                                Text(text = remember(block.text) { MarkdownCache.annotated(block.text) }, style = bodyStyle)
                             }
                         }
                     }
@@ -4129,6 +4103,47 @@ private fun CodeBlock(content: String, fontScale: Float, onShareText: (String) -
             ),
         )
     }
+}
+
+/** Bounded parse cache: scrolling a bubble back into view
+ * reuses its fence/block split and inline annotations instead
+ * of re-parsing on the main thread mid-scroll. Keyed by the
+ * text itself; the caps bound retained strings. */
+private object MarkdownCache {
+    private const val MAX_PARSED = 96
+    private const val MAX_ANNOTATED = 256
+    private val parsed = object :
+        LinkedHashMap<String, Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>>>(
+            16, 0.75f, true,
+        ) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<
+                String,
+                Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>>,
+                >?,
+        ): Boolean = size > MAX_PARSED
+    }
+    private val annotated = object :
+        LinkedHashMap<String, AnnotatedString>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, AnnotatedString>?,
+        ): Boolean = size > MAX_ANNOTATED
+    }
+
+    @Synchronized
+    fun parse(
+        text: String,
+    ): Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>> =
+        parsed.getOrPut(text) {
+            val segments = splitCodeFences(text)
+            segments to segments.map { (isCode, content) ->
+                if (isCode) emptyList() else splitMarkdownBlocks(content)
+            }
+        }
+
+    @Synchronized
+    fun annotated(text: String): AnnotatedString =
+        annotated.getOrPut(text) { inlineAnnotated(text) }
 }
 
 /** One block of prose inside a non-code segment. */
@@ -5764,9 +5779,12 @@ private fun AttachmentThumb(
  * main thread. Null while decoding or when the data is bad. */
 @Composable
 private fun rememberThumbnailBitmap(dataUrl: String): ImageBitmap? {
-    var bitmap by remember(dataUrl) { mutableStateOf<ImageBitmap?>(null) }
+    var bitmap by remember(dataUrl) {
+        mutableStateOf(ThumbnailCache.get(dataUrl))
+    }
     LaunchedEffect(dataUrl) {
-        bitmap = withContext(Dispatchers.IO) {
+        if (bitmap != null) return@LaunchedEffect
+        val decoded = withContext(Dispatchers.IO) {
             runCatching {
                 val base64 = dataUrl.substringAfter(",", "")
                 val bytes = Base64.decode(base64, Base64.DEFAULT)
@@ -5778,8 +5796,30 @@ private fun rememberThumbnailBitmap(dataUrl: String): ImageBitmap? {
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)?.asImageBitmap()
             }.getOrNull()
         }
+        if (decoded != null) ThumbnailCache.put(dataUrl, decoded)
+        bitmap = decoded
     }
     return bitmap
+}
+
+/** Small decoded-thumbnail cache so the attachment strip does
+ * not re-decode the same image every time it scrolls back. */
+private object ThumbnailCache {
+    private const val MAX = 24
+    private val cache = object :
+        LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, ImageBitmap>?,
+        ): Boolean = size > MAX
+    }
+
+    @Synchronized
+    fun get(key: String): ImageBitmap? = cache[key]
+
+    @Synchronized
+    fun put(key: String, bitmap: ImageBitmap) {
+        cache[key] = bitmap
+    }
 }
 
 /**
