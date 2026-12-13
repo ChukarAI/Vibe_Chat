@@ -18,6 +18,7 @@ package com.vibelocal.app.core
  * never an invented or guessed brand.
  */
 enum class Maker(val displayName: String) {
+    CHUKARAI("ChukarAI"),
     LIQUID_AI("Liquid AI"),
     QWEN("Qwen"),
     GOOGLE("Google"),
@@ -121,6 +122,7 @@ fun makerFromOrganization(organization: String?): Maker? {
     return when {
         // Finetuners / quantizers first: their names can embed the
         // base maker's name (e.g. an org string with "llama" in it).
+        org.hasAny("chukar") -> Maker.CHUKARAI
         org.hasAny("dolphin", "cognitivecomputations", "dphn", "quixi") -> Maker.DOLPHIN
         org.hasAny("nous") -> Maker.NOUS_RESEARCH
         org.hasAny("teknium") -> Maker.TEKNIUM
@@ -221,6 +223,7 @@ fun makerFromModelName(name: String?): Maker? {
     val n = name?.lowercase()?.substringAfterLast('/')?.trim() ?: return null
     return when {
         // Finetune / distill / merge families.
+        n.hasAny("chukar") -> Maker.CHUKARAI
         n.hasAny("dolphin", "samantha") -> Maker.DOLPHIN
         n.hasAny("openhermes", "teknium") -> Maker.TEKNIUM
         n.hasAny("hermes", "nous", "capybara") -> Maker.NOUS_RESEARCH

@@ -42,6 +42,7 @@ fun MakerIcon(
     size: Dp = 20.dp,
 ) {
     val res = when (maker) {
+        Maker.CHUKARAI -> R.drawable.ic_maker_chukarai
         Maker.LIQUID_AI -> R.drawable.ic_maker_liquidai
         Maker.QWEN -> R.drawable.ic_maker_qwen
         Maker.GOOGLE -> R.drawable.ic_maker_google
@@ -129,7 +130,7 @@ fun MakerIcon(
         Maker.OPENGVLAB -> R.drawable.ic_maker_opengvlab
     }
     val needsLightBacking = maker in setOf(
-        Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
+        Maker.CHUKARAI, Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
         Maker.UNDI95, Maker.APPLE, Maker.MOONSHOT_AI,
         // Dark marks whose baked white square was removed
         // 2026-12-12 (user: white square behind some logos).
