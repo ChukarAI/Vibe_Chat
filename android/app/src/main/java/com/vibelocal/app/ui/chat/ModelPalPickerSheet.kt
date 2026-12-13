@@ -73,6 +73,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.ui.common.EaseOutExpo
+import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.neumorphicDiscPress
 import com.vibelocal.app.ui.common.rememberReducedMotion
@@ -262,7 +263,7 @@ fun ModelPalPickerSheet(
         launch { progress.animateTo(1f, tween(SHEET_ENTER_MS, easing = FastOutSlowInEasing)) }
         launch { halo.animateTo(1f, tween(HALO_MS, easing = LinearOutSlowInEasing)) }
     }
-    BackHandler { dismiss() }
+    BackHandler { if (NavigationGuard.tryNavigate()) dismiss() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         // Dismiss layer: fully transparent, copied from Kimi (the

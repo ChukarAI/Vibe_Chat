@@ -47,6 +47,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.ui.common.ChipLabel
+import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.statusOkColor
@@ -94,7 +95,9 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
         container.prefs.onboardingStep = OnboardingStep.WELCOME.name
         onDone()
     }
-    BackHandler(enabled = step == OnboardingStep.MODEL) { step = OnboardingStep.WELCOME }
+    BackHandler(enabled = step == OnboardingStep.MODEL) {
+        if (NavigationGuard.tryNavigate()) step = OnboardingStep.WELCOME
+    }
 
     // Onboarding renders outside MainScreen's Scaffold, so it gets none
     // of the Scaffold's system-bars inset: with edge-to-edge enabled the

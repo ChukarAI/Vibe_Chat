@@ -110,6 +110,7 @@ import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.MorphChevron
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
+import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.WarningBanner
@@ -306,12 +307,27 @@ fun MainScreen() {
 
     // Back closes the drawer first instead of leaving the app.
     BackHandler(enabled = drawerOpenTarget || drawerProgress.value > 0.01f) {
-        setDrawerOpen(false)
+        if (NavigationGuard.tryNavigate()) setDrawerOpen(false)
+    }
+
+    // Every destination change goes through the shared navigation
+    // debounce (see NavigationGuard): the back discs of stacked
+    // screens share one spot, so a double-tap must not chain two
+    // steps (Settings sub-page -> landing -> Chat).
+    fun goTo(dest: VibeDestination): Boolean {
+        if (!NavigationGuard.tryNavigate()) return false
+        destination = dest
+        return true
     }
 
     fun navigateTo(dest: VibeDestination) {
-        destination = dest
-        setDrawerOpen(false)
+        // Tapping the current destination in the drawer just
+        // closes it; that is not a navigation step.
+        if (dest == destination) {
+            setDrawerOpen(false)
+            return
+        }
+        if (goTo(dest)) setDrawerOpen(false)
     }
 
     // Back on any destination other than Chat returns home instead of
@@ -541,16 +557,25 @@ fun MainScreen() {
             onChatSearchQueryChange = { chatSearchQuery = it },
             onNavigate = ::navigateTo,
             onNewChat = {
-                chatVm.newChat()
-                navigateTo(VibeDestination.CHAT)
+                if (NavigationGuard.tryNavigate()) {
+                    chatVm.newChat()
+                    destination = VibeDestination.CHAT
+                    setDrawerOpen(false)
+                }
             },
             onNewTemporaryChat = {
-                chatVm.newTemporaryChat()
-                navigateTo(VibeDestination.CHAT)
+                if (NavigationGuard.tryNavigate()) {
+                    chatVm.newTemporaryChat()
+                    destination = VibeDestination.CHAT
+                    setDrawerOpen(false)
+                }
             },
             onOpenSession = { id ->
-                chatVm.openSession(id)
-                navigateTo(VibeDestination.CHAT)
+                if (NavigationGuard.tryNavigate()) {
+                    chatVm.openSession(id)
+                    destination = VibeDestination.CHAT
+                    setDrawerOpen(false)
+                }
             },
             onRenameSession = { id, title -> chatVm.renameSession(id, title) },
             onArchiveSession = { id -> chatVm.archiveSession(id) },
@@ -571,9 +596,12 @@ fun MainScreen() {
                 }
             },
             onOpenProject = { id ->
-                projectsOpenId = id
-                projectsOpenToken++
-                navigateTo(VibeDestination.PROJECTS)
+                if (NavigationGuard.tryNavigate()) {
+                    projectsOpenId = id
+                    projectsOpenToken++
+                    destination = VibeDestination.PROJECTS
+                    setDrawerOpen(false)
+                }
             },
             onNavigateSettings = { navigateTo(VibeDestination.SETTINGS) },
         )
@@ -663,11 +691,13 @@ fun MainScreen() {
                         VibeDestination.VIBEBENCH -> VibeBenchScreen(vibeBenchVm, onBack = { navigateTo(VibeDestination.CHAT) }, onShareText = ::shareText)
                         VibeDestination.CHAT -> ChatScreen(
                             onOpenDrawer = openDrawer,
-                            onNavigateModels = { destination = VibeDestination.HUB },
-                            onNavigateSettings = { destination = VibeDestination.SETTINGS },
+                            onNavigateModels = { goTo(VibeDestination.HUB) },
+                            onNavigateSettings = { goTo(VibeDestination.SETTINGS) },
                             onNavigateModelDefaults = {
-                                settingsStartPage = SettingsPage.PROVIDERS
-                                destination = VibeDestination.SETTINGS
+                                if (NavigationGuard.tryNavigate()) {
+                                    settingsStartPage = SettingsPage.PROVIDERS
+                                    destination = VibeDestination.SETTINGS
+                                }
                             },
                             onShareText = ::shareText,
                             drawerOpen = drawerOpenTarget,
@@ -678,15 +708,17 @@ fun MainScreen() {
                             onNavigateChat = {
                                 modelsVm.refreshModels()
                                 chatVm.refreshModels()
-                                destination = VibeDestination.CHAT
+                                goTo(VibeDestination.CHAT)
                             },
                             onBack = { navigateTo(VibeDestination.CHAT) },
                             viewModel = modelsVm,
                         )
                         VibeDestination.PROJECTS -> ProjectsScreen(
                             onOpenThread = { id ->
-                                chatVm.openSession(id)
-                                destination = VibeDestination.CHAT
+                                if (NavigationGuard.tryNavigate()) {
+                                    chatVm.openSession(id)
+                                    destination = VibeDestination.CHAT
+                                }
                             },
                             onBack = { navigateTo(VibeDestination.CHAT) },
                             viewModel = projectsVm,
@@ -694,16 +726,18 @@ fun MainScreen() {
                             openProjectToken = projectsOpenToken,
                         )
                         VibeDestination.DOWNLOADS -> DownloadsScreen(
-                            onNavigateChat = { destination = VibeDestination.CHAT },
+                            onNavigateChat = { goTo(VibeDestination.CHAT) },
                             onBack = { navigateTo(VibeDestination.CHAT) },
                             viewModel = downloadsVm,
                         )
                         VibeDestination.LAUNCH -> LaunchScreen(onBack = { navigateTo(VibeDestination.CHAT) }, viewModel = launchVm)
                         VibeDestination.PALS -> PalsScreen(
                             onStartChat = { pal ->
-                                chatVm.newChat()
-                                chatVm.setPal(pal)
-                                destination = VibeDestination.CHAT
+                                if (NavigationGuard.tryNavigate()) {
+                                    chatVm.newChat()
+                                    chatVm.setPal(pal)
+                                    destination = VibeDestination.CHAT
+                                }
                             },
                             onBack = { navigateTo(VibeDestination.CHAT) },
                             viewModel = palsVm,
@@ -721,25 +755,27 @@ fun MainScreen() {
                             viewModel = monitorVm,
                         )
                         VibeDestination.SETTINGS -> SettingsScreen(
-                            onNavigateAssistants = { destination = VibeDestination.PALS },
+                            onNavigateAssistants = { goTo(VibeDestination.PALS) },
                             onStartAssistantChat = { pal ->
-                                chatVm.newChat()
-                                chatVm.setPal(pal)
-                                destination = VibeDestination.CHAT
+                                if (NavigationGuard.tryNavigate()) {
+                                    chatVm.newChat()
+                                    chatVm.setPal(pal)
+                                    destination = VibeDestination.CHAT
+                                }
                             },
-                            onNavigateConnectors = { destination = VibeDestination.CONNECTORS },
-                            onNavigateSkills = { destination = VibeDestination.SKILLS },
-                            onNavigateApi = { destination = VibeDestination.LOCAL_API },
-                            onNavigateMonitor = { destination = VibeDestination.SYSTEM_MONITOR },
-                            onNavigateHub = { destination = VibeDestination.HUB },
-                            onNavigateDownloads = { destination = VibeDestination.DOWNLOADS },
-                            onNavigateScan = { destination = VibeDestination.SCAN },
-                            onNavigateLaunch = { destination = VibeDestination.LAUNCH },
-                            onNavigateGrid = { destination = VibeDestination.GRID },
-                            onNavigateVibeBench = { destination = VibeDestination.VIBEBENCH },
-                            onNavigateLogs = { destination = VibeDestination.LOGS },
-                            onNavigateProjects = { destination = VibeDestination.PROJECTS },
-                            onNavigateInfo = { destination = VibeDestination.INFO },
+                            onNavigateConnectors = { goTo(VibeDestination.CONNECTORS) },
+                            onNavigateSkills = { goTo(VibeDestination.SKILLS) },
+                            onNavigateApi = { goTo(VibeDestination.LOCAL_API) },
+                            onNavigateMonitor = { goTo(VibeDestination.SYSTEM_MONITOR) },
+                            onNavigateHub = { goTo(VibeDestination.HUB) },
+                            onNavigateDownloads = { goTo(VibeDestination.DOWNLOADS) },
+                            onNavigateScan = { goTo(VibeDestination.SCAN) },
+                            onNavigateLaunch = { goTo(VibeDestination.LAUNCH) },
+                            onNavigateGrid = { goTo(VibeDestination.GRID) },
+                            onNavigateVibeBench = { goTo(VibeDestination.VIBEBENCH) },
+                            onNavigateLogs = { goTo(VibeDestination.LOGS) },
+                            onNavigateProjects = { goTo(VibeDestination.PROJECTS) },
+                            onNavigateInfo = { goTo(VibeDestination.INFO) },
                             onBack = { navigateTo(VibeDestination.CHAT) },
                             initialPage = settingsStartPage,
                             onInitialPageConsumed = { settingsStartPage = null },

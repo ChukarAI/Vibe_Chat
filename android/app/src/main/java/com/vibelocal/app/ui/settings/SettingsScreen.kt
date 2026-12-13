@@ -59,6 +59,7 @@ import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.ui.pals.AssistantListContent
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
+import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
@@ -133,8 +134,21 @@ fun SettingsScreen(
     // returns to Providers, not to the landing page.
     var providerDetail by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = providerDetail || page != null) {
+    // Sub-page open/back share the app-wide navigation debounce:
+    // the sub-page and landing back discs occupy the same spot,
+    // so a double-tap used to chain sub-page -> landing -> Chat
+    // (user, 2026-12-13). One step per window, whichever screen
+    // the second tap lands on.
+    fun openPage(target: SettingsPage) {
+        if (NavigationGuard.tryNavigate()) page = target
+    }
+    fun settingsBack() {
+        if (!NavigationGuard.tryNavigate()) return
         if (providerDetail) providerDetail = false else page = null
+    }
+
+    BackHandler(enabled = providerDetail || page != null) {
+        settingsBack()
     }
 
     // Folder picker for the "Models folder" row: the picked folder IS
@@ -169,9 +183,9 @@ fun SettingsScreen(
             LandingSection(
                 titleRes = R.string.settings_group_prefs,
                 rows = listOf(
-                    LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { page = SettingsPage.GENERAL }),
-                    LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { page = SettingsPage.ATTACHMENTS }),
-                    LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { page = SettingsPage.INTERFACE }),
+                    LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { openPage(SettingsPage.GENERAL) }),
+                    LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { openPage(SettingsPage.ATTACHMENTS) }),
+                    LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { openPage(SettingsPage.INTERFACE) }),
                 ),
             ),
             LandingSection(
@@ -195,18 +209,18 @@ fun SettingsScreen(
                     LandingRow(R.drawable.ic_keyline_plug, R.string.settings_page_connectors, onNavigateConnectors),
                     LandingRow(R.drawable.ic_keyline_sparkles, R.string.settings_page_skills, onNavigateSkills),
                     LandingRow(R.drawable.ic_keyline_folder, R.string.tab_projects, onNavigateProjects),
-                    LandingRow(R.drawable.ic_keyline_history, R.string.settings_archived_title, onClick = { page = SettingsPage.ARCHIVED }),
+                    LandingRow(R.drawable.ic_keyline_history, R.string.settings_archived_title, onClick = { openPage(SettingsPage.ARCHIVED) }),
                 ),
             ),
             LandingSection(
                 titleRes = R.string.settings_group_engine,
                 rows = listOf(
-                    LandingRow(R.drawable.ic_keyline_plug_zap, R.string.settings_page_providers, onClick = { page = SettingsPage.PROVIDERS }),
-                    LandingRow(R.drawable.ic_keyline_image, R.string.settings_page_media, onClick = { page = SettingsPage.MEDIA }),
-                    LandingRow(R.drawable.ic_keyline_shield, R.string.settings_page_privacy, onClick = { page = SettingsPage.PRIVACY }),
-                    LandingRow(R.drawable.ic_keyline_puzzle, R.string.settings_page_extensions, onClick = { page = SettingsPage.EXTENSIONS }),
-                    LandingRow(R.drawable.ic_keyline_globe, R.string.settings_page_proxy, onClick = { page = SettingsPage.HTTPS_PROXY }),
-                    LandingRow(R.drawable.ic_keyline_wifi, R.string.settings_page_remote_lan, onClick = { page = SettingsPage.REMOTE_LAN }),
+                    LandingRow(R.drawable.ic_keyline_plug_zap, R.string.settings_page_providers, onClick = { openPage(SettingsPage.PROVIDERS) }),
+                    LandingRow(R.drawable.ic_keyline_image, R.string.settings_page_media, onClick = { openPage(SettingsPage.MEDIA) }),
+                    LandingRow(R.drawable.ic_keyline_shield, R.string.settings_page_privacy, onClick = { openPage(SettingsPage.PRIVACY) }),
+                    LandingRow(R.drawable.ic_keyline_puzzle, R.string.settings_page_extensions, onClick = { openPage(SettingsPage.EXTENSIONS) }),
+                    LandingRow(R.drawable.ic_keyline_globe, R.string.settings_page_proxy, onClick = { openPage(SettingsPage.HTTPS_PROXY) }),
+                    LandingRow(R.drawable.ic_keyline_wifi, R.string.settings_page_remote_lan, onClick = { openPage(SettingsPage.REMOTE_LAN) }),
                 ),
             ),
             LandingSection(
@@ -300,9 +314,9 @@ fun SettingsScreen(
                         SettingsTopThree(
                             profile = topProfile,
                             assistant = topAssistant,
-                            onProfile = { page = SettingsPage.PROFILE },
-                            onAssistant = { page = SettingsPage.ASSISTANT },
-                            onDevice = { page = SettingsPage.HARDWARE },
+                            onProfile = { openPage(SettingsPage.PROFILE) },
+                            onAssistant = { openPage(SettingsPage.ASSISTANT) },
+                            onDevice = { openPage(SettingsPage.HARDWARE) },
                         )
                     }
                 }
@@ -391,12 +405,14 @@ fun SettingsScreen(
             page = current,
             state = state,
             viewModel = viewModel,
-            onBack = { if (providerDetail) providerDetail = false else page = null },
+            onBack = { settingsBack() },
             onNavigateMonitor = onNavigateMonitor,
             onStartAssistantChat = onStartAssistantChat,
-            onNavigatePage = { page = it },
+            onNavigatePage = { openPage(it) },
             providerDetail = providerDetail,
-            onOpenProviderDetail = { providerDetail = true },
+            onOpenProviderDetail = {
+                if (NavigationGuard.tryNavigate()) providerDetail = true
+            },
             modifier = modifier,
         )
     }

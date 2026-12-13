@@ -45,6 +45,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.data.Project
 import com.vibelocal.app.data.ProjectFile
 import com.vibelocal.app.ui.common.EmptyHint
+import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeCheckbox
@@ -82,7 +83,9 @@ fun ProjectsScreen(
         if (openProjectId != null) selectedId = openProjectId
     }
 
-    BackHandler(enabled = selectedId != null) { selectedId = null }
+    BackHandler(enabled = selectedId != null) {
+        if (NavigationGuard.tryNavigate()) selectedId = null
+    }
 
     val selected = state.projects.firstOrNull { it.id == selectedId }
     if (selected == null) {
@@ -113,7 +116,9 @@ fun ProjectsScreen(
                 items(state.projects, key = { it.id }) { project ->
                     ProjectRow(
                         project = project,
-                        onOpen = { selectedId = project.id },
+                        onOpen = {
+                            if (NavigationGuard.tryNavigate()) selectedId = project.id
+                        },
                     )
                 }
             }
@@ -122,7 +127,9 @@ fun ProjectsScreen(
         ProjectDetail(
             project = selected,
             sessions = state.sessions,
-            onBack = { selectedId = null },
+            onBack = {
+                if (NavigationGuard.tryNavigate()) selectedId = null
+            },
             onOpenThread = onOpenThread,
             onRename = { name, description -> viewModel.renameProject(selected, name, description) },
             onDelete = {
