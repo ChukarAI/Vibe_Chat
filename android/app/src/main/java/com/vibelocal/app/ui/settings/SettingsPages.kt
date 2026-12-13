@@ -1574,6 +1574,10 @@ private fun ReactionChoiceChip(
     }
 }
 
+/** Shared outline thickness: preview phone frame and its mode
+ * toggle wear exactly the same stroke (user, 2026-12-13). */
+private val PreviewFrameStroke = 2.5.dp
+
 /**
  * Live preview: a miniature phone frame like the Muse app's
  * Appearance preview (measured from the reference, 2026-12-12:
@@ -1631,7 +1635,7 @@ private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) 
                     // segment. Inset by half the stroke so the
                     // line sits inside the frame bounds; the
                     // corner arcs keep the outer radius at 30 dp.
-                    val stroke = 2.5.dp.toPx()
+                    val stroke = PreviewFrameStroke.toPx()
                     val inset = stroke / 2f
                     val corner = 30.dp.toPx()
                     val arc = corner - inset
@@ -1761,7 +1765,9 @@ private fun ModeCycleToggle(
             .size(56.dp)
             .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
             .background(MaterialTheme.colorScheme.surface, CircleShape)
-            .border(1.dp, ring.copy(alpha = 0.55f), CircleShape)
+            // Exactly the preview frame's outline: same shared
+            // stroke thickness, same ring colour.
+            .border(PreviewFrameStroke, ring, CircleShape)
             .clickable(role = Role.Button) { onModeChange(next) }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
