@@ -74,6 +74,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -85,9 +86,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
@@ -106,6 +110,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -144,6 +149,10 @@ import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
+import com.vibelocal.app.ui.common.rememberVibeGlass
+import com.vibelocal.app.ui.common.vibeGlassBackdrop
+import com.vibelocal.app.ui.common.vibeGlassEdge
+import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.theme.LocalVibeDark
@@ -1101,32 +1110,17 @@ fun InterfacePage(
         // size preview in the frame — its label/value is the
         // feedback while dragging. Mode applies live too.
         item(key = "customization-preview") {
-            AppearancePreview(state = state, onModeChange = viewModel::setThemeMode)
+            AppearancePreview(
+                state = state,
+                onModeChange = viewModel::setThemeMode,
+                onSurfaceEffectChange = viewModel::setSurfaceEffect,
+            )
         }
         item(key = "customization-chatTheme") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_chat_theme_title)) {
                 AccentColorRow(
                     selected = state.accentColor,
                     onSelect = viewModel::setAccentColor,
-                )
-            }
-        }
-        // Surface effect (user, 2026-12-13): Glass is the
-        // refraction/prism backdrop on composer + top discs;
-        // Frosted is the menus' near-opaque material everywhere.
-        item(key = "customization-surfaceEffect") {
-            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_surface_effect_title)) {
-                ThemeOption(
-                    iconRes = R.drawable.ic_keyline_sparkles,
-                    label = stringResource(R.string.settings_surface_effect_glass),
-                    selected = state.surfaceEffect == SurfaceEffect.GLASS,
-                    onSelect = { viewModel.setSurfaceEffect(SurfaceEffect.GLASS) },
-                )
-                ThemeOption(
-                    iconRes = R.drawable.ic_keyline_circle_dashed,
-                    label = stringResource(R.string.settings_surface_effect_frosted),
-                    selected = state.surfaceEffect == SurfaceEffect.FROSTED,
-                    onSelect = { viewModel.setSurfaceEffect(SurfaceEffect.FROSTED) },
                 )
             }
         }
@@ -1673,7 +1667,11 @@ private val PreviewFrameStroke = 2.5.dp
  * is what the chat will look like.
  */
 @Composable
-private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) -> Unit) {
+private fun AppearancePreview(
+    state: SettingsUiState,
+    onModeChange: (ThemeMode) -> Unit,
+    onSurfaceEffectChange: (SurfaceEffect) -> Unit,
+) {
     val frameShape = RoundedCornerShape(
         topStart = 30.dp,
         topEnd = 30.dp,
@@ -1685,18 +1683,25 @@ private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) 
     // is the same colour a shade deeper.
     val ring = state.accentColor.ring
     val frameSurface = MaterialTheme.colorScheme.surface
+    // Sample composer capsule over the bubbles (user,
+    // 2026-12-13): recorded bubble backdrop + the real glass
+    // material, so Glass vs Frosted is visible live here.
+    val previewBackdrop = rememberGraphicsLayer()
+    var previewOrigin by remember { mutableStateOf(Offset.Zero) }
+    val previewGlass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
     // Top padding leaves room for the mode toggle, which
     // overlaps the frame's top-right corner (user,
     // 2026-12-13, circled in their screenshot).
-    Box(
+    Column(
         modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
-        contentAlignment = Alignment.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(modifier = Modifier.width(190.dp)) {
         Box(
             modifier = Modifier
                 .width(190.dp)
                 .height(210.dp)
+                .onGloballyPositioned { previewOrigin = it.positionInWindow() }
                 .previewBottomFade(60.dp)
                 .background(frameSurface, frameShape)
                 .drawBehind {
@@ -1736,7 +1741,19 @@ private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) 
         ) {
             Column(
                 modifier = Modifier
+                    .fillMaxSize()
                     .clip(frameShape)
+                    .drawWithContent {
+                        drawContent()
+                        previewBackdrop.record(
+                            size = IntSize(
+                                size.width.roundToInt(),
+                                size.height.roundToInt(),
+                            ),
+                        ) {
+                            this@drawWithContent.drawContent()
+                        }
+                    }
                     .padding(start = 8.dp, end = 8.dp, top = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -1780,6 +1797,64 @@ private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) 
                 )
             }
         }
+        // Sample capsule floating over the bubbles, like the
+        // real composer: under Glass the bubbles blur/refract
+        // through it; under Frosted it is the near-opaque menu
+        // material. Same tokens/material as chat.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 38.dp)
+                .width(150.dp)
+                .height(36.dp)
+                .vibeGlassEdge(previewGlass, CircleShape)
+                .background(previewGlass.container, CircleShape)
+                .vibeGlassBackdrop(
+                    previewBackdrop,
+                    previewOrigin,
+                    true,
+                    CircleShape,
+                    18.dp,
+                )
+                .vibeGlassSheen(previewGlass, CircleShape)
+                .padding(start = 10.dp, end = 4.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_plus),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = "ask",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f).padding(start = 6.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_arrow_up),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        SurfaceEffectToggle(
+            effect = state.surfaceEffect,
+            ring = ring,
+            onEffectChange = onSurfaceEffectChange,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = (-28).dp, y = (-18).dp)
+                .zIndex(1f),
+        )
         ModeCycleToggle(
             mode = state.themeMode,
             ring = ring,
@@ -1789,6 +1864,99 @@ private fun AppearancePreview(state: SettingsUiState, onModeChange: (ThemeMode) 
                 .offset(x = 28.dp, y = (-18).dp)
                 .zIndex(1f),
         )
+        }
+    }
+    Text(
+        text = stringResource(R.string.settings_surface_effect_title) + " · " +
+            stringResource(
+                if (state.surfaceEffect == SurfaceEffect.GLASS) {
+                    R.string.settings_surface_effect_glass
+                } else {
+                    R.string.settings_surface_effect_frosted
+                },
+            ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
+    }
+}
+
+/**
+ * Circular Glass/Frosted toggle overlapping the preview
+ * frame's top-left corner, mirroring the mode toggle
+ * top-right (user, 2026-12-13): tap cycles the surface
+ * effect and the sample capsule in the frame shows it live.
+ * Same design language: surface circle, accent ring in the
+ * frame's stroke, primary icon, spin/scale swap, no ripple.
+ */
+@Composable
+private fun SurfaceEffectToggle(
+    effect: SurfaceEffect,
+    ring: Color,
+    onEffectChange: (SurfaceEffect) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion()
+    val next = if (effect == SurfaceEffect.GLASS) {
+        SurfaceEffect.FROSTED
+    } else {
+        SurfaceEffect.GLASS
+    }
+    fun label(e: SurfaceEffect): Int = if (e == SurfaceEffect.GLASS) {
+        R.string.settings_surface_effect_glass
+    } else {
+        R.string.settings_surface_effect_frosted
+    }
+    val description = stringResource(R.string.settings_surface_effect_title) +
+        ": " + stringResource(label(effect)) +
+        " → " + stringResource(label(next))
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .border(PreviewFrameStroke, ring, CircleShape)
+            .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                onEffectChange(next)
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = effect,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (scaleIn(tween(500, delayMillis = 200)) +
+                        fadeIn(tween(500, delayMillis = 200))) togetherWith
+                        (scaleOut(tween(500)) + fadeOut(tween(500)))
+                }
+            },
+            label = "surfaceEffectIcon",
+        ) { current ->
+            val spin = remember(current) {
+                Animatable(if (reduced) 0f else 360f)
+            }
+            LaunchedEffect(current) {
+                if (!reduced) spin.animateTo(0f, tween(500, delayMillis = 200))
+            }
+            Icon(
+                painter = painterResource(
+                    if (current == SurfaceEffect.GLASS) {
+                        R.drawable.ic_keyline_sparkles
+                    } else {
+                        R.drawable.ic_keyline_circle_dashed
+                    },
+                ),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier
+                    .size(28.dp)
+                    .graphicsLayer { rotationZ = spin.value },
+            )
         }
     }
 }
