@@ -511,10 +511,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun refreshPrefs() {
         // Profile / assistant edits happen on other screens; pick
-        // them up when chat comes back into view.
+        // them up when chat comes back into view. Pro mode is
+        // one of them (My Profile): without re-reading it here
+        // the chat kept the old mode — wheel or switch, and the
+        // technical info it gates — until the picker or the
+        // more menu happened to refresh it.
         viewModelScope.launch { refreshPals() }
+        val proMode = container.prefs.proMode
+        val proModeChanged = proMode != _state.value.proMode
         _state.update {
             it.copy(
+                proMode = proMode,
+                generation = if (proModeChanged) {
+                    generationForMode(it.generation, proMode)
+                } else {
+                    it.generation
+                },
                 stripThink = container.prefs.stripThink,
                 ngl = container.prefs.defaultNgl,
                 ctx = container.prefs.defaultCtx,
@@ -545,6 +557,54 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 attachmentImageLimit = container.prefs.attachmentImageLimit,
             )
         }
+        // The mode change rewrote the effective thinking level;
+        // store it so a restart does not resurrect the other
+        // mode's level from the saved session.
+        if (proModeChanged) persistCurrent()
+    }
+
+    /**
+     * The generation settings as [proMode] should see them.
+     * Entering Pro restores the stored wheel pick; entering
+     * simple derives Standard/Harder from the switch and
+     * clears the effective effort, keeping the wheel pick
+     * stored for the return. A save from before the pick was
+     * stored separately is captured first when it plainly is
+     * one (Deep, or a model effort) so it is not lost.
+     * Idempotent, so loading a session can normalise through
+     * it too.
+     */
+    private fun generationForMode(
+        generation: GenerationSettings,
+        proMode: Boolean,
+    ): GenerationSettings = if (proMode) {
+        if (generation.proThinkingLevel == null &&
+            generation.proReasoningEffort == null
+        ) {
+            generation
+        } else {
+            generation.copy(
+                thinkingLevel = generation.proThinkingLevel
+                    ?: generation.thinkingLevel,
+                reasoningEffort = generation.proReasoningEffort,
+            )
+        }
+    } else {
+        val captured = if (generation.proThinkingLevel == null &&
+            generation.proReasoningEffort == null &&
+            (generation.thinkingLevel > 1 || generation.reasoningEffort != null)
+        ) {
+            generation.copy(
+                proThinkingLevel = generation.thinkingLevel,
+                proReasoningEffort = generation.reasoningEffort,
+            )
+        } else {
+            generation
+        }
+        captured.copy(
+            thinkingLevel = if (generation.thinkHarder) 1 else 0,
+            reasoningEffort = null,
+        )
     }
 
     /** Temperature warning toggle (Settings → General). */
@@ -878,6 +938,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     payload, stripThink,
                     _state.value.generation.forSend(
                         _state.value.modelThinkingLevels, contextLimit(),
+                        proMode = _state.value.proMode,
                     ),
                     onDelta,
                 )
@@ -1920,9 +1981,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 sessionTitle = container.appContext.getString(R.string.chat_new),
                 activePal = pal,
                 systemPrompt = pal?.effectiveSystemPrompt,
-                generation = pal?.temperature?.let { temp ->
-                    preset.copy(temperature = temp)
-                } ?: preset,
+                generation = generationForMode(
+                    pal?.temperature?.let { temp ->
+                        preset.copy(temperature = temp)
+                    } ?: preset,
+                    it.proMode,
+                ),
                 attachedImages = emptyList(),
                 attachedVideos = emptyList(),
                 attachedTextFiles = emptyList(),
@@ -1980,7 +2044,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     sessionTitle = session.title,
                     activePal = pal,
                     systemPrompt = session.systemPrompt,
-                    generation = session.generation,
+                    generation = generationForMode(session.generation, it.proMode),
                     attachedImages = emptyList(),
                     attachedVideos = emptyList(),
                     attachedTextFiles = emptyList(),
@@ -2248,10 +2312,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun setThinkHarder(enabled: Boolean) {
         _state.update {
-            it.copy(generation = it.generation.copy(
-                thinkHarder = enabled,
-                thinkingLevel = if (enabled) maxOf(it.generation.thinkingLevel, 1) else 0,
-            ))
+            // The switch alone decides in simple mode: level
+            // 0/1, no stored effort sent (forSend derives
+            // off/on from the switch). A stored Pro pick —
+            // Deep included — is captured, not overwritten,
+            // so returning to Pro restores it; it must not
+            // leak into a simple send meanwhile.
+            val captured = generationForMode(
+                it.generation.copy(thinkHarder = enabled),
+                proMode = false,
+            )
+            it.copy(generation = captured)
         }
         persistCurrent()
     }
@@ -2276,6 +2347,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     thinkingLevel = budgetIdx,
                     thinkHarder = budgetIdx > 0,
                     reasoningEffort = levels[idx],
+                    proThinkingLevel = budgetIdx,
+                    proReasoningEffort = levels[idx],
                 ))
             }
         } else {
@@ -2285,6 +2358,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     thinkingLevel = clamped,
                     thinkHarder = clamped > 0,
                     reasoningEffort = null,
+                    proThinkingLevel = clamped,
+                    proReasoningEffort = null,
                 ))
             }
         }
@@ -2292,9 +2367,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Re-read the Pro mode toggle (My Profile may have
-     * changed it while this screen was away). */
+     * changed it while this screen was away). A change also
+     * swaps the effective thinking level between the stored
+     * wheel pick and the simple switch — see
+     * [generationForMode] — so neither mode inherits the
+     * other's level. */
     fun refreshProMode() {
-        _state.update { it.copy(proMode = container.prefs.proMode) }
+        val proMode = container.prefs.proMode
+        if (proMode == _state.value.proMode) return
+        _state.update {
+            it.copy(
+                proMode = proMode,
+                generation = generationForMode(it.generation, proMode),
+            )
+        }
+        persistCurrent()
     }
 
     /** Saves settings as the default preset for new chats. */

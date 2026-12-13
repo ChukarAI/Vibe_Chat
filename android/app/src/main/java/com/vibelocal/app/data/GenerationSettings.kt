@@ -48,12 +48,15 @@ data class GenerationSettings(
     val presencePenalty: Float? = null,
     /** Keep the model's thinking blocks in context. */
     val includeThinkingInContext: Boolean = false,
-    /** "Think harder": OFF = engine default budget (1024 tokens);
-     * ON = [THINK_HARDER_MAX_TOKENS]. See the class KDoc. */
+    /** The simple "Think harder" switch (Pro mode off):
+     * OFF = Standard, thinking off; ON = Harder, up to
+     * [THINK_HARDER_MAX_TOKENS]. Authoritative in [forSend]
+     * whenever Pro mode is off, whatever Pro pick is stored
+     * below. See the class KDoc. */
     val thinkHarder: Boolean = false,
     /** Advanced thinking level: 0 Standard, 1 Harder, 2 Deep.
-     * Kept in sync with [thinkHarder] (level > 0) so the simple
-     * switch and old saves keep working. */
+     * The effective level for the current mode: the wheel pick
+     * in Pro mode, 0/1 derived from [thinkHarder] outside it. */
     val thinkingLevel: Int = if (thinkHarder) 1 else 0,
     /** The model's own thinking level when it declares one
      * (e.g. "low"/"medium"/"high", or "off"/"on" for an
@@ -62,6 +65,13 @@ data class GenerationSettings(
      * above is the only lever. Sent only when the loaded model
      * still declares this exact value. */
     val reasoningEffort: String? = null,
+    /** The stored Pro wheel pick, kept while the simple switch
+     * is in use so returning to Pro mode restores it instead
+     * of the switch's Standard/Harder. Null = no wheel pick
+     * yet (or a save from before this was stored separately;
+     * ChatViewModel captures a legacy pick on first use). */
+    val proThinkingLevel: Int? = null,
+    val proReasoningEffort: String? = null,
     /** llama-server reasoning token cap for budget-realised
      * levels (LFM3 minimal..max). Wire-only, set by [forSend]. */
     val reasoningBudgetTokens: Int? = null,
@@ -81,6 +91,8 @@ data class GenerationSettings(
         o.put("think_harder", thinkHarder)
         o.put("thinking_level", thinkingLevel.coerceIn(0, 2))
         reasoningEffort?.let { o.put("reasoning_effort", it) }
+        proThinkingLevel?.let { o.put("pro_thinking_level", it.coerceIn(0, 2)) }
+        proReasoningEffort?.let { o.put("pro_reasoning_effort", it) }
         return o
     }
 
@@ -105,35 +117,76 @@ data class GenerationSettings(
         return o
     }
 
-    /** The settings actually sent to the engine: when "think harder"
-     * is on, the generation token budget becomes at least
-     * [THINK_HARDER_MAX_TOKENS] (an explicitly larger session budget
-     * is kept); otherwise the session's own `maxTokens` (or the engine
-     * default 1024 when null) stands. The `thinkHarder` flag itself
-     * is never sent — the server has no such field. */
+    /** The settings actually sent to the engine.
+     *
+     * Pro mode: the wheel pick stands — [thinkingLevel] is the
+     * per-reply budget index (an explicitly larger session
+     * `maxTokens` is kept) and a stored [reasoningEffort] is
+     * sent when the loaded model still declares it.
+     *
+     * Simple mode ([proMode] false): the switch is
+     * authoritative and the stored Pro pick is ignored here
+     * (it stays stored for the return to Pro). Standard sends
+     * thinking OFF and the engine-default budget; Harder sends
+     * thinking ON with at most [THINK_HARDER_MAX_TOKENS] — the
+     * number the simple row shows — never a stored Deep
+     * 8,192. For a model with its own levels, OFF is its
+     * off/none level (else its lowest) and ON is its on/medium
+     * level (else a middle one); switch-only templates
+     * (enable_thinking, e.g. MiniCPM5) think by default and
+     * can spend the whole reply budget inside <think> on a
+     * plain "Hi", so Standard must actively send off.
+     *
+     * The `thinkHarder` flag itself is never sent — the server
+     * has no such field. */
     fun forSend(
         modelLevels: List<String> = emptyList(),
         contextTokens: Int = 32768,
+        proMode: Boolean,
     ): GenerationSettings {
-        val budget = THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
-        // Only send the model's own level when the loaded model
-        // still declares it — a level picked for another model
-        // must not leak into this one's template.
-        // Switch-only templates (enable_thinking, e.g. MiniCPM5)
-        // think by default and can spend the whole reply budget
-        // inside <think> on a plain "Hi" — empty reply, length
-        // error (user screenshot 2026-12-13). The simple switch
-        // must mean something: Standard sends thinking OFF,
-        // Think harder sends it ON with a reasoning cap below
-        // so the answer always gets room. An explicit wheel
-        // pick still wins.
         val switchOnly = modelLevels == listOf("off", "on")
-        val effort = reasoningEffort?.takeIf { it in modelLevels }
-            ?: if (switchOnly) {
-                if (thinkingLevel > 0 || thinkHarder) "on" else "off"
-            } else {
-                null
+        val budget = if (proMode) {
+            THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
+        } else if (thinkHarder) {
+            THINK_HARDER_MAX_TOKENS
+        } else {
+            0
+        }
+        val effort = if (!proMode) {
+            when {
+                modelLevels.isEmpty() -> null
+                thinkHarder -> when {
+                    "on" in modelLevels -> "on"
+                    // LFM3 levels are reasoning caps: medium's
+                    // cap alone can reach the whole 4,096
+                    // reply budget, and the answer room added
+                    // below would push the total past what
+                    // the simple row shows. Low keeps the
+                    // total inside it at every context tier.
+                    com.vibelocal.app.core.ThinkingLevels
+                        .isLfm3Levels(modelLevels) -> "low"
+                    "medium" in modelLevels -> "medium"
+                    else -> modelLevels[modelLevels.size / 2]
+                }
+                else -> when {
+                    "off" in modelLevels -> "off"
+                    "none" in modelLevels -> "none"
+                    else -> modelLevels.first()
+                }
             }
+        } else {
+            // Only send the model's own level when the loaded
+            // model still declares it — a level picked for
+            // another model must not leak into this one's
+            // template. An explicit wheel pick wins; without
+            // one, a switch model follows the switch state.
+            reasoningEffort?.takeIf { it in modelLevels }
+                ?: if (switchOnly) {
+                    if (thinkingLevel > 0 || thinkHarder) "on" else "off"
+                } else {
+                    null
+                }
+        }
         // LFM3 levels are budget-realised: send the reasoning cap
         // for the context tier the model was loaded with (the
         // measured definitions are per-tier; the 32k table does
@@ -206,6 +259,13 @@ data class GenerationSettings(
                     o.optInt("thinking_level", 0).coerceIn(0, 2)
                 } else if (o.optBoolean("think_harder", false)) 1 else 0,
                 reasoningEffort = o.optString("reasoning_effort")
+                    .takeIf { it.isNotBlank() && it != "null" },
+                proThinkingLevel = if (o.has("pro_thinking_level")) {
+                    o.optInt("pro_thinking_level", 0).coerceIn(0, 2)
+                } else {
+                    null
+                },
+                proReasoningEffort = o.optString("pro_reasoning_effort")
                     .takeIf { it.isNotBlank() && it != "null" },
             )
         }
