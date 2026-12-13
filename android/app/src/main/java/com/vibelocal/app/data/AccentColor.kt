@@ -16,8 +16,8 @@ import androidx.compose.ui.graphics.Color
  * our own addition in the same pastel spirit (light silver bubble
  * #D9DDE2, primary the same cool grey darkened to #67707A).
  * Dots-row order (user, 2026-12-13 — black in the middle jarred):
- * SILVER, BEIGE, PEACH, PINK, LAVENDER, ICE, OLIVE, YELLOW, BLACK
- * last; a soft warm-to-cool sweep. Enum order IS the dots order;
+ * SILVER, BEIGE, PEACH, RED, PINK, LAVENDER, ICE, OLIVE, YELLOW,
+ * BLACK last; a soft warm-to-cool sweep. Enum order IS the dots order;
  * stored values are names, so reordering never changes a choice.
  * The dots show the bubble colour; the selected dot gets a
  * thin ring in a slightly deeper shade of itself ([ring]) with a
@@ -58,6 +58,11 @@ import androidx.compose.ui.graphics.Color
  *   ICE stays the one blue. A stored SKY choice migrates to
  *   OLIVE in [AppPrefs].)
  * - LAVENDER 12.60 / 5.04 / 11.92
+ * - RED 11.08 / 5.16 / 10.48 — pastel true red, hue 4°
+ *   (user, 2026-12-13: red was missing; it must not become
+ *   pink or orange). Bubble #F7B0AB is the same pastel
+ *   lightness/saturation family as the rest, at a true red
+ *   hue — between PEACH (30°) and PINK (329°) in the row.
  * - PINK 12.46 / 5.03 / 11.79
  * - PEACH 14.96 / 5.06 / 14.16
  * - YELLOW 16.86 / 5.50 / 15.95 — lemon (user, 2026-12-12);
@@ -69,8 +74,9 @@ import androidx.compose.ui.graphics.Color
  *
  * Migration: the old saturated set (BLUE/RED/GREEN/GREY/
  * ORANGE/PURPLE) is gone. A stored old name fails `valueOf` and
- * (YELLOW now names the lemon accent above, so a stored old
- * explicit yellow choice lands on lemon instead of SILVER.)
+ * (YELLOW now names the lemon accent above and RED the pastel
+ * red, so a stored old explicit yellow/red choice lands on
+ * lemon/pastel-red instead of SILVER.)
  * [AppPrefs] falls back to SILVER — no crash, no stale accent.
  * When SILVER became the default, only a never-explicitly-chosen
  * default was filled in as SILVER (the old PEACH default was never
@@ -121,6 +127,16 @@ enum class AccentColor(
         onPrimaryDark = Color(0xFF0A0A0A),
         ring = Color(0xFFFFC694),
         heartEmoji = "🧡",
+    ),
+    RED(
+        bubble = Color(0xFFF7B0AB),
+        onBubble = Color(0xFF0A0A0A),
+        primaryLight = Color(0xFFD52215),
+        onPrimaryLight = Color(0xFFFFFFFF),
+        primaryDark = Color(0xFFF7B0AB),
+        onPrimaryDark = Color(0xFF0A0A0A),
+        ring = Color(0xFFF2857D),
+        heartEmoji = "❤️",
     ),
     PINK(
         bubble = Color(0xFFFCBADE),

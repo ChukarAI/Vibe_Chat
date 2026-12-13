@@ -98,7 +98,7 @@ val RefAppPrimaryLight = Color(0xFF717171)
 // new card: onSurface 15.06:1, muted #B7B7B7 7.84:1, Kimi
 // muted #9A9A9A 5.59:1, every accent's dark primary (the
 // bubble pastel) >= 9.89:1 — section/label text in the theme
-// colour stays readable for all nine accents.
+// colour stays readable for all ten accents.
 val RefBackgroundDark = Color(0xFF191919)
 val RefForegroundDark = Color(0xFFFAFAFA)
 val RefCardDark = Color(0xFF232323)

@@ -2056,14 +2056,14 @@ private fun ThemeOption(
  * state via the RadioButton role.
  *
  * Sizing is set by the 390 px width: the row gets 326 dp (page
- * 16 dp + card 16 dp padding each side), so with nine colours
- * (lemon YELLOW added 2026-12-12) the dots are 32 dp. The row
+ * 16 dp + card 16 dp padding each side), so with ten colours
+ * (pastel RED added 2026-12-13) the dots are 29 dp. The row
  * is SpaceBetween — first and last dots flush with the card
  * content edges, like the Mode rows and the Font size stop
  * labels below — so the left and right margins are equal
  * (16 dp from the card edge) and the leftover width spreads
- * evenly between the dots ((326 - 9 x 32) / 8 = 4.75 dp gaps
- * at 390 dp). Selected: 32 dp total, 2 dp ring, 24 dp dot,
+ * evenly between the dots ((326 - 10 x 29) / 9 = 4 dp gaps
+ * at 390 dp). Selected: 29 dp total, 2 dp ring, 21 dp dot,
  * so a 2 dp gap shows the
  * card surface between ring and dot.
  */
@@ -2086,7 +2086,7 @@ private fun AccentColorRow(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(29.dp)
                     .clip(CircleShape)
                     .then(
                         if (isSelected) {
@@ -2110,7 +2110,7 @@ private fun AccentColorRow(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(if (isSelected) 24.dp else 32.dp)
+                        .size(if (isSelected) 21.dp else 29.dp)
                         .clip(CircleShape)
                         .background(color.bubbleFor(LocalVibeDark.current)),
                 )
@@ -2131,6 +2131,7 @@ private fun accentName(color: AccentColor): String = stringResource(
         AccentColor.LAVENDER -> R.string.accent_lavender
         AccentColor.PINK -> R.string.accent_pink
         AccentColor.PEACH -> R.string.accent_peach
+        AccentColor.RED -> R.string.accent_red
     },
 )
 
