@@ -4821,10 +4821,11 @@ private fun attachmentEntries(
  * The flying copy of a just-added attachment: jumps from the
  * bottom of the phone in a soft arc (bowed sideways, slight
  * tilt, growing as it comes) and settles into its slot over
- * 1280 ms (780 + 500, user 2026-12-13: half a second slower
- * so the flight is actually seen), staggered 90 ms per file
- * when several arrive together. The easing is a gentle
- * decelerate, NOT the
+ * 780 ms, starting 500 ms after the attachment arrives
+ * (user 2026-12-13: the speed was good, just start half a
+ * second later so the flight is actually seen), staggered
+ * 90 ms per file when several arrive together. The easing
+ * is a gentle decelerate, NOT the
  * front-loaded ease-out-quint: with quint most of the travel
  * happened in the first fifth of the duration, so combined
  * with the old 480 dp off-screen start the flight was
@@ -4844,10 +4845,10 @@ private fun FlyingAttachmentThumb(
     val density = LocalDensity.current
     val progress = remember { Animatable(0f) }
     LaunchedEffect(flying.key) {
-        delay(flying.stagger * 90L)
+        delay(500L + flying.stagger * 90L)
         progress.animateTo(
             1f,
-            tween(1280, easing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)),
+            tween(780, easing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)),
         )
         onLanded()
     }
