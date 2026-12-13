@@ -1976,14 +1976,10 @@ internal fun rememberLoadNowMs(loading: Boolean, startedAtMs: Long): Long {
 /**
  * The live reply bubble while a generation runs. Before the first
  * visible token it is the Thinking indicator (Decode label over
- * Skeleton lines, reduced motion respected inside those) plus an
- * honest status line: elapsed seconds from the real start, and —
- * once deltas are flowing — the live speed estimate from delta
- * count over elapsed (one delta is roughly one token; the ≈ says
- * it is an estimate, speculative decoding can pack more into a
- * chunk). Reasoning text, when the model streams it, shows as a
- * quiet muted preview so a long think still shows real progress;
- * it is never presented as the answer.
+ * Skeleton lines, reduced motion respected inside those), with
+ * elapsed/speed top-right of the header. Reasoning text stays
+ * hidden behind the skeleton lines; tapping them swaps in the
+ * thinking steps in their place (user, 2026-12-13).
  *
  * Once visible text arrives the bubble renders it with the same
  * Markdown as finished messages. State publishes at ~10 fps (see
@@ -2017,11 +2013,24 @@ private fun StreamingBubble(
     } else {
         null
     }
-    val statusLine = when {
-        speed != null -> stringResource(R.string.chat_streaming_elapsed, elapsedSecs) +
-            " \u00B7 " + stringResource(R.string.chat_streaming_speed, speed)
-        elapsedSecs >= 1L -> stringResource(R.string.chat_streaming_elapsed, elapsedSecs)
-        else -> null
+    // Speed/elapsed sits top-right of the Thinking header
+    // (user, 2026-12-13): "113s 16t/s" with the units set
+    // smaller than the numbers.
+    var thinkingExpanded by remember(startedAtMs) { mutableStateOf(false) }
+    val unitStyle = SpanStyle(
+        fontSize = MaterialTheme.typography.bodySmall.fontSize * 0.75f,
+    )
+    val speedLine = if (elapsedSecs >= 1L) {
+        buildAnnotatedString {
+            append(elapsedSecs.toString())
+            withStyle(unitStyle) { append("s") }
+            if (speed != null) {
+                append("  " + kotlin.math.round(speed).toInt().toString())
+                withStyle(unitStyle) { append("t/s") }
+            }
+        }
+    } else {
+        null
     }
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2043,30 +2052,61 @@ private fun StreamingBubble(
         ) {
             Column {
                 if (text.isEmpty()) {
-                    DecodeText(
-                        label = stringResource(R.string.chat_thinking),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    if (thinking.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
+                    // Thinking header: Decode label left, speed
+                    // top-right. No reasoning text by default —
+                    // just the three skeleton lines (user,
+                    // 2026-12-13). Tapping the lines swaps them
+                    // for the thinking steps in their place;
+                    // tapping the steps brings the lines back.
+                    Row(
+                        modifier = Modifier.width(248.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DecodeText(
+                            label = stringResource(R.string.chat_thinking),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(Modifier.weight(1f))
+                        if (speedLine != null) {
+                            Text(
+                                text = speedLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    val cleanThinking = thinking
+                        .replace(Regex("<reserved_\\d+>"), "")
+                        .replace(Regex("<\\|[^|]*\\|>"), "")
+                        .trim()
+                    if (thinkingExpanded && cleanThinking.isNotEmpty()) {
                         Text(
-                            // The tail of the reasoning: the newest
-                            // thought, not the whole chain.
-                            text = thinking.trim().takeLast(280),
+                            text = cleanThinking.takeLast(1200),
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontSize = MaterialTheme.typography.bodySmall.fontSize * fontScale,
                             ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 4,
-                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .width(248.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { thinkingExpanded = false },
+                        )
+                    } else {
+                        SkeletonLines(
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier
+                                .width(248.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    enabled = cleanThinking.isNotEmpty(),
+                                ) { thinkingExpanded = true },
                         )
                     }
-                    Spacer(Modifier.height(12.dp))
-                    SkeletonLines(
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier.width(248.dp),
-                    )
                 } else {
                     CompositionLocalProvider(
                         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
@@ -2077,14 +2117,6 @@ private fun StreamingBubble(
                             onShareText = onShareText,
                         )
                     }
-                }
-                if (statusLine != null) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = statusLine,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
             }
         }
@@ -5125,7 +5157,7 @@ private fun attachmentEntries(
  * The flying copy of a just-added attachment: jumps from the
  * bottom of the phone in a soft arc (bowed sideways, slight
  * tilt, growing as it comes) and settles into its slot over
- * 780 ms, starting 500 ms after the attachment arrives
+ * 780 ms, starting 200 ms after the attachment arrives
  * (user 2026-12-13: the speed was good, just start half a
  * second later so the flight is actually seen), staggered
  * 90 ms per file when several arrive together. The easing
@@ -5153,7 +5185,7 @@ private fun FlyingAttachmentThumb(
         // Arrival waits half a second so the flight is seen;
         // departure starts immediately (user, 2026-12-13: no
         // delay on removal). Same 780 ms either way.
-        if (!reversed) delay(500L + flying.stagger * 90L)
+        if (!reversed) delay(200L + flying.stagger * 90L)
         progress.animateTo(1f, tween(780, easing = LinearEasing))
         onLanded()
     }
