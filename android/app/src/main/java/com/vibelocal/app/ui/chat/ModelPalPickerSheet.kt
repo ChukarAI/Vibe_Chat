@@ -51,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -497,6 +498,7 @@ fun ModelPalPickerSheet(
                             // may show an icon, every other row's
                             // slot stays empty.
                             showAction = actionPath == model.path,
+                            selected = actionPath == model.path,
                             loadEnabled = !state.loadingModel && !state.unloadingModel,
                             onClick = {
                                 // Two-step, deliberate: tapping the
@@ -797,6 +799,7 @@ private fun ModelPickerRow(
     loadingStageText: String? = null,
     unloading: Boolean,
     showAction: Boolean,
+    selected: Boolean = false,
     loadEnabled: Boolean,
     onClick: () -> Unit,
     onLoad: () -> Unit,
@@ -879,7 +882,28 @@ private fun ModelPickerRow(
                         lineHeight = 17.sp,
                         fontWeight = FontWeight.Light,
                     ),
-                    color = kimiMutedTextColor(),
+                    // On the selected row the glider washes the
+                    // accent behind this line. With the black
+                    // accent in light mode that wash blends to
+                    // mid-grey (#828283 at the top), where the
+                    // muted #767676 sits at 1.18:1 — invisible
+                    // (user, 2026-12-13). There the detail takes
+                    // the full on-surface colour (5.47:1 at the
+                    // darkest wash, 11.43:1 at the lightest);
+                    // hierarchy still comes from size and weight.
+                    // Pastel washes and dark mode keep the muted
+                    // tone (dark black wash: muted is 5.58:1).
+                    color = if (
+                        selected &&
+                        MaterialTheme.colorScheme.primaryContainer
+                            .luminance() < 0.05f &&
+                        MaterialTheme.colorScheme.background
+                            .luminance() > 0.5f
+                    ) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        kimiMutedTextColor()
+                    },
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
