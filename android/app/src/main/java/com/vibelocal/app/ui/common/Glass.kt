@@ -1,5 +1,6 @@
 package com.vibelocal.app.ui.common
 
+import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.foundation.background
@@ -18,12 +19,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RuntimeShaderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
-import androidx.compose.ui.graphics.layer.rememberGraphicsLayer
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -31,6 +33,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.ui.theme.LocalVibeDark
+import kotlin.math.roundToInt
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 
 /**
@@ -176,7 +179,7 @@ fun Modifier.vibeGlassBackdrop(
                         )
                         shader.setFloatUniform("density", density)
                         shader.setFloatUniform("dark", if (dark) 1f else 0f)
-                        RuntimeShaderEffect(shader, "content")
+                        RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                         val blurRadiusPx = 16.dp.toPx()
