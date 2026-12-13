@@ -114,6 +114,7 @@ class LogsViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private const val REFRESH_MS = 3000L
+        private val WHITESPACE_REGEX = Regex("\\s+")
 
         fun isCoreLine(line: String): Boolean {
             val lower = line.lowercase()
@@ -124,7 +125,7 @@ class LogsViewModel(private val container: AppContainer) : ViewModel() {
         /** ERROR / WARN / INFO from a `logcat -v time` line, by level letter. */
         fun levelOf(line: String): LogLevel {
             // "01-01 12:00:00.000  1234  1234 E Tag: message"
-            val parts = line.trim().split(Regex("\\s+"))
+            val parts = line.trim().split(WHITESPACE_REGEX)
             val level = parts.getOrNull(4) ?: return LogLevel.INFO
             return when (level) {
                 "E", "F" -> LogLevel.ERROR

@@ -188,11 +188,11 @@ fun SkeletonLines(
     // The infinite transition exists only while it can be
     // seen: covered/backgrounded/reduced = static bars, no
     // clock at all.
-    val alpha = if (reduced || !resumed || !visible) {
-        0.55f
+    val alphaState = if (reduced || !resumed || !visible) {
+        null
     } else {
         val transition = rememberInfiniteTransition(label = "skeletonBreath")
-        val breath by transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0.45f,
             targetValue = 0.75f,
             animationSpec = infiniteRepeatable(
@@ -201,10 +201,11 @@ fun SkeletonLines(
             ),
             label = "skeletonAlpha",
         )
-        breath
     }
     Column(
-        modifier = modifier.clearAndSetSemantics { },
+        modifier = modifier
+            .graphicsLayer { alpha = alphaState?.value ?: 0.55f }
+            .clearAndSetSemantics { },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (fraction in listOf(0.92f, 0.78f, 0.55f)) {
@@ -213,7 +214,7 @@ fun SkeletonLines(
                     .fillMaxWidth(fraction)
                     .height(10.dp)
                     .background(
-                        color.copy(alpha = alpha),
+                        color,
                         RoundedCornerShape(5.dp),
                     ),
             )

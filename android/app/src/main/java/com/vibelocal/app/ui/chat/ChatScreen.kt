@@ -273,6 +273,8 @@ import com.vibelocal.app.ui.theme.kimiSoftShadow
 
 /** Warn at 40 °C — below the native governor's 42 °C throttle and
  * 45 °C pause, so the warning arrives while work still continues. */
+private val RESERVED_TOKEN_REGEX = Regex("<reserved_\\d+>")
+private val SPECIAL_TOKEN_REGEX = Regex("<\\|[^|]*\\|>")
 private const val TEMP_WARN_CELSIUS = 40.0
 
 /** Clear the warning below 39 °C (hysteresis: no flicker at 40 °C). */
@@ -1062,6 +1064,7 @@ fun ChatScreen(
                     }
                     .onSizeChanged { messageAreaSize = it },
             ) {
+            val quickRowOrder = state.quickRowOrder
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -1169,7 +1172,7 @@ fun ChatScreen(
                     MessageBubble(
                         message = message,
                         isEditing = isEditing,
-                        editingText = editingText,
+                        editingText = if (isEditing) editingText else "",
                         avatarSize = state.avatarSize,
                         fontScale = fontScale,
                         groupPosition = groupPosition,
@@ -1211,7 +1214,7 @@ fun ChatScreen(
                                 !message.isError
                         },
                         onRevealFinished = { revealDoneKey = revealKey },
-                        quickRowOrder = state.quickRowOrder,
+                        quickRowOrder = quickRowOrder,
                         doubleTapEnabled = state.doubleTapLikeEnabled,
                         doubleTapEmoji = state.doubleTapEmoji,
                         proMode = state.proMode,
@@ -2186,10 +2189,12 @@ private fun StreamingBubble(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    val cleanThinking = thinking
-                        .replace(Regex("<reserved_\\d+>"), "")
-                        .replace(Regex("<\\|[^|]*\\|>"), "")
-                        .trim()
+                    val cleanThinking = remember(thinking) {
+                        thinking
+                            .replace(RESERVED_TOKEN_REGEX, "")
+                            .replace(SPECIAL_TOKEN_REGEX, "")
+                            .trim()
+                    }
                     if (proMode && thinkingExpanded && cleanThinking.isNotEmpty()) {
                         Text(
                             text = cleanThinking.takeLast(1200),
@@ -3919,6 +3924,11 @@ private fun MessageContent(
     onRevealFinished: () -> Unit = {},
 ) {
     val segments = remember(text) { splitCodeFences(text) }
+    val parsedBlocks = remember(text) {
+        segments.map { (isCode, content) ->
+            if (isCode) emptyList() else splitMarkdownBlocks(content)
+        }
+    }
     // Cascade reveal for a just-landed reply: blocks fade/rise in
     // a quick stagger (see GenerativeLoaders). The full reply is
     // laid out from the first frame — honest reveal of a finished
@@ -3936,13 +3946,14 @@ private fun MessageContent(
         fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale,
     )
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for ((isCode, content) in segments) {
+        for ((segmentIndex, segment) in segments.withIndex()) {
+            val (isCode, content) = segment
             if (isCode) {
                 CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                     CodeBlock(content = content, fontScale = fontScale, onShareText = onShareText)
                 }
             } else {
-                for (block in splitMarkdownBlocks(content)) {
+                for (block in parsedBlocks[segmentIndex]) {
                     when (block) {
                         is MarkdownBlock.Header -> {
                             val style = when (block.level) {
@@ -3952,7 +3963,7 @@ private fun MessageContent(
                             }
                             CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 Text(
-                                    text = inlineAnnotated(block.text),
+                                    text = remember(block.text) { inlineAnnotated(block.text) },
                                     style = style.copy(
                                         fontWeight = FontWeight.Medium,
                                         fontSize = style.fontSize * fontScale,
@@ -3971,7 +3982,7 @@ private fun MessageContent(
                                                 modifier = Modifier.width(24.dp),
                                             )
                                             Text(
-                                                text = inlineAnnotated(item.text),
+                                                text = remember(item.text) { inlineAnnotated(item.text) },
                                                 style = bodyStyle,
                                                 modifier = Modifier.weight(1f),
                                             )
@@ -3982,7 +3993,7 @@ private fun MessageContent(
                         }
                         is MarkdownBlock.Paragraph -> {
                             CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
-                                Text(text = inlineAnnotated(block.text), style = bodyStyle)
+                                Text(text = remember(block.text) { inlineAnnotated(block.text) }, style = bodyStyle)
                             }
                         }
                     }

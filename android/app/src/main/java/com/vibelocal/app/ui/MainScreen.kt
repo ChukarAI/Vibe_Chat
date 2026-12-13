@@ -51,6 +51,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -311,8 +312,9 @@ fun MainScreen() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    val drawerMoving by remember { derivedStateOf { drawerProgress.value > 0.01f } }
     // Back closes the drawer first instead of leaving the app.
-    BackHandler(enabled = drawerOpenTarget || drawerProgress.value > 0.01f) {
+    BackHandler(enabled = drawerOpenTarget || drawerMoving) {
         if (NavigationGuard.tryNavigate()) setDrawerOpen(false)
     }
 
@@ -347,7 +349,7 @@ fun MainScreen() {
     // closes it first.
     BackHandler(
         enabled = destination != VibeDestination.CHAT &&
-            !drawerOpenTarget && drawerProgress.value <= 0.01f &&
+            !drawerOpenTarget && !drawerMoving &&
             !childBackOpen,
     ) {
         navigateTo(
@@ -445,7 +447,10 @@ fun MainScreen() {
         // 85% proportion so the peek never vanishes.
         val drawerWidth = minOf(332.dp, maxWidth * 0.85f)
         val drawerWidthPx = with(density) { drawerWidth.toPx() }
-        val progress = drawerProgress.value
+        // Boolean only in composition; the float is read inside
+        // graphicsLayer so drag/animation frames do not recompose
+        // the whole page+drawer tree.
+        val drawerVisible = drawerMoving
 
         // Horizontal drag that follows the finger, then settles by
         // position/velocity. Used on the left edge strip (closed:
@@ -554,7 +559,7 @@ fun MainScreen() {
             modifier = Modifier
                 .width(drawerWidth)
                 .fillMaxHeight()
-                .then(if (progress > 0.01f) drawerDrag else Modifier)
+                .then(if (drawerVisible) drawerDrag else Modifier)
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
@@ -570,7 +575,7 @@ fun MainScreen() {
         DrawerContent(
             // The New chat capsule's rising dots animate only
             // while the drawer is actually visible.
-            visible = progress > 0.01f,
+            visible = drawerVisible,
             monitorVm = monitorVm,
             destination = destination,
             chatVm = chatVm,
@@ -662,6 +667,7 @@ fun MainScreen() {
                 // detectors own closing.
                 .then(if (!drawerOpenTarget) edgeSwipeOpen else Modifier)
                 .graphicsLayer {
+                    val progress = drawerProgress.value
                     translationX = drawerWidthPx * progress
                     // Scale from the TOP edge, not the centre
                     // (user, 2026-12-12): centre-origin scaleY
