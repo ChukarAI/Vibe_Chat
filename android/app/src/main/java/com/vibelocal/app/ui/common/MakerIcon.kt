@@ -31,7 +31,9 @@ import com.vibelocal.app.ui.theme.hairlineColor
  * 2026-12-12): most marks carry their own background and read on
  * both. The dark-on-transparent ones below vanish on dark, so
  * they alone get a subtle light disc backing in dark theme.
- * Liquid AI's avatar already carries its white disc. Unknown
+ * Liquid AI's black mark instead carries a thin white outline
+ * baked into its PNG (user, 2026-12-14) — visible on dark,
+ * near-invisible on the light disc. Unknown
  * maker = the generic robot mark below (user, 2026-12-12:
  * "اگه مدلی لوگوش نبود، یک لوگو رندوم یا ربات بزار").
  */
