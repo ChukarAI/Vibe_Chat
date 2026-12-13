@@ -235,6 +235,7 @@ import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
 import kotlin.math.roundToInt
+import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.SurfaceEffect
@@ -257,6 +258,7 @@ import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
+import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -2157,15 +2159,21 @@ private fun StreamingBubble(
                                 ) { thinkingExpanded = false },
                         )
                     } else {
-                        // Readable primary shade, not the bubble
-                        // pastel: under BLACK the pastel is
-                        // #2C2C2E on the #2E2E2E bubble (1.01:1,
-                        // invisible — user, 2026-12-14), and in
-                        // light every pastel is ~1.1:1 on the
-                        // bubble. Primary at the skeleton alpha
-                        // measures 1.46-3.93:1 across themes.
+                        // Coloured accents keep the bubble pastel
+                        // exactly as before (user, 2026-12-14: it
+                        // was pretty there). BLACK is the only
+                        // exception: its dark fill #2C2C2E sits on
+                        // the #2E2E2E bubble at 1.01:1 and the
+                        // lines vanished, so it takes the readable
+                        // primary instead — the same charcoal in
+                        // light, #E5E5E5 in dark (3.44-6.77:1 on
+                        // the bubble across the breath).
                         SkeletonLines(
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (LocalVibeAccent.current == AccentColor.BLACK) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.primaryContainer
+                            },
                             modifier = Modifier
                                 .width(248.dp)
                                 .clickable(

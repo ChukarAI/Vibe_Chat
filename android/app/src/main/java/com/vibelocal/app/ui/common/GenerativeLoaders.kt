@@ -188,16 +188,13 @@ fun SkeletonLines(
     // The infinite transition exists only while it can be
     // seen: covered/backgrounded/reduced = static bars, no
     // clock at all.
-    // Alpha band tuned for the readable primary shade the caller
-    // passes: visible in both themes (light 1.46-3.25:1, dark
-    // 1.97-3.93:1 on the bubble, all accents) without reading as solid text.
     val alpha = if (reduced || !resumed || !visible) {
-        0.40f
+        0.55f
     } else {
         val transition = rememberInfiniteTransition(label = "skeletonBreath")
         val breath by transition.animateFloat(
-            initialValue = 0.30f,
-            targetValue = 0.50f,
+            initialValue = 0.45f,
+            targetValue = 0.75f,
             animationSpec = infiniteRepeatable(
                 animation = tween(1100, easing = FastOutSlowInEasing),
                 repeatMode = RepeatMode.Reverse,
