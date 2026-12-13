@@ -256,7 +256,7 @@ fun HubScreen(
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier
                         .size(26.dp)
-                        .clickable(onClick = onBack),
+                        .clickable(interactionSource = null, indication = null, onClick = onBack),
                 )
                 Spacer(Modifier.width(14.dp))
                 Text(
@@ -274,7 +274,7 @@ fun HubScreen(
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier
                             .size(26.dp)
-                            .clickable { addMenu = true },
+                            .clickable(interactionSource = null, indication = null) { addMenu = true },
                     )
                     VibeDropdownMenu(
                         expanded = addMenu,

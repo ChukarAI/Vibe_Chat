@@ -521,7 +521,7 @@ private fun PalEditorSheet(
                                         Modifier
                                     },
                                 )
-                                .clickable { icon = key },
+                                .clickable(interactionSource = null, indication = null) { icon = key },
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
@@ -561,7 +561,7 @@ private fun PalEditorSheet(
                                         Modifier
                                     },
                                 )
-                                .clickable { colorHex = hex },
+                                .clickable(interactionSource = null, indication = null) { colorHex = hex },
                             contentAlignment = Alignment.Center,
                         ) {
                             Box(
@@ -595,7 +595,7 @@ private fun PalEditorSheet(
                                         MaterialTheme.colorScheme.surfaceVariant
                                     },
                                 )
-                                .clickable { tone = key }
+                                .clickable(interactionSource = null, indication = null) { tone = key }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Text(

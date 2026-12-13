@@ -536,7 +536,7 @@ fun ModelPalPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onToggleThinkHarder(!state.generation.thinkHarder) }
+                        .clickable(interactionSource = null, indication = null) { onToggleThinkHarder(!state.generation.thinkHarder) }
                         // One row rhythm for the whole card: 12 dp vertical
                         // padding on every row — the Thinking row was 10 dp.
                         // Kimi's settings rows sit on a 48 dp pitch
@@ -584,7 +584,7 @@ fun ModelPalPickerSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable(onClick = onNavigateModelDefaults)
+                        .clickable(interactionSource = null, indication = null, onClick = onNavigateModelDefaults)
                         .padding(vertical = 12.dp),
                 ) {
                     Text(
@@ -697,7 +697,7 @@ private fun ModelPickerRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(interactionSource = null, indication = null, onClick = onClick)
             .padding(vertical = 13.dp),
     ) {
         // Maker mark on our soft silver disc (38 dp, mark 22 dp):

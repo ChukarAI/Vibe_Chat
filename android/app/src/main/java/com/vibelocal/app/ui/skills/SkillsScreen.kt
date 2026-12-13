@@ -504,7 +504,7 @@ private fun WorkspaceBrowser(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .clickable(interactionSource = null, indication = null) {
                                 if (entry.kind == "directory") {
                                     onOpenDir(entry.path)
                                 } else {

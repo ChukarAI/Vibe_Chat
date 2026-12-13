@@ -2615,7 +2615,7 @@ private fun MessageBubble(
                                         scaleX = badgePop.value
                                         scaleY = badgePop.value
                                     }
-                                    .clickable(
+                                    .clickable(interactionSource = null, indication = null,
                                         onClickLabel = stringResource(R.string.chat_reaction_change),
                                     ) { actionsMenu = true },
                                 contentAlignment = Alignment.Center,
@@ -3199,7 +3199,7 @@ private fun QuickReactionRow(
                                 Color.Transparent
                             },
                         )
-                        .clickable(
+                        .clickable(interactionSource = null, indication = null,
                             onClickLabel = stringResource(
                                 if (selected) {
                                     R.string.chat_reaction_remove
@@ -3221,7 +3221,7 @@ private fun QuickReactionRow(
                 modifier = Modifier
                     .size(itemSize)
                     .clip(CircleShape)
-                    .clickable(
+                    .clickable(interactionSource = null, indication = null,
                         onClickLabel = stringResource(R.string.chat_reaction_more),
                     ) { onOpenEmojiPicker() },
                 contentAlignment = Alignment.Center,
@@ -3286,7 +3286,7 @@ private fun EmojiPickerSheet(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(CircleShape)
-                            .clickable(
+                            .clickable(interactionSource = null, indication = null,
                                 onClickLabel = stringResource(R.string.chat_reaction_add),
                             ) { onPick(emoji) },
                         contentAlignment = Alignment.Center,
@@ -4384,7 +4384,7 @@ private fun Composer(
                                     color = kimiMutedTextColor(),
                                     maxLines = 1,
                                     modifier = if (onHintTap != null) {
-                                        Modifier.clickable(onClick = onHintTap)
+                                        Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
                                     } else {
                                         Modifier
                                     },
@@ -4497,7 +4497,7 @@ private fun Composer(
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = if (onHintTap != null) {
-                                        Modifier.clickable(onClick = onHintTap)
+                                        Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
                                     } else {
                                         Modifier
                                     },
@@ -4870,7 +4870,7 @@ private fun ComposerPlainIcon(
     Box(
         modifier = Modifier.size(width = width, height = 48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -5444,7 +5444,7 @@ private fun MoreMenu(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggleAutoRead)
+                .clickable(interactionSource = null, indication = null, onClick = onToggleAutoRead)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
                 .height(48.dp),
         ) {
@@ -5502,7 +5502,7 @@ private fun MoreMenu(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onToggleAutoCompress)
+                .clickable(interactionSource = null, indication = null, onClick = onToggleAutoCompress)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
                 .height(48.dp),
         ) {

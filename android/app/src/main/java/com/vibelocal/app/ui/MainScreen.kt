@@ -1069,7 +1069,7 @@ private fun DrawerContent(
                         .fillMaxWidth()
                         .padding(top = VibeSpacing.sectionBreak)
                         .height(44.dp)
-                        .clickable { projectsExpanded = !projectsExpanded },
+                        .clickable(interactionSource = null, indication = null) { projectsExpanded = !projectsExpanded },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1096,7 +1096,7 @@ private fun DrawerContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
-                            .clickable { showCreateProject = true },
+                            .clickable(interactionSource = null, indication = null) { showCreateProject = true },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
@@ -1149,7 +1149,7 @@ private fun DrawerContent(
                         .fillMaxWidth()
                         .padding(top = VibeSpacing.sectionBreak)
                         .height(44.dp)
-                        .clickable { chatHistoryExpanded = !chatHistoryExpanded },
+                        .clickable(interactionSource = null, indication = null) { chatHistoryExpanded = !chatHistoryExpanded },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
@@ -1747,7 +1747,7 @@ private fun DrawerPlainRow(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

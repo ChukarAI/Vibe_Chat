@@ -193,7 +193,7 @@ fun CircleIconButton(
         modifier = modifier
             .size(maxOf(size, 48.dp))
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(interactionSource = null, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
     Surface(

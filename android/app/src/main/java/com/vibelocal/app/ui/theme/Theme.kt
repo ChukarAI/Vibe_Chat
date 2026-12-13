@@ -309,25 +309,28 @@ fun VibeLocalTheme(
         onTertiaryContainer = accent.onBubble,
         surfaceTint = accent.bubbleFor(darkTheme),
     )
-    CompositionLocalProvider(
-        LocalVibeDark provides darkTheme,
-        LocalVibeAccent provides accent,
-        // Default content colour for anything not inside a
-        // Surface/Scaffold (drawer sheet, onboarding): without
-        // this, uncoloured Text falls back to black and vanishes
-        // in the dark theme (chat-history titles, user
-        // 2026-12-13). Surfaces still override locally.
-        LocalContentColor provides colorScheme.onBackground,
-        // No indication anywhere (user, 2026-12-13): the default
-        // state layer drew a grey rectangle around the tapped /
-        // selected row (Dark in Customization). Selected state is
-        // shown by the radio / dot / text / pill only — never a
-        // box, never a square ripple.
-        LocalIndication provides NoIndication,
+    // MaterialTheme must be the OUTER wrapper: it provides its own
+    // ripple LocalIndication, so providing NoIndication outside it
+    // was silently overridden and tapped rows still drew the grey
+    // state-layer box (Thinking effort row, user 2026-12-13).
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = VibeTypography,
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = VibeTypography,
+        CompositionLocalProvider(
+            LocalVibeDark provides darkTheme,
+            LocalVibeAccent provides accent,
+            // Default content colour for anything not inside a
+            // Surface/Scaffold (drawer sheet, onboarding): without
+            // this, uncoloured Text falls back to black and vanishes
+            // in the dark theme (chat-history titles, user
+            // 2026-12-13). Surfaces still override locally.
+            LocalContentColor provides colorScheme.onBackground,
+            // No indication anywhere (user, 2026-12-13): the default
+            // state layer drew a grey rectangle around the tapped /
+            // selected row. Selected state is shown by the radio /
+            // dot / text / pill only — never a box, never a ripple.
+            LocalIndication provides NoIndication,
             content = content,
         )
     }

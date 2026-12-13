@@ -160,7 +160,7 @@ internal fun ProjectRow(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
+            .clickable(interactionSource = null, indication = null, onClick = onOpen)
             .padding(vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

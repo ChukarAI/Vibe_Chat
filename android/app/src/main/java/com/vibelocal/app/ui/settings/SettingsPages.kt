@@ -1030,7 +1030,7 @@ private fun VoiceModelRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .clickable(interactionSource = null, indication = null, onClick = onSelect)
             .padding(vertical = VibeSpacing.rowVertical),
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -1347,7 +1347,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                                     MaterialTheme.colorScheme.surfaceContainerHigh
                                 },
                             )
-                            .clickable {
+                            .clickable(interactionSource = null, indication = null) {
                                 viewModel.setReactionHeartColour(HEART_COLOUR_THEME)
                             },
                         verticalAlignment = Alignment.CenterVertically,
@@ -1598,7 +1598,7 @@ private fun ReactionChoiceChip(
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
             )
-            .clickable(onClick = onSelect),
+            .clickable(interactionSource = null, indication = null, onClick = onSelect),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -1802,7 +1802,7 @@ private fun ModeCycleToggle(
             // Exactly the preview frame's outline: same shared
             // stroke thickness, same ring colour.
             .border(PreviewFrameStroke, ring, CircleShape)
-            .clickable(role = Role.Button) { onModeChange(next) }
+            .clickable(interactionSource = null, indication = null, role = Role.Button) { onModeChange(next) }
             .semantics { contentDescription = description },
         contentAlignment = Alignment.Center,
     ) {
@@ -1906,7 +1906,7 @@ private fun OptionRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onSelect)
+            .clickable(interactionSource = null, indication = null, onClick = onSelect)
             .padding(vertical = VibeSpacing.rowVertical),
     ) {
         Text(

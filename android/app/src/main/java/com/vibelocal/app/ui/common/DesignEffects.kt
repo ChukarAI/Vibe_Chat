@@ -808,7 +808,7 @@ fun LavaOrbDisc(
         color = bubble,
         modifier = discModifier.then(
             if (onClick != null) {
-                Modifier.clickable(
+                Modifier.clickable(interactionSource = null, indication = null,
                     enabled = enabled,
                     role = Role.Button,
                     onClick = onClick,
