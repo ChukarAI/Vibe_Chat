@@ -339,15 +339,24 @@ fun MainScreen() {
     // Back hierarchy, explicit: drawer first, then a child screen
     // one level deep (Settings sub-page -> Settings landing,
     // project detail -> list; those screens handle it and report
-    // via childBackOpen), then any destination -> Chat. The model
-    // picker lives on Chat, where this handler is disabled, so its
-    // own handler closes it first.
+    // via childBackOpen), then Info -> Settings (its parent;
+    // the Info screen's own back disc goes there too, so system
+    // back must not skip the Settings landing), then any other
+    // destination -> Chat. The model picker lives on Chat,
+    // where this handler is disabled, so its own handler
+    // closes it first.
     BackHandler(
         enabled = destination != VibeDestination.CHAT &&
             !drawerOpenTarget && drawerProgress.value <= 0.01f &&
             !childBackOpen,
     ) {
-        navigateTo(VibeDestination.CHAT)
+        navigateTo(
+            if (destination == VibeDestination.INFO) {
+                VibeDestination.SETTINGS
+            } else {
+                VibeDestination.CHAT
+            },
+        )
     }
 
     // Each screen re-reads shared prefs/files when it is shown: values
@@ -707,9 +716,12 @@ fun MainScreen() {
                             onNavigateModels = { goTo(VibeDestination.HUB) },
                             onNavigateSettings = { goTo(VibeDestination.SETTINGS) },
                             onNavigateModelDefaults = {
-                                if (NavigationGuard.tryNavigate()) {
+                                if (!NavigationGuard.tryNavigate()) {
+                                    false
+                                } else {
                                     settingsStartPage = SettingsPage.PROVIDERS
                                     destination = VibeDestination.SETTINGS
+                                    true
                                 }
                             },
                             onShareText = ::shareText,

@@ -336,9 +336,13 @@ private fun lighten(color: Color, fraction: Float): Color =
 @Composable
 fun ChatScreen(
     onOpenDrawer: () -> Unit,
-    onNavigateModels: () -> Unit,
+    // Boolean: whether the guarded navigation was accepted.
+    // The picker sheet closes only on true — closing first
+    // and then having the navigation swallowed by the
+    // debounce left the user back in chat with no sheet.
+    onNavigateModels: () -> Boolean,
     onNavigateSettings: () -> Unit,
-    onNavigateModelDefaults: () -> Unit,
+    onNavigateModelDefaults: () -> Boolean,
     onShareText: (String) -> Unit,
     modifier: Modifier = Modifier,
     // Drawer open (page slid over it): the empty-home particles
@@ -1580,12 +1584,10 @@ fun ChatScreen(
                 onToggleThinkHarder = viewModel::setThinkHarder,
                 onSelectThinkingLevel = viewModel::setThinkingLevel,
                 onManageModels = {
-                    pickerSheet = false
-                    onNavigateModels()
+                    if (onNavigateModels()) pickerSheet = false
                 },
                 onNavigateModelDefaults = {
-                    pickerSheet = false
-                    onNavigateModelDefaults()
+                    if (onNavigateModelDefaults()) pickerSheet = false
                 },
                 onAllowAccess = { openAllFilesSettings(context) },
                 onDismiss = { pickerSheet = false },
