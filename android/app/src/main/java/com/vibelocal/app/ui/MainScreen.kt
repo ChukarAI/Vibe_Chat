@@ -93,6 +93,7 @@ import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.TemperatureUnit
+import com.vibelocal.app.data.symbol
 import com.vibelocal.app.data.convert
 import com.vibelocal.app.data.format
 import com.vibelocal.app.ui.api.ApiServerScreen
@@ -1512,6 +1513,14 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
                 value = state.batteryTempCelsius?.let {
                     "%.0f".format(state.temperatureUnit.convert(it))
                 },
+                // Bare number reads as Celsius; Fahrenheit/Kelvin
+                // carry their symbol so "308" is never a mystery
+                // (user, 2026-12-13: "دما 308؟" — it was Kelvin).
+                unitSuffix = if (state.temperatureUnit == TemperatureUnit.CELSIUS) {
+                    null
+                } else {
+                    state.temperatureUnit.symbol()
+                },
                 fraction = ((state.batteryTempCelsius ?: 15.0) - 15.0) /
                     (state.tempRingCeilingCelsius - 15.0).coerceAtLeast(1.0),
                 ringDiameter = ringDiameter,
@@ -1747,6 +1756,7 @@ private fun StatusCell(
     label: String,
     value: String?,
     fraction: Double,
+    unitSuffix: String? = null,
     ringDiameter: Dp,
     modifier: Modifier = Modifier,
 ) {
@@ -1794,18 +1804,31 @@ private fun StatusCell(
                 }
             }
             if (value != null) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = numberSize,
-                        fontWeight = FontWeight.Light,
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    // Slightly condensed, like the reference digits;
-                    // visual only — layout stays centred.
-                    modifier = Modifier.graphicsLayer(scaleX = 0.85f),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = numberSize,
+                            fontWeight = FontWeight.Light,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        // Slightly condensed, like the reference digits;
+                        // visual only — layout stays centred.
+                        modifier = Modifier.graphicsLayer(scaleX = 0.85f),
+                    )
+                    if (unitSuffix != null) {
+                        Text(
+                            text = unitSuffix,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = (ringDiameter.value * 0.2f).sp,
+                                fontWeight = FontWeight.Light,
+                            ),
+                            color = kimiDrawerMutedTextColor(),
+                            maxLines = 1,
+                        )
+                    }
+                }
             } else {
                 // NPU: no number, so the icon centres in the ring.
                 Icon(
