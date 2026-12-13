@@ -2342,19 +2342,20 @@ private fun MessageBubble(
                     // Reaction badge: one emoji per message — the
                     // user's reaction on an assistant bubble, the AI's
                     // reaction on a user bubble. No box: the emoji
-                    // alone, larger (28 sp), in a fixed place
-                    // straddling the bubble's bottom edge at its end
-                    // (right) side, inset 12 dp from that end —
-                    // partly on the bubble, partly outside it
-                    // (user, 2026-12-13). The row is exactly the
-                    // measured bubble width, so the place is the same
-                    // whatever the message length; it reserves 20 dp
-                    // below the bubble so the emoji never covers the
-                    // next message. The invisible clickable stays
-                    // 44 dp (WCAG 2.5.8). Tap re-opens the actions
-                    // menu, whose row shows the current reaction
-                    // highlighted; tapping that same emoji again
-                    // removes it.
+                    // alone (22 sp), in a fixed place centred on
+                    // the bubble's bottom edge at its end (right)
+                    // side, inset 12 dp from that end — half on
+                    // the bubble, half outside it (user,
+                    // 2026-12-13). The row is exactly the measured
+                    // bubble width, so the place is the same
+                    // whatever the message length; it reserves
+                    // 24 dp below the bubble, more than the lower
+                    // half of the glyph (even mid-pop), so the
+                    // emoji is never clipped by the next row. The
+                    // invisible clickable stays 44 dp (WCAG
+                    // 2.5.8). Tap re-opens the actions menu, whose
+                    // row shows the current reaction highlighted;
+                    // tapping that same emoji again removes it.
                     val badgeEmoji = if (isUser) message.aiReaction else message.reaction
                     if (badgeEmoji != null) {
                         Row(
@@ -2366,13 +2367,16 @@ private fun MessageBubble(
                                         Modifier.fillMaxWidth()
                                     },
                                 )
-                                .height(20.dp)
+                                .height(24.dp)
                                 .padding(end = 12.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .offset(y = (-14).dp)
+                                    // Centre the 44 dp box (and glyph)
+                                    // exactly on the bubble's bottom
+                                    // edge: half in, half out.
+                                    .offset(y = (-22).dp)
                                     .size(44.dp)
                                     .graphicsLayer {
                                         scaleX = badgePop.value
@@ -2385,8 +2389,10 @@ private fun MessageBubble(
                             ) {
                                 Text(
                                     text = displayReaction(badgeEmoji, skinTone, heartColour),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontSize = 28.sp,
+                                    style = MaterialTheme.typography.bodyLarge.copy(
+                                        lineHeight = 26.sp,
+                                    ),
+                                    fontSize = 22.sp,
                                 )
                             }
                         }
