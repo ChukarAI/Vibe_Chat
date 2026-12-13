@@ -226,9 +226,10 @@ half4 main(float2 coord) {
         ? normalize(q) * s
         : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
     // Bevel refraction: full pull at the outline, cubic ease to
-    // nothing 10 dp in.
-    float slope = 1.0 - clamp(inset / (10.0 * density), 0.0, 1.0);
-    float2 shift = -dir * 6.0 * density * slope * slope * slope;
+    // nothing 11 dp in (user, 2026-12-13: a touch more of the
+    // curved distortion where text passes under the edge).
+    float slope = 1.0 - clamp(inset / (11.0 * density), 0.0, 1.0);
+    float2 shift = -dir * 7.0 * density * slope * slope * slope;
     float2 c = coord + shift;
     // Strong frost blur (user, 2026-12-13: effect beautiful,
     // keep the curved prism edges, but text behind must melt
@@ -237,9 +238,9 @@ half4 main(float2 coord) {
     float b = 13.0 * density;
     float b2 = b * 0.55;
     half4 col = half4(
-        sampleAt(c + shift * -0.08).r,
+        sampleAt(c + shift * -0.11).r,
         sampleAt(c).g,
-        sampleAt(c + shift * 0.08).b,
+        sampleAt(c + shift * 0.11).b,
         sampleAt(c).a
     ) * 0.10;
     col += sampleAt(c + float2(b2, 0.0)) * 0.09;
