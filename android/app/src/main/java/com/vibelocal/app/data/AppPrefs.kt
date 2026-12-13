@@ -516,6 +516,26 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_DEFAULT_CACHE_V, null)?.takeIf { it in CACHE_TYPES }
         set(value) = sp.edit().putString(KEY_DEFAULT_CACHE_V, value?.takeIf { it in CACHE_TYPES }).apply()
 
+    /**
+     * Composer draft for one chat, keyed by session id (or "new"
+     * for a chat with no messages yet — its session id is not
+     * stable across process death until the first send persists
+     * it). Write-through on every change: a draft must survive
+     * the process being killed mid-typing. Empty removes the key.
+     */
+    fun composerDraft(key: String): String =
+        sp.getString(KEY_COMPOSER_DRAFT_PREFIX + key, "") ?: ""
+
+    fun setComposerDraft(key: String, text: String) {
+        val edit = sp.edit()
+        if (text.isEmpty()) {
+            edit.remove(KEY_COMPOSER_DRAFT_PREFIX + key)
+        } else {
+            edit.putString(KEY_COMPOSER_DRAFT_PREFIX + key, text)
+        }
+        edit.apply()
+    }
+
     companion object {
         const val DEFAULT_REMOTE_HOST = "http://127.0.0.1:20129"
         const val DEFAULT_IDLE_TIMEOUT = 300
@@ -546,6 +566,7 @@ class AppPrefs(context: Context) {
         private const val KEY_SHOW_MEMORY_USAGE = "show_memory_usage"
         private const val KEY_NPU_ENABLED = "npu_enabled"
         private const val KEY_DRAFT_MODEL = "draft_model_path"
+        private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"
         private const val KEY_GENERATION_PRESET = "generation_preset_json"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"

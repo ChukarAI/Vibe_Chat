@@ -343,7 +343,8 @@ fun ChatScreen(
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
-    var input by rememberSaveable { mutableStateOf("") }
+    // Composer text lives in the ViewModel (state.composerDraft):
+    // it autosaves per chat and restores on open/process death.
     // Cascade reply reveal (generative-loaders round): when a
     // generation finishes and the last message is a fresh
     // assistant reply, that bubble reveals its blocks in a quick
@@ -568,7 +569,10 @@ fun ChatScreen(
                     // composer syncs external text that way) —
                     // NOT auto-sent: the user reviews/edits and
                     // taps send themselves.
-                    input = if (input.isBlank()) heard else "$input $heard"
+                    viewModel.onComposerDraftChange(
+                        if (state.composerDraft.isBlank()) heard
+                        else "${state.composerDraft} $heard",
+                    )
                     runCatching { composerFocus.requestFocus() }
                 }
             }
@@ -1216,8 +1220,8 @@ fun ChatScreen(
             }
 
             Composer(
-                input = input,
-                onInputChange = { input = it },
+                input = state.composerDraft,
+                onInputChange = viewModel::onComposerDraftChange,
                 sending = state.sending,
                 images = state.attachedImages,
                 videos = state.attachedVideos,
@@ -1258,10 +1262,10 @@ fun ChatScreen(
                         }
                         "> $label\n> " +
                             target.text.trim().replace("\n", "\n> ") +
-                            "\n\n" + input
-                    } ?: input
+                            "\n\n" + state.composerDraft
+                    } ?: state.composerDraft
+                    // send() clears the draft (state + stored).
                     viewModel.send(text, replyTo = replyTarget)
-                    input = ""
                     replyTarget = null
                 },
                 onStop = viewModel::stop,

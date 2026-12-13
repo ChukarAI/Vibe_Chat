@@ -106,6 +106,10 @@ data class ChatUiState(
      * cascade reveal would only replay text the user already read,
      * so the screen skips it then. */
     val lastReplyStreamed: Boolean = false,
+    /** Composer text for the current chat. Owned here (not the
+     * screen) so it autosaves per session and restores on open —
+     * see [ChatViewModel.onComposerDraftChange]. */
+    val composerDraft: String = "",
     val stripThink: Boolean = true,
     val status: ServerStatus? = null,
     val models: List<ModelFile> = emptyList(),
@@ -615,6 +619,39 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         return selected.substringAfterLast('/').takeIf { it.isNotBlank() }
     }
 
+    /**
+     * Which stored draft the current chat uses: its session id
+     * once it has messages; "new" before that, because an unsent
+     * new chat's session id does not survive process death (init
+     * opens the latest saved chat), so its draft needs the stable
+     * key. Temporary chats never persist a draft.
+     */
+    private fun draftKey(state: ChatUiState = _state.value): String =
+        if (state.messages.isEmpty()) "new" else state.currentSessionId ?: "new"
+
+    /** Composer typing: state updates at once, the draft
+     * write-through autosaves per chat (survives process death
+     * and chat switches; restored by newChat/openSession). */
+    fun onComposerDraftChange(text: String) {
+        _state.update { it.copy(composerDraft = text) }
+        if (!_state.value.temporary) {
+            container.prefs.setComposerDraft(draftKey(), text)
+        }
+    }
+
+    private fun restoreComposerDraft() {
+        val s = _state.value
+        _state.update {
+            it.copy(
+                composerDraft = if (s.temporary) {
+                    ""
+                } else {
+                    container.prefs.composerDraft(draftKey(s))
+                },
+            )
+        }
+    }
+
     fun send(text: String, replyTo: ReplyReference? = null) {
         val trimmed = text.trim()
         // A message may be just its attachments: a text file alone
@@ -642,6 +679,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
 
         container.idleTimer.touch()
+        // The draft is sent now: clear it (state + stored) so it
+        // does not reappear when the chat is reopened. Cleared
+        // before the message lands in history, while draftKey()
+        // still names the key the draft was typed under.
+        onComposerDraftChange("")
         val history = _state.value.messages + ChatMessage(
             role = ChatRoles.USER,
             content = withFiles,
@@ -1819,6 +1861,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 compressedCount = 0,
             )
         }
+        restoreComposerDraft()
     }
 
     /** A chat that is never saved to history (spec §2.2). Sending in it
@@ -1829,6 +1872,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update {
             it.copy(
                 temporary = true,
+                // A temporary chat starts clean and its draft is
+                // never persisted (see onComposerDraftChange).
+                composerDraft = "",
                 sessionTitle = container.appContext.getString(R.string.chat_temporary),
             )
         }
@@ -1873,6 +1919,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     compressedCount = session.compressedCount,
                 )
             }
+            restoreComposerDraft()
         }
     }
 
@@ -1899,6 +1946,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun deleteSession(id: String) {
+        container.prefs.setComposerDraft(id, "")
         viewModelScope.launch {
             container.chatHistory.delete(id)
             if (id == _state.value.currentSessionId) {
