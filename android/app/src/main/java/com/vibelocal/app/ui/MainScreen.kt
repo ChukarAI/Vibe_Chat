@@ -104,7 +104,6 @@ import com.vibelocal.app.ui.chats.sortedChatSessions
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.MorphChevron
-import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.WarningBanner
 import com.vibelocal.app.ui.connectors.ConnectorsScreen
 import com.vibelocal.app.ui.connectors.ConnectorsViewModel
@@ -1007,7 +1006,6 @@ private fun DrawerContent(
                         iconRes = R.drawable.ic_keyline_message_square_plus,
                         label = stringResource(R.string.drawer_new_chat),
                         onClick = onNewChat,
-                        ringActive = visible,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1585,7 +1583,6 @@ private fun DrawerTopCapsule(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    ringActive: Boolean = true,
 ) {
     Surface(
         onClick = onClick,
@@ -1594,10 +1591,9 @@ private fun DrawerTopCapsule(
         // (user, 2026-12-12) — not the darkened primaryLight.
         color = MaterialTheme.colorScheme.primaryContainer,
         shadowElevation = 0.dp,
-        // Liquid-metal ring (theme-coloured, thin); animation pauses
-        // while the drawer is closed under the page.
-        modifier = modifier.height(46.dp)
-            .liquidMetalRing(RoundedCornerShape(23.dp), active = ringActive),
+        // No liquid-metal ring here (user, 2026-12-13): the
+        // capsule reads plain against the drawer sheet.
+        modifier = modifier.height(46.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
