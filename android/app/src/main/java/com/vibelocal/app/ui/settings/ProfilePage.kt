@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -71,7 +72,14 @@ fun ProfilePage() {
         (context.applicationContext as VibeLocalApp).container
     }
     val scope = rememberCoroutineScope()
-    var profile by remember { mutableStateOf<UserProfile?>(null) }
+    // Instant form: the cached profile when this process has one
+    // (prefetched when Settings opened), else an empty profile —
+    // never a blank page waiting on IO while the model is
+    // thinking (user, 2026-12-13). The real load replaces it
+    // when it lands (keyed fields refill).
+    var profile by remember {
+        mutableStateOf(container.profile.cached() ?: UserProfile())
+    }
     var photoVersion by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
@@ -126,7 +134,7 @@ fun ProfilePage() {
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
     ) {
-        if (current != null) {
+        run {
             item {
                 SectionCard(shape = RoundedCornerShape(24.dp)) {
                     Column(
@@ -188,6 +196,7 @@ fun ProfilePage() {
                 }
             }
             item {
+              key(current) {
                 ProfileFields(
                     initial = current,
                     onSave = { edited ->
@@ -201,6 +210,7 @@ fun ProfilePage() {
                         }
                     },
                 )
+              }
             }
         }
         // Privacy note last (user, 2026-12-13): the form leads,

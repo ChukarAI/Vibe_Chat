@@ -151,6 +151,9 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.util.DeviceProfile
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.vibelocal.app.ui.common.VibeSwitch
@@ -2169,14 +2172,45 @@ fun PrivacyPage() {
  * brand / chip maker shows a plain fallback icon in the
  * logo box, never an invented mark.
  */
+// Process cache + dedicated IO slice for My Device: while the
+// model is thinking the page sat on skeleton cards (user,
+// 2026-12-13). The cache is warmed when Settings opens
+// ([prefetchHardwareInfo]) and shown instantly on later visits;
+// a fresh read still runs behind it to refresh RAM/battery.
+@OptIn(ExperimentalCoroutinesApi::class)
+private val hardwareIo = Dispatchers.IO.limitedParallelism(2)
+
+@Volatile
+private var hardwareInfoCache: HardwareInfo? = null
+
+/** Warm the My Device cache off the main thread. */
+internal suspend fun prefetchHardwareInfo(context: Context) {
+    val appContext = context.applicationContext
+    hardwareInfoCache = withContext(hardwareIo) {
+        readHardwareInfo(appContext)
+    }
+}
+
 @Composable
 fun HardwarePage(onNavigateMonitor: () -> Unit) {
     val context = LocalContext.current
-    // Read off the main thread (the page used to hang before it
-    // appeared); skeleton cards hold the exact grid shape.
-    var info by remember { mutableStateOf<HardwareInfo?>(null) }
+    // Cached grid instantly when warm; skeleton only on a cold
+    // first visit, and even then only briefly — after the
+    // timeout a static Build-fields fallback shows real device
+    // facts instead of placeholders until the full read lands.
+    var info by remember { mutableStateOf(hardwareInfoCache) }
     LaunchedEffect(Unit) {
-        info = withContext(Dispatchers.IO) { readHardwareInfo(context) }
+        val pending = async(hardwareIo) { readHardwareInfo(context) }
+        val loaded = withTimeoutOrNull(1_500) { pending.await() }
+        if (loaded != null) {
+            hardwareInfoCache = loaded
+            info = loaded
+        } else {
+            if (info == null) info = fallbackHardwareInfo(context)
+            val fresh = pending.await()
+            hardwareInfoCache = fresh
+            info = fresh
+        }
     }
     val loaded = info
     LazyColumn(
@@ -2870,6 +2904,59 @@ private fun processorLogoMark(maker: SocMaker?): Int? = when (maker) {
     SocMaker.GOOGLE -> R.drawable.ic_soc_google
     SocMaker.APPLE -> R.drawable.ic_soc_apple
     SocMaker.HISILICON, null -> null
+}
+
+/**
+ * Static facts only (Build fields, no binder/StatFs calls) so
+ * the grid can render even when a full read is starved by
+ * generation. Dynamic values are honest dashes/zeroes and are
+ * replaced as soon as the real read lands.
+ */
+private fun fallbackHardwareInfo(context: Context): HardwareInfo {
+    val soc = socDisplayName(
+        manufacturer = if (Build.VERSION.SDK_INT >= 31) {
+            Build.SOC_MANUFACTURER
+        } else {
+            null
+        },
+        model = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null,
+        hardware = Build.HARDWARE,
+    )
+    return HardwareInfo(
+        device = DeviceProfile.deviceLabel,
+        deviceDetail = Build.DEVICE?.takeIf { it.isNotBlank() }?.lowercase(),
+        brandName = (Build.MANUFACTURER?.takeIf { it.isNotBlank() }
+            ?: Build.BRAND?.takeIf { it.isNotBlank() }
+            ?: "—").replaceFirstChar { it.uppercase() },
+        brandLogo = brandLogoMark(
+            Build.MANUFACTURER.orEmpty(),
+            Build.BRAND.orEmpty(),
+        ),
+        osKind = OsKind.ANDROID,
+        osVersion = "Android ${Build.VERSION.RELEASE}",
+        osDetail = context.getString(
+            R.string.settings_hw_os_api, Build.VERSION.SDK_INT,
+        ),
+        processor = soc.marketing,
+        processorCodename = soc.codename?.lowercase(),
+        processorLogo = processorLogoMark(soc.maker),
+        cores = Runtime.getRuntime().availableProcessors(),
+        arch = Build.SUPPORTED_ABIS.firstOrNull() ?: "arm64",
+        screen = context.resources.displayMetrics.let {
+            "${it.widthPixels} × ${it.heightPixels}"
+        },
+        refreshRates = null,
+        ramTotalBytes = 0L,
+        ramFreeBytes = 0L,
+        storageTotalBytes = 0L,
+        storageFreeBytes = 0L,
+        batteryPercent = null,
+        batteryDetail = null,
+        npuLabel = null,
+        vulkanDetail = null,
+        engines = "—",
+        engineDetail = null,
+    )
 }
 
 private fun readHardwareInfo(context: Context): HardwareInfo {

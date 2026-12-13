@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import kotlinx.coroutines.launch
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.Pal
@@ -112,6 +113,17 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Prefetch My Profile + My Device the moment Settings opens,
+    // in parallel on their dedicated IO slices, so both pages
+    // render instantly even while the model is thinking (user,
+    // 2026-12-13 — they stayed blank/skeleton during generation).
+    val settingsContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        val container = (settingsContext.applicationContext as VibeLocalApp)
+            .container
+        launch { container.profile.load() }
+        launch { prefetchHardwareInfo(settingsContext) }
+    }
     var page by rememberSaveable { mutableStateOf(initialPage) }
     LaunchedEffect(initialPage) {
         if (initialPage != null) onInitialPageConsumed()

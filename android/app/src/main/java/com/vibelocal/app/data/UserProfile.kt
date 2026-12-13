@@ -8,6 +8,7 @@ import android.net.Uri
 import android.util.Base64
 import android.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -71,13 +72,26 @@ class UserProfileStore(
     private val context: Context,
     private val dataDirs: DataDirManager,
 ) {
+    // Dedicated slice of the IO pool: profile reads must never queue
+    // behind generation/status work while the model is thinking
+    // (user, 2026-12-13 — My Profile stayed blank during generation).
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val io = Dispatchers.IO.limitedParallelism(2)
+
+    @Volatile
+    private var cachedProfile: UserProfile? = null
+
+    /** Last loaded/saved profile, for instant display; null before
+     *  the first load of this process. */
+    fun cached(): UserProfile? = cachedProfile
+
     private fun file(): File = File(dataDirs.dataDirPath, "profile.json")
     private fun photoFile(): File = File(dataDirs.dataDirPath, "profile-photo.jpg")
 
     /** Absolute path of the stored photo, or null when none is set. */
     fun photoPath(): String? = photoFile().takeIf { it.isFile && it.length() > 0 }?.absolutePath
 
-    suspend fun load(): UserProfile = withContext(Dispatchers.IO) {
+    suspend fun load(): UserProfile = withContext(io) {
         val stored = runCatching {
             val f = file()
             if (!f.isFile) null else JSONObject(f.readText())
@@ -90,10 +104,10 @@ class UserProfileStore(
             notes = stored?.optString("notes").orEmpty(),
             sharePhotoWithModel = stored?.optBoolean("share_photo", false) ?: false,
             hasPhoto = photoPath() != null,
-        )
+        ).also { cachedProfile = it }
     }
 
-    suspend fun save(profile: UserProfile): UserProfile = withContext(Dispatchers.IO) {
+    suspend fun save(profile: UserProfile): UserProfile = withContext(io) {
         val json = JSONObject()
             .put("name", profile.name.trim())
             .put("call_name", profile.callName.trim())
@@ -103,6 +117,7 @@ class UserProfileStore(
             .put("share_photo", profile.sharePhotoWithModel)
         runCatching { file().writeText(json.toString()) }
         profile.copy(hasPhoto = photoPath() != null)
+            .also { cachedProfile = it }
     }
 
     /**
@@ -112,7 +127,7 @@ class UserProfileStore(
      * wholesale and nothing is uploaded anywhere. Returns false
      * when the image cannot be decoded.
      */
-    suspend fun importPhoto(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun importPhoto(uri: Uri): Boolean = withContext(io) {
         val bitmap = decodeOriented(uri) ?: return@withContext false
         try {
             val side = min(bitmap.width, bitmap.height)
@@ -135,19 +150,21 @@ class UserProfileStore(
             }.getOrDefault(false)
             if (scaled !== cropped) scaled.recycle()
             if (cropped !== bitmap) cropped.recycle()
+            if (ok) cachedProfile = cachedProfile?.copy(hasPhoto = true)
             ok
         } finally {
             bitmap.recycle()
         }
     }
 
-    suspend fun removePhoto() = withContext(Dispatchers.IO) {
+    suspend fun removePhoto() = withContext(io) {
         runCatching { photoFile().delete() }
+        cachedProfile = cachedProfile?.copy(hasPhoto = false)
         Unit
     }
 
     /** The stored photo as a data URL for a vision model, or null. */
-    suspend fun photoDataUrl(): String? = withContext(Dispatchers.IO) {
+    suspend fun photoDataUrl(): String? = withContext(io) {
         val f = photoFile()
         if (!f.isFile || f.length() == 0L) return@withContext null
         runCatching {
