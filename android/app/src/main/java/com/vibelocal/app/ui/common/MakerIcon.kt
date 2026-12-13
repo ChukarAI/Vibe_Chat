@@ -152,7 +152,7 @@ fun MakerIcon(
         // Dark marks whose baked white square was removed
         // 2026-12-12 (user: white square behind some logos).
         Maker.XAI, Maker.REKA_AI, Maker.SAKANA_AI, Maker.SK_TELECOM,
-        Maker.AMAZON, Maker.IFM, Maker.ALEPH_ALPHA, Maker.NEX_AGI, Maker.ZYPHRA, Maker.XINGCHEN,
+        Maker.AMD, Maker.AMAZON, Maker.IFM, Maker.ALEPH_ALPHA, Maker.NEX_AGI, Maker.ZYPHRA, Maker.XINGCHEN,
     )
     if (needsLightBacking && LocalVibeDark.current) {
         Box(
