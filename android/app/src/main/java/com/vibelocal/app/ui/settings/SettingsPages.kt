@@ -143,6 +143,7 @@ import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.SectionCard
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiSoftShadow
@@ -2111,7 +2112,7 @@ private fun AccentColorRow(
                     modifier = Modifier
                         .size(if (isSelected) 24.dp else 32.dp)
                         .clip(CircleShape)
-                        .background(color.bubble),
+                        .background(color.bubbleFor(LocalVibeDark.current)),
                 )
             }
         }

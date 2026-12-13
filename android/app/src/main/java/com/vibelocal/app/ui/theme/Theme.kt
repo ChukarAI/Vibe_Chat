@@ -294,7 +294,7 @@ fun VibeLocalTheme(
     val colorScheme = (if (darkTheme) RefDarkScheme else RefLightScheme).copy(
         primary = if (darkTheme) accent.primaryDark else accent.primaryLight,
         onPrimary = if (darkTheme) accent.onPrimaryDark else accent.onPrimaryLight,
-        primaryContainer = accent.bubble,
+        primaryContainer = accent.bubbleFor(darkTheme),
         onPrimaryContainer = accent.onBubble,
         // Theme-colour sweep (user, 2026-12-12: every colour set
         // with the theme, except where readability would suffer):
@@ -303,11 +303,11 @@ fun VibeLocalTheme(
         // carry the exact bubble pastel too — no grey selected
         // chips under a coloured theme. surfaceTint tints raised
         // surfaces, so it follows the bubble as well.
-        secondaryContainer = accent.bubble,
+        secondaryContainer = accent.bubbleFor(darkTheme),
         onSecondaryContainer = accent.onBubble,
-        tertiaryContainer = accent.bubble,
+        tertiaryContainer = accent.bubbleFor(darkTheme),
         onTertiaryContainer = accent.onBubble,
-        surfaceTint = accent.bubble,
+        surfaceTint = accent.bubbleFor(darkTheme),
     )
     CompositionLocalProvider(
         LocalVibeDark provides darkTheme,

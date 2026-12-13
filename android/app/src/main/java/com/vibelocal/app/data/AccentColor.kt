@@ -44,10 +44,14 @@ import androidx.compose.ui.graphics.Color
  * - SILVER 14.51 / 5.03 / 13.73 — icon on fill: white on the light
  *   primary 5.03:1, near-black on the dark primary (= bubble) 14.51:1.
  * - ICE 15.25 / 5.08 / 14.43
- * - BLACK 20.12 / 21.00 / 14.87 — text is white on the black bubble.
- *   Known tradeoff: in the dark theme the black bubble's SHAPE is
- *   barely distinguishable from the #121212 background (1.2:1);
- *   its text still reads 20.12:1. Any near-black has this in dark.
+ * - BLACK 16.30 / 17.01 / 14.87 — charcoal, not pure black
+ *   (user, 2026-12-13: several steps lighter, still black, not
+ *   grey). Light fill #1C1C1E, white text 16.30:1. Dark fill
+ *   steps up to #2C2C2E ([bubbleDark]) so the bubble shape
+ *   separates from the #121212 background (1.34:1, was 1.12:1
+ *   for pure black) while white text still reads 13.35:1;
+ *   dark foreground stays #E5E5E5 (14.87:1 on #121212) so
+ *   icons/labels never sink into the dark fill.
  * - BEIGE 14.48 / 5.05 / 13.70
  * - OLIVE 14.84 / 5.11 / 14.04 — pastel olive green (user,
  *   2026-12-13: two blues was one too many; SKY became OLIVE,
@@ -84,6 +88,9 @@ enum class AccentColor(
     /** Closest heart emoji to this accent — the default heart
      * colour follows the theme (see HEART_COLOUR_THEME). */
     val heartEmoji: String,
+    /** Dark-theme fill when [bubble] would sink into the dark
+     * background (BLACK only); null = [bubble] in both themes. */
+    val bubbleDark: Color? = null,
 ) {
     SILVER(
         bubble = Color(0xFFD9DDE2),
@@ -166,13 +173,19 @@ enum class AccentColor(
         heartEmoji = "💛",
     ),
     BLACK(
-        bubble = Color(0xFF000000),
+        bubble = Color(0xFF1C1C1E),
         onBubble = Color(0xFFFAFAFA),
-        primaryLight = Color(0xFF000000),
+        primaryLight = Color(0xFF1C1C1E),
         onPrimaryLight = Color(0xFFFFFFFF),
         primaryDark = Color(0xFFE5E5E5),
         onPrimaryDark = Color(0xFF0A0A0A),
-        ring = Color(0xFF000000),
+        ring = Color(0xFF48484A),
         heartEmoji = "🖤",
+        bubbleDark = Color(0xFF2C2C2E),
     ),
+    ;
+
+    /** The fill colour for the given theme. */
+    fun bubbleFor(dark: Boolean): Color =
+        if (dark) bubbleDark ?: bubble else bubble
 }
