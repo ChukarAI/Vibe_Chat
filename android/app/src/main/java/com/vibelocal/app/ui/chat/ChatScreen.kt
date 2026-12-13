@@ -1679,6 +1679,54 @@ private fun Modifier.chatListFadingEdges(
     }
 }
 
+/**
+ * Horizontal twin of [chatListFadingEdges] for the composer's
+ * attachment strip: with many photos/files the item at the edge
+ * was hard-cut by the capsule wall (user, 2026-12-13) — it should
+ * dissolve instead. Scroll-aware like the vertical mask: the
+ * start edge fades only once the strip has scrolled, the end edge
+ * only while more attachments sit beyond it, so at rest the first
+ * and last thumbnails are fully visible.
+ */
+private fun Modifier.horizontalFadingEdges(
+    fadeStart: Boolean,
+    fadeEnd: Boolean,
+    fadeWidth: Dp = 28.dp,
+): Modifier = drawWithContent {
+    if (!fadeStart && !fadeEnd) {
+        drawContent()
+        return@drawWithContent
+    }
+    val fadePx = fadeWidth.toPx()
+    drawIntoCanvas { canvas ->
+        canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+        drawContent()
+        if (fadeStart) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    1f to Color.Black,
+                    startX = 0f,
+                    endX = fadePx,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        if (fadeEnd) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to Color.Black,
+                    1f to Color.Transparent,
+                    startX = size.width - fadePx,
+                    endX = size.width,
+                ),
+                blendMode = BlendMode.DstIn,
+            )
+        }
+        canvas.restore()
+    }
+}
+
 /** Opens system Settings at this app's all-files-access page. Twin of the same helper in HubScreen.kt — keep both in step. */
 private fun openAllFilesSettings(context: Context) {
     val specific = Intent(
@@ -4073,12 +4121,14 @@ private fun Composer(
                                 (inputStyle.lineHeight.value * fontScale * 8).sp.toDp()
                             },
                         )
-                        .verticalScroll(composerTextScroll)
+                        // Mask outside verticalScroll: sized to the
+                        // viewport, not the scrolled text.
                         .chatListFadingEdges(
                             fadeTop = composerTextScroll.canScrollBackward,
                             fadeBottom = composerTextScroll.canScrollForward,
                             fadeHeight = 18.dp,
-                        ),
+                        )
+                        .verticalScroll(composerTextScroll),
                 ) {
                 BasicTextField(
                     value = fieldValue,
@@ -4628,11 +4678,21 @@ private fun AttachmentPreviewRow(
     hiddenKeys: Set<String> = emptySet(),
     fadeKeys: Set<String> = emptySet(),
 ) {
+    val stripScroll = rememberScrollState()
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            // Edge items dissolve into the capsule wall instead of
+            // being hard-cut when the strip overflows (user,
+            // 2026-12-13); no fade at either end at rest. The mask
+            // sits OUTSIDE horizontalScroll so it is sized to the
+            // viewport, not the scrolled content.
+            .horizontalFadingEdges(
+                fadeStart = stripScroll.canScrollBackward,
+                fadeEnd = stripScroll.canScrollForward,
+            )
+            .horizontalScroll(stripScroll),
     ) {
         images.forEachIndexed { index, image ->
             key(attachmentKey(image)) {
