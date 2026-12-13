@@ -112,6 +112,8 @@ data class ChatUiState(
      * see [ChatViewModel.onComposerDraftChange]. */
     val composerDraft: String = "",
     val stripThink: Boolean = true,
+    /** Advanced thinking-level selector enabled in Settings. */
+    val advancedThinking: Boolean = false,
     val status: ServerStatus? = null,
     val models: List<ModelFile> = emptyList(),
     /**
@@ -2181,8 +2183,31 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * settings.
      */
     fun setThinkHarder(enabled: Boolean) {
-        _state.update { it.copy(generation = it.generation.copy(thinkHarder = enabled)) }
+        _state.update {
+            it.copy(generation = it.generation.copy(
+                thinkHarder = enabled,
+                thinkingLevel = if (enabled) maxOf(it.generation.thinkingLevel, 1) else 0,
+            ))
+        }
         persistCurrent()
+    }
+
+    /** Advanced thinking level (0 Standard, 1 Harder, 2 Deep). */
+    fun setThinkingLevel(level: Int) {
+        val clamped = level.coerceIn(0, 2)
+        _state.update {
+            it.copy(generation = it.generation.copy(
+                thinkingLevel = clamped,
+                thinkHarder = clamped > 0,
+            ))
+        }
+        persistCurrent()
+    }
+
+    /** Re-read the advanced-thinking toggle (Settings may have
+     * changed it while this screen was away). */
+    fun refreshAdvancedThinking() {
+        _state.update { it.copy(advancedThinking = container.prefs.advancedThinking) }
     }
 
     /** Saves settings as the default preset for new chats. */

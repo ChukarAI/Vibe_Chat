@@ -111,6 +111,12 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_DEFAULT_EMBEDDING, false)
         set(value) = sp.edit().putBoolean(KEY_DEFAULT_EMBEDDING, value).apply()
 
+    /** Advanced thinking levels in the model picker (default off:
+     * the simple Think harder switch stays). */
+    var advancedThinking: Boolean
+        get() = sp.getBoolean(KEY_ADVANCED_THINKING, false)
+        set(value) = sp.edit().putBoolean(KEY_ADVANCED_THINKING, value).apply()
+
     /** Snapdragon Hexagon NPU use: on when detected (default), off
      * forces CPU. No Hexagon (e.g. MediaTek) = CPU either way. */
     var npuEnabled: Boolean
@@ -565,6 +571,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DEFAULT_EMBEDDING = "default_embedding"
         private const val KEY_SHOW_MEMORY_USAGE = "show_memory_usage"
         private const val KEY_NPU_ENABLED = "npu_enabled"
+        private const val KEY_ADVANCED_THINKING = "advanced_thinking"
         private const val KEY_DRAFT_MODEL = "draft_model_path"
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"
         private const val KEY_GENERATION_PRESET = "generation_preset_json"

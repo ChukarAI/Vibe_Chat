@@ -1222,7 +1222,7 @@ fun ChatScreen(
                     } else {
                         Text(stringResource(R.string.chat_gate_body))
                         Spacer(Modifier.height(8.dp))
-                        VibePrimaryButton(onClick = { pickerSheet = true }) {
+                        VibePrimaryButton(onClick = { viewModel.refreshAdvancedThinking(); pickerSheet = true }) {
                             Text(stringResource(R.string.chat_gate_pick))
                         }
                     }
@@ -1392,7 +1392,7 @@ fun ChatScreen(
                 } else {
                     pillParsed?.size
                 },
-                onClick = { pickerSheet = true },
+                onClick = { viewModel.refreshAdvancedThinking(); pickerSheet = true },
                 // Sleeping breathing lives on the model pill
                 // now (user, 2026-12-12), not the last message.
                 sleepingBreathing = wakeActive && !state.loadingModel,
@@ -1566,6 +1566,7 @@ fun ChatScreen(
                 onLoadModel = viewModel::loadSelected,
                 onUnloadModel = viewModel::unload,
                 onToggleThinkHarder = viewModel::setThinkHarder,
+                onSelectThinkingLevel = viewModel::setThinkingLevel,
                 onManageModels = {
                     pickerSheet = false
                     onNavigateModels()

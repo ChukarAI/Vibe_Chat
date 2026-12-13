@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -153,6 +154,7 @@ fun ModelPalPickerSheet(
     onLoadModel: () -> Unit,
     onUnloadModel: () -> Unit,
     onToggleThinkHarder: (Boolean) -> Unit,
+    onSelectThinkingLevel: (Int) -> Unit,
     onManageModels: () -> Unit,
     onNavigateModelDefaults: () -> Unit,
     onAllowAccess: () -> Unit,
@@ -532,48 +534,55 @@ fun ModelPalPickerSheet(
                 // a new chat starts in auto (off). The row shows the level
                 // ("Standard" / "Harder") and the switch is the same
                 // control as before — tapping anywhere on the row toggles.
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(interactionSource = null, indication = null) { onToggleThinkHarder(!state.generation.thinkHarder) }
-                        // One row rhythm for the whole card: 12 dp vertical
-                        // padding on every row — the Thinking row was 10 dp.
-                        // Kimi's settings rows sit on a 48 dp pitch
-                        // (12 + 24 + 12); ours is taller only because our
-                        // row also carries the sub line, which Kimi lacks.
-                        .padding(vertical = 12.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                if (state.advancedThinking) {
+                    ThinkingLevelWheel(
+                        level = state.generation.thinkingLevel,
+                        onSelect = onSelectThinkingLevel,
+                    )
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(interactionSource = null, indication = null) { onToggleThinkHarder(!state.generation.thinkHarder) }
+                            // One row rhythm for the whole card: 12 dp vertical
+                            // padding on every row — the Thinking row was 10 dp.
+                            // Kimi's settings rows sit on a 48 dp pitch
+                            // (12 + 24 + 12); ours is taller only because our
+                            // row also carries the sub line, which Kimi lacks.
+                            .padding(vertical = 12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.picker_thinking_effort),
+                                style = MaterialTheme.typography.bodyLarge.copy(
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                            )
+                            Text(
+                                text = stringResource(R.string.picker_think_harder_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = kimiMutedTextColor(),
+                            )
+                        }
                         Text(
-                            text = stringResource(R.string.picker_thinking_effort),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontWeight = FontWeight.Normal,
+                            text = stringResource(
+                                if (state.generation.thinkHarder) R.string.picker_thinking_harder
+                                else R.string.picker_thinking_standard,
                             ),
-                        )
-                        Text(
-                            text = stringResource(R.string.picker_think_harder_sub),
-                            style = MaterialTheme.typography.bodySmall,
+                            // Value: 14.5 sp Light grey, same size as the label
+                            // (16 sp Regular before the size round).
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.Light,
+                            ),
                             color = kimiMutedTextColor(),
                         )
+                        Spacer(Modifier.width(16.dp))
+                        VibeSwitch(
+                            checked = state.generation.thinkHarder,
+                            onCheckedChange = onToggleThinkHarder,
+                        )
                     }
-                    Text(
-                        text = stringResource(
-                            if (state.generation.thinkHarder) R.string.picker_thinking_harder
-                            else R.string.picker_thinking_standard,
-                        ),
-                        // Value: 14.5 sp Light grey, same size as the label
-                        // (16 sp Regular before the size round).
-                        style = MaterialTheme.typography.bodyLarge.copy(
-                            fontWeight = FontWeight.Light,
-                        ),
-                        color = kimiMutedTextColor(),
-                    )
-                    Spacer(Modifier.width(16.dp))
-                    VibeSwitch(
-                        checked = state.generation.thinkHarder,
-                        onCheckedChange = onToggleThinkHarder,
-                    )
                 }
 
                 // Context length: the default context for a fresh model
@@ -926,6 +935,110 @@ private fun modelDetailLine(
             tail?.let { t ->
                 withStyle(SpanStyle(fontSize = 11.sp)) { append(t) }
             }
+        }
+    }
+}
+
+/**
+ * Advanced thinking-level selector: the three levels sit on a
+ * wheel whose pivot is far to the right, so switching rotates
+ * them through the centre slot — the chosen level lands sharp
+ * and full-size beside the accent dot, its neighbours tilt
+ * away, shrink and fade. Tap a level to choose it; tap the
+ * wheel itself to spin to the next. One animated float drives
+ * every label, so the cost is a single 700 ms tween on tap and
+ * nothing at rest. Levels are real per-reply token budgets
+ * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
+ */
+@Composable
+private fun ThinkingLevelWheel(level: Int, onSelect: (Int) -> Unit) {
+    val reducedMotion = rememberReducedMotion()
+    val animated by animateFloatAsState(
+        targetValue = level.toFloat(),
+        animationSpec = if (reducedMotion) snap() else tween(700, easing = EaseOutExpo),
+        label = "thinkingWheel",
+    )
+    val labels = listOf(
+        "01" to stringResource(R.string.picker_thinking_standard),
+        "02" to stringResource(R.string.picker_thinking_harder),
+        "03" to stringResource(R.string.picker_thinking_deep),
+    )
+    val budgets = listOf("1,024", "4,096", "8,192")
+    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.picker_thinking_effort),
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)]),
+                style = MaterialTheme.typography.bodySmall,
+                color = kimiMutedTextColor(),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(104.dp)
+                .clickable(interactionSource = null, indication = null) {
+                    onSelect((level + 1) % 3)
+                },
+        ) {
+            // Accent dot marking the centre slot.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(6.dp)
+                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+            )
+            labels.forEachIndexed { index, (num, label) ->
+                val distance = index - animated
+                val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 22.dp)
+                        .graphicsLayer {
+                            // Pivot far right: labels swing on a
+                            // large-radius arc through the slot.
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(2.6f, 0.5f)
+                            rotationZ = distance * 13f
+                            translationY = distance * 38.dp.toPx()
+                            alpha = 0.14f + 0.86f * closeness
+                            val s = 0.78f + 0.22f * closeness
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .blur((2f * (1f - closeness)).dp)
+                        .clickable(interactionSource = null, indication = null) { onSelect(index) }
+                        .semantics { contentDescription = label },
+                ) {
+                    Text(
+                        text = num,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Normal),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal),
+                    )
+                }
+            }
+            // Glass sheen over the wheel, pointer-transparent.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                Color.White.copy(alpha = 0.10f),
+                                Color.Transparent,
+                                Color.Black.copy(alpha = 0.05f),
+                            ),
+                        ),
+                    ),
+            )
         }
     }
 }

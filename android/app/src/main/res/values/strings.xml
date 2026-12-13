@@ -471,6 +471,10 @@
     <string name="picker_thinking_standard">Standard</string>
     <string name="picker_thinking_harder">Harder</string>
     <string name="picker_think_harder_sub">Up to 4096 tokens per reply.</string>
+    <string name="picker_thinking_deep">Deep</string>
+    <string name="picker_thinking_level_sub">Up to %1$s tokens per reply. Tap a level.</string>
+    <string name="settings_advanced_thinking">Thinking levels</string>
+    <string name="settings_advanced_thinking_sub">Replace the Think harder switch in the model picker with selectable levels: Standard, Harder and Deep, each with its token budget.</string>
     <string name="picker_context_tokens">%1$s tokens</string>
     <string name="picker_pals_title">Assistants</string>
     <string name="picker_no_pals">No assistants yet.</string>

@@ -51,6 +51,10 @@ data class GenerationSettings(
     /** "Think harder": OFF = engine default budget (1024 tokens);
      * ON = [THINK_HARDER_MAX_TOKENS]. See the class KDoc. */
     val thinkHarder: Boolean = false,
+    /** Advanced thinking level: 0 Standard, 1 Harder, 2 Deep.
+     * Kept in sync with [thinkHarder] (level > 0) so the simple
+     * switch and old saves keep working. */
+    val thinkingLevel: Int = if (thinkHarder) 1 else 0,
 ) {
     fun toJson(): JSONObject {
         val o = JSONObject()
@@ -65,6 +69,7 @@ data class GenerationSettings(
         presencePenalty?.let { o.put("presence_penalty", it.toDouble()) }
         o.put("include_thinking", includeThinkingInContext)
         o.put("think_harder", thinkHarder)
+        o.put("thinking_level", thinkingLevel.coerceIn(0, 2))
         return o
     }
 
@@ -93,13 +98,19 @@ data class GenerationSettings(
      * is kept); otherwise the session's own `maxTokens` (or the engine
      * default 1024 when null) stands. The `thinkHarder` flag itself
      * is never sent — the server has no such field. */
-    fun forSend(): GenerationSettings =
-        if (thinkHarder) copy(maxTokens = maxOf(maxTokens ?: 0, THINK_HARDER_MAX_TOKENS)) else this
+    fun forSend(): GenerationSettings {
+        val budget = THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
+        return if (budget > 0) copy(maxTokens = maxOf(maxTokens ?: 0, budget)) else this
+    }
 
     companion object {
         /** Generation token budget while "think harder" is on: 4x the
          * engine default of 1024, inside the JNI 1..=8192 range. */
         const val THINK_HARDER_MAX_TOKENS = 4096
+
+        /** Per-reply token budget per advanced thinking level
+         * (0 = engine default 1024 stands). 8192 is the JNI cap. */
+        val THINKING_LEVEL_BUDGETS = intArrayOf(0, 4096, 8192)
 
         /**
          * The app's generation defaults: the reference's verified built-in
@@ -130,6 +141,9 @@ data class GenerationSettings(
                 presencePenalty = if (o.isNull("presence_penalty")) null else o.optDouble("presence_penalty").toFloat().takeIf { !it.isNaN() },
                 includeThinkingInContext = o.optBoolean("include_thinking", false),
                 thinkHarder = o.optBoolean("think_harder", false),
+                thinkingLevel = if (o.has("thinking_level")) {
+                    o.optInt("thinking_level", 0).coerceIn(0, 2)
+                } else if (o.optBoolean("think_harder", false)) 1 else 0,
             )
         }
 

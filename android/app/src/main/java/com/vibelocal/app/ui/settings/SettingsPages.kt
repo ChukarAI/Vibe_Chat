@@ -485,6 +485,21 @@ fun ProvidersPage(
                     TextButton(onClick = { showAdvanced = false }) {
                         Text(stringResource(R.string.settings_advanced_hide))
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.settings_advanced_thinking))
+                            Text(
+                                text = stringResource(R.string.settings_advanced_thinking_sub),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Spacer(Modifier.width(16.dp))
+                        VibeSwitch(
+                            checked = state.advancedThinking,
+                            onCheckedChange = viewModel::setAdvancedThinking,
+                        )
+                    }
                     NumberField(
                         label = stringResource(R.string.settings_n_batch),
                         value = state.defaultNBatch?.toString() ?: "",

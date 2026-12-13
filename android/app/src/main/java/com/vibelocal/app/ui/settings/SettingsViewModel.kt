@@ -40,6 +40,7 @@ data class SettingsUiState(
     val defaultBackendOverride: String = "",
     val defaultMmprojPath: String? = null,
     val defaultEmbedding: Boolean = false,
+    val advancedThinking: Boolean = false,
     val models: List<ModelFile> = emptyList(),
     val generationPreset: GenerationSettings = GenerationSettings.DEFAULT,
     val stripThink: Boolean = true,
@@ -132,6 +133,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             defaultBackendOverride = container.prefs.defaultBackendOverride,
             defaultMmprojPath = container.prefs.defaultMmprojPath,
             defaultEmbedding = container.prefs.defaultEmbedding,
+            advancedThinking = container.prefs.advancedThinking,
             generationPreset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson),
             stripThink = container.prefs.stripThink,
             hfToken = container.prefs.hfToken,
@@ -237,6 +239,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 defaultBackendOverride = container.prefs.defaultBackendOverride,
                 defaultMmprojPath = container.prefs.defaultMmprojPath,
                 defaultEmbedding = container.prefs.defaultEmbedding,
+                advancedThinking = container.prefs.advancedThinking,
                 generationPreset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson),
                 stripThink = container.prefs.stripThink,
                 hfToken = container.prefs.hfToken,
@@ -561,6 +564,11 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         val clamped = value.coerceIn(512, 131072)
         container.prefs.defaultCtx = clamped
         _state.update { it.copy(defaultCtx = clamped) }
+    }
+
+    fun setAdvancedThinking(enabled: Boolean) {
+        container.prefs.advancedThinking = enabled
+        _state.update { it.copy(advancedThinking = enabled) }
     }
 
     fun setDraftModel(path: String?) {

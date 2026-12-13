@@ -444,6 +444,12 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   the drawer New chat capsule (added 2026-12-13 at the user's
   request; recoloured to the theme accent over the bubble
   pastel, points slowed to match the chat background field).
+- **little-wombat-0** (by byllzz) — wheel radio selector:
+  labels rotate on a far pivot through a centre slot, neighbours
+  tilted, blurred and faded, tap to spin → the advanced
+  thinking-level selector in the model picker (added 2026-12-13
+  at the user's request; compact, no card, theme accent dot,
+  levels are real token budgets).
 - **modern-mouse-31** — gradient tile with inner frosted-glass
   icon square → the About page link tiles (`AppInfoScreen.kt`),
   recoloured to the theme accent.
