@@ -1218,23 +1218,26 @@ private fun ThinkingLevelWheel(
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = if (ownLevels &&
-                    com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
-                ) {
-                    val b = com.vibelocal.app.core.ThinkingLevels
-                        .budgetFor(modelLevels[selectedIndex], contextTokens)
-                    if (b > 0) stringResource(
-                        R.string.picker_thinking_budget_sub, "%,d".format(b),
-                    ) else stringResource(R.string.picker_thinking_off_sub)
-                } else if (ownLevels) {
-                    stringResource(R.string.picker_thinking_model_sub)
-                } else {
-                    stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)])
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = kimiMutedTextColor(),
-            )
+            val subtitle = if (ownLevels &&
+                com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
+            ) {
+                val b = com.vibelocal.app.core.ThinkingLevels
+                    .budgetFor(modelLevels[selectedIndex], contextTokens)
+                if (b > 0) stringResource(
+                    R.string.picker_thinking_budget_sub, "%,d".format(b),
+                ) else stringResource(R.string.picker_thinking_off_sub)
+            } else if (ownLevels) {
+                null
+            } else {
+                stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)])
+            }
+            subtitle?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = kimiMutedTextColor(),
+                )
+            }
         }
         Box(
             modifier = Modifier
@@ -1284,20 +1287,6 @@ private fun ThinkingLevelWheel(
                     )
                 }
             }
-            // Glass sheen over the wheel, pointer-transparent.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                Color.White.copy(alpha = 0.10f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.05f),
-                            ),
-                        ),
-                    ),
-            )
         }
     }
 }
