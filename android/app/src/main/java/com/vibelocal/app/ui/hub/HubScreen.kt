@@ -1275,8 +1275,18 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                 )
                 .clip(RoundedCornerShape(12.dp))
                 .background(
-                    Brush.linearGradient(
-                        listOf(glider.copy(alpha = 0.55f), glider),
+                    // Opaque vertical gradient: the old translucent
+                    // diagonal let the light track bleed through as
+                    // a pale streak across the pill (user report,
+                    // black theme). Lightened top, exact bubble
+                    // colour at the bottom.
+                    Brush.verticalGradient(
+                        listOf(
+                            androidx.compose.ui.graphics.lerp(
+                                glider, Color.White, 0.16f,
+                            ),
+                            glider,
+                        ),
                     ),
                 ),
         )
