@@ -126,10 +126,14 @@ data class ChatUiState(
      * or the native engine is unavailable.
      */
     val makers: Map<String, String?> = emptyMap(),
-    /** The selected/loaded model's own thinking levels, detected
+    /** The SELECTED model's own thinking levels, detected
      * from its GGUF chat template (e.g. low/medium/high, or
-     * the full LFM3 set off/minimal/low/medium/high/xhigh/max).
-     * Empty =
+     * the full LFM3 set off/minimal/low/medium/high/xhigh/max)
+     * — this drives the picker wheel, which belongs to the
+     * tapped row whether or not that model is loaded. Sending
+     * must NOT read this: it uses the loaded model's levels
+     * (see loadedThinkingLevels), or a level picked for one
+     * model would leak into another model's template. Empty =
      * the model declares none and the wheel falls back to the
      * app's Standard/Harder/Deep budgets. */
     val modelThinkingLevels: List<String> = emptyList(),
@@ -286,8 +290,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * GGUF template when the picker inspects the folder. Cached
      * for every model — not only the loaded one — so tapping a
      * row (LFM3 while another model is loaded) shows that
-     * model's own levels immediately, before any load. */
-    private val thinkingLevelsByPath = mutableMapOf<String, List<String>>()
+     * model's own levels immediately, before any load. The
+     * file size rides along: a different file dropped at the
+     * same path (re-download, new quant, same name) must not
+     * inherit the old file's levels between picker opens. */
+    private val thinkingLevelsByPath =
+        mutableMapOf<String, Pair<Long, List<String>>>()
 
     private val _state = MutableStateFlow(
         ChatUiState(
@@ -444,10 +452,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun refreshModels() {
         val models = container.repository.listModels()
         val folder = container.dataDirs.modelsFolderInfo()
+        val previousSelected = _state.value.selectedPath
         _state.update {
             val selected = it.selectedPath?.takeIf { p -> models.any { m -> m.path == p } }
                 ?: models.firstOrNull()?.path
             it.copy(models = models, selectedPath = selected, modelsFolder = folder)
+        }
+        // Selection moved under us (the selected file left the
+        // folder, first model changed): the wheel must follow
+        // the new selection, not keep the old model's levels.
+        // From no selection (init) there is nothing stale to
+        // clear, and inspecting at startup would break the
+        // lazy-startup rule — the picker inspects on open.
+        val selected = _state.value.selectedPath
+        if (previousSelected != null && selected != previousSelected) {
+            if (selected != null) {
+                refreshThinkingLevelsFor(selected)
+            } else {
+                _state.update { it.copy(modelThinkingLevels = emptyList()) }
+            }
         }
     }
 
@@ -467,8 +490,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             for (model in models) {
                 val inspected = container.repository.inspectGguf(model.path).getOrNull()
                 if (inspected != null) {
-                    thinkingLevelsByPath[model.path] =
+                    thinkingLevelsByPath[model.path] = model.sizeBytes to
                         detectThinkingLevels(model.path, inspected)
+                } else {
+                    // Uninspectable now (file gone/replaced,
+                    // native unavailable): an older cached entry
+                    // may describe a different file at this path.
+                    thinkingLevelsByPath.remove(model.path)
                 }
                 val org = inspected
                     ?.let { json ->
@@ -492,9 +520,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val focusPath = it.selectedPath ?: it.status?.loadedModel
                 it.copy(
                     makers = makers,
+                    // Cache miss for the focus model means its
+                    // levels are unknown — fall back to the
+                    // app budgets, never keep another model's.
                     modelThinkingLevels =
-                        focusPath?.let { path -> thinkingLevelsByPath[path] }
-                            ?: it.modelThinkingLevels,
+                        focusPath?.let { path -> thinkingLevelsByPath[path]?.second }
+                            ?: emptyList(),
                 )
             }
         }
@@ -529,23 +560,41 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** Show [path]'s own levels now: from the picker cache when
-     * present, else inspect that one file (header only). */
+     * present, else inspect that one file (header only). On a
+     * cache miss the previous model's levels are cleared first:
+     * showing (or worse, letting the user pick from) another
+     * model's levels while this file is inspected — or after
+     * the inspect fails — is the bug this cache exists to fix.
+     * The fallback budgets show until the real levels land. */
     private fun refreshThinkingLevelsFor(path: String) {
-        thinkingLevelsByPath[path]?.let { levels ->
+        val sizeBytes = _state.value.models
+            .firstOrNull { it.path == path }?.sizeBytes
+        val cached = thinkingLevelsByPath[path]
+        if (cached != null && (sizeBytes == null || cached.first == sizeBytes)) {
             _state.update {
                 if (it.selectedPath == path) {
-                    it.copy(modelThinkingLevels = levels)
+                    it.copy(modelThinkingLevels = cached.second)
                 } else {
                     it
                 }
             }
             return
         }
+        _state.update {
+            if (it.selectedPath == path) {
+                it.copy(modelThinkingLevels = emptyList())
+            } else {
+                it
+            }
+        }
         viewModelScope.launch {
-            val inspected =
-                container.repository.inspectGguf(path).getOrNull() ?: return@launch
+            val inspected = container.repository.inspectGguf(path).getOrNull()
+            if (inspected == null) {
+                thinkingLevelsByPath.remove(path)
+                return@launch
+            }
             val levels = detectThinkingLevels(path, inspected)
-            thinkingLevelsByPath[path] = levels
+            thinkingLevelsByPath[path] = (sizeBytes ?: -1L) to levels
             _state.update {
                 if (it.selectedPath == path) {
                     it.copy(modelThinkingLevels = levels)
@@ -553,6 +602,37 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     it
                 }
             }
+        }
+    }
+
+    /** The LOADED model's own levels, for sending. The wheel
+     * state follows the selected row, so after tapping another
+     * model (without loading it) modelThinkingLevels describes
+     * a model that is not running; forSend's "only send a level
+     * the loaded model declares" guard is meaningless if it is
+     * handed the selected model's levels. Cache first (the
+     * picker inspects every file on open); the wheel state only
+     * counts when selected and loaded are the same model.
+     * Unknown loaded levels = empty, the pre-cache behaviour. */
+    private fun loadedThinkingLevels(): List<String> {
+        val s = _state.value
+        val loaded = s.status?.loadedModel ?: return emptyList()
+        val sizeBytes = s.models.firstOrNull { it.path == loaded }?.sizeBytes
+        val cached = thinkingLevelsByPath[loaded]
+        if (cached != null) {
+            // Size mismatch = the file at this path changed
+            // since inspection; the wheel state may mirror the
+            // stale entry, so neither is trusted.
+            return if (sizeBytes == null || cached.first == sizeBytes) {
+                cached.second
+            } else {
+                emptyList()
+            }
+        }
+        return if (s.selectedPath == loaded) {
+            s.modelThinkingLevels
+        } else {
+            emptyList()
         }
     }
 
@@ -991,7 +1071,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val result = container.repository.chatDetailedStreaming(
                     payload, stripThink,
                     _state.value.generation.forSend(
-                        _state.value.modelThinkingLevels, contextLimit(),
+                        loadedThinkingLevels(), contextLimit(),
                         proMode = _state.value.proMode,
                     ),
                     onDelta,
@@ -1521,7 +1601,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             // wire form the engine turns into
             // enable_thinking=false; a model whose levels
             // start at none/low gets that lowest level.
-            val levels = _state.value.modelThinkingLevels
+            val levels = loadedThinkingLevels()
             val result = container.repository.chatDetailed(
                 payload,
                 stripThink = true,
