@@ -49,6 +49,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -64,7 +66,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
@@ -89,7 +93,6 @@ import com.vibelocal.app.data.HfModel
 import com.vibelocal.app.data.HfSort
 import com.vibelocal.app.core.makerFromModelName
 import com.vibelocal.app.core.parseModelDisplayName
-import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.FallbackMakerDisc
@@ -1237,15 +1240,20 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
         ModelsTab.INSTALLED to R.string.models_tab_installed,
         ModelsTab.REMOTE to R.string.models_tab_remote,
     )
-    // Tab indicator slide (micro-interactions round): one raised
-    // pill glides to the chosen tab over 250 ms ease-out-quint;
-    // the labels themselves never move. Reduced motion snaps.
+    // Glider animation (user, 2026-12-13): the pill overshoots
+    // and settles with a springy cubic-bezier over 500 ms, its
+    // theme gradient and soft glow travelling with it; labels
+    // cross-fade colour over 300 ms. Reduced motion snaps.
     val reduced = rememberReducedMotion()
     val indicator by animateFloatAsState(
         targetValue = labels.indexOfFirst { it.first == tab }.toFloat(),
-        animationSpec = if (reduced) snap() else tween(250, easing = EaseOutQuint),
+        animationSpec = if (reduced) snap() else tween(
+            500,
+            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+        ),
         label = "modelsTabIndicator",
     )
+    val glider = MaterialTheme.colorScheme.primaryContainer
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -1259,8 +1267,18 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                 .offset(x = 4.dp + segmentWidth * indicator, y = 4.dp)
                 .width(segmentWidth)
                 .height(36.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    ambientColor = glider,
+                    spotColor = glider,
+                )
                 .clip(RoundedCornerShape(12.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(
+                    Brush.linearGradient(
+                        listOf(glider.copy(alpha = 0.55f), glider),
+                    ),
+                ),
         )
         Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
             labels.forEach { (value, labelRes) ->
@@ -1288,11 +1306,15 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                             fontWeight = if (selected) FontWeight.Normal
                             else FontWeight.Light,
                         ),
-                        color = if (selected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            kimiMutedTextColor()
-                        },
+                        color = animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                kimiMutedTextColor()
+                            },
+                            animationSpec = if (reduced) snap() else tween(300),
+                            label = "modelsTabLabel",
+                        ).value,
                     )
                 }
             }

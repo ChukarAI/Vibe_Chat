@@ -450,6 +450,11 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   thinking-level selector in the model picker (added 2026-12-13
   at the user's request; compact, no card, theme accent dot,
   levels are real token budgets).
+- **slimy-chipmunk-97** (by chase2k25) — glass radio glider:
+  pill overshoots and settles on a springy cubic-bezier with a
+  gradient and glow → the Models Catalog/Installed/Remote
+  segmented indicator animation only (added 2026-12-13 at the
+  user's request; theme pastel gradient, our bar unchanged).
 - **modern-mouse-31** — gradient tile with inner frosted-glass
   icon square → the About page link tiles (`AppInfoScreen.kt`),
   recoloured to the theme accent.
