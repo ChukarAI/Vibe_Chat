@@ -182,7 +182,7 @@ fun Modifier.vibeGlassBackdrop(
                         RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                        val blurRadiusPx = 16.dp.toPx()
+                        val blurRadiusPx = 28.dp.toPx()
                         BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
                     }
                     else -> null
@@ -230,31 +230,42 @@ half4 main(float2 coord) {
     float slope = 1.0 - clamp(inset / (10.0 * density), 0.0, 1.0);
     float2 shift = -dir * 6.0 * density * slope * slope * slope;
     float2 c = coord + shift;
-    // Soft blur: centre + ring taps, colour fringing along the
-    // refraction pull at the centre tap.
-    float b = 6.0 * density;
+    // Strong frost blur (user, 2026-12-13: effect beautiful,
+    // keep the curved prism edges, but text behind must melt
+    // so text ON the glass reads): two rings out to 13 dp,
+    // colour fringing along the refraction pull at the centre.
+    float b = 13.0 * density;
+    float b2 = b * 0.55;
     half4 col = half4(
         sampleAt(c + shift * -0.08).r,
         sampleAt(c).g,
         sampleAt(c + shift * 0.08).b,
         sampleAt(c).a
-    ) * 0.28;
-    col += sampleAt(c + float2(b, 0.0)) * 0.12;
-    col += sampleAt(c - float2(b, 0.0)) * 0.12;
-    col += sampleAt(c + float2(0.0, b)) * 0.12;
-    col += sampleAt(c - float2(0.0, b)) * 0.12;
-    col += sampleAt(c + float2(b, b) * 0.7071) * 0.06;
-    col += sampleAt(c - float2(b, b) * 0.7071) * 0.06;
-    col += sampleAt(c + float2(b, -b) * 0.7071) * 0.06;
-    col += sampleAt(c - float2(b, -b) * 0.7071) * 0.06;
+    ) * 0.10;
+    col += sampleAt(c + float2(b2, 0.0)) * 0.09;
+    col += sampleAt(c - float2(b2, 0.0)) * 0.09;
+    col += sampleAt(c + float2(0.0, b2)) * 0.09;
+    col += sampleAt(c - float2(0.0, b2)) * 0.09;
+    col += sampleAt(c + float2(b2, b2) * 0.7071) * 0.045;
+    col += sampleAt(c - float2(b2, b2) * 0.7071) * 0.045;
+    col += sampleAt(c + float2(b2, -b2) * 0.7071) * 0.045;
+    col += sampleAt(c - float2(b2, -b2) * 0.7071) * 0.045;
+    col += sampleAt(c + float2(b, 0.0)) * 0.06;
+    col += sampleAt(c - float2(b, 0.0)) * 0.06;
+    col += sampleAt(c + float2(0.0, b)) * 0.06;
+    col += sampleAt(c - float2(0.0, b)) * 0.06;
+    col += sampleAt(c + float2(b, b) * 0.7071) * 0.03;
+    col += sampleAt(c - float2(b, b) * 0.7071) * 0.03;
+    col += sampleAt(c + float2(b, -b) * 0.7071) * 0.03;
+    col += sampleAt(c - float2(b, -b) * 0.7071) * 0.03;
     float a = clamp(col.a, 0.0, 1.0);
     float3 rgb = a > 0.01 ? col.rgb / a : col.rgb;
     // Saturation lift: colours stay vivid through the frost.
     float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-    rgb = mix(float3(luma), rgb, 1.25);
+    rgb = mix(float3(luma), rgb, 1.15);
     // Light veil washes toward white; dark glass deepens a touch.
-    rgb = mix(rgb, mix(rgb, float3(1.0), 0.10), 1.0 - dark);
-    rgb = mix(rgb, rgb * 0.92, dark);
+    rgb = mix(rgb, mix(rgb, float3(1.0), 0.24), 1.0 - dark);
+    rgb = mix(rgb, rgb * 0.86, dark);
     // Specular rim catching light from the top-left.
     float2 light = normalize(float2(-0.45, -0.89));
     float facing = dot(dir, light);
