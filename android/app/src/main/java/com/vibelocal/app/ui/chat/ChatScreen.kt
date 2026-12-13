@@ -108,7 +108,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -2407,7 +2407,7 @@ private fun MessageBubble(
     val selectionToolbar = remember { SelectionActionToolbar() }
     var selectionResetKey by remember { mutableIntStateOf(0) }
     val bubbleClipboard = LocalClipboardManager.current
-    val clearSelection = {
+    val clearSelection: () -> Unit = {
         selectionToolbar.hide()
         selectionResetKey++
     }
@@ -2877,7 +2877,7 @@ private fun MessageBubble(
                         // end) below the badge's reserve, never
                         // flung to the far end of the 320 dp
                         // column.
-                        AnimatedVisibility(
+                        androidx.compose.animation.AnimatedVisibility(
                             visible = selectionToolbar.hasSelection,
                             enter = if (reducedMotion) {
                                 fadeIn(tween(0))
@@ -2965,13 +2965,13 @@ private fun MessageBubble(
                                             selectionToolbar.copySelection()
                                             clearSelection()
                                         },
-                                        colors = TextButtonDefaults.textButtonColors(
+                                        colors = ButtonDefaults.textButtonColors(
                                             contentColor = MaterialTheme
                                                 .colorScheme.onPrimaryContainer,
                                         ),
                                     ) { Text(stringResource(R.string.chat_msg_copy)) }
                                     TextButton(
-                                        colors = TextButtonDefaults.textButtonColors(
+                                        colors = ButtonDefaults.textButtonColors(
                                             contentColor = MaterialTheme
                                                 .colorScheme.onPrimaryContainer,
                                         ),
