@@ -850,7 +850,9 @@ private val PARTICLE_SEEDS: List<ParticleSeed> = run {
             speed = 0.004f + next() * 0.008f,
             phase = next(),
             radiusDp = 0.8f + next() * 1.7f,
-            alpha = 0.10f + next() * 0.30f,
+            // +10% presence (user, 2026-12-13) — alpha only, so
+            // the field reads a touch stronger, nothing more.
+            alpha = 0.11f + next() * 0.33f,
             sway = 2f + next() * 6f,
         )
     }

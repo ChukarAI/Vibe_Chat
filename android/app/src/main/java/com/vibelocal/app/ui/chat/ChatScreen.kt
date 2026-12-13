@@ -1878,11 +1878,12 @@ private fun ModelPill(
 ) {
     val muted = kimiMutedTextColor()
     val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
-    // Sleeping breathing: slow gentle scale loop while the wake
-    // state shows (1.0 <-> 1.025, ~3.5 s in-out; a touch more
-    // than the old bubble's 1.015 so it reads on the small
-    // pill). Stops smoothly back to 1.0 on wake; reduced
-    // motion stays static. Graphics-layer only — no layout.
+    // Sleeping breathing: slow scale loop while the wake state
+    // shows (1.0 <-> 1.045, ~3.5 s in-out — user, 2026-12-13:
+    // make it clearly noticeable; 1.025 was too subtle to read
+    // as breathing on the small pill). Stops smoothly back to
+    // 1.0 on wake; reduced motion stays static.
+    // Graphics-layer only — no layout.
     val reducedMotion = rememberReducedMotion()
     val animationsVisible = LocalVibeAnimationsVisible.current
     val breathScale = remember { Animatable(1f) }
@@ -1890,7 +1891,7 @@ private fun ModelPill(
         if (sleepingBreathing && !reducedMotion && animationsVisible) {
             while (true) {
                 breathScale.animateTo(
-                    1.025f,
+                    1.045f,
                     tween(durationMillis = 1750, easing = EaseInOutSoft),
                 )
                 breathScale.animateTo(
@@ -1911,6 +1912,10 @@ private fun ModelPill(
                 val scale = breathScale.value
                 scaleX = scale
                 scaleY = scale
+                // A slight rise on the in-breath (~1.4 dp at the
+                // peak) so the motion reads as breathing, not
+                // just growing.
+                translationY = -(scale - 1f) * 30.dp.toPx()
             }
             .height(46.dp)
             .then(kimiSoftShadow(CircleShape, 8.dp))
