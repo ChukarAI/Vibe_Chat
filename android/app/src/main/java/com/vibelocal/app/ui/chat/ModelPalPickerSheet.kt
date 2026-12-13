@@ -440,6 +440,50 @@ fun ModelPalPickerSheet(
                         ),
                         label = "pickerGliderH",
                     )
+                    // The Load/Unload disc rides the glider: one
+                    // overlay disc whose Y follows the same
+                    // animated bounds, so tapping between rows
+                    // carries the button up/down with the
+                    // highlight (user, 2026-12-14: the glider
+                    // animation is loved, the Load button had
+                    // none and teleported). A small pop (scale
+                    // 0.65 -> 1, same 500 ms overshoot) plays on
+                    // each move / state change; the scale is read
+                    // in graphicsLayer, so no recomposition per
+                    // frame. Reduced motion: no pop, disc snaps
+                    // with the glider.
+                    val actionModel = state.models
+                        .firstOrNull { it.path == actionPath }
+                    val actionLoaded = actionModel != null &&
+                        actionModel.path == loadedPath
+                    val actionLoading = actionModel != null &&
+                        state.loadingModel &&
+                        actionModel.path == state.selectedPath
+                    val actionUnloading = actionLoaded &&
+                        state.unloadingModel
+                    val discKind = when {
+                        actionModel == null -> "none"
+                        actionLoading || actionUnloading -> "busy"
+                        actionLoaded -> "unload"
+                        else -> "load"
+                    }
+                    val discPop = remember { Animatable(1f) }
+                    LaunchedEffect(actionPath, discKind) {
+                        if (actionPath == null || reducedMotion) {
+                            discPop.snapTo(1f)
+                        } else {
+                            discPop.snapTo(0.65f)
+                            discPop.animateTo(
+                                1f,
+                                tween(
+                                    500,
+                                    easing = CubicBezierEasing(
+                                        0.37f, 1.95f, 0.66f, 0.56f,
+                                    ),
+                                ),
+                            )
+                        }
+                    }
                     Box {
                         // Isolated composable: the animated height
                         // is read inside it, so the 500 ms glide
@@ -468,20 +512,12 @@ fun ModelPalPickerSheet(
                         } else {
                             null
                         }
-                        val isUnloading = state.unloadingModel && isLoaded
                         ModelPickerRow(
                             modelName = model.name,
                             maker = state.makers[model.path],
                             loaded = isLoaded,
-                            loading = isLoading,
                             loadingStageText = loadingStageText,
-                            unloading = isUnloading,
-                            // The single action slot: only this row
-                            // may show an icon, every other row's
-                            // slot stays empty.
-                            showAction = actionPath == model.path,
                             selected = actionPath == model.path,
-                            loadEnabled = !state.loadingModel && !state.unloadingModel,
                             onClick = {
                                 // Two-step, deliberate: tapping the
                                 // row only moves the single action
@@ -496,13 +532,6 @@ fun ModelPalPickerSheet(
                                     onSelectModel(model.path)
                                 }
                             },
-                            onLoad = {
-                                onSelectModel(model.path)
-                                onLoadModel()
-                            },
-                            onUnload = onUnloadModel,
-                            cancelling = state.cancellingLoad && isLoading,
-                            onCancelLoad = onCancelLoad,
                             modifier = Modifier.onGloballyPositioned { coords ->
                                 val y = coords.positionInParent().y
                                 val h = coords.size.height.toFloat()
@@ -516,6 +545,70 @@ fun ModelPalPickerSheet(
                             },
                         )
                     }
+                        }
+                        // The one action disc, overlaid on the
+                        // rows' right slot and carried by the
+                        // glider's animated Y (centre of the
+                        // highlighted row), so it glides between
+                        // rows instead of teleporting. Offset and
+                        // pop scale are read in layout/graphics
+                        // phases only.
+                        if (actionModel != null && gliderTarget != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset {
+                                        IntOffset(
+                                            x = 0,
+                                            y = (
+                                                gliderYState.value +
+                                                    gliderHState.value / 2f -
+                                                    22.dp.toPx()
+                                                ).roundToInt(),
+                                        )
+                                    }
+                                    .graphicsLayer {
+                                        scaleX = discPop.value
+                                        scaleY = discPop.value
+                                        alpha = (0.4f + 0.6f * discPop.value)
+                                            .coerceIn(0f, 1f)
+                                    },
+                            ) {
+                                when {
+                                    actionLoading || actionUnloading ->
+                                        PickerBusyDisc(
+                                            canCancel = actionLoading &&
+                                                !state.cancellingLoad,
+                                            cancelling = state.cancellingLoad &&
+                                                actionLoading,
+                                            onCancelLoad = onCancelLoad,
+                                        )
+                                    actionLoaded -> PickerSlotIcon(
+                                        iconRes = R.drawable
+                                            .ic_keyline_circle_ban,
+                                        contentDescription = stringResource(
+                                            R.string.chat_unload,
+                                        ),
+                                        accent = false,
+                                        enabled = true,
+                                        onClick = onUnloadModel,
+                                    )
+                                    else -> PickerSlotIcon(
+                                        iconRes = R.drawable
+                                            .ic_keyline_arrow_up,
+                                        contentDescription = stringResource(
+                                            R.string.chat_load,
+                                        ),
+                                        accent = true,
+                                        enabled = !state.loadingModel &&
+                                            !state.unloadingModel,
+                                        onClick = {
+                                            onSelectModel(actionModel.path)
+                                            onLoadModel()
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -849,17 +942,9 @@ private fun ModelPickerRow(
     modelName: String,
     maker: String?,
     loaded: Boolean,
-    loading: Boolean,
     loadingStageText: String? = null,
-    unloading: Boolean,
-    showAction: Boolean,
     selected: Boolean = false,
-    loadEnabled: Boolean,
     onClick: () -> Unit,
-    onLoad: () -> Unit,
-    onUnload: () -> Unit,
-    cancelling: Boolean = false,
-    onCancelLoad: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Pure per name; rows recompose on every sheet state change
@@ -968,80 +1053,66 @@ private fun ModelPickerRow(
             }
         }
         Spacer(Modifier.width(12.dp))
-        // Fixed 44 dp slot on every row: the icon (or spinner) sits
-        // in exactly one of them, the rest stay empty, and no row
-        // changes height when the action moves.
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(44.dp),
-        ) {
-            when {
-                loading || unloading -> {
-                    // Same glass disc family as Load/Unload. While
-                    // loading it is the Cancel button (user,
-                    // 2026-12-13: an accidental tap on a heavy
-                    // model must be undoable before it finishes):
-                    // progress ring around a stop square, tap
-                    // aborts the load for real. Unloading and the
-                    // cancel settling keep the plain spinner.
-                    val glass = rememberVibeGlass(
-                        bodyAlphaLight = 0.9f,
-                        bodyAlphaDark = 0.86f,
-                    )
-                    val canCancel = loading && !cancelling
-                    val discLabel = stringResource(
-                        when {
-                            cancelling -> R.string.picker_cancelling
-                            canCancel -> R.string.picker_cancel_load
-                            else -> R.string.picker_unloading
-                        },
-                    )
-                    Surface(
-                        onClick = onCancelLoad,
-                        enabled = canCancel,
-                        shape = CircleShape,
-                        color = glass.container,
-                        modifier = Modifier.size(44.dp)
-                            .vibeGlassEdge(glass, CircleShape)
-                            .vibeGlassSheen(glass, CircleShape)
-                            .liquidMetalRing(CircleShape, active = true, fast = true),
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .semantics { contentDescription = discLabel },
-                                color = MaterialTheme.colorScheme.primary,
-                                strokeWidth = 2.dp,
-                            )
-                            if (canCancel) {
-                                Icon(
-                                    painter = painterResource(
-                                        R.drawable.ic_keyline_square,
-                                    ),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(13.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-                showAction && loaded -> PickerSlotIcon(
-                    iconRes = R.drawable.ic_keyline_circle_ban,
-                    contentDescription = stringResource(R.string.chat_unload),
-                    accent = false,
-                    enabled = true,
-                    onClick = onUnload,
+        // Fixed empty 44 dp slot on every row: the one action
+        // disc is overlaid on the selected row's slot and glides
+        // between rows with the highlight, so rows never change
+        // height or shift when the action moves.
+        Spacer(Modifier.size(44.dp))
+    }
+}
+
+/**
+ * The action disc while a load/unload runs: same glass family
+ * as Load/Unload. While loading it is the Cancel button (user,
+ * 2026-12-13: an accidental tap on a heavy model must be
+ * undoable before it finishes): progress ring around a stop
+ * square, tap aborts the load for real. Unloading and the
+ * cancel settling keep the plain spinner.
+ */
+@Composable
+private fun PickerBusyDisc(
+    canCancel: Boolean,
+    cancelling: Boolean,
+    onCancelLoad: () -> Unit,
+) {
+    val glass = rememberVibeGlass(
+        bodyAlphaLight = 0.9f,
+        bodyAlphaDark = 0.86f,
+    )
+    val discLabel = stringResource(
+        when {
+            cancelling -> R.string.picker_cancelling
+            canCancel -> R.string.picker_cancel_load
+            else -> R.string.picker_unloading
+        },
+    )
+    Surface(
+        onClick = onCancelLoad,
+        enabled = canCancel,
+        shape = CircleShape,
+        color = glass.container,
+        modifier = Modifier.size(44.dp)
+            .vibeGlassEdge(glass, CircleShape)
+            .vibeGlassSheen(glass, CircleShape)
+            .liquidMetalRing(CircleShape, active = true, fast = true),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(
+                modifier = Modifier
+                    .size(30.dp)
+                    .semantics { contentDescription = discLabel },
+                color = MaterialTheme.colorScheme.primary,
+                strokeWidth = 2.dp,
+            )
+            if (canCancel) {
+                Icon(
+                    painter = painterResource(
+                        R.drawable.ic_keyline_square,
+                    ),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(13.dp),
                 )
-                showAction -> PickerSlotIcon(
-                    iconRes = R.drawable.ic_keyline_arrow_up,
-                    contentDescription = stringResource(R.string.chat_load),
-                    accent = true,
-                    enabled = loadEnabled,
-                    onClick = onLoad,
-                )
-                else -> Unit
             }
         }
     }
