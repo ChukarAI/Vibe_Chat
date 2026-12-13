@@ -10,13 +10,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
  * Guard #1 — lmkd-aware memory protection.
  *
- * Polls ActivityManager.MemoryInfo every 2 seconds and exposes a [StateFlow]
+ * Polls ActivityManager.MemoryInfo every 2 seconds while the
+ * app is foreground (5 s in the background with a model loaded,
+ * asleep otherwise — nothing unseen may eat the model's CPU)
+ * and exposes a [StateFlow]
  * the UI observes. Model loads must pass [canLoadModel]: free RAM has to cover
  * the model size plus a 512 MB safety margin, otherwise Android's low-memory
  * killer would likely terminate us mid-inference.
@@ -28,6 +33,8 @@ import kotlinx.coroutines.launch
 class LmkdMemoryGuard(
     private val context: Context,
     private val scope: CoroutineScope,
+    private val appForeground: StateFlow<Boolean>,
+    private val modelLoaded: StateFlow<Boolean?>,
     private val onCriticalTrim: () -> Unit,
 ) : ComponentCallbacks2 {
 
@@ -56,8 +63,28 @@ class LmkdMemoryGuard(
         context.registerComponentCallbacks(this)
         job = scope.launch {
             while (isActive) {
-                _state.value = readMemoryInfo()
-                delay(POLL_INTERVAL_MS)
+                // Sleep until visible or guarding a loaded
+                // model; refresh immediately on that edge. The
+                // critical-trim callback stays registered
+                // throughout — event-driven, free at rest, and
+                // it is the real lmkd protection.
+                combine(appForeground, modelLoaded) { fg, loaded ->
+                    fg || loaded == true
+                }.first { it }
+                val fresh = readMemoryInfo()
+                val current = _state.value
+                // Publish only meaningful changes: free RAM
+                // jitters constantly and every publish
+                // recomposes its readers for nothing.
+                if (fresh.lowMemory != current.lowMemory ||
+                    kotlin.math.abs(fresh.availMem - current.availMem) >= PUBLISH_DELTA_BYTES
+                ) {
+                    _state.value = fresh
+                }
+                delay(
+                    if (appForeground.value) POLL_INTERVAL_MS
+                    else BACKGROUND_POLL_INTERVAL_MS,
+                )
             }
         }
     }
@@ -102,5 +129,7 @@ class LmkdMemoryGuard(
         /** Extra headroom required on top of the model file size. */
         const val MARGIN_BYTES = 512L * 1024L * 1024L
         private const val POLL_INTERVAL_MS = 2_000L
+        private const val BACKGROUND_POLL_INTERVAL_MS = 5_000L
+        private const val PUBLISH_DELTA_BYTES = 4L * 1024L * 1024L
     }
 }

@@ -43,6 +43,10 @@ fun LogsScreen(
     viewModel: LogsViewModel = viewModel(factory = LogsViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.DisposableEffect(viewModel) {
+        viewModel.setVisible("logs", true)
+        onDispose { viewModel.setVisible("logs", false) }
+    }
     Column(
         modifier = modifier.fillMaxSize().padding(12.dp),
     ) {

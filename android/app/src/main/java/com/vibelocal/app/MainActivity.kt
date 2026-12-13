@@ -6,7 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,8 +45,8 @@ class MainActivity : ComponentActivity() {
             // (2026-12-12: disabling the running activity-alias
             // finished the activity despite DONT_KILL_APP, and
             // mode changes recreated it).
-            val accent by container.accentColorFlow.collectAsState()
-            val liveThemeMode by container.themeModeFlow.collectAsState()
+            val accent by container.accentColorFlow.collectAsStateWithLifecycle()
+            val liveThemeMode by container.themeModeFlow.collectAsStateWithLifecycle()
             val liveDark = resolveDarkTheme(liveThemeMode, systemDark)
             // Touch the bar appearance only when it actually
             // flips: re-applying it on every recomposition (every

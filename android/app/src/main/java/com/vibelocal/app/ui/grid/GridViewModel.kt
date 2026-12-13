@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -225,7 +226,10 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             pollJob = viewModelScope.launch {
                 while (isActive) {
                     delay(5000)
-                    refresh(silent = true)
+                    // Backgrounded: sleep on the flow, refresh
+                    // immediately on return.
+                    container.appForeground.first { it }
+                    if (isActive) refresh(silent = true)
                 }
             }
         }

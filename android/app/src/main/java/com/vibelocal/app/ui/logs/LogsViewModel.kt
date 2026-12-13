@@ -11,6 +11,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -30,7 +32,9 @@ data class LogsUiState(
  * Logs (parity spec §2.12, route `/logs`): the app's own log lines,
  * read with `logcat -d` (on modern Android an app can only read its
  * own UID's logs without READ_LOGS, so this is the app + core log by
- * construction). Polls every 3 s like the reference; source filter
+ * construction). Polls every 3 s ONLY while a log view is on
+ * screen and the app is foreground (spawning logcat unseen
+ * would eat the model's CPU); source filter
  * all / app / core; follows the tail; export shares the text.
  *
  * Filter meanings here: APP = every line from this app; CORE = lines
@@ -44,11 +48,30 @@ class LogsViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(LogsUiState())
     val state: StateFlow<LogsUiState> = _state.asStateFlow()
 
+    /** Who can currently see the log ("logs", "api"). */
+    private val visibleSources = MutableStateFlow<Set<String>>(emptySet())
+
+    fun setVisible(source: String, visible: Boolean) {
+        visibleSources.update { if (visible) it + source else it - source }
+    }
+
     init {
         viewModelScope.launch {
             while (isActive) {
+                combine(visibleSources, container.appForeground) { sources, fg ->
+                    sources.isNotEmpty() && fg
+                }.first { it }
                 load()
-                delay(REFRESH_MS)
+                while (isActive && visibleSources.value.isNotEmpty() &&
+                    container.appForeground.value
+                ) {
+                    delay(REFRESH_MS)
+                    if (visibleSources.value.isNotEmpty() &&
+                        container.appForeground.value
+                    ) {
+                        load()
+                    }
+                }
             }
         }
     }

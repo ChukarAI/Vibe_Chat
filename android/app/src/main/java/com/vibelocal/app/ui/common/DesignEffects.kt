@@ -732,9 +732,10 @@ fun LavaOrbDisc(
 ) {
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
+    val visible = LocalVibeAnimationsVisible.current
     val timeState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduced, resumed) {
-        if (reduced || !resumed) return@LaunchedEffect
+    LaunchedEffect(reduced, resumed, visible) {
+        if (reduced || !resumed || !visible) return@LaunchedEffect
         var startMs = -1L
         var lastMs = -1L
         val base = timeState.floatValue
@@ -910,7 +911,8 @@ fun RisingParticles(
         label = "particlesFade",
     )
     val timeState = remember { mutableFloatStateOf(0f) }
-    val running = active && !paused && !reduced && resumed
+    val visible = LocalVibeAnimationsVisible.current
+    val running = active && !paused && !reduced && resumed && visible
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L
@@ -975,7 +977,8 @@ fun WakeZParticles(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val timeState = remember { mutableFloatStateOf(0f) }
-    val running = !paused && !reduced && resumed && !loading
+    val visible = LocalVibeAnimationsVisible.current
+    val running = !paused && !reduced && resumed && !loading && visible
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L
@@ -1110,8 +1113,9 @@ fun WakeZzz(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val timeState = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduced, resumed, loading) {
-        if (reduced || !resumed || loading) return@LaunchedEffect
+    val visible = LocalVibeAnimationsVisible.current
+    LaunchedEffect(reduced, resumed, loading, visible) {
+        if (reduced || !resumed || loading || !visible) return@LaunchedEffect
         var startMs = -1L
         var lastMs = -1L
         val base = timeState.floatValue

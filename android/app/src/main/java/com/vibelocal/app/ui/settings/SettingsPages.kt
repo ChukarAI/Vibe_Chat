@@ -139,6 +139,8 @@ import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
+import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.KeyValueRow
@@ -2518,22 +2520,29 @@ private fun HwSkeletonCard(
     logoBlock: Boolean = false,
 ) {
     val reduced = rememberReducedMotion()
-    val transition = androidx.compose.animation.core.rememberInfiniteTransition(
-        label = "hwSkeleton",
-    )
-    val breath by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.75f,
-        animationSpec = androidx.compose.animation.core.infiniteRepeatable(
-            animation = tween(
-                1100,
-                easing = androidx.compose.animation.core.FastOutSlowInEasing,
+    val resumed = rememberLifecycleResumed()
+    val visible = LocalVibeAnimationsVisible.current
+    // Infinite transition only while actually visible.
+    val alpha = if (reduced || !resumed || !visible) {
+        0.55f
+    } else {
+        val transition = androidx.compose.animation.core.rememberInfiniteTransition(
+            label = "hwSkeleton",
+        )
+        val breath by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.75f,
+            animationSpec = androidx.compose.animation.core.infiniteRepeatable(
+                animation = tween(
+                    1100,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
+                repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
             ),
-            repeatMode = androidx.compose.animation.core.RepeatMode.Reverse,
-        ),
-        label = "hwSkeletonAlpha",
-    )
-    val alpha = if (reduced) 0.55f else breath
+            label = "hwSkeletonAlpha",
+        )
+        breath
+    }
     val bar = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f * alpha)
     HwCard(modifier, Arrangement.SpaceBetween) {
         Box(

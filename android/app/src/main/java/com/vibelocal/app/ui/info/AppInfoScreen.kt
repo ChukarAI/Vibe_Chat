@@ -281,10 +281,17 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L
+        var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
+                // ~20 fps: the halo wanders on 30-42 s paths;
+                // full-refresh redraws are pure waste.
+                if (lastMs >= 0L && frameMs - lastMs < 50L) {
+                    return@withFrameMillis
+                }
+                lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
         }

@@ -40,6 +40,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -159,7 +161,10 @@ data class MonitorUiState(
  * one-shot EGL probe of GL_RENDERER; Wi-Fi from WifiManager; Bluetooth
  * from BluetoothManager (permission-gated); USB from the sticky
  * USB_STATE broadcast + UsbManager.getDeviceList(). Live values poll
- * every 5 s; static values are read once. Anything a device does not
+ * every 5 s ONLY while visible (drawer open or this screen) and
+ * foreground — unseen sampling would eat the model's CPU
+ * (user, 2026-12-13); becoming visible samples immediately.
+ * Static values are read once. Anything a device does not
  * report hides its row (or states the reason, e.g. permission
  * needed) instead of showing a bare n/a.
  *
@@ -181,6 +186,17 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         lastKnownState ?: initialState(container),
     )
     val state: StateFlow<MonitorUiState> = _state.asStateFlow()
+
+    /** Who can currently see these values ("drawer", "monitor").
+     * Empty = nobody: the sampler sleeps. */
+    private val visibleSources = MutableStateFlow<Set<String>>(emptySet())
+
+    fun setVisible(source: String, visible: Boolean) {
+        visibleSources.update { if (visible) it + source else it - source }
+    }
+
+    private fun isVisibleNow(): Boolean =
+        visibleSources.value.isNotEmpty() && container.appForeground.value
 
     // Baseline for the app-CPU delta (process ticks + wall clock).
     // Seeded at creation so the first sample already has a delta.
@@ -215,21 +231,49 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             _state.update { it.copy(cpuModel = cpuModel) }
         }
         viewModelScope.launch {
-            // Immediate first poll: 400 ms is enough wall time
-            // for an honest CPU delta, then the normal cadence.
-            delay(400)
             while (isActive) {
-                sample()
-                delay(REFRESH_MS)
+                // Sleep until someone can see the values, then
+                // sample at once (drawer stats are never stale
+                // on open) and keep the 5 s cadence only while
+                // still visible + foreground.
+                combine(visibleSources, container.appForeground) { sources, fg ->
+                    sources.isNotEmpty() && fg
+                }.first { it }
+                prevAppCpu = readAppCpuSample()
+                sample(cpuDeltaReady = false)
+                delay(400)
+                if (isVisibleNow()) sampleCpuOnly()
+                while (isActive && isVisibleNow()) {
+                    delay(REFRESH_MS)
+                    if (isVisibleNow()) sample()
+                }
             }
         }
     }
 
-    private suspend fun sample() {
+    /** CPU % only, 400 ms after becoming visible: enough wall
+     * time for an honest delta without re-reading everything. */
+    private suspend fun sampleCpuOnly() {
+        val current = withContext(Dispatchers.IO) { readAppCpuSample() }
+        val prev = prevAppCpu
+        if (current != null) prevAppCpu = current
+        if (prev == null || current == null) return
+        val tickDelta = current.ticks - prev.ticks
+        val wallSecs = (current.wallMs - prev.wallMs) / 1000.0
+        if (tickDelta < 0 || wallSecs <= 0) return
+        val cores = _state.value.cpuCores
+            .takeIf { it > 0 } ?: Runtime.getRuntime().availableProcessors()
+        val percent = (tickDelta / clockTicksPerSecond / wallSecs / cores * 100.0)
+            .coerceIn(0.0, 100.0)
+        _state.update { it.copy(cpuPercent = percent) }
+        lastKnownState = _state.value
+    }
+
+    private suspend fun sample(cpuDeltaReady: Boolean = true) {
         val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
         val current = withContext(Dispatchers.IO) { readAppCpuSample() }
         val prev = prevAppCpu
-        val cpuPercent = if (prev != null && current != null) {
+        val cpuPercent = if (cpuDeltaReady && prev != null && current != null) {
             val tickDelta = current.ticks - prev.ticks
             val wallSecs = (current.wallMs - prev.wallMs) / 1000.0
             val cores = _state.value.cpuCores

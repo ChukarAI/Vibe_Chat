@@ -10,6 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -32,6 +34,7 @@ class ThermalGovernor(
     private val context: Context,
     private val repository: VibeRepository,
     private val scope: CoroutineScope,
+    private val appForeground: StateFlow<Boolean>,
 ) {
 
     data class ThermalState(
@@ -77,6 +80,17 @@ class ThermalGovernor(
         }
         job = scope.launch {
             while (isActive) {
+                // Visibility gate (user, 2026-12-13): poll only
+                // while the user can see the app OR a model is
+                // loaded and needs guarding in the background.
+                // Backgrounded with nothing loaded, this sleeps
+                // on the flows — zero wakeups — and the first
+                // poll runs immediately on return. The OS
+                // thermal listener above stays registered: it is
+                // event-driven and costs nothing at rest.
+                combine(appForeground, repository.modelLoaded) { fg, loaded ->
+                    fg || loaded == true
+                }.first { it }
                 poll()
                 delay(POLL_INTERVAL_MS)
             }

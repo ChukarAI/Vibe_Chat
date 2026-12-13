@@ -1,7 +1,9 @@
 package com.vibelocal.app
 
+import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.os.Bundle
 import com.vibelocal.app.core.AutoUnloadIdleTimer
 import com.vibelocal.app.core.LanWorkerController
 import com.vibelocal.app.core.LmkdMemoryGuard
@@ -49,17 +51,39 @@ class AppContainer(val appContext: Context) {
      * activity, which read as being thrown out of the app
      * (user, 2026-12-12). */
     val themeModeFlow = MutableStateFlow(prefs.themeMode)
+
+    /** True while any activity is started. Every periodic poll
+     * and decorative clock gates on this (or on its own
+     * visibility) so nothing burns CPU the model could use
+     * while the user cannot see it (user, 2026-12-13). Starts
+     * false: the first activity start flips it, and each poll
+     * refreshes immediately on that edge. */
+    val appForeground = MutableStateFlow(false)
+    private var startedActivities = 0
+
+    fun onActivityStarted() {
+        startedActivities++
+        appForeground.value = true
+    }
+
+    fun onActivityStopped() {
+        startedActivities = (startedActivities - 1).coerceAtLeast(0)
+        if (startedActivities == 0) appForeground.value = false
+    }
+
     val dataDirs = DataDirManager(appContext, prefs)
     val http = VibeHttpClient()
     val repository = VibeRepository(appContext, prefs, dataDirs, http)
 
     /** Guard #1: lmkd-aware memory policy. Critical trim unloads the model. */
-    val memoryGuard = LmkdMemoryGuard(appContext, appScope) {
+    val memoryGuard = LmkdMemoryGuard(
+        appContext, appScope, appForeground, repository.modelLoaded,
+    ) {
         appScope.launch { repository.unloadModel() }
     }
 
     /** Guard #2: OS + native thermal policy. */
-    val thermalGovernor = ThermalGovernor(appContext, repository, appScope)
+    val thermalGovernor = ThermalGovernor(appContext, repository, appScope, appForeground)
 
     /** Guard #4: idle auto-unload countdown. */
     val idleTimer = AutoUnloadIdleTimer(repository, appScope, prefs)
@@ -123,6 +147,17 @@ class VibeLocalApp : Application() {
             applicationInfo.nativeLibraryDir
         )
         container = AppContainer(this)
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) =
+                container.onActivityStarted()
+            override fun onActivityStopped(activity: Activity) =
+                container.onActivityStopped()
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
         // Launcher icon halo follows the accent, switched only
         // while fully backgrounded (see LauncherIcon). Request
         // the stored accent so an upgrade/first launch syncs

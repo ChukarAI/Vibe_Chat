@@ -471,7 +471,19 @@ class DownloadController(
     }
 
     private fun put(filename: String, state: DownloadState) {
-        _states.update { it + (filename to state) }
+        _states.update { current ->
+            val old = current[filename]
+            // The 500 ms poll must not recompose readers when
+            // nothing meaningful moved.
+            if (old != null && old.status == state.status &&
+                old.message == state.message &&
+                kotlin.math.abs((old.progress ?: -1f) - (state.progress ?: -1f)) < 0.002f
+            ) {
+                current
+            } else {
+                current + (filename to state)
+            }
+        }
     }
 
     private fun reasonText(reason: Int): String = when (reason) {

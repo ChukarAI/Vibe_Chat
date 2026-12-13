@@ -109,6 +109,7 @@ import com.vibelocal.app.ui.chats.sortedChatSessions
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.MorphChevron
+import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.WarningBanner
@@ -350,8 +351,8 @@ fun MainScreen() {
             VibeDestination.CONNECTORS -> connectorsVm.refresh()
             VibeDestination.SKILLS -> skillsVm.refresh()
             VibeDestination.LOCAL_API -> apiVm.refresh()
-            VibeDestination.LOGS -> logsVm.refreshNow()
-            // System Monitor polls itself every 5 s; nothing to refresh.
+            // Logs / System Monitor poll only while visible;
+            // their screens register themselves.
             else -> Unit
         }
     }
@@ -360,6 +361,9 @@ fun MainScreen() {
     // section lists live projects, and edits made on the Projects
     // screen must not stay stale behind it.
     LaunchedEffect(drawerOpenTarget) {
+        // Drawer stats sample only while the drawer is open
+        // (instant sample on open, asleep when closed).
+        monitorVm.setVisible("drawer", drawerOpenTarget)
         if (drawerOpenTarget) projectsVm.refresh()
     }
 
@@ -594,6 +598,11 @@ fun MainScreen() {
 
         // The page, above the drawer: translated right, corners
         // rounded and shadow lifted in proportion to progress.
+        // While the drawer covers it, its decorative animation
+        // sleeps (the drawer itself stays animated).
+        CompositionLocalProvider(
+            LocalVibeAnimationsVisible provides !drawerOpenTarget,
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -742,6 +751,7 @@ fun MainScreen() {
                     }
                 }
             }
+        }
         }
         }
 

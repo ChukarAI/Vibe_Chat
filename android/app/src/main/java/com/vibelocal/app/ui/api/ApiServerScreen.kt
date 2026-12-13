@@ -39,6 +39,7 @@ import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.logs.AppLogList
 import com.vibelocal.app.ui.logs.LogFilter
 import com.vibelocal.app.ui.logs.LogsViewModel
@@ -69,8 +70,9 @@ fun ApiServerScreen(
     // Poll the activity feed while its tab is open (3 s, like Logs).
     // The poll reads /api/activity, which the server never logs, so the
     // feed cannot drown in its own reads.
-    LaunchedEffect(tab) {
-        if (tab == ApiTab.ACTIVITY) {
+    val resumed = rememberLifecycleResumed()
+    LaunchedEffect(tab, resumed) {
+        if (tab == ApiTab.ACTIVITY && resumed) {
             while (true) {
                 viewModel.refreshActivity()
                 delay(3000)
@@ -469,6 +471,10 @@ private fun ApiCurrentModel(state: ApiServerUiState, modifier: Modifier = Modifi
 private fun ApiLogs(modifier: Modifier = Modifier) {
     val logsVm: LogsViewModel = viewModel(factory = LogsViewModel.Factory)
     val logsState by logsVm.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.DisposableEffect(logsVm) {
+        logsVm.setVisible("api", true)
+        onDispose { logsVm.setVisible("api", false) }
+    }
     Column(modifier = modifier.fillMaxSize()) {
         Text(
             text = stringResource(R.string.api_logs_note),

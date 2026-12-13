@@ -52,6 +52,15 @@ class VibeRepository(
     val nativeAvailable: Boolean get() = NativeLib.isAvailable
     val nativeLoadError: String? get() = NativeLib.loadError
 
+    /** Whether a model is loaded, as last reported by the
+     * engine (null = not known yet). Safety polls use it to
+     * keep guarding a loaded model in the background while
+     * sleeping completely when nothing is loaded and nobody
+     * is looking. Updated by every status read and by
+     * load/unload outcomes — never guessed. */
+    private val _modelLoaded = MutableStateFlow<Boolean?>(null)
+    val modelLoaded: StateFlow<Boolean?> = _modelLoaded.asStateFlow()
+
     private val _remoteHost = MutableStateFlow(prefs.remoteHost)
     val remoteHost: StateFlow<String> = _remoteHost.asStateFlow()
 
@@ -121,7 +130,7 @@ class VibeRepository(
     // ---------------------------------------------------------------- server
 
     suspend fun status(): Result<ServerStatus> = withContext(Dispatchers.IO) {
-        if (nativeAvailable) {
+        val result = if (nativeAvailable) {
             bridgeToResult(SafeBridge.serverStatus()) { data ->
                 when (data) {
                     is JSONObject -> ServerStatus.fromJson(data)
@@ -134,6 +143,8 @@ class VibeRepository(
         } else {
             http.status(prepareHttp())
         }
+        result.getOrNull()?.let { _modelLoaded.value = it.loadedModel != null }
+        result
     }
 
     /**
@@ -218,7 +229,7 @@ class VibeRepository(
                 flashAttn?.takeIf { it.isNotBlank() }?.let { config.put("flash_attn", it) }
                 cacheTypeK?.takeIf { it.isNotBlank() }?.let { config.put("cache_type_k", it) }
                 cacheTypeV?.takeIf { it.isNotBlank() }?.let { config.put("cache_type_v", it) }
-                return@withContext if (onStage != null) {
+                val nativeLoaded = if (onStage != null) {
                     // Real stages from the engine (starting /
                     // loading weights / ready), called on the
                     // native worker thread.
@@ -233,6 +244,8 @@ class VibeRepository(
                 } else {
                     bridgeToResult(SafeBridge.loadModel(config.toString())) { }
                 }
+                if (nativeLoaded.isSuccess) _modelLoaded.value = true
+                return@withContext nativeLoaded
             }
             // HTTP fallback: the only honest stages are the ones
             // this side can see — starting the local server, then
@@ -250,7 +263,10 @@ class VibeRepository(
                 useMlock = useMlock, useMmap = useMmap, flashAttn = flashAttn,
                 cacheTypeK = cacheTypeK, cacheTypeV = cacheTypeV,
             )
-            if (loaded.isSuccess) onStage?.invoke("ready")
+            if (loaded.isSuccess) {
+                _modelLoaded.value = true
+                onStage?.invoke("ready")
+            }
             loaded
         }
 
@@ -286,11 +302,13 @@ class VibeRepository(
     )
 
     suspend fun unloadModel(): Result<Unit> = withContext(Dispatchers.IO) {
-        if (nativeAvailable) {
+        val result = if (nativeAvailable) {
             bridgeToResult(SafeBridge.unloadModel()) { }
         } else {
             http.unload(prepareHttp())
         }
+        if (result.isSuccess) _modelLoaded.value = false
+        result
     }
 
     fun listModels(): List<ModelFile> = dataDirs.listModels()
@@ -308,7 +326,7 @@ class VibeRepository(
 
     suspend fun runVibeBench(path: String, budgetSecs: Int): Result<VibeBenchOutcome> =
         withContext(Dispatchers.IO) {
-            if (nativeAvailable) {
+            val result = if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.runVibeMark(
                         path,
@@ -328,6 +346,8 @@ class VibeRepository(
                 http.vibebench(prepareHttp(), path, budgetSecs)
                     .map { VibeBenchOutcome(it, null) }
             }
+            if (result.isSuccess) _modelLoaded.value = true
+            result
         }
 
     suspend fun submitLeaderboard(entryJson: String): Result<Unit> = withContext(Dispatchers.IO) {

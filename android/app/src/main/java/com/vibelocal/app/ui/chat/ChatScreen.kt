@@ -202,6 +202,7 @@ import com.vibelocal.app.ui.common.DecodeText
 import com.vibelocal.app.ui.common.SkeletonLines
 import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.LavaOrbDisc
+import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
@@ -877,7 +878,12 @@ fun ChatScreen(
 
     // The chat column sits in a Box so the picker sheet can overlay
     // it: the sheet descends from the top over the top bar, with its
-    // halo expanding from the model pill.
+    // halo expanding from the model pill. Covered by drawer or
+    // picker, chat animation sleeps; the picker re-enables it
+    // for itself below.
+    CompositionLocalProvider(
+        LocalVibeAnimationsVisible provides (!drawerOpen && !pickerSheet),
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1545,6 +1551,9 @@ fun ChatScreen(
         }
 
         if (pickerSheet) {
+            CompositionLocalProvider(
+                LocalVibeAnimationsVisible provides true,
+            ) {
             ModelPalPickerSheet(
                 state = state,
                 lanEnabled = lanState.enabled,
@@ -1568,7 +1577,9 @@ fun ChatScreen(
                 onAllowAccess = { openAllFilesSettings(context) },
                 onDismiss = { pickerSheet = false },
             )
+            }
         }
+    }
     }
 
     if (tempDialog) {
@@ -1817,9 +1828,10 @@ private fun ModelPill(
     // pill). Stops smoothly back to 1.0 on wake; reduced
     // motion stays static. Graphics-layer only — no layout.
     val reducedMotion = rememberReducedMotion()
+    val animationsVisible = LocalVibeAnimationsVisible.current
     val breathScale = remember { Animatable(1f) }
-    LaunchedEffect(sleepingBreathing, reducedMotion) {
-        if (sleepingBreathing && !reducedMotion) {
+    LaunchedEffect(sleepingBreathing, reducedMotion, animationsVisible) {
+        if (sleepingBreathing && !reducedMotion && animationsVisible) {
             while (true) {
                 breathScale.animateTo(
                     1.025f,
@@ -1945,9 +1957,13 @@ internal fun loadStageLabel(stage: String?, startedAtMs: Long, nowMs: Long): Str
 @Composable
 internal fun rememberLoadNowMs(loading: Boolean, startedAtMs: Long): Long {
     var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(loading, startedAtMs) {
+    val animationsVisible = LocalVibeAnimationsVisible.current
+    LaunchedEffect(loading, startedAtMs, animationsVisible) {
+        if (!animationsVisible) return@LaunchedEffect
+        nowMs = System.currentTimeMillis()
         while (loading) {
-            delay(500)
+            // Whole seconds are displayed; tick once a second.
+            delay(1000)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -1982,9 +1998,12 @@ private fun StreamingBubble(
     onShareText: (String) -> Unit,
 ) {
     var nowMs by remember(startedAtMs) { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(startedAtMs) {
+    val animationsVisible = LocalVibeAnimationsVisible.current
+    LaunchedEffect(startedAtMs, animationsVisible) {
+        if (!animationsVisible) return@LaunchedEffect
+        nowMs = System.currentTimeMillis()
         while (true) {
-            delay(500)
+            delay(1000)
             nowMs = System.currentTimeMillis()
         }
     }
@@ -2930,17 +2949,26 @@ private fun TempWarningButton(
 ) {
     val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
     val reducedMotion = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "temp-fire")
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "temp-fire-phase",
-    )
-    val t = if (reducedMotion) 0.18f else phase
+    val resumed = rememberLifecycleResumed()
+    val animationsVisible = LocalVibeAnimationsVisible.current
+    // Infinite transition only while the flame can be seen;
+    // covered/backgrounded/reduced = still flames, warning
+    // still reads from the red thermometer.
+    val t = if (reducedMotion || !resumed || !animationsVisible) {
+        0.18f
+    } else {
+        val transition = rememberInfiniteTransition(label = "temp-fire")
+        val phase by transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 2600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "temp-fire-phase",
+        )
+        phase
+    }
     val desc = stringResource(R.string.chat_temp_warning_desc)
     Box(
         modifier = modifier
@@ -4696,18 +4724,19 @@ private fun ComposerTrailing(
     // keeping frames out of recomposition and layout.
     val reducedMotion = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
+    val animationsVisible = LocalVibeAnimationsVisible.current
     val sendingState = rememberUpdatedState(sending)
     val breathPhase = remember { mutableFloatStateOf(0f) }
     val breathFrequency = remember { mutableFloatStateOf(1f / 3f) }
     val breathProgress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reducedMotion, resumed) {
+    LaunchedEffect(reducedMotion, resumed, animationsVisible) {
         if (reducedMotion) {
             breathPhase.floatValue = 0f
             breathFrequency.floatValue = 1f / 3f
             breathProgress.floatValue = 0f
             return@LaunchedEffect
         }
-        if (!resumed) return@LaunchedEffect
+        if (!resumed || !animationsVisible) return@LaunchedEffect
         var lastFrameMs = -1L
         while (true) {
             withFrameMillis { frameMs ->

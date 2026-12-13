@@ -6,6 +6,7 @@ import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,6 +76,15 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  * disc, the drawer New chat capsule, the Models Download pill,
  * the picker Load disc, and the chat-top model pill.
  */
+
+/**
+ * Whether decorative animation may run here: false while the
+ * surface is covered (drawer open over the page, picker over
+ * the chat) so unseen motion never eats the model's CPU
+ * (user, 2026-12-13). Default true; covering surfaces provide
+ * false for what they cover and true for themselves.
+ */
+val LocalVibeAnimationsVisible = compositionLocalOf { true }
 
 /** True while the lifecycle is at least RESUMED (animation gate). */
 @Composable
@@ -251,6 +261,7 @@ fun Modifier.liquidMetalRing(
     val palette = metalPalette(dark, muted)
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
+    val visible = LocalVibeAnimationsVisible.current
     val timeState = remember { mutableFloatStateOf(0f) }
 
     // Shader creation can fail on odd drivers; never let it take
@@ -263,15 +274,15 @@ fun Modifier.liquidMetalRing(
         }
     }
     val shaderBrush = remember(shader) { shader?.let { ShaderBrush(it) } }
-    val animate = active && animated && !muted && !reduced
+    val animate = active && animated && !muted && !reduced && visible
 
     // Energy 0 = idle (slow, subtle), 1 = answering (fast,
     // strong). Eased so speed and contrast ramp together instead
     // of jumping when generation starts/stops.
     val energy = remember { Animatable(if (fast) 1f else 0f) }
-    LaunchedEffect(fast, reduced) {
+    LaunchedEffect(fast, reduced, visible) {
         val target = if (fast) 1f else 0f
-        if (reduced) energy.snapTo(target)
+        if (reduced || !visible) energy.snapTo(target)
         else energy.animateTo(target, tween(durationMillis = 700))
     }
 

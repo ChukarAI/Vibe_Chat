@@ -40,6 +40,11 @@ fun SystemMonitorScreen(
     viewModel: SystemMonitorViewModel = viewModel(factory = SystemMonitorViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Sampler runs only while someone can see it.
+    androidx.compose.runtime.DisposableEffect(viewModel) {
+        viewModel.setVisible("monitor", true)
+        onDispose { viewModel.setVisible("monitor", false) }
+    }
     val permissionNeeded = stringResource(R.string.monitor_permission_needed)
     Column(
         modifier = modifier

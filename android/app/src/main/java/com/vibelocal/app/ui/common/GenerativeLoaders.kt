@@ -87,10 +87,11 @@ fun DecodeText(
 ) {
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
+    val visible = LocalVibeAnimationsVisible.current
     var display by remember(label) { mutableStateOf(label) }
 
-    LaunchedEffect(label, reduced, resumed) {
-        if (reduced || !resumed) {
+    LaunchedEffect(label, reduced, resumed, visible) {
+        if (reduced || !resumed || !visible) {
             display = label
             return@LaunchedEffect
         }
@@ -132,7 +133,9 @@ fun DecodeText(
 
 private const val DECODE_CYCLE_MS = 3200L
 private const val DECODE_RESOLVE_MS = 950L
-private const val DECODE_FRAME_MS = 45L
+// 90 ms: Decode runs while the model generates, so its
+// recompositions must stay cheap; the scramble still reads.
+private const val DECODE_FRAME_MS = 90L
 
 /** One Decode frame: resolve, hold, single-letter flicker, hold. */
 private fun decodeFrame(label: String, elapsedMs: Long, tick: Int, cycle: Int): String {
@@ -180,17 +183,26 @@ fun SkeletonLines(
     modifier: Modifier = Modifier,
 ) {
     val reduced = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "skeletonBreath")
-    val breath by transition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.75f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "skeletonAlpha",
-    )
-    val alpha = if (reduced) 0.55f else breath
+    val resumed = rememberLifecycleResumed()
+    val visible = LocalVibeAnimationsVisible.current
+    // The infinite transition exists only while it can be
+    // seen: covered/backgrounded/reduced = static bars, no
+    // clock at all.
+    val alpha = if (reduced || !resumed || !visible) {
+        0.55f
+    } else {
+        val transition = rememberInfiniteTransition(label = "skeletonBreath")
+        val breath by transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.75f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "skeletonAlpha",
+        )
+        breath
+    }
     Column(
         modifier = modifier.clearAndSetSemantics { },
         verticalArrangement = Arrangement.spacedBy(8.dp),

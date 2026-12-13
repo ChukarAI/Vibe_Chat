@@ -56,6 +56,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -381,6 +382,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // Keep the engine status card fresh while the app is in use.
         viewModelScope.launch {
             while (isActive) {
+                // Foreground only: background status polls only
+                // compete with the model. Returning refreshes
+                // immediately (ChatScreen resume + this edge).
+                container.appForeground.first { it }
                 refreshStatus()
                 // While a reply generates the engine is saturated;
                 // a status request every 5 s only competes with it
