@@ -119,7 +119,21 @@ data class GenerationSettings(
         // Only send the model's own level when the loaded model
         // still declares it — a level picked for another model
         // must not leak into this one's template.
+        // Switch-only templates (enable_thinking, e.g. MiniCPM5)
+        // think by default and can spend the whole reply budget
+        // inside <think> on a plain "Hi" — empty reply, length
+        // error (user screenshot 2026-12-13). The simple switch
+        // must mean something: Standard sends thinking OFF,
+        // Think harder sends it ON with a reasoning cap below
+        // so the answer always gets room. An explicit wheel
+        // pick still wins.
+        val switchOnly = modelLevels == listOf("off", "on")
         val effort = reasoningEffort?.takeIf { it in modelLevels }
+            ?: if (switchOnly) {
+                if (thinkingLevel > 0 || thinkHarder) "on" else "off"
+            } else {
+                null
+            }
         // LFM3 levels are budget-realised: send the reasoning cap
         // for the context tier the model was loaded with (the
         // measured definitions are per-tier; the 32k table does
@@ -129,8 +143,20 @@ data class GenerationSettings(
         }?.let {
             com.vibelocal.app.core.ThinkingLevels.budgetFor(it, contextTokens)
         }
-        val base = copy(reasoningEffort = effort, reasoningBudgetTokens = lfm3Budget)
-        val wanted = maxOf(budget, (lfm3Budget ?: 0).let { if (it > 0) it + 1024 else 0 })
+        // Thinking ON for a switch model still needs a cap:
+        // uncapped, a 1B reasoner loops in <think> past any
+        // max_tokens. Cap reasoning at half the reply budget
+        // (level 1: 2048 of 4096; level 2: 4096 of 8192),
+        // fitted to the loaded window.
+        val switchBudget = if (switchOnly && effort == "on") {
+            minOf(maxOf(budget, THINK_HARDER_MAX_TOKENS) / 2,
+                maxOf(512, contextTokens - 1536))
+        } else {
+            null
+        }
+        val reasoningBudget = lfm3Budget ?: switchBudget
+        val base = copy(reasoningEffort = effort, reasoningBudgetTokens = reasoningBudget)
+        val wanted = maxOf(budget, (reasoningBudget ?: 0).let { if (it > 0) it + 1024 else 0 })
         // Never ask for more generation than the window can hold
         // beside a minimal prompt; an explicitly larger session
         // maxTokens is the user's own setting and stays.

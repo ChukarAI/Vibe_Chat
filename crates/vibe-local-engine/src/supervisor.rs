@@ -2251,6 +2251,14 @@ fn chat_completions_body(
             "off" | "on" => {
                 body["chat_template_kwargs"] =
                     serde_json::json!({ "enable_thinking": effort == "on" });
+                // Thinking on still needs the reasoning cap when
+                // one was sent, or a small reasoner loops inside
+                // <think> past max_tokens and answers nothing.
+                if effort == "on"
+                    && let Some(cap) = resolved.reasoning_budget_tokens
+                {
+                    body["reasoning_budget_tokens"] = serde_json::json!(cap);
+                }
             }
             _ if resolved.reasoning_budget_tokens.is_some() => {
                 // Budget-realised level (LFM3 minimal..max): the
@@ -3258,6 +3266,22 @@ mod tests {
             body["chat_template_kwargs"],
             serde_json::json!({ "enable_thinking": false })
         );
+        // Switch model thinking ON carries its reasoning cap.
+        let body = chat_completions_body(
+            &[ChatMessage::text("user", "hi")],
+            4096,
+            &SamplingParams {
+                reasoning_effort: Some("on".into()),
+                reasoning_budget_tokens: Some(2048),
+                ..Default::default()
+            },
+            "MiniCPM5-1B-Q4_K_M",
+        );
+        assert_eq!(
+            body["chat_template_kwargs"],
+            serde_json::json!({ "enable_thinking": true })
+        );
+        assert_eq!(body["reasoning_budget_tokens"], serde_json::json!(2048));
         // Unknown levels are rejected, never forwarded.
         assert!(
             SamplingParams {
