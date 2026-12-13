@@ -90,7 +90,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.AppContainer
@@ -202,6 +205,22 @@ enum class VibeDestination(val labelRes: Int, val iconRes: Int) {
     INFO(R.string.tab_info, R.drawable.ic_keyline_info),
 }
 
+/**
+ * A ViewModel created on first access, not at composition:
+ * cold start builds only chat/projects/monitor; the rest are
+ * created when their destination is first opened. Same store
+ * and factory as [viewModel], so instances survive rotation
+ * and are shared exactly as before.
+ */
+@Composable
+private fun <T : ViewModel> rememberLazyViewModel(
+    owner: androidx.lifecycle.ViewModelStoreOwner,
+    factory: ViewModelProvider.Factory,
+    clazz: Class<T>,
+): Lazy<T> = remember(owner, factory, clazz) {
+    lazy { ViewModelProvider(owner, factory)[clazz] }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MainScreen() {
@@ -224,19 +243,25 @@ fun MainScreen() {
         keyboardController?.hide()
     }
 
-    val scanVm: ScanViewModel = viewModel(factory = ScanViewModel.Factory)
-    val leaderboardVm: LeaderboardViewModel = viewModel(factory = LeaderboardViewModel.Factory)
-    val vibeBenchVm: VibeBenchViewModel = viewModel(factory = VibeBenchViewModel.Factory)
+    // Only chat / projects / monitor are created at startup
+    // (drawer + first screen). Every other ViewModel is lazy:
+    // created on first navigation to its destination, so cold
+    // start does not build 13 screens' state (and their file /
+    // model-list reads) nobody asked for yet.
+    val vmOwner = checkNotNull(LocalViewModelStoreOwner.current)
+    val scanVm: ScanViewModel by rememberLazyViewModel(vmOwner, ScanViewModel.Factory, ScanViewModel::class.java)
+    val leaderboardVm: LeaderboardViewModel by rememberLazyViewModel(vmOwner, LeaderboardViewModel.Factory, LeaderboardViewModel::class.java)
+    val vibeBenchVm: VibeBenchViewModel by rememberLazyViewModel(vmOwner, VibeBenchViewModel.Factory, VibeBenchViewModel::class.java)
     val chatVm: ChatViewModel = viewModel(factory = ChatViewModel.Factory)
-    val gridVm: GridViewModel = viewModel(factory = GridViewModel.Factory)
-    val modelsVm: ModelsViewModel = viewModel(factory = ModelsViewModel.Factory)
-    val palsVm: PalsViewModel = viewModel(factory = PalsViewModel.Factory)
-    val settingsVm: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory)
+    val gridVm: GridViewModel by rememberLazyViewModel(vmOwner, GridViewModel.Factory, GridViewModel::class.java)
+    val modelsVm: ModelsViewModel by rememberLazyViewModel(vmOwner, ModelsViewModel.Factory, ModelsViewModel::class.java)
+    val palsVm: PalsViewModel by rememberLazyViewModel(vmOwner, PalsViewModel.Factory, PalsViewModel::class.java)
+    val settingsVm: SettingsViewModel by rememberLazyViewModel(vmOwner, SettingsViewModel.Factory, SettingsViewModel::class.java)
     val projectsVm: ProjectsViewModel = viewModel(factory = ProjectsViewModel.Factory)
-    val downloadsVm: DownloadsViewModel = viewModel(factory = DownloadsViewModel.Factory)
-    val launchVm: LaunchViewModel = viewModel(factory = LaunchViewModel.Factory)
-    val apiVm: ApiServerViewModel = viewModel(factory = ApiServerViewModel.Factory)
-    val logsVm: LogsViewModel = viewModel(factory = LogsViewModel.Factory)
+    val downloadsVm: DownloadsViewModel by rememberLazyViewModel(vmOwner, DownloadsViewModel.Factory, DownloadsViewModel::class.java)
+    val launchVm: LaunchViewModel by rememberLazyViewModel(vmOwner, LaunchViewModel.Factory, LaunchViewModel::class.java)
+    val apiVm: ApiServerViewModel by rememberLazyViewModel(vmOwner, ApiServerViewModel.Factory, ApiServerViewModel::class.java)
+    val logsVm: LogsViewModel by rememberLazyViewModel(vmOwner, LogsViewModel.Factory, LogsViewModel::class.java)
     // System Monitor polls itself every 5 s; its ViewModel is created
     // here (not by the screen) so the drawer live strip reads the SAME
     // state — one sampler, not two. The screen below gets
@@ -247,8 +272,8 @@ fun MainScreen() {
     // polls recompose only the drawer — collecting at this root
     // recomposed the whole page (Settings included) on every poll,
     // which stuttered badly while a reply was generating.
-    val connectorsVm: ConnectorsViewModel = viewModel(factory = ConnectorsViewModel.Factory)
-    val skillsVm: SkillsViewModel = viewModel(factory = SkillsViewModel.Factory)
+    val connectorsVm: ConnectorsViewModel by rememberLazyViewModel(vmOwner, ConnectorsViewModel.Factory, ConnectorsViewModel::class.java)
+    val skillsVm: SkillsViewModel by rememberLazyViewModel(vmOwner, SkillsViewModel.Factory, SkillsViewModel::class.java)
 
     var destination by rememberSaveable { mutableStateOf(VibeDestination.CHAT) }
     // A child screen one level deep (Settings sub-page, project
@@ -827,12 +852,19 @@ fun MainScreen() {
         // Tap or swipe the peeking page to close. Only while the
         // drawer is (partly) open, and only over the peek strip —
         // the drawer itself stays fully interactive.
-        if (progress > 0.01f) {
+        if (drawerVisible) {
             Box(
                 modifier = Modifier
                     .fillMaxHeight()
-                    .width(maxWidth - drawerWidth * progress)
-                    .offset { IntOffset((drawerWidthPx * progress).toInt(), 0) }
+                    .fillMaxWidth()
+                    // Progress read in the layout phase only;
+                    // the box extends past the right edge, so
+                    // its on-screen hit area is exactly the peek.
+                    .offset {
+                        IntOffset(
+                            (drawerWidthPx * drawerProgress.value).toInt(), 0,
+                        )
+                    }
                     .then(drawerDrag)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },

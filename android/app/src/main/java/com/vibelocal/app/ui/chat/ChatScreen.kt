@@ -206,6 +206,7 @@ import com.vibelocal.app.ui.common.DecodeText
 import com.vibelocal.app.ui.common.SkeletonLines
 import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.LavaOrbDisc
+import com.vibelocal.app.ui.common.LocalGlassContentMoving
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibePrimaryButton
@@ -402,6 +403,17 @@ fun ChatScreen(
     // glass (same material as the composer capsule): bubbles
     // scroll under the discs/pill and blur/refract behind them.
     val topBackdrop = rememberGraphicsLayer()
+    // Backdrop recording gate: bands re-record only while the
+    // list moves (scroll / streaming) or the content/theme key
+    // changes — a static page reuses the recorded bands, so the
+    // list is drawn once, not three times (user, 2026-12-14).
+    val backdropRecorded = remember {
+        object {
+            var key: String? = null
+            var topSize: IntSize? = null
+            var bottomSize: IntSize? = null
+        }
+    }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -901,6 +913,13 @@ fun ChatScreen(
     // for itself below.
     CompositionLocalProvider(
         LocalVibeAnimationsVisible provides (!drawerOpen && !pickerSheet),
+        // Glass re-records only while content actually moves
+        // (scroll / streaming); a static page reuses the last
+        // recorded backdrop and pays nothing. Read in the draw
+        // phase, so scroll start/stop never recomposes chat.
+        LocalGlassContentMoving provides {
+            listState.isScrollInProgress || state.sending
+        },
     ) {
     Box(
         modifier = modifier
@@ -1055,6 +1074,8 @@ fun ChatScreen(
                 x = 0f,
                 y = (messageAreaSize.height - backdropBandHeightPx).toFloat(),
             )
+            val backdropThemeKey =
+                MaterialTheme.colorScheme.primaryContainer.value
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1071,46 +1092,63 @@ fun ChatScreen(
                     .fillMaxSize()
                     .drawWithContent {
                         drawContent()
-                        // Record only the bottom band the capsule
-                        // can cover, for its backdrop blur. The
-                        // second drawContent is clipped to the
-                        // band by the layer's size.
+                        // Record the bands the glass surfaces can
+                        // cover — only while content moves or the
+                        // content/theme key changed. Static page:
+                        // the recorded bands are reused as-is.
+                        val moving = listState.isScrollInProgress ||
+                            state.sending
+                        val recordKey = "${state.currentSessionId}:" +
+                            "${state.messages.size}:$glassEffect:" +
+                            "${backdropThemeKey}"
+                        val keyChanged = backdropRecorded.key != recordKey
                         if (topBackdropActive) {
-                            // Record the top band the floating
-                            // top bar can cover, for its glass.
-                            topBackdrop.record(
-                                size = IntSize(
-                                    size.width.roundToInt(),
-                                    minOf(
-                                        size.height.roundToInt(),
-                                        150.dp.toPx().roundToInt(),
-                                    ),
+                            val bandSize = IntSize(
+                                size.width.roundToInt(),
+                                minOf(
+                                    size.height.roundToInt(),
+                                    150.dp.toPx().roundToInt(),
                                 ),
+                            )
+                            if (moving || keyChanged ||
+                                backdropRecorded.topSize != bandSize
                             ) {
-                                this@drawWithContent.drawContent()
+                                topBackdrop.record(size = bandSize) {
+                                    this@drawWithContent.drawContent()
+                                }
+                                backdropRecorded.topSize = bandSize
                             }
                         }
                         if (backdropActive && backdropBandHeightPx > 0) {
-                            val listHeightPx = size.height
-                            composerBackdrop.record(
-                                size = IntSize(
-                                    size.width.roundToInt(),
-                                    backdropBandHeightPx,
-                                ),
+                            val bandSize = IntSize(
+                                size.width.roundToInt(),
+                                backdropBandHeightPx,
+                            )
+                            if (moving || keyChanged ||
+                                backdropRecorded.bottomSize != bandSize
                             ) {
-                                translate(
-                                    left = 0f,
-                                    top = -(listHeightPx - backdropBandHeightPx),
-                                ) {
-                                    this@drawWithContent.drawContent()
+                                val listHeightPx = size.height
+                                composerBackdrop.record(size = bandSize) {
+                                    translate(
+                                        left = 0f,
+                                        top = -(listHeightPx -
+                                            backdropBandHeightPx),
+                                    ) {
+                                        this@drawWithContent.drawContent()
+                                    }
                                 }
+                                backdropRecorded.bottomSize = bandSize
                             }
                         }
+                        backdropRecorded.key = recordKey
                     }
                     .padding(horizontal = 12.dp)
                     .chatListFadingEdges(
                         fadeTop = listState.canScrollBackward,
                         fadeBottom = listState.canScrollForward,
+                        // Page-colour gradient overlay instead of
+                        // a full-screen offscreen mask layer.
+                        fadeColor = MaterialTheme.colorScheme.background,
                     ),
                 // In-group gap is 3 dp; the 9 dp bottom padding on a
                 // group-ending bubble (below) restores the 12 dp gap
@@ -1703,6 +1741,12 @@ private fun Modifier.chatListFadingEdges(
     fadeTop: Boolean,
     fadeBottom: Boolean,
     fadeHeight: Dp = 24.dp,
+    // When the surface behind is a known solid colour (the
+    // chat page), the fade is a gradient overlay of that
+    // colour — no full-screen saveLayer offscreen pass every
+    // frame. Null keeps the DstIn mask (composer text field,
+    // whose backdrop is glass, not a solid).
+    fadeColor: Color? = null,
 ): Modifier {
     // Strength fades over ~280 ms: the scroll flags flip on a
     // 1 px scroll, and the mask used to pop in at full
@@ -1730,6 +1774,39 @@ private fun Modifier.chatListFadingEdges(
             return@drawWithContent
         }
         val fadePx = fadeHeight.toPx()
+        if (fadeColor != null) {
+            drawContent()
+            // Gradient of the page colour itself (transparent
+            // stop keeps the same hue — no grey fringe).
+            if (top > 0.003f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to fadeColor.copy(alpha = top),
+                        1f to fadeColor.copy(alpha = 0f),
+                        startY = 0f,
+                        endY = fadePx,
+                    ),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width, fadePx,
+                    ),
+                )
+            }
+            if (bottom > 0.003f) {
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to fadeColor.copy(alpha = 0f),
+                        1f to fadeColor.copy(alpha = bottom),
+                        startY = size.height - fadePx,
+                        endY = size.height,
+                    ),
+                    topLeft = Offset(0f, size.height - fadePx),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width, fadePx,
+                    ),
+                )
+            }
+            return@drawWithContent
+        }
         drawIntoCanvas { canvas ->
             canvas.saveLayer(Rect(Offset.Zero, size), Paint())
             drawContent()

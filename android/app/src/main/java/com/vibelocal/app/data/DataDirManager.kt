@@ -369,7 +369,34 @@ class DataDirManager(
      * level before categories existed keeps working). On a name clash
      * the `llm/` file wins.
      */
+    // Burst dedupe: startup asks for the model list from
+    // several ViewModels within milliseconds, and each ask is a
+    // folder scan (SAF IPC on a custom folder). Calls inside
+    // one second share one scan; a later refresh re-reads, so
+    // a hand-dropped .gguf still appears on the next refresh.
+    private val listModelsLock = Any()
+    private var listModelsCache: List<ModelFile>? = null
+    private var listModelsCacheAtMs = 0L
+    private var listModelsCacheKey: String? = null
+
     fun listModels(): List<ModelFile> {
+        val key = "${prefs.modelsFolderUri}|${prefs.safTreeUri}"
+        synchronized(listModelsLock) {
+            val cached = listModelsCache
+            if (cached != null && listModelsCacheKey == key &&
+                System.currentTimeMillis() - listModelsCacheAtMs < 1_000
+            ) {
+                return cached
+            }
+            val fresh = listModelsUncached()
+            listModelsCache = fresh
+            listModelsCacheKey = key
+            listModelsCacheAtMs = System.currentTimeMillis()
+            return fresh
+        }
+    }
+
+    private fun listModelsUncached(): List<ModelFile> {
         val info = modelsFolderInfo()
         if (info.state == ModelsFolderState.UNAVAILABLE) return emptyList()
         val isSafKind = info.kind == ModelsFolderKind.CUSTOM ||

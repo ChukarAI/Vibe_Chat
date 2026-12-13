@@ -12,6 +12,7 @@ import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -134,6 +135,14 @@ fun Modifier.vibeGlassEdge(glass: VibeGlass, shape: Shape): Modifier =
 fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =
     this.background(brush = glass.sheen, shape = shape)
 
+/** Whether the content under the glass is actually moving
+ * (scrolling / streaming), read in the draw phase. Static page:
+ * the last recorded backdrop is reused as-is — no re-record
+ * of the list or the band — so a still chat pays ~nothing
+ * (user, 2026-12-14). Default true: surfaces outside chat
+ * (Customization preview) always record. */
+val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
+
 /**
  * Real backdrop for a floating glass surface, drawn under its
  * content: the recorded band of chat behind the surface,
@@ -169,6 +178,7 @@ fun Modifier.vibeGlassBackdrop(
     cornerRadius: Dp,
 ): Modifier {
     val dark = LocalVibeDark.current
+    val tint = MaterialTheme.colorScheme.primaryContainer
     // FROSTED: no backdrop pass at all — the frosted body
     // alone carries the surface (and no shader runs).
     val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
@@ -186,6 +196,19 @@ fun Modifier.vibeGlassBackdrop(
     }
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val blurLayer = rememberGraphicsLayer()
+    val contentMoving = LocalGlassContentMoving.current
+    // Last recorded backdrop signature. While the page is static
+    // the recorded layer is redrawn as-is (identical picture,
+    // no re-record); it re-records only when content
+    // moves, the surface geometry shifts, or the theme flips.
+    val recorded = remember {
+        object {
+            var size: IntSize? = null
+            var offset: Offset? = null
+            var dark: Boolean? = null
+            var tint: Color? = null
+        }
+    }
     // Shader creation can fail on odd drivers; null falls back
     // to the platform blur.
     val shader = remember {
@@ -207,6 +230,28 @@ fun Modifier.vibeGlassBackdrop(
                 size.width > 0f && size.height > 0f
             ) {
                 val offset = backdropOriginWindow - b.topLeft
+                val layerSize = IntSize(
+                    size.width.roundToInt(),
+                    size.height.roundToInt(),
+                )
+                val prevOffset = recorded.offset
+                val geometryShifted = prevOffset == null ||
+                    kotlin.math.abs(prevOffset.x - offset.x) > 0.5f ||
+                    kotlin.math.abs(prevOffset.y - offset.y) > 0.5f
+                if (!contentMoving() && recorded.size == layerSize &&
+                    !geometryShifted && recorded.dark == dark &&
+                    recorded.tint == tint
+                ) {
+                    // Static page: reuse the recorded glass.
+                    blurLayer.alpha = strength.value
+                    drawLayer(blurLayer)
+                    drawContent()
+                    return@drawWithContent
+                }
+                recorded.size = layerSize
+                recorded.offset = offset
+                recorded.dark = dark
+                recorded.tint = tint
                 blurLayer.renderEffect = when {
                     shader != null &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
@@ -225,12 +270,7 @@ fun Modifier.vibeGlassBackdrop(
                     }
                     else -> null
                 }
-                blurLayer.record(
-                    size = IntSize(
-                        size.width.roundToInt(),
-                        size.height.roundToInt(),
-                    ),
-                ) {
+                blurLayer.record(size = layerSize) {
                     translate(left = offset.x, top = offset.y) {
                         drawLayer(backdrop)
                     }
