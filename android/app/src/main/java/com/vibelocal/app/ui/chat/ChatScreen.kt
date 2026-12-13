@@ -4040,7 +4040,13 @@ private fun Composer(
     // text would flip forms every frame.
     var textNeedsTall by remember { mutableStateOf(false) }
     var singleRowFieldWidthPx by remember { mutableIntStateOf(0) }
+    // Departure hold (user, 2026-12-13): removing the last file
+    // shrank the capsule at once while the copy still hung in
+    // the air above it. The tall form holds for the first part
+    // of the flight, then shrinks with it — one motion.
+    var departingHold by remember { mutableStateOf(false) }
     val expanded = hasAttachments || replyTarget != null || voiceListening ||
+        departingHold ||
         (input.isNotEmpty() && (textNeedsTall || input.contains('\n')))
     // Something sendable: text, a text file (its content is the
     // message), or a video — the video shows the send button so the
@@ -4179,7 +4185,15 @@ private fun Composer(
     // measured window position (falling back to the row slot
     // math the fly-in uses), spawn the departing copy, then
     // remove for real right away.
+    LaunchedEffect(departingAttachments.size) {
+        if (departingAttachments.isNotEmpty()) {
+            departingHold = true
+            delay(400L)
+            departingHold = false
+        }
+    }
     val startDeparture: (FlyingAttachment) -> Unit = { entry ->
+        departingHold = true
         val rowOffsetNow = attachmentRowWindow - composerBoxWindow
         val slotWindow = thumbWindowPositions[entry.key] ?: Offset(
             x = composerBoxWindow.x + rowOffsetNow.x +
@@ -5205,7 +5219,14 @@ private fun FlyingAttachmentThumb(
                 // through the bottom of the phone.
                 val flightEasing = CubicBezierEasing(0.2f, 0.65f, 0.3f, 1f)
                 val p = if (reversed) {
-                    flightEasing.transform(1f - progress.value)
+                    // NOT flightEasing(1 - t): the arrival ease
+                    // decelerates into the slot, so its mirror
+                    // barely moves at first — the copy hung in
+                    // the air while the capsule shrank under it
+                    // (user, 2026-12-13). Departure leaves at
+                    // once and gathers speed out the bottom.
+                    val t = progress.value
+                    1f - t * (0.8f + 0.2f * t)
                 } else {
                     flightEasing.transform(progress.value)
                 }
