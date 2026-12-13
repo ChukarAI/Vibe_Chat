@@ -104,6 +104,9 @@ enum class Maker(val displayName: String) {
     SK_TELECOM("SK Telecom"),
     SERVICENOW("ServiceNow"),
     OPENGVLAB("OpenGVLab"),
+    POOLSIDE("Poolside"),
+    REFLECTION("Reflection"),
+    THINKING_MACHINES("Thinking Machines"),
 }
 
 private fun String.hasAny(vararg needles: String): Boolean =
@@ -209,6 +212,9 @@ fun makerFromOrganization(organization: String?): Maker? {
         org.hasAny("sbintuitions", "softbank") -> Maker.SB_INTUITIONS
         org.hasAny("sktelecom", "skt") -> Maker.SK_TELECOM
         org.hasAny("servicenow") -> Maker.SERVICENOW
+        org.hasAny("poolside") -> Maker.POOLSIDE
+        org.hasAny("reflection") -> Maker.REFLECTION
+        org.hasAny("thinkingmachines") -> Maker.THINKING_MACHINES
         else -> null
     }
 }
@@ -315,6 +321,9 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("rakuten") -> Maker.RAKUTEN
         n.hasAny("sarashina") -> Maker.SB_INTUITIONS
         n.startsAny("a.x") -> Maker.SK_TELECOM
+        n.startsAny("laguna") -> Maker.POOLSIDE
+        n.startsAny("beam") -> Maker.REFLECTION
+        n.startsAny("inkling") -> Maker.THINKING_MACHINES
         else -> null
     }
 }

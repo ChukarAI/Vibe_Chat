@@ -128,9 +128,12 @@ fun MakerIcon(
         Maker.SK_TELECOM -> R.drawable.ic_maker_sktelecom
         Maker.SERVICENOW -> R.drawable.ic_maker_servicenow
         Maker.OPENGVLAB -> R.drawable.ic_maker_opengvlab
+        Maker.POOLSIDE -> R.drawable.ic_maker_poolside
+        Maker.REFLECTION -> R.drawable.ic_maker_reflection
+        Maker.THINKING_MACHINES -> R.drawable.ic_maker_thinkingmachines
     }
     val needsLightBacking = maker in setOf(
-        Maker.CHUKARAI, Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
+        Maker.CHUKARAI, Maker.THINKING_MACHINES, Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
         Maker.UNDI95, Maker.APPLE, Maker.MOONSHOT_AI,
         // Dark marks whose baked white square was removed
         // 2026-12-12 (user: white square behind some logos).

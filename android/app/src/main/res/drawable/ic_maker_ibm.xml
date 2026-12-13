@@ -6,8 +6,8 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="100" android:viewportHeight="100">
-    <group android:scaleX="0.088" android:scaleY="0.088"
-        android:translateX="6" android:translateY="32.35">
+    <group android:scaleX="0.0792" android:scaleY="0.0792"
+        android:translateX="10.4" android:translateY="34.12">
         <path android:pathData="M0.0 373.17h194.43v27.932h-194.43Z" android:fillColor="#1F70C1" />
         <path android:pathData="M0.0 319.83h194.43v27.932h-194.43Z" android:fillColor="#1F70C1" />
         <path android:pathData="M55.468 266.54h83.399v27.932h-83.399Z" android:fillColor="#1F70C1" />
