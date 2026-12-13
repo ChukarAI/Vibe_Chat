@@ -439,6 +439,11 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   with shake-to-reload and a tap path.
 - **red-duck-82** — rising starfield particles → the empty-home
   silver particles (`RisingParticles`), only before chat starts.
+- **foolish-shrimp-59** (by ilkhoeri) — gradient button with a
+  bottom-centre glow and small points floating up inside →
+  the drawer New chat capsule (added 2026-12-13 at the user's
+  request; recoloured to the theme accent over the bubble
+  pastel, points slowed to match the chat background field).
 - **modern-mouse-31** — gradient tile with inner frosted-glass
   icon square → the About page link tiles (`AppInfoScreen.kt`),
   recoloured to the theme accent.

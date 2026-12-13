@@ -46,12 +46,14 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.withFrameMillis
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,8 +61,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
@@ -104,6 +109,8 @@ import com.vibelocal.app.ui.chats.sortedChatSessions
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.MorphChevron
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
+import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.WarningBanner
 import com.vibelocal.app.ui.connectors.ConnectorsScreen
 import com.vibelocal.app.ui.connectors.ConnectorsViewModel
@@ -131,6 +138,7 @@ import com.vibelocal.app.ui.projects.ProjectRow
 import com.vibelocal.app.ui.projects.ProjectsScreen
 import com.vibelocal.app.ui.projects.ProjectsViewModel
 import com.vibelocal.app.ui.scan.ScanMatchScreen
+import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.scan.ScanViewModel
 import com.vibelocal.app.ui.settings.SettingsPage
 import com.vibelocal.app.ui.settings.SettingsScreen
@@ -518,8 +526,8 @@ fun MainScreen() {
                 LocalContentColor provides sidebarForeground(),
             ) {
         DrawerContent(
-            // The New chat capsule's liquid-metal ring animates
-            // only while the drawer is actually visible.
+            // The New chat capsule's rising dots animate only
+            // while the drawer is actually visible.
             visible = progress > 0.01f,
             monitorVm = monitorVm,
             destination = destination,
@@ -1005,6 +1013,7 @@ private fun DrawerContent(
                     DrawerTopCapsule(
                         iconRes = R.drawable.ic_keyline_message_square_plus,
                         label = stringResource(R.string.drawer_new_chat),
+                        active = visible,
                         onClick = onNewChat,
                         modifier = Modifier.weight(1f),
                     )
@@ -1570,52 +1579,139 @@ private fun DrawerTopDisc(
 
 /**
  * The drawer-top New chat capsule (user, 2026-12-12): fills the
- * rest of the top row beside the Temporary chat disc, 46 dp tall
- * (Kimi's pill/disc height; was a 52 dp full-width slab stacked
- * over a second pill). Bubble-pastel fill (user, 2026-12-12:
- * buttons share the chat bubble's colour family, not the
- * darkened primaryLight) with on-bubble text. Label Regular
- * 14.5 sp Light, icon 19 dp, centred.
+ * rest of the top row beside the Temporary chat disc, 46 dp tall.
+ * Soft theme gradient (user, 2026-12-13): a pale sheen at the top
+ * deepening into the accent's ring shade with a glow rising from
+ * the bottom centre, over the bubble-pastel base so the on-bubble
+ * text keeps its contrast. Inside, a few small circles rise like
+ * the empty-home chat background — deliberately light: ten dots,
+ * a ~15 fps clock read only in the draw phase, paused while the
+ * drawer is closed or the app is backgrounded, static under
+ * reduced motion. Label Light 14.5 sp, icon 19 dp, centred.
  */
 @Composable
 private fun DrawerTopCapsule(
     iconRes: Int,
     label: String,
+    active: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bubble = MaterialTheme.colorScheme.primaryContainer
+    val onBubble = MaterialTheme.colorScheme.onPrimaryContainer
+    val ring = LocalVibeAccent.current.ring
+    val reduced = rememberReducedMotion()
+    val resumed = rememberLifecycleResumed()
+    val timeState = remember { mutableFloatStateOf(0f) }
+    val running = active && !reduced && resumed
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var startMs = -1L
+        var lastMs = -1L
+        val base = timeState.floatValue
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (startMs < 0L) startMs = frameMs
+                // ~15 fps is plenty for dots this slow and small;
+                // full-refresh redraws would be pure CPU waste.
+                if (lastMs >= 0L && frameMs - lastMs < 66L) return@withFrameMillis
+                lastMs = frameMs
+                timeState.floatValue = base + (frameMs - startMs) / 1000f
+            }
+        }
+    }
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(23.dp),
-        // Bubble pastel fill, same family as the chat bubble
-        // (user, 2026-12-12) — not the darkened primaryLight.
-        color = MaterialTheme.colorScheme.primaryContainer,
+        color = bubble,
         shadowElevation = 0.dp,
-        // No liquid-metal ring here (user, 2026-12-13): the
-        // capsule reads plain against the drawer sheet.
         modifier = modifier.height(46.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(23.dp)),
+            contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(19.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Canvas(Modifier.fillMaxSize()) {
+                // Pale top sheen into the ring shade at the foot.
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.38f),
+                        0.55f to Color.White.copy(alpha = 0f),
+                        1f to ring.copy(alpha = 0.45f),
+                    ),
+                )
+                // Glow rising from the bottom centre.
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            ring.copy(alpha = 0.55f),
+                            ring.copy(alpha = 0f),
+                        ),
+                        center = Offset(size.width / 2f, size.height),
+                        radius = size.width * 0.65f,
+                    ),
+                )
+                // Ten rising circles, seeded like the home field:
+                // x fraction, rise period (s), phase, radius dp.
+                val t = if (reduced) 0f else timeState.floatValue
+                NEW_CHAT_DOTS.forEach { dot ->
+                    val rise = (dot.phase + t / dot.periodSeconds) % 1f
+                    val y = size.height * (1f - rise)
+                    val x = size.width * dot.xFraction +
+                        kotlin.math.sin(t * 0.5f + dot.phase * 6.28f) * 2.dp.toPx()
+                    val edgeFade = (rise * 5f).coerceAtMost(1f) *
+                        ((1f - rise) * 5f).coerceAtMost(1f)
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.5f * edgeFade),
+                        radius = dot.radiusDp.dp.toPx(),
+                        center = Offset(x, y),
+                    )
+                }
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = onBubble,
+                    modifier = Modifier.size(19.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = onBubble,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
+
+private data class NewChatDot(
+    val xFraction: Float,
+    val periodSeconds: Float,
+    val phase: Float,
+    val radiusDp: Float,
+)
+
+private val NEW_CHAT_DOTS = listOf(
+    NewChatDot(0.08f, 7.5f, 0.15f, 1.4f),
+    NewChatDot(0.18f, 9.0f, 0.65f, 1.0f),
+    NewChatDot(0.30f, 8.0f, 0.40f, 1.8f),
+    NewChatDot(0.42f, 10.0f, 0.85f, 1.1f),
+    NewChatDot(0.52f, 7.0f, 0.25f, 1.5f),
+    NewChatDot(0.62f, 9.5f, 0.55f, 1.0f),
+    NewChatDot(0.72f, 8.5f, 0.05f, 1.7f),
+    NewChatDot(0.82f, 7.8f, 0.75f, 1.2f),
+    NewChatDot(0.90f, 10.5f, 0.35f, 1.4f),
+    NewChatDot(0.96f, 8.8f, 0.95f, 1.0f),
+)
 
 /**
  * One Kimi-style drawer row: a plain icon + label, no card, no
