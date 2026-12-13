@@ -1161,8 +1161,9 @@ private fun modelDetailLine(
 }
 
 /**
- * Advanced thinking-level selector: the three levels sit on a
- * wheel whose pivot is far to the right, so switching rotates
+ * Advanced thinking-level selector: the levels sit on a wheel
+ * at the right of the "Thinking effort" label, same row, whose
+ * pivot is far to the left (mirrored), so switching rotates
  * them through the centre slot — the chosen level lands sharp
  * and full-size beside the accent dot, its neighbours tilt
  * away, shrink and fade. Tap a level to choose it; tap the
@@ -1209,12 +1210,16 @@ private fun ThinkingLevelWheel(
         fallbackLabels
     }
     val budgets = listOf("2,048", "4,096", "8,192")
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    // One row: label (with its budget line under it) on the
+    // left, the wheel beside it on the right — not below it.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = stringResource(R.string.picker_thinking_effort),
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
-                modifier = Modifier.weight(1f),
             )
             val subtitle = if (ownLevels &&
                 com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
@@ -1239,16 +1244,17 @@ private fun ThinkingLevelWheel(
         }
         Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(132.dp)
                 .height(104.dp)
                 .clickable(interactionSource = null, indication = null) {
                     onSelect((selectedIndex + 1) % labels.size)
                 },
         ) {
-            // Accent dot marking the centre slot.
+            // Accent dot marking the centre slot, mirrored to
+            // the right edge with the labels ending before it.
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
+                    .align(Alignment.CenterEnd)
                     .size(6.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
             )
@@ -1257,13 +1263,15 @@ private fun ThinkingLevelWheel(
                 val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 22.dp)
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 22.dp)
                         .graphicsLayer {
-                            // Pivot far right: labels swing on a
-                            // large-radius arc through the slot.
-                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(2.6f, 0.5f)
-                            rotationZ = distance * 13f
+                            // Pivot far left (mirror of the old
+                            // far-right pivot): labels swing on a
+                            // large-radius arc through the slot,
+                            // tilting the opposite way.
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(-1.6f, 0.5f)
+                            rotationZ = -distance * 13f
                             translationY = distance * 38.dp.toPx()
                             alpha = 0.14f + 0.86f * closeness
                             val s = 0.78f + 0.22f * closeness
