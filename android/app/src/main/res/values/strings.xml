@@ -475,7 +475,7 @@
     <string name="picker_think_harder_sub">Up to 4096 tokens per reply.</string>
     <string name="picker_thinking_deep">Deep</string>
     <string name="picker_thinking_level_sub">Up to %1$s tokens per reply. Tap a level.</string>
-    <string name="picker_thinking_model_sub">This model's own levels. Tap a level.</string>
+    <string name="picker_thinking_model_sub">This model\'s own levels. Tap a level.</string>
     <string name="picker_thinking_budget_sub">Thinking budget %1$s tokens. Tap a level.</string>
     <string name="picker_thinking_off_sub">Thinking off. Tap a level.</string>
     <string name="settings_advanced_thinking">Thinking levels</string>
