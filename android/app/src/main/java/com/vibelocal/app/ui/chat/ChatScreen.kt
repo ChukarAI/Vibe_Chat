@@ -5460,6 +5460,7 @@ private fun MoreMenu(
                 style = MaterialTheme.typography.bodyLarge,
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(checked = autoRead, onCheckedChange = { onToggleAutoRead() })
         }
         DropdownMenuItem(
@@ -5523,6 +5524,7 @@ private fun MoreMenu(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = autoCompress,
                 onCheckedChange = { onToggleAutoCompress() },

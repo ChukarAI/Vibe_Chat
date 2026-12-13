@@ -353,6 +353,7 @@ fun HubScreen(
                             style = MaterialTheme.typography.bodySmall,
                             color = kimiMutedTextColor(),
                         )
+                        Spacer(Modifier.width(16.dp))
                         VibeSwitch(
                             checked = state.catalogFitOnly,
                             onCheckedChange = viewModel::setCatalogFitOnly,

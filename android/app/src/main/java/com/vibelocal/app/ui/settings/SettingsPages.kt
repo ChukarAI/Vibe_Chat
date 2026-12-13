@@ -200,6 +200,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.preloadLastModel,
                         onCheckedChange = viewModel::setPreloadLastModel,
@@ -216,6 +217,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.tempWarningEnabled,
                         onCheckedChange = viewModel::setTempWarningEnabled,
@@ -241,6 +243,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         text = stringResource(R.string.chat_strip_think),
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.stripThink,
                         onCheckedChange = viewModel::setStripThink,
@@ -458,6 +461,7 @@ fun ProvidersPage(
                         text = stringResource(R.string.model_settings_embedding),
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.defaultEmbedding,
                         onCheckedChange = viewModel::setDefaultEmbedding,
@@ -659,6 +663,7 @@ fun AttachmentsPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         text = stringResource(R.string.settings_attachments_enable),
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.attachmentsEnabled,
                         onCheckedChange = viewModel::setAttachmentsEnabled,
@@ -906,7 +911,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.onlineSpeechRecognition,
                         onCheckedChange = viewModel::setOnlineSpeechRecognition,
@@ -993,6 +998,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.voiceAutoRead,
                         onCheckedChange = viewModel::setVoiceAutoRead,
@@ -1191,6 +1197,7 @@ fun InterfacePage(
                         text = stringResource(R.string.settings_show_memory),
                         modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.showMemoryUsage,
                         onCheckedChange = viewModel::setShowMemoryUsage,
@@ -1205,6 +1212,7 @@ fun InterfacePage(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.npuEnabled,
                         onCheckedChange = viewModel::setNpuEnabled,
@@ -1277,6 +1285,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = state.doubleTapLikeEnabled,
                 onCheckedChange = viewModel::setDoubleTapLikeEnabled,
@@ -1560,6 +1569,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = state.aiReactionsEnabled,
                 onCheckedChange = viewModel::setAiReactionsEnabled,
@@ -3145,6 +3155,7 @@ fun LanServerCard(state: SettingsUiState, viewModel: SettingsViewModel) {
                 text = stringResource(R.string.settings_api_body),
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = lan.enabled,
                 onCheckedChange = viewModel::setLanEnabled,

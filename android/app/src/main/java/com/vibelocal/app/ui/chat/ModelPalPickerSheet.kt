@@ -569,7 +569,7 @@ fun ModelPalPickerSheet(
                         ),
                         color = kimiMutedTextColor(),
                     )
-                    Spacer(Modifier.width(12.dp))
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = state.generation.thinkHarder,
                         onCheckedChange = onToggleThinkHarder,

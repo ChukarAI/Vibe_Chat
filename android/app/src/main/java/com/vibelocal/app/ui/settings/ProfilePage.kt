@@ -292,7 +292,7 @@ private fun ProfileFields(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = sharePhoto,
                 onCheckedChange = { sharePhoto = it },

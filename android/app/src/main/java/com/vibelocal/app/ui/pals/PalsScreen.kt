@@ -653,6 +653,7 @@ private fun PalEditorSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    Spacer(Modifier.width(16.dp))
                     VibeSwitch(
                         checked = useTemperature,
                         onCheckedChange = { useTemperature = it },

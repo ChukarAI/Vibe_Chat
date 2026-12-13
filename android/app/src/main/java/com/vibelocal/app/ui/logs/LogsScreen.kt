@@ -1,11 +1,13 @@
 package com.vibelocal.app.ui.logs
 
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -75,6 +77,7 @@ fun LogsScreen(
                 text = stringResource(R.string.logs_follow),
                 modifier = Modifier.weight(1f),
             )
+            Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = state.following,
                 onCheckedChange = viewModel::setFollowing,
