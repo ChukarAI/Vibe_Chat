@@ -148,7 +148,7 @@ val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
  * content: the recorded band of chat behind the surface,
  * aligned by window coordinates.
  *
- * API 33+: one AGSL pass over the band — a soft multi-tap blur,
+ * API 33+: platform blur, then one AGSL pass over the band —
  * bevel refraction (content pulled toward the centre near the
  * rim, easing out over ~10 dp, so bubbles bend as they pass
  * the edge), a whisper of colour fringing along that pull,
@@ -267,7 +267,22 @@ fun Modifier.vibeGlassBackdrop(
                         )
                         shader.setFloatUniform("density", density)
                         shader.setFloatUniform("dark", if (dark) 1f else 0f)
-                        RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+                        // Blur FIRST with the platform effect, then
+                        // the shader refracts the blurred band
+                        // (technique after vitro / liquid-glass
+                        // materials). The old in-shader sparse
+                        // 17-tap blur replicated every letter at
+                        // each tap offset — text read oooooo
+                        // (user, 2026-12-14).
+                        val blurPx = 11.dp.toPx()
+                        RenderEffect.createChainEffect(
+                            RenderEffect.createRuntimeShaderEffect(shader, "content"),
+                            RenderEffect.createBlurEffect(
+                                blurPx,
+                                blurPx,
+                                android.graphics.Shader.TileMode.CLAMP,
+                            ),
+                        ).asComposeRenderEffect()
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
                         val blurRadiusPx = 28.dp.toPx()
@@ -310,39 +325,20 @@ half4 main(float2 coord) {
         ? normalize(q) * s
         : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
     // Bevel refraction: full pull at the outline, cubic ease to
-    // nothing 11 dp in (user, 2026-12-13: a touch more of the
-    // curved distortion where text passes under the edge).
-    float slope = 1.0 - clamp(inset / (11.0 * density), 0.0, 1.0);
-    float2 shift = -dir * 7.0 * density * slope * slope * slope;
+    // nothing 12 dp in, so text bends curved as it passes
+    // under the rim (user, 2026-12-13/14: keep the prism edge).
+    float slope = 1.0 - clamp(inset / (12.0 * density), 0.0, 1.0);
+    float2 shift = -dir * 8.0 * density * slope * slope * slope;
     float2 c = coord + shift;
-    // Strong frost blur (user, 2026-12-13: effect beautiful,
-    // keep the curved prism edges, but text behind must melt
-    // so text ON the glass reads): two rings out to 13 dp,
-    // colour fringing along the refraction pull at the centre.
-    float b = 13.0 * density;
-    float b2 = b * 0.55;
+    // Input arrives already platform-blurred; sample it once
+    // per channel with colour fringing along the pull — no
+    // sparse taps, so nothing repeats.
     half4 col = half4(
-        sampleAt(c + shift * -0.11).r,
+        sampleAt(c + shift * -0.14).r,
         sampleAt(c).g,
-        sampleAt(c + shift * 0.11).b,
+        sampleAt(c + shift * 0.14).b,
         sampleAt(c).a
-    ) * 0.10;
-    col += sampleAt(c + float2(b2, 0.0)) * 0.09;
-    col += sampleAt(c - float2(b2, 0.0)) * 0.09;
-    col += sampleAt(c + float2(0.0, b2)) * 0.09;
-    col += sampleAt(c - float2(0.0, b2)) * 0.09;
-    col += sampleAt(c + float2(b2, b2) * 0.7071) * 0.045;
-    col += sampleAt(c - float2(b2, b2) * 0.7071) * 0.045;
-    col += sampleAt(c + float2(b2, -b2) * 0.7071) * 0.045;
-    col += sampleAt(c - float2(b2, -b2) * 0.7071) * 0.045;
-    col += sampleAt(c + float2(b, 0.0)) * 0.06;
-    col += sampleAt(c - float2(b, 0.0)) * 0.06;
-    col += sampleAt(c + float2(0.0, b)) * 0.06;
-    col += sampleAt(c - float2(0.0, b)) * 0.06;
-    col += sampleAt(c + float2(b, b) * 0.7071) * 0.03;
-    col += sampleAt(c - float2(b, b) * 0.7071) * 0.03;
-    col += sampleAt(c + float2(b, -b) * 0.7071) * 0.03;
-    col += sampleAt(c - float2(b, -b) * 0.7071) * 0.03;
+    );
     float a = clamp(col.a, 0.0, 1.0);
     float3 rgb = a > 0.01 ? col.rgb / a : col.rgb;
     // Saturation lift: colours stay vivid through the frost.
