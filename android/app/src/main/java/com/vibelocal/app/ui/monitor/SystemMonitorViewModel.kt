@@ -171,38 +171,14 @@ data class MonitorUiState(
 class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(
-        MonitorUiState(
-            deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
-            androidVersion = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
-            chipset = socDisplayName(
-                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MANUFACTURER
-                } else {
-                    null
-                },
-                model = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MODEL
-                } else {
-                    null
-                },
-                hardware = Build.HARDWARE,
-            ).marketing,
-            chipsetCodename = socDisplayName(
-                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MANUFACTURER
-                } else {
-                    null
-                },
-                model = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MODEL
-                } else {
-                    null
-                },
-                hardware = Build.HARDWARE,
-            ).codename,
-            cpuCores = Runtime.getRuntime().availableProcessors(),
-            gridCoordinator = container.prefs.gridCoordinator,
-        ),
+        // No 0/missing flash on entry (user, 2026-12-13): the
+        // last sampled state of this process when there is one,
+        // else a synchronous cheap snapshot (RAM, battery, temp,
+        // NPU probe, prefs) so every drawer cell has a real
+        // value on the first frame. CPU % needs a delta and
+        // lands with the first sample ~400 ms in; until then its
+        // cell shows the icon, never 0.
+        lastKnownState ?: initialState(container),
     )
     val state: StateFlow<MonitorUiState> = _state.asStateFlow()
 
@@ -229,16 +205,19 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
                 }
             }
         }
+        // Seed the app-CPU baseline synchronously (one small
+        // /proc read) so the first sample already has a delta.
+        prevAppCpu = readAppCpuSample()
         viewModelScope.launch {
-            // Seed the app-CPU baseline at creation, before the first
-            // sample: the first sample then diffs against a baseline
-            // taken at startup. When the seed read fails the sample
-            // below establishes the baseline instead and the CPU
-            // value appears one poll later.
-            prevAppCpu = withContext(Dispatchers.IO) { readAppCpuSample() }
+            // CPU model is display-only; never gate the first
+            // sample (and the drawer strip) on it.
             val cpuModel = withContext(Dispatchers.IO) { readCpuModel() }
-            val npuLabel = withContext(Dispatchers.IO) { detectNpuLabel() }
-            _state.update { it.copy(cpuModel = cpuModel, npuLabel = npuLabel) }
+            _state.update { it.copy(cpuModel = cpuModel) }
+        }
+        viewModelScope.launch {
+            // Immediate first poll: 400 ms is enough wall time
+            // for an honest CPU delta, then the normal cadence.
+            delay(400)
             while (isActive) {
                 sample()
                 delay(REFRESH_MS)
@@ -248,25 +227,6 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
 
     private suspend fun sample() {
         val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
-        // Vibe Local CPU: app process + llama-server child, as % of
-        // total device capacity. The child PID comes from the engine
-        // status each sample. A status call that succeeds reporting
-        // null means the model is unloaded, so the child is cleared;
-        // a call that itself fails keeps the last known PID.
-        val statusResult = withContext(Dispatchers.IO) {
-            runCatching { container.repository.status() }
-        }
-        if (statusResult.isSuccess) {
-            val st = statusResult.getOrNull()?.getOrNull()
-            lastServerPid = st?.serverPid
-            _state.update {
-                it.copy(
-                    engineName = st?.engine,
-                    engineDevice = st?.device,
-                    engineDeviceNote = st?.deviceNote,
-                )
-            }
-        }
         val current = withContext(Dispatchers.IO) { readAppCpuSample() }
         val prev = prevAppCpu
         val cpuPercent = if (prev != null && current != null) {
@@ -324,6 +284,28 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
                 usbDeviceCount = snapshot.usbDeviceCount,
                 usbDeviceNames = snapshot.usbDeviceNames,
             )
+        }
+        lastKnownState = _state.value
+        // Engine status refreshes AFTER the strip values are
+        // published: a slow status call must never hold the
+        // drawer stats hostage. A status call that succeeds
+        // reporting null means the model is unloaded, so the
+        // child PID is cleared; a call that itself fails keeps
+        // the last known PID.
+        val statusResult = withContext(Dispatchers.IO) {
+            runCatching { container.repository.status() }
+        }
+        if (statusResult.isSuccess) {
+            val st = statusResult.getOrNull()?.getOrNull()
+            lastServerPid = st?.serverPid
+            _state.update {
+                it.copy(
+                    engineName = st?.engine,
+                    engineDevice = st?.device,
+                    engineDeviceNote = st?.deviceNote,
+                )
+            }
+            lastKnownState = _state.value
         }
     }
 
@@ -677,6 +659,84 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
 
     companion object {
         private const val REFRESH_MS = 5000L
+
+        /** Last sampled state of this process, so a recreated
+         *  ViewModel (rotation, navigation) starts from real
+         *  values instead of zeroes. */
+        @Volatile
+        private var lastKnownState: MonitorUiState? = null
+
+        /**
+         * First-frame state from cheap synchronous reads only
+         * (ActivityManager, sticky battery intent, one file
+         * existence check, prefs): every drawer cell present
+         * with a real value, no 0 flash. CPU % is the one
+         * exception — it needs a time delta and arrives with
+         * the first sample.
+         */
+        private fun initialState(container: AppContainer): MonitorUiState {
+            val context = container.appContext
+            val soc = socDisplayName(
+                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MANUFACTURER
+                } else {
+                    null
+                },
+                model = if (Build.VERSION.SDK_INT >= 31) {
+                    Build.SOC_MODEL
+                } else {
+                    null
+                },
+                hardware = Build.HARDWARE,
+            )
+            val mem = ActivityManager.MemoryInfo()
+            runCatching {
+                (context.getSystemService(Context.ACTIVITY_SERVICE)
+                    as ActivityManager).getMemoryInfo(mem)
+            }
+            val battery = runCatching {
+                context.registerReceiver(
+                    null,
+                    IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                )
+            }.getOrNull()
+            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val tempTenths = battery?.getIntExtra(
+                BatteryManager.EXTRA_TEMPERATURE, -1,
+            ) ?: -1
+            val ramTotalMb = mem.totalMem / (1024L * 1024L)
+            val ramUsedMb = (mem.totalMem - mem.availMem) / (1024L * 1024L)
+            return MonitorUiState(
+                deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
+                androidVersion = "Android ${Build.VERSION.RELEASE} " +
+                    "(API ${Build.VERSION.SDK_INT})",
+                chipset = soc.marketing,
+                chipsetCodename = soc.codename,
+                cpuCores = Runtime.getRuntime().availableProcessors(),
+                gridCoordinator = container.prefs.gridCoordinator,
+                npuLabel = runCatching { detectNpuLabel() }.getOrNull(),
+                temperatureUnit = container.prefs.temperatureUnit,
+                tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
+                ramUsedMb = ramUsedMb,
+                ramTotalMb = ramTotalMb,
+                ramPercent = if (ramTotalMb > 0) {
+                    ramUsedMb.toDouble() / ramTotalMb * 100.0
+                } else {
+                    0.0
+                },
+                batteryPercent = if (level >= 0 && scale > 0) {
+                    level * 100 / scale
+                } else {
+                    null
+                },
+                batteryTempCelsius = if (tempTenths >= 0) {
+                    tempTenths / 10.0
+                } else {
+                    null
+                },
+            )
+        }
 
         /** WifiInfo.INVALID_RSSI (-127) is @hide/@SystemApi, so the
          * literal is used: -127 means "no RSSI measurement yet". */

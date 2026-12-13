@@ -1464,8 +1464,10 @@ private fun DrawerContent(
 private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier) {
     // How many cells are showing: CPU only when a reading exists, NPU
     // only when one is detected — normally 4, 5 with an NPU.
-    val cellCount = (if (state.cpuPercent != null) 1 else 0) + 3 +
-        (if (state.npuLabel != null) 1 else 0)
+    // CPU cell always present (user, 2026-12-13): before the
+    // first delta lands it shows its icon in the ring, never a
+    // missing cell or a fake 0.
+    val cellCount = 4 + (if (state.npuLabel != null) 1 else 0)
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         // The ring diameter adapts to the cell count, so five cells fit
         // in the same strip width by getting proportionally smaller.
@@ -1480,16 +1482,14 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
         // the number at this size.
         val ringDiameter = maxWidth / cellCount / 1.75f
         Row(modifier = Modifier.fillMaxWidth()) {
-            if (state.cpuPercent != null) {
-                StatusCell(
-                    iconRes = R.drawable.ic_keyline_cpu,
-                    label = stringResource(R.string.strip_cpu_app),
-                    value = "%.0f".format(state.cpuPercent),
-                    fraction = state.cpuPercent / 100.0,
-                    ringDiameter = ringDiameter,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            StatusCell(
+                iconRes = R.drawable.ic_keyline_cpu,
+                label = stringResource(R.string.strip_cpu_app),
+                value = state.cpuPercent?.let { "%.0f".format(it) },
+                fraction = (state.cpuPercent ?: 0.0) / 100.0,
+                ringDiameter = ringDiameter,
+                modifier = Modifier.weight(1f),
+            )
             StatusCell(
                 iconRes = R.drawable.ic_keyline_circuit_board,
                 label = stringResource(R.string.strip_ram),
