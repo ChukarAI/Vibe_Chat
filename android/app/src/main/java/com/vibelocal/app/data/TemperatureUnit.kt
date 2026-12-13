@@ -20,8 +20,7 @@ fun TemperatureUnit.convert(celsius: Double): Double = when (this) {
 
 /** Unit symbol, shown next to the value wherever the unit must be
  * unambiguous (System Monitor screen). The drawer strip shows the
- * bare number for Celsius only; Fahrenheit/Kelvin carry the
- * symbol there too (a bare "308" read as a bug, 2026-12-13). */
+ * bare number by design. */
 fun TemperatureUnit.symbol(): String = when (this) {
     TemperatureUnit.CELSIUS -> "°C"
     TemperatureUnit.FAHRENHEIT -> "°F"
