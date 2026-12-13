@@ -3931,9 +3931,14 @@ private fun Composer(
     // and are blurred behind it (API 31+), so the body can run
     // more translucent while the frost + sheen keep the text
     // readable in both themes (user, 2026-12-13).
+    // Expanded form gets a stronger edge (user, 2026-12-13):
+    // more opaque frost, brighter rim/sheen, deeper shadow and
+    // a 1 dp hairline, so its boundary against the chat stays
+    // clear with many lines/spaces inside, light and dark.
     val glass = rememberVibeGlass(
-        bodyAlphaLight = 0.78f,
-        bodyAlphaDark = 0.74f,
+        bodyAlphaLight = if (expanded) 0.90f else 0.78f,
+        bodyAlphaDark = if (expanded) 0.86f else 0.74f,
+        edgeStrength = if (expanded) 1.6f else 1f,
     )
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
@@ -3978,7 +3983,13 @@ private fun Composer(
             // Soft shadow under the capsule so it floats
             // (user, 2026-12-13: reduced — keep this lighter
             // shadow under the normal capsule).
-            .then(kimiSoftShadow(composerShape, 14.dp, strength = 1.1f)),
+            .then(
+                kimiSoftShadow(
+                    composerShape,
+                    if (expanded) 18.dp else 14.dp,
+                    strength = if (expanded) 1.45f else 1.1f,
+                ),
+            ),
         shape = composerShape,
         color = glass.container,
         shadowElevation = 0.dp,
@@ -4000,7 +4011,7 @@ private fun Composer(
                 )
                 .vibeGlassSheen(glass, composerShape)
                 .border(
-                    width = 0.75.dp,
+                    width = if (expanded) 1.dp else 0.75.dp,
                     brush = glass.rim,
                     shape = composerShape,
                 ),

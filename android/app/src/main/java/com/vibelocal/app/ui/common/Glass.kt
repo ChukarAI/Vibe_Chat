@@ -65,10 +65,13 @@ class VibeGlass internal constructor(
 fun rememberVibeGlass(
     bodyAlphaLight: Float = 0.97f,
     bodyAlphaDark: Float = 0.93f,
+    // >1 strengthens rim + top sheen (expanded composer, whose
+    // boundary against the chat read unclear — user, 2026-12-13).
+    edgeStrength: Float = 1f,
 ): VibeGlass {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalVibeDark.current
-    return remember(scheme, dark, bodyAlphaLight, bodyAlphaDark) {
+    return remember(scheme, dark, bodyAlphaLight, bodyAlphaDark, edgeStrength) {
         val body = if (dark) {
             lerp(scheme.surface, scheme.primaryContainer, 0.06f)
                 .copy(alpha = bodyAlphaDark)
@@ -80,15 +83,24 @@ fun rememberVibeGlass(
             container = body,
             sheen = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = if (dark) 0.10f else 0.55f),
+                    0f to Color.White.copy(
+                        alpha = ((if (dark) 0.10f else 0.55f) * edgeStrength)
+                            .coerceAtMost(0.85f),
+                    ),
                     0.38f to Color.Transparent,
                     1f to scheme.onSurface.copy(alpha = if (dark) 0.10f else 0.04f),
                 ),
             ),
             rim = Brush.verticalGradient(
                 colors = listOf(
-                    Color.White.copy(alpha = if (dark) 0.28f else 0.75f),
-                    scheme.onSurface.copy(alpha = if (dark) 0.16f else 0.12f),
+                    Color.White.copy(
+                        alpha = ((if (dark) 0.28f else 0.75f) * edgeStrength)
+                            .coerceAtMost(0.95f),
+                    ),
+                    scheme.onSurface.copy(
+                        alpha = ((if (dark) 0.16f else 0.12f) * edgeStrength)
+                            .coerceAtMost(0.45f),
+                    ),
                 ),
             ),
         )
