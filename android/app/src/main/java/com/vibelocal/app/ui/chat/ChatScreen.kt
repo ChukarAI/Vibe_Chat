@@ -131,6 +131,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -2576,20 +2577,21 @@ private fun MessageBubble(
                     }
                     // Reaction badge: one emoji per message — the
                     // user's reaction on an assistant bubble, the AI's
-                    // reaction on a user bubble. No box: the emoji
-                    // alone (22 sp), in a fixed place centred on
-                    // the bubble's bottom edge at its end (right)
-                    // side, inset 12 dp from that end — half on
-                    // the bubble, half outside it (user,
-                    // 2026-12-13). The row is exactly the measured
-                    // bubble width, so the place is the same
-                    // whatever the message length; it reserves
-                    // 24 dp below the bubble, more than the lower
-                    // half of the glyph (even mid-pop), so the
-                    // emoji is never clipped by the next row. The
-                    // invisible clickable stays 44 dp (WCAG
-                    // 2.5.8). Tap re-opens the actions menu, whose
-                    // row shows the current reaction highlighted;
+                    // reaction on a user bubble. Reference form
+                    // (user, 2026-12-13): a light circular badge
+                    // overlapping the bubble's bottom corner, ringed
+                    // in the page background so it separates from
+                    // the bubble, emoji centred inside. The circle
+                    // is 32 dp; its centre sits 11 dp below the
+                    // bubble's bottom edge (5 dp of overlap, like
+                    // the reference) and its right edge 6 dp inside
+                    // the bubble's end. The row reserves 33 dp
+                    // below the bubble — more than the circle's
+                    // lowest point even mid-pop (1.3x) — so the
+                    // badge is never clipped by the next row. The
+                    // invisible clickable stays 44 dp (WCAG 2.5.8).
+                    // Tap re-opens the actions menu, whose row
+                    // shows the current reaction highlighted;
                     // tapping that same emoji again removes it.
                     val badgeEmoji = if (isUser) message.aiReaction else message.reaction
                     if (badgeEmoji != null) {
@@ -2602,16 +2604,14 @@ private fun MessageBubble(
                                         Modifier.fillMaxWidth()
                                     },
                                 )
-                                .height(24.dp)
-                                .padding(end = 12.dp),
+                                .height(33.dp),
                             horizontalArrangement = Arrangement.End,
                         ) {
                             Box(
                                 modifier = Modifier
-                                    // Centre the 44 dp box (and glyph)
-                                    // exactly on the bubble's bottom
-                                    // edge: half in, half out.
-                                    .offset(y = (-22).dp)
+                                    // Centre the 44 dp touch box 11 dp
+                                    // below the bubble's bottom edge.
+                                    .offset(y = (-11).dp)
                                     .size(44.dp)
                                     .graphicsLayer {
                                         scaleX = badgePop.value
@@ -2622,13 +2622,29 @@ private fun MessageBubble(
                                     ) { actionsMenu = true },
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Text(
-                                    text = displayReaction(badgeEmoji, skinTone, heartColour),
-                                    style = MaterialTheme.typography.bodyLarge.copy(
-                                        lineHeight = 26.sp,
-                                    ),
-                                    fontSize = 22.sp,
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .shadow(2.dp, CircleShape)
+                                        .background(
+                                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            CircleShape,
+                                        )
+                                        .border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.background,
+                                            CircleShape,
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = displayReaction(badgeEmoji, skinTone, heartColour),
+                                        style = MaterialTheme.typography.bodyLarge.copy(
+                                            lineHeight = 22.sp,
+                                        ),
+                                        fontSize = 17.sp,
+                                    )
+                                }
                             }
                         }
                     }
