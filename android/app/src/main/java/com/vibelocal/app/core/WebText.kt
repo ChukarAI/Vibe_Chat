@@ -1,6 +1,7 @@
 package com.vibelocal.app.core
 
 import java.net.URLDecoder
+import java.nio.charset.Charset
 
 /**
  * Pure helpers for the browser connector: HTML to readable
@@ -273,17 +274,104 @@ fun htmlToText(html: String): String {
         .trim()
 }
 
-fun decodeEntities(s: String): String = s
-    .replace("&nbsp;", " ")
-    .replace("&amp;", "&")
-    .replace("&lt;", "<")
-    .replace("&gt;", ">")
-    .replace("&quot;", "\"")
-    .replace("&#39;", "'")
-    .replace("&apos;", "'")
-    .replace(Regex("&#(\\d+);")) { m ->
-        m.groupValues[1].toIntOrNull()?.toChar()?.toString() ?: ""
+private val NAMED_ENTITIES = mapOf(
+    "nbsp" to " ",
+    "amp" to "&",
+    "lt" to "<",
+    "gt" to ">",
+    "quot" to "\"",
+    "apos" to "'",
+    "hellip" to "…",
+    "mdash" to "—",
+    "ndash" to "–",
+    "lsquo" to "‘",
+    "rsquo" to "’",
+    "ldquo" to "“",
+    "rdquo" to "”",
+)
+
+private val ENTITY = Regex("&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);")
+
+/**
+ * Single pass, so `&amp;lt;` decodes to the literal text
+ * `&lt;` the page meant, not to `<`. Numeric references are
+ * code points (hex included), not truncated chars.
+ */
+fun decodeEntities(s: String): String =
+    ENTITY.replace(s) { m ->
+        val body = m.groupValues[1]
+        when {
+            body.startsWith("#x", ignoreCase = true) ->
+                body.drop(2).toIntOrNull(16)
+                    ?.let { codePointText(it) } ?: m.value
+            body.startsWith("#") ->
+                body.drop(1).toIntOrNull()
+                    ?.let { codePointText(it) } ?: m.value
+            else -> NAMED_ENTITIES[body] ?: m.value
+        }
     }
+
+private fun codePointText(codePoint: Int): String? =
+    if (codePoint in 1..0x10FFFF &&
+        codePoint !in 0xD800..0xDFFF
+    ) {
+        String(Character.toChars(codePoint))
+    } else {
+        null
+    }
+
+private val CHARSET_PARAM = Regex(
+    """charset\s*=\s*["']?([A-Za-z0-9._-]+)""",
+    RegexOption.IGNORE_CASE,
+)
+
+/**
+ * Decode a fetched page body. The charset comes from the
+ * Content-Type header (Content-Encoding is gzip/br, not a
+ * charset — reading it as one silently fell back to UTF-8
+ * and mangled e.g. windows-1256 pages), then a BOM, then a
+ * `<meta charset>` in the first kilobyte, then UTF-8.
+ */
+fun decodeWebBytes(bytes: ByteArray, contentType: String?): String {
+    val named = contentType
+        ?.let { CHARSET_PARAM.find(it)?.groupValues?.get(1) }
+        ?: sniffMetaCharset(bytes)
+    val charset = named
+        ?.let { runCatching { Charset.forName(it) }.getOrNull() }
+        ?: Charsets.UTF_8
+    // A BOM names its encoding outright; strip it so it does
+    // not ride into the text as a stray character.
+    val bom = when {
+        bytes.startsWith(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte())) ->
+            3 to Charsets.UTF_8
+        bytes.startsWith(byteArrayOf(0xFF.toByte(), 0xFE.toByte())) ->
+            2 to Charsets.UTF_16LE
+        bytes.startsWith(byteArrayOf(0xFE.toByte(), 0xFF.toByte())) ->
+            2 to Charsets.UTF_16BE
+        else -> null
+    }
+    return if (bom != null && named == null) {
+        String(bytes, bom.first, bytes.size - bom.first, bom.second)
+    } else {
+        String(bytes, charset)
+    }
+}
+
+private fun ByteArray.startsWith(prefix: ByteArray): Boolean =
+    size >= prefix.size &&
+        prefix.indices.all { this[it] == prefix[it] }
+
+private fun sniffMetaCharset(bytes: ByteArray): String? {
+    // The meta tag is ASCII in every encoding worth sniffing,
+    // so a Latin-1 view of the head is enough to find it.
+    val head = String(
+        bytes,
+        0,
+        minOf(bytes.size, 1024),
+        Charsets.ISO_8859_1,
+    )
+    return CHARSET_PARAM.find(head)?.groupValues?.get(1)
+}
 
 data class WebSearchHit(val title: String, val url: String, val snippet: String)
 
@@ -296,19 +384,28 @@ private val RESULT_SNIPPET = Regex(
     RegexOption.DOT_MATCHES_ALL,
 )
 
-/** Parse a DuckDuckGo HTML results page (no API key needed). */
+/**
+ * Parse a DuckDuckGo HTML results page (no API key needed).
+ * Each snippet is taken from its own result's stretch of the
+ * page — pairing links and snippets by index across the
+ * whole document shifted every snippet after a result that
+ * had none onto the wrong title.
+ */
 fun parseSearchResults(html: String, limit: Int): List<WebSearchHit> {
     val links = RESULT_LINK.findAll(html).toList()
-    val snippets = RESULT_SNIPPET.findAll(html).toList()
-    return links.take(limit).mapIndexed { i, m ->
+    return links.mapIndexed { i, m ->
+        val segmentEnd = links.getOrNull(i + 1)?.range?.first
+            ?: html.length
+        val segment = html.substring(m.range.last + 1, segmentEnd)
         WebSearchHit(
             title = htmlToText(m.groupValues[2]),
             url = unwrapSearchRedirect(decodeEntities(m.groupValues[1])),
-            snippet = snippets.getOrNull(i)
+            snippet = RESULT_SNIPPET.find(segment)
                 ?.let { htmlToText(it.groupValues[1]) }
                 .orEmpty(),
         )
     }.filter { it.title.isNotBlank() && it.url.startsWith("http") }
+        .take(limit)
 }
 
 private fun unwrapSearchRedirect(href: String): String {

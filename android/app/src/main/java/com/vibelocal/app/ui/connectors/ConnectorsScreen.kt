@@ -38,9 +38,13 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ConnectorServer
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
@@ -81,10 +85,36 @@ fun ConnectorsScreen(
     var pendingAccessTool by rememberSaveable {
         mutableStateOf<String?>(null)
     }
+    // The runtime permission currently being asked for, and
+    // the ones Android will no longer show a dialog for
+    // (denied for good): re-asking those is a silent no-op,
+    // so their button routes to system Settings instead.
+    var pendingPermission by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    var deniedPermissions by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
     val contextForSettings = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) {
+    ) { granted ->
+        val asked = pendingPermission
+        pendingPermission = null
+        if (!granted && asked != null) {
+            val activity = contextForSettings as? Activity
+            val canAskAgain = activity
+                ?.shouldShowRequestPermissionRationale(asked)
+                ?: true
+            if (!canAskAgain &&
+                ContextCompat.checkSelfPermission(
+                    contextForSettings,
+                    asked,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                deniedPermissions = deniedPermissions + asked
+            }
+        }
         viewModel.refresh()
         val pending = pendingAccessTool
         pendingAccessTool = null
@@ -111,23 +141,40 @@ fun ConnectorsScreen(
     }
     val context = LocalContext.current
     val requestAccess: (DeviceTool) -> Unit = { tool ->
-        when (tool) {
-            DeviceTool.FILES -> runCatching {
-                context.startActivity(
-                    Intent(
-                        Settings
-                            .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                        Uri.parse("package:" + context.packageName),
-                    ),
-                )
-            }
-            DeviceTool.GMAIL -> Unit
-            DeviceTool.PHONE -> runCatching {
+        val permission = viewModel.permissionFor(tool)
+        when {
+            // Denied for good: the dialog will not show
+            // again, so send the user where the grant lives.
+            permission != null && permission in deniedPermissions ->
+                runCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings
+                                .ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + context.packageName),
+                        ),
+                    )
+                }
+            // All-files access exists on Android 11+ only;
+            // older versions use the storage permission below.
+            tool == DeviceTool.FILES &&
+                Build.VERSION.SDK_INT >= 30 -> runCatching {
+                    context.startActivity(
+                        Intent(
+                            Settings
+                                .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                            Uri.parse("package:" + context.packageName),
+                        ),
+                    )
+                }
+            tool == DeviceTool.GMAIL -> Unit
+            tool == DeviceTool.PHONE -> runCatching {
                 context.startActivity(
                     Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
                 )
             }
-            else -> viewModel.permissionFor(tool)?.let {
+            else -> permission?.let {
+                pendingPermission = it
                 permissionLauncher.launch(it)
             }
         }
@@ -244,6 +291,9 @@ fun ConnectorsScreen(
                                         } else {
                                             row.tool.name
                                         }
+                                    pendingPermission =
+                                        Manifest.permission
+                                            .POST_NOTIFICATIONS
                                     permissionLauncher.launch(
                                         Manifest.permission
                                             .POST_NOTIFICATIONS,
@@ -264,8 +314,12 @@ fun ConnectorsScreen(
                         ) {
                             Text(
                                 stringResource(
-                                    if (row.tool == DeviceTool.FILES ||
-                                        row.tool == DeviceTool.PHONE
+                                    if (row.tool == DeviceTool.PHONE ||
+                                        (row.tool == DeviceTool.FILES &&
+                                            Build.VERSION.SDK_INT >= 30) ||
+                                        viewModel.permissionFor(
+                                            row.tool,
+                                        ) in deniedPermissions
                                     ) {
                                         R.string
                                             .connectors_open_settings

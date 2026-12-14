@@ -19,9 +19,19 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.vibelocal.app.core.MAX_PENDING_REMINDERS
+import com.vibelocal.app.core.Reminder
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
+import com.vibelocal.app.core.canonicalRoots
+import com.vibelocal.app.core.decodeWebBytes
+import com.vibelocal.app.core.formatReminders
 import com.vibelocal.app.core.htmlToText
+import com.vibelocal.app.core.isUnderRoots
+import com.vibelocal.app.core.nextReminderId
+import com.vibelocal.app.core.parseReminders
+import com.vibelocal.app.core.pendingReminders
+import com.vibelocal.app.core.scanFiles
 import com.vibelocal.app.core.isBlockedAddress
 import com.vibelocal.app.core.isPrivateHost
 import com.vibelocal.app.core.parseSearchResults
@@ -256,7 +266,15 @@ class DeviceTools(
             DeviceTool.CONTACTS -> prefs.connectorContactsEnabled = enabled
             DeviceTool.WEB -> prefs.connectorWebEnabled = enabled
             DeviceTool.FILES -> prefs.connectorFilesEnabled = enabled
-            DeviceTool.REMINDERS -> prefs.connectorRemindersEnabled = enabled
+            DeviceTool.REMINDERS -> {
+                prefs.connectorRemindersEnabled = enabled
+                if (!enabled) {
+                    // Off means off: pending reminders the
+                    // connector created are cancelled, not
+                    // left to fire behind the user's back.
+                    cancelAllReminders(context, prefs)
+                }
+            }
             DeviceTool.LOCATION -> prefs.connectorLocationEnabled = enabled
             DeviceTool.GMAIL -> prefs.connectorGmailEnabled = enabled
             DeviceTool.PHONE ->
@@ -265,8 +283,9 @@ class DeviceTools(
     }
 
     /** Runtime permission to request, or null when access is
-     * granted another way (web: none; files: all-files access
-     * in system Settings; Gmail: Google sign-in, not wired). */
+     * granted another way (web: none; files on Android 11+:
+     * all-files access in system Settings; Gmail: Google
+     * sign-in, not wired). */
     fun permissionFor(tool: DeviceTool): String? = when (tool) {
         DeviceTool.GALLERY -> if (Build.VERSION.SDK_INT >= 33) {
             Manifest.permission.READ_MEDIA_IMAGES
@@ -276,7 +295,13 @@ class DeviceTools(
         DeviceTool.CALENDAR -> Manifest.permission.READ_CALENDAR
         DeviceTool.CONTACTS -> Manifest.permission.READ_CONTACTS
         DeviceTool.WEB -> null
-        DeviceTool.FILES -> null
+        // Android 8–10 have no all-files access screen; the
+        // storage runtime permission is the grant there.
+        DeviceTool.FILES -> if (Build.VERSION.SDK_INT < 30) {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        } else {
+            null
+        }
         DeviceTool.REMINDERS -> if (Build.VERSION.SDK_INT >= 33) {
             Manifest.permission.POST_NOTIFICATIONS
         } else {
@@ -312,8 +337,17 @@ class DeviceTools(
         DeviceTool.PHONE ->
             PhoneControlService.isServiceEnabled(context)
         DeviceTool.WEB -> true
-        DeviceTool.FILES -> Build.VERSION.SDK_INT < 30 ||
+        DeviceTool.FILES -> if (Build.VERSION.SDK_INT >= 30) {
             Environment.isExternalStorageManager()
+        } else {
+            // Pre-Android 11 the runtime permission is real:
+            // claiming access without it advertised tools
+            // that then found nothing.
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
         DeviceTool.GALLERY -> listOfNotNull(
             permissionFor(tool),
             // Android 14+ "Select photos": partial access is a
@@ -963,10 +997,9 @@ class DeviceTools(
                         }
                         buffer.copyOf(read)
                     }
-                    val charset = conn.contentEncoding ?: "UTF-8"
-                    return runCatching {
-                        String(bytes, charset(charset))
-                    }.getOrElse { String(bytes, Charsets.UTF_8) }
+                    // Charset lives in Content-Type, not
+                    // Content-Encoding (that is gzip/br).
+                    return decodeWebBytes(bytes, conn.contentType)
                 }
             } finally {
                 conn.disconnect()
@@ -976,52 +1009,59 @@ class DeviceTools(
     }
 
     // ---- Files ------------------------------------------------
-    // Shared storage only (Download/Documents and friends),
-    // behind all-files access. Names/sizes for search; reading
-    // is small text files under Download/Documents only.
+    // Exactly what the card promises: Download and Documents
+    // only (search used to also scan DCIM/Pictures, which the
+    // user never agreed to share with the model). The walk is
+    // bounded in entries, results, depth and time, and never
+    // follows a symlink out of those two folders.
 
     private fun sharedRoots(): List<File> {
         val base = Environment.getExternalStorageDirectory()
-        return listOf("Download", "Documents", "DCIM", "Pictures")
+        return listOf("Download", "Documents")
             .map { File(base, it) }
-            .filter { it.isDirectory }
     }
 
     private fun filesSearch(call: ToolCall): String {
-        val query = call.stringArg("query").orEmpty().lowercase()
+        val query = call.stringArg("query").orEmpty()
         val limit = call.intArg("limit", default = 10, range = 1..30)
         val base = Environment.getExternalStorageDirectory()
-        val found = mutableListOf<File>()
-        var scanned = 0
-        val queue = ArrayDeque(sharedRoots().map { it to 0 })
-        while (queue.isNotEmpty() && scanned < MAX_SCAN) {
-            val (dir, depth) = queue.removeFirst()
-            val children = dir.listFiles() ?: continue
-            for (child in children) {
-                scanned++
-                if (child.isDirectory && depth < 2) {
-                    queue.addLast(child to depth + 1)
-                } else if (child.isFile &&
-                    (query.isBlank() ||
-                        query in child.name.lowercase())
-                ) {
-                    found += child
-                }
-            }
-        }
+        val result = scanFiles(
+            roots = sharedRoots(),
+            query = query,
+            maxScanned = MAX_SCAN,
+            maxFound = MAX_FOUND,
+            maxDepth = 2,
+            deadlineMs = System.currentTimeMillis() + MAX_SCAN_MS,
+        )
+        val found = result.files
         if (found.isEmpty()) {
             return if (query.isBlank()) {
                 "No files found in Download/Documents."
             } else {
-                "No files match \"$query\"."
+                "No files match \"${clean(query)}\"." +
+                    if (result.truncated) {
+                        " The scan stopped early (very large " +
+                            "folder), so a match may exist " +
+                            "deeper than it reached."
+                    } else {
+                        ""
+                    }
             }
         }
         val sorted = found.sortedByDescending { it.lastModified() }
         return "${found.size} files" +
-            (if (query.isBlank()) "" else " matching \"$query\"") +
-            ", newest first (showing ${minOf(limit, sorted.size)}):\n" +
+            (if (query.isBlank()) "" else " matching \"${clean(query)}\"") +
+            ", newest first (showing ${minOf(limit, sorted.size)}" +
+            (if (result.truncated) {
+                "; scan stopped early, more may exist"
+            } else {
+                ""
+            }) +
+            "):\n" +
             sorted.take(limit).joinToString("\n") { file ->
-                val rel = file.relativeTo(base).path
+                val rel = runCatching {
+                    file.canonicalFile.relativeTo(base.canonicalFile).path
+                }.getOrDefault(file.name)
                 "- ${clean(rel)} · ${file.length() / 1024} KB · " +
                     formatDate(file.lastModified())
             }
@@ -1032,11 +1072,12 @@ class DeviceTools(
             ?: return "files_read needs a path from files_search."
         val base = Environment.getExternalStorageDirectory()
         val file = File(base, path).canonicalFile
-        val allowed = listOf("Download", "Documents").any { dir ->
-            file.path.startsWith(
-                File(base, dir).canonicalPath + File.separator,
-            )
-        }
+        // Canonical on both sides: `..` and symlinks pointing
+        // out of Download/Documents resolve before the check.
+        val roots = canonicalRoots(sharedRoots())
+        val allowed = roots.any { root ->
+            file.path.startsWith(root.path + File.separator)
+        } && isUnderRoots(file, roots)
         if (!allowed) {
             return "Refused: only files under Download or " +
                 "Documents can be read."
@@ -1071,25 +1112,50 @@ class DeviceTools(
             return "reminder_set needs minutes_from_now " +
                 "between 1 and 10080."
         }
-        val fireAt = System.currentTimeMillis() + minutes * 60_000L
-        val id = (fireAt % Int.MAX_VALUE).toInt()
-        val lines = prefs.connectorReminders.lines()
-            .filter { it.isNotBlank() }.toMutableList()
-        lines += "$id|$fireAt|${title.replace('|', ' ')}"
-        prefs.connectorReminders = lines.joinToString("\n")
-        armReminder(context, id, fireAt, title)
+        val now = System.currentTimeMillis()
+        val fireAt = now + minutes * 60_000L
+        val pending = pendingReminders(
+            parseReminders(prefs.connectorReminders),
+            now,
+        )
+        if (pending.size >= MAX_PENDING_REMINDERS) {
+            return "Refused: $MAX_PENDING_REMINDERS reminders " +
+                "are already pending, which is the limit. " +
+                "Wait for some to fire before setting more."
+        }
+        val reminder = Reminder(
+            id = nextReminderId(pending.map { it.id }, fireAt),
+            fireAtMs = fireAt,
+            title = title.replace('|', ' '),
+        )
+        prefs.connectorReminders =
+            formatReminders(pending + reminder)
+        if (!armReminder(
+                context,
+                reminder.id,
+                reminder.fireAtMs,
+                reminder.title,
+            )
+        ) {
+            // Scheduling failed: un-store it and say so,
+            // instead of reporting a reminder that will
+            // never fire.
+            prefs.connectorReminders = formatReminders(pending)
+            return "Failed: the reminder could not be " +
+                "scheduled on this phone, so it was not set."
+        }
         return "Reminder set: \"$title\" at " +
             "${formatDateTime(fireAt)} (in $minutes minutes)."
     }
 
     private fun reminderList(): String {
-        val now = System.currentTimeMillis()
-        val pending = parseReminders(prefs.connectorReminders)
-            .filter { it.second > now }
-            .sortedBy { it.second }
+        val pending = pendingReminders(
+            parseReminders(prefs.connectorReminders),
+            System.currentTimeMillis(),
+        )
         if (pending.isEmpty()) return "No pending reminders."
         return "Pending reminders:\n" + pending.joinToString("\n") {
-            "- ${clean(it.third)} · ${formatDateTime(it.second)}"
+            "- ${clean(it.title)} · ${formatDateTime(it.fireAtMs)}"
         }
     }
 
@@ -1280,73 +1346,107 @@ class DeviceTools(
 
         private const val MAX_RESULT_CHARS = 4000
         private const val MAX_SCAN = 5000
+        private const val MAX_FOUND = 500
+        private const val MAX_SCAN_MS = 3_000L
         private const val MAX_FETCH_BYTES = 256 * 1024
         private const val MAX_PAGE_CHARS = 3500
         private const val MAX_READ_BYTES = 64 * 1024
 
-        internal fun parseReminders(
-            stored: String,
-        ): List<Triple<Int, Long, String>> =
-            stored.lines().filter { it.isNotBlank() }
-                .mapNotNull { line ->
-                    val parts = line.split("|", limit = 3)
-                    if (parts.size < 3) return@mapNotNull null
-                    val id = parts[0].toIntOrNull()
-                        ?: return@mapNotNull null
-                    val at = parts[1].toLongOrNull()
-                        ?: return@mapNotNull null
-                    Triple(id, at, parts[2])
-                }
-
-        internal fun armReminder(
+        private fun reminderPendingIntent(
             context: Context,
             id: Int,
-            fireAt: Long,
             title: String,
-        ) {
-            val alarms = context.getSystemService(AlarmManager::class.java)
-                ?: return
+        ): PendingIntent {
             val intent = Intent(context, ReminderReceiver::class.java)
                 .putExtra(ReminderReceiver.EXTRA_ID, id)
                 .putExtra(ReminderReceiver.EXTRA_TITLE, title)
-            val pending = PendingIntent.getBroadcast(
+            return PendingIntent.getBroadcast(
                 context,
                 id,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or
                     PendingIntent.FLAG_IMMUTABLE,
             )
-            runCatching {
+        }
+
+        /** True only when the alarm is really armed. */
+        internal fun armReminder(
+            context: Context,
+            id: Int,
+            fireAt: Long,
+            title: String,
+        ): Boolean {
+            val alarms = context.getSystemService(AlarmManager::class.java)
+                ?: return false
+            return runCatching {
                 alarms.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
                     fireAt,
-                    pending,
+                    reminderPendingIntent(context, id, title),
                 )
+            }.isSuccess
+        }
+
+        /**
+         * Cancel every pending reminder alarm and clear the
+         * stored list. Runs when the connector is turned off
+         * (and at boot if it was left off with reminders
+         * stored): off must mean nothing fires.
+         */
+        fun cancelAllReminders(context: Context, prefs: AppPrefs) {
+            val stored = parseReminders(prefs.connectorReminders)
+            prefs.connectorReminders = ""
+            if (stored.isEmpty()) return
+            val alarms = context.getSystemService(AlarmManager::class.java)
+            stored.forEach { reminder ->
+                // Same request code + component as arming;
+                // extras are not part of PendingIntent
+                // identity, so this finds the armed alarm.
+                val pending = reminderPendingIntent(
+                    context,
+                    reminder.id,
+                    reminder.title,
+                )
+                try {
+                    alarms?.cancel(pending)
+                } catch (e: Exception) {
+                    // Best effort: the receiver also refuses
+                    // to fire while the connector is off.
+                }
+                try {
+                    pending.cancel()
+                } catch (e: Exception) {
+                    // As above.
+                }
             }
         }
 
-        /** After reboot: re-arm everything still in the future. */
+        /** After reboot: re-arm everything still in the future,
+         * unless the connector is off — then cancel instead. */
         fun rescheduleReminders(context: Context) {
             val prefs = AppPrefs(context)
-            val now = System.currentTimeMillis()
-            val pending = parseReminders(prefs.connectorReminders)
-                .filter { it.second > now }
-            prefs.connectorReminders = pending.joinToString("\n") {
-                "${it.first}|${it.second}|${it.third}"
+            if (!prefs.connectorRemindersEnabled) {
+                cancelAllReminders(context, prefs)
+                return
             }
-            pending.forEach {
-                armReminder(context, it.first, it.second, it.third)
+            val pending = pendingReminders(
+                parseReminders(prefs.connectorReminders),
+                System.currentTimeMillis(),
+            ).take(MAX_PENDING_REMINDERS)
+            // Keep only what really re-armed, so the list the
+            // model reads never promises a dead reminder.
+            val armed = pending.filter {
+                armReminder(context, it.id, it.fireAtMs, it.title)
             }
+            prefs.connectorReminders = formatReminders(armed)
         }
 
         fun forgetReminder(context: Context, id: Int) {
             val prefs = AppPrefs(context)
-            prefs.connectorReminders =
+            prefs.connectorReminders = formatReminders(
                 parseReminders(prefs.connectorReminders)
-                    .filter { it.first != id }
-                    .joinToString("\n") {
-                        "${it.first}|${it.second}|${it.third}"
-                    }
+                    .filter { it.id != id },
+            )
         }
     }
 }

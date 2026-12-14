@@ -667,9 +667,9 @@
     <string name="connectors_web_title">Browser &amp; search</string>
     <string name="connectors_web_body">Search the web and read public pages. This is the one connector that leaves the device: your searches and the pages the model opens go to the web. Every search and page still asks for your Allow first, so nothing leaves the phone unseen. Private and local addresses are refused.</string>
     <string name="connectors_files_title">Files</string>
-    <string name="connectors_files_body">Search Download and Documents by name, and read small text files there. Needs all-files access in system Settings.</string>
+    <string name="connectors_files_body">Search Download and Documents by name, and read small text files there. Nothing outside those two folders is searched or read. Needs storage access (all-files access in system Settings on Android 11 and newer).</string>
     <string name="connectors_reminders_title">Reminders</string>
-    <string name="connectors_reminders_body">Set reminder notifications by voice or chat. Timing is inexact — deep sleep can delay a reminder by a few minutes.</string>
+    <string name="connectors_reminders_body">Set reminder notifications by voice or chat. Timing is inexact — deep sleep can delay a reminder by a few minutes. Turning this off cancels pending reminders.</string>
     <string name="connectors_location_title">Location &amp; maps</string>
     <string name="connectors_location_body">Current location and place search. Your location goes to the local model only.</string>
     <string name="connectors_gmail_title">Gmail</string>

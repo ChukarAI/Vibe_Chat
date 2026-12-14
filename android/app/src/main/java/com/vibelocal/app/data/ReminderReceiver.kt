@@ -28,6 +28,10 @@ class ReminderReceiver : BroadcastReceiver() {
         val title = intent.getStringExtra(EXTRA_TITLE)
             ?.takeIf { it.isNotBlank() } ?: "Reminder"
         DeviceTools.forgetReminder(context, id)
+        // Turning the connector off cancels pending alarms;
+        // this is the belt to that braces for an alarm that
+        // was already in flight when it was switched off.
+        if (!AppPrefs(context).connectorRemindersEnabled) return
         val manager = context.getSystemService(NotificationManager::class.java)
             ?: return
         if (Build.VERSION.SDK_INT >= 26) {

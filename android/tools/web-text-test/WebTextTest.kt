@@ -113,6 +113,65 @@ fun main() {
     check("snippet paired", hits[1].snippet == "Second snippet")
     check("limit honoured", parseSearchResults(html, 1).size == 1)
 
+    // A result without a snippet must not steal the next
+    // result's snippet (index pairing used to shift them).
+    val gapHtml = """
+        <a class="result__a" href="https://a.example/1">First</a>
+        <a class="result__a" href="https://b.example/2">Second</a>
+        <a class="result__snippet" href="#">Second snippet</a>
+        <a class="result__a" href="https://c.example/3">Third</a>
+        <a class="result__snippet" href="#">Third snippet</a>
+    """.trimIndent()
+    val gapHits = parseSearchResults(gapHtml, 5)
+    check("gap: three hits", gapHits.size == 3)
+    check("gap: first has no snippet", gapHits[0].snippet.isEmpty())
+    check("gap: second keeps its own", gapHits[1].snippet == "Second snippet")
+    check("gap: third keeps its own", gapHits[2].snippet == "Third snippet")
+
+    // Entities decode once, hex and astral code points work.
+    check("entity not double-decoded", decodeEntities("&amp;lt;") == "&lt;")
+    check("hex entity", decodeEntities("&#x41;") == "A")
+    check(
+        "astral entity",
+        decodeEntities("&#128512;") == "\uD83D\uDE00",
+    )
+    check("unknown entity kept", decodeEntities("&nosuch;") == "&nosuch;")
+
+    // Charset: header wins, meta sniffed, BOM honoured,
+    // unknown names fall back instead of throwing.
+    val persian = "سلام"
+    val cp1256 = persian.toByteArray(charset("windows-1256"))
+    check(
+        "content-type charset",
+        decodeWebBytes(cp1256, "text/html; charset=windows-1256") == persian,
+    )
+    check(
+        "quoted charset",
+        decodeWebBytes(cp1256, "text/html; charset=\"windows-1256\"") == persian,
+    )
+    val metaPage = (
+        "<html><head><meta charset=\"windows-1256\"></head><body>"
+        ).toByteArray(Charsets.US_ASCII) + cp1256
+    check(
+        "meta charset sniffed",
+        decodeWebBytes(metaPage, "text/html").endsWith(persian),
+    )
+    val bomPage = byteArrayOf(
+        0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte(),
+    ) + "hi".toByteArray(Charsets.UTF_8)
+    check("utf-8 bom stripped", decodeWebBytes(bomPage, null) == "hi")
+    check(
+        "unknown charset falls back",
+        decodeWebBytes(
+            "hi".toByteArray(Charsets.UTF_8),
+            "text/html; charset=no-such-charset",
+        ) == "hi",
+    )
+    check(
+        "no header defaults utf-8",
+        decodeWebBytes(persian.toByteArray(Charsets.UTF_8), null) == persian,
+    )
+
     println("web-text: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
