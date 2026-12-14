@@ -1423,6 +1423,7 @@ fun ChatScreen(
                             text = state.streamingText,
                             thinking = state.streamingThinking,
                             startedAtMs = state.streamingStartedAtMs,
+                            firstChunkAtMs = state.streamingFirstChunkAtMs,
                             chunks = state.streamingChunks,
                             proMode = state.proMode,
                             thinkingExpanded = thinkingExpanded,
@@ -2403,6 +2404,7 @@ private fun StreamingBubble(
     text: String,
     thinking: String,
     startedAtMs: Long,
+    firstChunkAtMs: Long,
     chunks: Int,
     proMode: Boolean,
     // Hoisted to the chat screen: expanding the steps grows
@@ -2425,8 +2427,16 @@ private fun StreamingBubble(
     }
     val elapsedMs = if (startedAtMs > 0L) (nowMs - startedAtMs).coerceAtLeast(0L) else 0L
     val elapsedSecs = elapsedMs / 1000L
-    val speed = if (chunks > 1 && elapsedMs >= 1000L) {
-        chunks * 1000.0 / elapsedMs
+    // Decode rate only: the clock starts at the first delta,
+    // so prefill (Reading...) never dilutes it — the same
+    // definition the finished message's metadata uses.
+    val decodeMs = if (firstChunkAtMs > 0L) {
+        (nowMs - firstChunkAtMs).coerceAtLeast(0L)
+    } else {
+        0L
+    }
+    val speed = if (chunks > 1 && decodeMs >= 1000L) {
+        (chunks - 1) * 1000.0 / decodeMs
     } else {
         null
     }
@@ -3545,6 +3555,26 @@ private fun messageDetailsLine(message: ChatMessage): String {
         message.thinkingTokens?.takeIf { it > 0 }?.let {
             parts += stringResource(R.string.chat_details_thinking, it)
         }
+        message.thinkingLevel?.takeIf { it.isNotBlank() }?.let {
+            parts += stringResource(R.string.chat_details_thinking_level, it)
+        }
+        // Prefill amount/time/speed — only the pieces the
+        // server actually reported.
+        val prefillPieces = listOfNotNull(
+            message.prefillTokens?.takeIf { it > 0 }?.let { "$it tok" },
+            message.prefillSecs?.takeIf { it > 0.0 }?.let {
+                String.format(Locale.getDefault(), "%.1fs", it)
+            },
+            message.prefillTokensPerSec?.takeIf { it > 0.0 }?.let {
+                String.format(Locale.getDefault(), "%.0f tok/s", it)
+            },
+        )
+        if (prefillPieces.isNotEmpty()) {
+            parts += stringResource(
+                R.string.chat_details_prefill,
+                prefillPieces.joinToString(" · "),
+            )
+        }
         val sampling = listOfNotNull(
             message.temperature?.let { formatSamplingNumber(it) },
             message.topP?.let { formatSamplingNumber(it) },
@@ -4305,6 +4335,8 @@ private fun MessageActionsMenu(
         // under a hairline — Pro mode only, whole line
         // including date/time/model (user, 2026-12-13).
         if (detailsLine != null) {
+        val detailsClipboard = LocalClipboardManager.current
+        val detailsContext = LocalContext.current
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -4312,12 +4344,27 @@ private fun MessageActionsMenu(
                 .height(0.5.dp)
                 .background(hairlineColor()),
         )
+        // Tap the details to copy them (user, 2026-12-14) —
+        // the whole line, exactly as shown, with a toast so
+        // the tap is never silent. No indication box/ripple,
+        // like everywhere else in the app.
         Text(
             text = detailsLine,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .widthIn(max = 260.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    detailsClipboard.setText(AnnotatedString(detailsLine))
+                    Toast.makeText(
+                        detailsContext,
+                        R.string.common_copied,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
         }

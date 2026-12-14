@@ -373,6 +373,11 @@ data class ChatReplyStats(
     val tokensPerSec: Double?,
     val elapsedSecs: Double?,
     val thinkingTokens: Long?,
+    /** Prefill: prompt tokens actually processed, its time and
+     * rate (assistant only; null = server reported no timings). */
+    val prefillTokens: Long? = null,
+    val prefillSecs: Double? = null,
+    val prefillTokensPerSec: Double? = null,
     val model: String?,
     /** Server stopped at the token cap with partial text
      * (`finish_reason: "length"`): show it, with an honest note. */
@@ -423,6 +428,31 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     } else {
         null
     }
+    // Prefill amount/time/speed: native fields first, else the
+    // raw server timings pair. Amount is tokens processed
+    // (prompt_n), not usage prompt_tokens — cached prompt is
+    // not re-processed and must not inflate the rate.
+    val prefillTokens = when {
+        !o.isNull("prefill_tokens") ->
+            o.optLong("prefill_tokens").takeIf { it > 0 }
+        timings != null && !timings.isNull("prompt_n") ->
+            timings.optLong("prompt_n").takeIf { it > 0 }
+        else -> null
+    }
+    val prefillSecs = when {
+        !o.isNull("prefill_secs") ->
+            o.optDouble("prefill_secs").takeIf { it > 0.0 }
+        timings != null && !timings.isNull("prompt_ms") ->
+            (timings.optDouble("prompt_ms") / 1000.0).takeIf { it > 0.0 }
+        else -> null
+    }
+    val prefillTokensPerSec = when {
+        !o.isNull("prompt_tok_per_sec") ->
+            o.optDouble("prompt_tok_per_sec").takeIf { it > 0.0 }
+        prefillTokens != null && prefillSecs != null ->
+            prefillTokens / prefillSecs
+        else -> null
+    }
     val model = o.strOrNull("model")
     val truncated = o.optBoolean("truncated", false) ||
         o.optJSONArray("choices")?.optJSONObject(0)
@@ -435,6 +465,9 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         tokensPerSec = tokensPerSec,
         elapsedSecs = elapsedSecs,
         thinkingTokens = thinkingTokens,
+        prefillTokens = prefillTokens,
+        prefillSecs = prefillSecs,
+        prefillTokensPerSec = prefillTokensPerSec,
         model = model,
         truncated = truncated,
         cancelled = cancelled,
@@ -473,6 +506,16 @@ data class ChatMessage(
     /** Tokens spent thinking, for thinking models (assistant only;
      * shown only when > 0). */
     val thinkingTokens: Long? = null,
+    /** Prefill amount/time/speed for the turn (assistant only;
+     * null when the server reported no timings). */
+    val prefillTokens: Long? = null,
+    val prefillSecs: Double? = null,
+    val prefillTokensPerSec: Double? = null,
+    /** Thinking level the reply was generated with, display
+     * label ("High", "XHigh", "Standard", "Harder", "Deep",
+     * "Off", "On" — the level actually sent, captured at send
+     * time; assistant only, null for older messages). */
+    val thinkingLevel: String? = null,
     /** Sampling settings the reply was generated with (assistant only). */
     val temperature: Double? = null,
     val topP: Double? = null,

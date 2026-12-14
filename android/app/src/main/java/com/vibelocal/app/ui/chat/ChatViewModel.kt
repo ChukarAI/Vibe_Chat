@@ -108,10 +108,14 @@ data class ChatUiState(
      * the Thinking indicator's honest elapsed clock. */
     val streamingStartedAtMs: Long = 0L,
     /** Deltas received this generation. One delta is roughly one
-     * token on llama-server, so chunks/elapsed is the live speed
-     * estimate (labelled with ≈ in the UI — speculative decoding
-     * can pack several tokens into one chunk). */
+     * token on llama-server, so chunks over decode time is the
+     * live speed estimate (speculative decoding can pack
+     * several tokens into one chunk). */
     val streamingChunks: Int = 0,
+    /** When the first delta arrived (epoch ms, 0 = still
+     * prefill): the live speed clock starts here, so prefill
+     * time never dilutes the decode rate. */
+    val streamingFirstChunkAtMs: Long = 0L,
     /** The last finished reply arrived live, piece by piece: the
      * cascade reveal would only replay text the user already read,
      * so the screen skips it then. */
@@ -1088,6 +1092,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 streamingText = "",
                 streamingThinking = "",
                 streamingChunks = 0,
+                streamingFirstChunkAtMs = 0L,
                 streamingStartedAtMs = System.currentTimeMillis(),
                 // A truncation below the summarised prefix (edit /
                 // regenerate of an old turn) invalidates the summary.
@@ -1140,6 +1145,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 var visible = StringBuilder()
                 var thinking = StringBuilder()
                 var chunks = 0
+                var firstChunkAtMs = 0L
                 var lastPublishMs = 0L
                 // Connector results go to the LOCAL model only
                 // (the Connectors copy promises nothing leaves
@@ -1159,6 +1165,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         val now = System.currentTimeMillis()
                         val snapshot = synchronized(visible) {
                             if (isThinking) thinking.append(text) else visible.append(text)
+                            if (chunks == 0) firstChunkAtMs = now
                             chunks++
                             if (now - lastPublishMs >= STREAM_PUBLISH_MS) {
                                 lastPublishMs = now
@@ -1183,6 +1190,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                     streamingText = snapshot.first,
                                     streamingThinking = snapshot.second,
                                     streamingChunks = snapshot.third,
+                                    streamingFirstChunkAtMs = firstChunkAtMs,
                                 )
                             }
                         }
@@ -1196,6 +1204,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // MAX_TOOL_ROUNDS calls, so a looping model
                 // cannot spin forever). Stats aggregate across
                 // rounds; the stored reply is the final answer.
+                // The thinking level actually sent, for the
+                // message-details line: the model's own level
+                // when one is sent, else the app level the
+                // wheel/switch stands at. Captured now — the
+                // user may move the wheel mid-generation.
+                val sentThinkingLevel = run {
+                    val gen = _state.value.generation
+                    val sent = gen.forSend(
+                        loadedThinkingLevels(), contextLimit(),
+                        proMode = _state.value.proMode,
+                    )
+                    sent.reasoningEffort?.let { ThinkingLevels.label(it) }
+                        ?: if (_state.value.proMode) {
+                            listOf("Standard", "Harder", "Deep")[
+                                gen.thinkingLevel.coerceIn(0, 2)
+                            ]
+                        } else if (gen.thinkHarder) {
+                            "Harder"
+                        } else {
+                            "Standard"
+                        }
+                }
                 var result = container.repository.chatDetailedStreaming(
                     payload, stripThink,
                     _state.value.generation.forSend(
@@ -1267,6 +1297,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     )
                     visible = StringBuilder()
                     thinking = StringBuilder()
+                    chunks = 0
+                    firstChunkAtMs = 0L
                     if (generation == activeGeneration) {
                         _state.update {
                             it.copy(
@@ -1275,6 +1307,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 // Second prefill is a fresh
                                 // "Reading" phase, not thinking.
                                 streamingChunks = 0,
+                                streamingFirstChunkAtMs = 0L,
                             )
                         }
                     }
@@ -1301,6 +1334,48 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             thinkingTokens = listOfNotNull(
                                 stats.thinkingTokens, n.thinkingTokens,
                             ).sum().takeIf { it > 0 },
+                            // Decode speed across rounds:
+                            // completion-weighted, so a short
+                            // tool-call round cannot outweigh
+                            // the long final answer.
+                            tokensPerSec = run {
+                                val parts = listOf(stats, n).mapNotNull { r ->
+                                    val rate = r.tokensPerSec ?: return@mapNotNull null
+                                    val weight = (r.completionTokens ?: 0L) +
+                                        (r.thinkingTokens ?: 0L)
+                                    if (rate > 0.0 && weight > 0) {
+                                        rate to weight.toDouble()
+                                    } else {
+                                        null
+                                    }
+                                }
+                                val totalWeight = parts.sumOf { it.second }
+                                if (totalWeight > 0.0) {
+                                    parts.sumOf { it.first * it.second } / totalWeight
+                                } else {
+                                    n.tokensPerSec ?: stats.tokensPerSec
+                                }
+                            },
+                            prefillTokens = listOfNotNull(
+                                stats.prefillTokens, n.prefillTokens,
+                            ).sum().takeIf { it > 0 },
+                            prefillSecs = listOfNotNull(
+                                stats.prefillSecs, n.prefillSecs,
+                            ).sum().takeIf { it > 0 },
+                            prefillTokensPerSec = run {
+                                val tokens = listOfNotNull(
+                                    stats.prefillTokens, n.prefillTokens,
+                                ).sum()
+                                val secs = listOfNotNull(
+                                    stats.prefillSecs, n.prefillSecs,
+                                ).sum()
+                                if (tokens > 0 && secs > 0.0) {
+                                    tokens / secs
+                                } else {
+                                    n.prefillTokensPerSec
+                                        ?: stats.prefillTokensPerSec
+                                }
+                            },
                         )
                     }
                 }
@@ -1388,6 +1463,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 tokensPerSec = stats.tokensPerSec,
                                 elapsedSecs = stats.elapsedSecs,
                                 thinkingTokens = stats.thinkingTokens,
+                                prefillTokens = stats.prefillTokens,
+                                prefillSecs = stats.prefillSecs,
+                                prefillTokensPerSec = stats.prefillTokensPerSec,
+                                thinkingLevel = sentThinkingLevel,
                                 temperature = gen.temperature?.toDouble(),
                                 topP = gen.topP?.toDouble(),
                                 topK = gen.topK,
@@ -1413,6 +1492,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 streamingThinking = "",
                                 streamingChunks = 0,
                                 streamingStartedAtMs = 0L,
+                                streamingFirstChunkAtMs = 0L,
                                 lastReplyStreamed = chunks > 1,
                             )
                         }
@@ -1471,6 +1551,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             streamingThinking = "",
                             streamingChunks = 0,
                             streamingStartedAtMs = 0L,
+                            streamingFirstChunkAtMs = 0L,
                         )
                     }
                     // Multi-message restart: a follow-up arrived while
@@ -1549,6 +1630,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     streamingThinking = "",
                     streamingChunks = 0,
                     streamingStartedAtMs = 0L,
+                    streamingFirstChunkAtMs = 0L,
                     lastReplyStreamed = streamedLive,
                 )
             }
@@ -2562,6 +2644,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 streamingThinking = "",
                 streamingChunks = 0,
                 streamingStartedAtMs = 0L,
+                streamingFirstChunkAtMs = 0L,
                 currentSessionId = container.chatHistory.newId(),
                 currentCreatedAtMs = System.currentTimeMillis(),
                 currentPinned = false,
@@ -2625,6 +2708,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     streamingThinking = "",
                     streamingChunks = 0,
                     streamingStartedAtMs = 0L,
+                    streamingFirstChunkAtMs = 0L,
                     currentSessionId = session.id,
                     currentCreatedAtMs = session.createdAtMs,
                     currentPinned = session.pinned,

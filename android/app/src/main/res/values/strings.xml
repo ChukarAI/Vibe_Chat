@@ -389,6 +389,8 @@
     <string name="chat_details_speed">%.1f tok/s</string>
     <string name="chat_details_duration">%.1fs</string>
     <string name="chat_details_thinking">think %1$d</string>
+    <string name="chat_details_thinking_level">thinking %1$s</string>
+    <string name="chat_details_prefill">prefill %1$s</string>
     <string name="chat_details_sampling">sampling %1$s</string>
     <string name="chat_more_title">Chat options</string>
     <string name="chat_more_read_aloud">Read aloud</string>

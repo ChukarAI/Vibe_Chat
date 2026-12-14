@@ -334,6 +334,15 @@ pub struct ChatReply {
     pub text: String,
     pub tokens_generated: u64,
     pub elapsed_secs: f64,
+    /// Decode speed only: generated tokens (thinking included)
+    /// over decode time — llama-server `timings.predicted_n /
+    /// predicted_ms` when reported. Never visible-tokens over
+    /// total elapsed: that averaged prefill and the whole
+    /// thinking phase into the rate and read 0.4 tok/s for a
+    /// reply that decoded at ~7 tok/s (user screenshot
+    /// 2026-12-14). Fallback without timings is all generated
+    /// tokens over elapsed (still prefill-inclusive, the best
+    /// honest number available there).
     pub tok_per_sec: f64,
     /// Prompt tokens for this turn: llama-server's `usage.prompt_tokens`
     /// when it reports one, else the same whitespace-token estimate the
@@ -346,6 +355,15 @@ pub struct ChatReply {
     /// timed prompt pass — it tokenizes, it does not process a prompt).
     #[serde(default)]
     pub prompt_tok_per_sec: f64,
+    /// Prefill amount: prompt tokens actually processed
+    /// (`timings.prompt_n`; cached prompt tokens are not
+    /// re-processed and do not count). 0 = unknown.
+    #[serde(default)]
+    pub prefill_tokens: u64,
+    /// Prefill time in seconds (`timings.prompt_ms`).
+    /// 0.0 = unknown.
+    #[serde(default)]
+    pub prefill_secs: f64,
     pub backend: String,
     pub engine: String,
     /// Path of the model that produced this reply (captured at inference
@@ -615,19 +633,44 @@ fn emit_single_delta(on_delta: Option<&ChatDeltaCallback>, text: &str, strip: bo
 /// Time-to-first-token is NOT here: the streaming path could
 /// measure it, but nothing records it yet, so the activity log
 /// keeps it absent, never 0.
-fn parse_llama_chat_usage(json: &serde_json::Value, prompt_text: &str) -> (u64, u64, f64) {
+/// (prompt tokens, completion tokens, prompt tok/s, decode
+/// tok/s, prefill tokens processed, prefill seconds).
+/// Speeds/times are 0 when timings are absent — unknown,
+/// never fabricated.
+fn parse_llama_chat_usage(
+    json: &serde_json::Value,
+    prompt_text: &str,
+) -> (u64, u64, f64, f64, u64, f64) {
     let completion = json["usage"]["completion_tokens"].as_u64().unwrap_or(0);
     let prompt = json["usage"]["prompt_tokens"]
         .as_u64()
         .unwrap_or_else(|| tokenize(prompt_text).len() as u64);
-    let prompt_speed = match (
+    let (prefill_tokens, prefill_secs, prompt_speed) = timing_rate(
         json["timings"]["prompt_n"].as_u64(),
         json["timings"]["prompt_ms"].as_f64(),
-    ) {
-        (Some(n), Some(ms)) if ms > 0.0 => n as f64 / (ms / 1000.0),
-        _ => 0.0,
-    };
-    (prompt, completion, prompt_speed)
+    );
+    let (_, _, decode_speed) = timing_rate(
+        json["timings"]["predicted_n"].as_u64(),
+        json["timings"]["predicted_ms"].as_f64(),
+    );
+    (
+        prompt,
+        completion,
+        prompt_speed,
+        decode_speed,
+        prefill_tokens,
+        prefill_secs,
+    )
+}
+
+/// One `timings` pair as (tokens, seconds, tokens/second);
+/// any missing or non-positive half makes all three 0 —
+/// unknown, not a fabricated measurement.
+fn timing_rate(n: Option<u64>, ms: Option<f64>) -> (u64, f64, f64) {
+    match (n, ms) {
+        (Some(n), Some(ms)) if n > 0 && ms > 0.0 => (n, ms / 1000.0, n as f64 / (ms / 1000.0)),
+        _ => (0, 0.0, 0.0),
+    }
 }
 
 /// The builtin fallback's prompt text: `System: ...` + user turns,
@@ -2382,6 +2425,12 @@ fn chat_completions_body(
     body
 }
 
+/// One chat turn's raw outcome: (reply text, completion
+/// tokens, prompt tokens, prompt tok/s, decode tok/s,
+/// prefill tokens, prefill seconds, finish reason,
+/// reasoning tokens beside the content).
+type ChatOutcome = (String, u64, u64, f64, f64, u64, f64, String, u64);
+
 /// BitNet chat via raw `/completion` with the model's own template
 /// (see `crate::bitnet::completion_prompt` for why the OpenAI chat
 /// endpoint is not used). Empty content retries once with a minimal
@@ -2393,7 +2442,7 @@ fn bitnet_chat(
     max_tokens: u32,
     sampling: &SamplingParams,
     port: u16,
-) -> anyhow::Result<(String, u64, u64, f64, String, u64)> {
+) -> anyhow::Result<ChatOutcome> {
     let pairs: Vec<(String, String)> = messages
         .iter()
         .map(|m| (m.role.clone(), m.content.clone()))
@@ -2477,13 +2526,14 @@ fn bitnet_chat(
         .as_u64()
         .unwrap_or_else(|| tokenize(&text).len() as u64);
     let prompt_tokens = json["tokens_evaluated"].as_u64().unwrap_or(0);
-    let prompt_speed = match (
+    let (prefill_tokens, prefill_secs, prompt_speed) = timing_rate(
         json["timings"]["prompt_n"].as_u64(),
         json["timings"]["prompt_ms"].as_f64(),
-    ) {
-        (Some(n), Some(ms)) if ms > 0.0 => n as f64 / (ms / 1000.0),
-        _ => 0.0,
-    };
+    );
+    let (_, _, decode_speed) = timing_rate(
+        json["timings"]["predicted_n"].as_u64(),
+        json["timings"]["predicted_ms"].as_f64(),
+    );
     let finish = if json["stop_type"].as_str() == Some("limit")
         || json["truncated"].as_bool() == Some(true)
     {
@@ -2491,7 +2541,17 @@ fn bitnet_chat(
     } else {
         "stop".to_string()
     };
-    Ok((text, tokens, prompt_tokens, prompt_speed, finish, 0))
+    Ok((
+        text,
+        tokens,
+        prompt_tokens,
+        prompt_speed,
+        decode_speed,
+        prefill_tokens,
+        prefill_secs,
+        finish,
+        0,
+    ))
 }
 
 /// One chat turn's generation controls, bundled for [`chat_with`].
@@ -2513,175 +2573,212 @@ fn chat_with(
         (turn.strip, turn.max_tokens, turn.sampling, turn.on_delta);
     let start = Instant::now();
     // (reply text, completion tokens, prompt tokens, prompt tok/s,
-    // finish reason, reasoning tokens reported beside the content,
-    // cancelled-by-caller).
-    let (text, tokens, prompt_tokens, prompt_speed, finish_reason, reasoning_tokens, cancelled) =
-        if model.engine == "bitnet-server" {
-            // No verified streaming shape on the bitnet.cpp fork:
-            // generate as today, emit the finished reply as one
-            // delta. A stop during BitNet generation therefore
-            // still waits for the reply (the UI discards it) —
-            // same as before streaming existed.
-            let (text, tokens, prompt_tokens, prompt_speed, finish, reasoning) =
-                bitnet_chat(model, messages, max_tokens, sampling, port)?;
-            emit_single_delta(on_delta, &text, strip);
+    // decode tok/s, prefill tokens, prefill seconds, finish reason,
+    // reasoning tokens reported beside the content, cancelled).
+    let (
+        text,
+        tokens,
+        prompt_tokens,
+        prompt_speed,
+        decode_speed,
+        prefill_tokens,
+        prefill_secs,
+        finish_reason,
+        reasoning_tokens,
+        cancelled,
+    ) = if model.engine == "bitnet-server" {
+        // No verified streaming shape on the bitnet.cpp fork:
+        // generate as today, emit the finished reply as one
+        // delta. A stop during BitNet generation therefore
+        // still waits for the reply (the UI discards it) —
+        // same as before streaming existed.
+        let (
+            text,
+            tokens,
+            prompt_tokens,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            finish,
+            reasoning,
+        ) = bitnet_chat(model, messages, max_tokens, sampling, port)?;
+        emit_single_delta(on_delta, &text, strip);
+        (
+            text,
+            tokens,
+            prompt_tokens,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            finish,
+            reasoning,
+            false,
+        )
+    } else if model.engine != "builtin-microeval" {
+        let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
+        // The model id for the Gemma 4 QAT overlay is the file stem of
+        // the loaded model (e.g. `gemma-4-4b-it-qat-Q4_0`); the full
+        // path is the fallback when the stem is unavailable.
+        let model_id = Path::new(&model.req.path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or(model.req.path.as_str());
+        let mut body = chat_completions_body(messages, max_tokens, sampling, model_id);
+        if on_delta.is_some() {
+            body["stream"] = serde_json::json!(true);
+            // Ask for the usage chunk at the end of the stream
+            // so token counts stay server-reported; servers
+            // that ignore it fall back to the same estimates
+            // as the non-streaming path.
+            body["stream_options"] = serde_json::json!({"include_usage": true});
+        }
+        // No total/read cap: generation on a phone can take many
+        // minutes. Connect still fails fast if the server is dead.
+        let resp = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(10))
+            .build()
+            .post(&url)
+            .send_json(body);
+        let resp = match resp {
+            Ok(resp) => resp,
+            // The server's own error (e.g. an unsupported chat
+            // template in the BitNet GGUF) arrives as JSON in the
+            // HTTP error body; ureq's `?` would discard it and the
+            // user would see a generic failure — or, before this,
+            // effectively silence. Quote it, plus the stderr tail.
+            Err(ureq::Error::Status(code, resp)) => {
+                let detail = resp
+                    .into_json::<serde_json::Value>()
+                    .ok()
+                    .and_then(|json| {
+                        json["error"]["message"]
+                            .as_str()
+                            .or_else(|| json["error"].as_str())
+                            .map(str::to_string)
+                    })
+                    .unwrap_or_else(|| "no error detail from server".to_string());
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!(
+                    "{} chat request failed (HTTP {code}): {detail}{tail}",
+                    model.engine
+                );
+            }
+            Err(e) => {
+                let tail = model
+                    .stderr_tail
+                    .as_ref()
+                    .map(stderr_tail_text)
+                    .unwrap_or_default();
+                anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
+            }
+        };
+        if let Some(on_delta) = on_delta {
+            let streamed = read_chat_sse(BufReader::new(resp.into_reader()), strip, on_delta)?;
+            let reasoning_tokens = tokenize(&streamed.reasoning).len() as u64;
+            if !streamed.cancelled && streamed.content.trim().is_empty() {
+                anyhow::bail!("{}", empty_reply_error(&streamed.finish_reason));
+            }
+            let usage_json = serde_json::json!({
+                "usage": streamed.usage,
+                "timings": streamed.timings,
+            });
+            let (
+                prompt_tokens,
+                mut tokens,
+                prompt_speed,
+                decode_speed,
+                prefill_tokens,
+                prefill_secs,
+            ) = parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
+            if tokens == 0 {
+                // No usage chunk (cancelled before it, or a
+                // server that ignores include_usage): estimate
+                // from the text actually received, like the
+                // builtin path does.
+                tokens = tokenize(&streamed.content).len() as u64 + reasoning_tokens;
+            }
+            (
+                streamed.content,
+                tokens,
+                prompt_tokens,
+                prompt_speed,
+                decode_speed,
+                prefill_tokens,
+                prefill_secs,
+                streamed.finish_reason,
+                reasoning_tokens,
+                streamed.cancelled,
+            )
+        } else {
+            let json: serde_json::Value = resp.into_json()?;
+            let text = json["choices"][0]["message"]["content"]
+                .as_str()
+                .unwrap_or("")
+                .to_string();
+            let finish = json["choices"][0]["finish_reason"]
+                .as_str()
+                .unwrap_or("unknown")
+                .to_string();
+            // Reasoning models may report thinking beside the content;
+            // a length cut can spend the whole budget there and leave
+            // content empty (the 2026-12-13 screenshot: 1024 tokens,
+            // no answer). Count it, never show it as the answer.
+            let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
+                .as_str()
+                .map(|r| tokenize(r).len() as u64)
+                .unwrap_or(0);
+            if text.trim().is_empty() {
+                // An empty completion rendered as an empty bubble is
+                // silence. Name it honestly with the finish reason —
+                // and NO stderr tail: the tail at this point is the
+                // slot timing printout, not an error cause.
+                anyhow::bail!("{}", empty_reply_error(&finish));
+            }
+            let (prompt_tokens, tokens, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
+                parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
             (
                 text,
                 tokens,
                 prompt_tokens,
                 prompt_speed,
+                decode_speed,
+                prefill_tokens,
+                prefill_secs,
                 finish,
-                reasoning,
+                reasoning_tokens,
                 false,
             )
-        } else if model.engine != "builtin-microeval" {
-            let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
-            // The model id for the Gemma 4 QAT overlay is the file stem of
-            // the loaded model (e.g. `gemma-4-4b-it-qat-Q4_0`); the full
-            // path is the fallback when the stem is unavailable.
-            let model_id = Path::new(&model.req.path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or(model.req.path.as_str());
-            let mut body = chat_completions_body(messages, max_tokens, sampling, model_id);
-            if on_delta.is_some() {
-                body["stream"] = serde_json::json!(true);
-                // Ask for the usage chunk at the end of the stream
-                // so token counts stay server-reported; servers
-                // that ignore it fall back to the same estimates
-                // as the non-streaming path.
-                body["stream_options"] = serde_json::json!({"include_usage": true});
-            }
-            // No total/read cap: generation on a phone can take many
-            // minutes. Connect still fails fast if the server is dead.
-            let resp = ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(10))
-                .build()
-                .post(&url)
-                .send_json(body);
-            let resp = match resp {
-                Ok(resp) => resp,
-                // The server's own error (e.g. an unsupported chat
-                // template in the BitNet GGUF) arrives as JSON in the
-                // HTTP error body; ureq's `?` would discard it and the
-                // user would see a generic failure — or, before this,
-                // effectively silence. Quote it, plus the stderr tail.
-                Err(ureq::Error::Status(code, resp)) => {
-                    let detail = resp
-                        .into_json::<serde_json::Value>()
-                        .ok()
-                        .and_then(|json| {
-                            json["error"]["message"]
-                                .as_str()
-                                .or_else(|| json["error"].as_str())
-                                .map(str::to_string)
-                        })
-                        .unwrap_or_else(|| "no error detail from server".to_string());
-                    let tail = model
-                        .stderr_tail
-                        .as_ref()
-                        .map(stderr_tail_text)
-                        .unwrap_or_default();
-                    anyhow::bail!(
-                        "{} chat request failed (HTTP {code}): {detail}{tail}",
-                        model.engine
-                    );
-                }
-                Err(e) => {
-                    let tail = model
-                        .stderr_tail
-                        .as_ref()
-                        .map(stderr_tail_text)
-                        .unwrap_or_default();
-                    anyhow::bail!("{} chat request failed: {e}{tail}", model.engine);
-                }
-            };
-            if let Some(on_delta) = on_delta {
-                let streamed = read_chat_sse(BufReader::new(resp.into_reader()), strip, on_delta)?;
-                let reasoning_tokens = tokenize(&streamed.reasoning).len() as u64;
-                if !streamed.cancelled && streamed.content.trim().is_empty() {
-                    anyhow::bail!("{}", empty_reply_error(&streamed.finish_reason));
-                }
-                let usage_json = serde_json::json!({
-                    "usage": streamed.usage,
-                    "timings": streamed.timings,
-                });
-                let (prompt_tokens, mut tokens, prompt_speed) =
-                    parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
-                if tokens == 0 {
-                    // No usage chunk (cancelled before it, or a
-                    // server that ignores include_usage): estimate
-                    // from the text actually received, like the
-                    // builtin path does.
-                    tokens = tokenize(&streamed.content).len() as u64 + reasoning_tokens;
-                }
-                (
-                    streamed.content,
-                    tokens,
-                    prompt_tokens,
-                    prompt_speed,
-                    streamed.finish_reason,
-                    reasoning_tokens,
-                    streamed.cancelled,
-                )
-            } else {
-                let json: serde_json::Value = resp.into_json()?;
-                let text = json["choices"][0]["message"]["content"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string();
-                let finish = json["choices"][0]["finish_reason"]
-                    .as_str()
-                    .unwrap_or("unknown")
-                    .to_string();
-                // Reasoning models may report thinking beside the content;
-                // a length cut can spend the whole budget there and leave
-                // content empty (the 2026-12-13 screenshot: 1024 tokens,
-                // no answer). Count it, never show it as the answer.
-                let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
-                    .as_str()
-                    .map(|r| tokenize(r).len() as u64)
-                    .unwrap_or(0);
-                if text.trim().is_empty() {
-                    // An empty completion rendered as an empty bubble is
-                    // silence. Name it honestly with the finish reason —
-                    // and NO stderr tail: the tail at this point is the
-                    // slot timing printout, not an error cause.
-                    anyhow::bail!("{}", empty_reply_error(&finish));
-                }
-                let (prompt_tokens, tokens, prompt_speed) =
-                    parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
-                (
-                    text,
-                    tokens,
-                    prompt_tokens,
-                    prompt_speed,
-                    finish,
-                    reasoning_tokens,
-                    false,
-                )
-            }
-        } else {
-            // Builtin fallback has no chat template: flatten like the Vibe-Link
-            // server's extract_prompt (System: prefix + user turns). It is
-            // deterministic, so the sampling fields cannot apply and are
-            // ignored — never pretend it samples. It does honour max_tokens:
-            // the reply is truncated to the token cap.
-            let prompt_flat = flatten_prompt_text(messages);
-            let text = truncate_to_tokens(&micro.generate_text(&prompt_flat), max_tokens as usize);
-            let tokens = tokenize(&text).len() as u64;
-            let prompt_tokens = tokenize(&prompt_flat).len() as u64;
-            emit_single_delta(on_delta, &text, strip);
-            (
-                text,
-                tokens,
-                prompt_tokens,
-                0.0,
-                "stop".to_string(),
-                0,
-                false,
-            )
-        };
+        }
+    } else {
+        // Builtin fallback has no chat template: flatten like the Vibe-Link
+        // server's extract_prompt (System: prefix + user turns). It is
+        // deterministic, so the sampling fields cannot apply and are
+        // ignored — never pretend it samples. It does honour max_tokens:
+        // the reply is truncated to the token cap.
+        let prompt_flat = flatten_prompt_text(messages);
+        let text = truncate_to_tokens(&micro.generate_text(&prompt_flat), max_tokens as usize);
+        let tokens = tokenize(&text).len() as u64;
+        let prompt_tokens = tokenize(&prompt_flat).len() as u64;
+        emit_single_delta(on_delta, &text, strip);
+        (
+            text,
+            tokens,
+            prompt_tokens,
+            0.0,
+            0.0,
+            0,
+            0.0,
+            "stop".to_string(),
+            0,
+            false,
+        )
+    };
     let elapsed = start.elapsed().as_secs_f64();
     // Count the thinking before stripping removes it — the visible
     // reply below no longer contains the think block.
@@ -2700,9 +2797,21 @@ fn chat_with(
     } else {
         tokens
     };
+    // Decode speed only (see ChatReply::tok_per_sec): the
+    // server's predicted rate when it reported timings, else
+    // every generated token — thinking included — over the
+    // elapsed time. Visible tokens alone over total elapsed
+    // was the 0.4 tok/s screenshot.
+    let generated = if strip {
+        tokens + thinking_tokens
+    } else {
+        tokens
+    };
     Ok(ChatReply {
-        tok_per_sec: if elapsed > 0.0 {
-            tokens as f64 / elapsed
+        tok_per_sec: if decode_speed > 0.0 {
+            decode_speed
+        } else if elapsed > 0.0 {
+            generated as f64 / elapsed
         } else {
             0.0
         },
@@ -2710,6 +2819,8 @@ fn chat_with(
         tokens_generated: tokens,
         prompt_tokens,
         prompt_tok_per_sec: prompt_speed,
+        prefill_tokens,
+        prefill_secs,
         elapsed_secs: elapsed,
         backend: model.req.backend.clone(),
         engine: model.engine.clone(),
@@ -3636,11 +3747,16 @@ mod tests {
             "usage": {"prompt_tokens": 17, "completion_tokens": 42, "total_tokens": 59},
             "timings": {"prompt_n": 17, "prompt_ms": 85.0, "predicted_n": 42, "predicted_ms": 4200.0},
         });
-        let (prompt, completion, prompt_speed) =
+        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
             parse_llama_chat_usage(&json, "fallback text here");
         assert_eq!(prompt, 17);
         assert_eq!(completion, 42);
         assert!((prompt_speed - 200.0).abs() < 1e-6, "got {prompt_speed}");
+        // Decode rate is predicted_n/predicted_ms alone — no
+        // prefill time in it (the 0.4 tok/s screenshot).
+        assert!((decode_speed - 10.0).abs() < 1e-6, "got {decode_speed}");
+        assert_eq!(prefill_tokens, 17);
+        assert!((prefill_secs - 0.085).abs() < 1e-9, "got {prefill_secs}");
     }
 
     #[test]
@@ -3649,18 +3765,32 @@ mod tests {
         // estimate of the prompt text; no timings: prompt speed is 0.0
         // (unknown), never a fabricated measurement.
         let json = serde_json::json!({"choices": []});
-        let (prompt, completion, prompt_speed) =
+        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
             parse_llama_chat_usage(&json, "one two three four");
         assert_eq!(prompt, 4);
         assert_eq!(completion, 0);
         assert_eq!(prompt_speed, 0.0);
+        assert_eq!(decode_speed, 0.0);
+        assert_eq!(prefill_tokens, 0);
+        assert_eq!(prefill_secs, 0.0);
         // Timings present but prompt_ms is 0: still 0.0, no division.
         let json = serde_json::json!({
             "usage": {"prompt_tokens": 9, "completion_tokens": 3},
             "timings": {"prompt_n": 9, "prompt_ms": 0.0},
         });
-        let (prompt, completion, prompt_speed) = parse_llama_chat_usage(&json, "ignored");
-        assert_eq!((prompt, completion, prompt_speed), (9, 3, 0.0));
+        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
+            parse_llama_chat_usage(&json, "ignored");
+        assert_eq!(
+            (
+                prompt,
+                completion,
+                prompt_speed,
+                decode_speed,
+                prefill_tokens
+            ),
+            (9, 3, 0.0, 0.0, 0)
+        );
+        assert_eq!(prefill_secs, 0.0);
     }
 
     #[test]
