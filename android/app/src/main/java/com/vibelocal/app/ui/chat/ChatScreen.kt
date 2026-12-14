@@ -1687,7 +1687,7 @@ fun ChatScreen(
             // arrow, centred above the composer, only while
             // scrolled far up. Tapping it glides back to the
             // newest message and re-engages the follow.
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showScrollToBottom &&
                     editingIndex == null &&
                     state.messages.isNotEmpty(),
