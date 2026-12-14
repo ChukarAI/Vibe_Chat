@@ -1827,9 +1827,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun deleteMessage(index: Int) {
         val msgs = _state.value.messages
         if (index !in msgs.indices) return
+        // Deleting the reply that gave the preceding user turn
+        // its AI-reaction badge takes the badge with it — a
+        // badge whose reply is gone is stale. Only the first
+        // assistant turn after that user turn can have given
+        // it, so deleting a later one leaves it standing.
+        val badgeOwner = if (msgs[index].role == ChatRoles.ASSISTANT) {
+            val lastUser = msgs.subList(0, index)
+                .indexOfLast { it.role == ChatRoles.USER && !it.isError }
+            lastUser.takeIf { owner ->
+                owner >= 0 && msgs[owner].aiReaction != null &&
+                    msgs.subList(owner + 1, index)
+                        .none { it.role == ChatRoles.ASSISTANT }
+            }
+        } else {
+            null
+        }
+        val remaining = (msgs.subList(0, index) +
+            msgs.subList(index + 1, msgs.size)).mapIndexed { i, m ->
+            if (i == badgeOwner) m.copy(aiReaction = null) else m
+        }
         _state.update {
             it.copy(
-                messages = msgs.subList(0, index) + msgs.subList(index + 1, msgs.size),
+                messages = remaining,
                 // Deleting a summarised turn invalidates the
                 // summary; deleting a later one just shifts it.
                 compressedSummary = if (index < it.compressedCount) {
@@ -2825,7 +2845,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val s = _state.value
         if (index !in s.messages.indices || s.sending) return
         val currentId = s.currentSessionId ?: return
-        val branchMessages = s.messages.subList(0, index + 1).filter { !it.isError }
+        // Branching from a user turn excludes the reply that
+        // gave it an AI-reaction badge, so the badge does not
+        // travel into the branch.
+        val kept = s.messages.subList(0, index + 1).filter { !it.isError }
+        val branchMessages = kept.mapIndexed { i, m ->
+            if (i == kept.lastIndex && m.role == ChatRoles.USER) {
+                m.copy(aiReaction = null)
+            } else {
+                m
+            }
+        }
         val now = System.currentTimeMillis()
         // An unnamed chat branches under its derived title, not
         // "New chat (branch)" — the same derivation persistCurrent
