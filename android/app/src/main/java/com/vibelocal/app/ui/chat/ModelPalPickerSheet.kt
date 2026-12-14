@@ -1241,8 +1241,10 @@ private fun modelDetailLine(
  * pivot is far to the left (mirrored), so switching rotates
  * them through the centre slot — the chosen level lands sharp
  * and full-size beside the accent dot, its neighbours tilt
- * away, shrink and fade. Tapping anywhere in the row spins
- * to the next level. One animated float drives
+ * away, shrink and fade. Tapping anywhere in the row advances
+ * exactly one level, wrapping from the last back to the first
+ * while continuing in the same direction — it never spins
+ * backward. One animated float drives
  * every label, so the cost is a single 700 ms tween on tap and
  * nothing at rest. Levels are real per-reply token budgets
  * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
@@ -1268,12 +1270,6 @@ private fun ThinkingLevelWheel(
     } else {
         level.coerceIn(0, 2)
     }
-    val reducedMotion = rememberReducedMotion()
-    val animated by animateFloatAsState(
-        targetValue = selectedIndex.toFloat(),
-        animationSpec = if (reducedMotion) snap() else tween(700, easing = EaseOutExpo),
-        label = "thinkingWheel",
-    )
     val fallbackLabels = listOf(
         stringResource(R.string.picker_thinking_standard),
         stringResource(R.string.picker_thinking_harder),
@@ -1284,6 +1280,27 @@ private fun ThinkingLevelWheel(
     } else {
         fallbackLabels
     }
+    // Forward-only wheel position (user, 2026-12-14): this
+    // virtual position only ever increases, so wrapping from
+    // the last level to the first continues through the slot
+    // instead of tweening backward through every level. Each
+    // label is drawn at its nearest virtual copy below.
+    var targetPosition by remember(labels) {
+        mutableFloatStateOf(selectedIndex.toFloat())
+    }
+    LaunchedEffect(selectedIndex, labels) {
+        val currentIndex =
+            ((targetPosition.roundToInt() % labels.size) + labels.size) % labels.size
+        val forwardSteps =
+            (selectedIndex - currentIndex + labels.size) % labels.size
+        if (forwardSteps != 0) targetPosition += forwardSteps
+    }
+    val reducedMotion = rememberReducedMotion()
+    val animated by animateFloatAsState(
+        targetValue = targetPosition,
+        animationSpec = if (reducedMotion) snap() else tween(700, easing = EaseOutExpo),
+        label = "thinkingWheel",
+    )
     val budgets = listOf("2,048", "4,096", "8,192")
     // One row: label (with its budget line under it) on the
     // left, the wheel beside it on the right — not below it.
@@ -1372,7 +1389,12 @@ private fun ThinkingLevelWheel(
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
             )
             labels.forEachIndexed { index, label ->
-                val distance = index - animated
+                // Nearest virtual copy of this label to the
+                // ever-advancing wheel position: after the last
+                // level, the first label waits one step below
+                // the slot and rolls into it.
+                val cycle = ((animated - index) / labels.size).roundToInt()
+                val distance = index + cycle * labels.size - animated
                 val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier
