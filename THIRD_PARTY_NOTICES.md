@@ -452,7 +452,8 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   params, full-width pill actions → the Models Catalog cards
   (added 2026-12-13 at the user's request; card is lighter, the
   Download pill takes the theme pastel, never the component's
-  black).
+  black) and the Connectors cards (2026-12-14; centred logo,
+  status dot top corner, Connect pill in place of Download).
 - **gentle-cheetah-21** — blurred gradient blob inside a pill
   button → `VibePrimaryButton`.
 - **thin-hound-49** — hand-drawn scribble checkbox that overshoots

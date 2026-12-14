@@ -646,6 +646,8 @@
     <string name="connectors_body">Connect multiple MCP servers — bring your own tools, file access, web search.</string>
     <string name="connectors_empty">No connectors yet.</string>
     <string name="connectors_add">Add connector</string>
+    <string name="connectors_connect">Connect</string>
+    <string name="connectors_disconnect">Disconnect</string>
     <string name="connectors_edit_title">Edit connector</string>
     <string name="connectors_create_title">Add connector</string>
     <string name="connectors_field_name">Server name</string>

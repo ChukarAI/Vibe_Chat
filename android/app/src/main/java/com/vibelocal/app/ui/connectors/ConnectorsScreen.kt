@@ -2,8 +2,16 @@ package com.vibelocal.app.ui.connectors
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,8 +21,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -27,6 +39,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -52,6 +72,9 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.theme.hairlineColor
+import com.vibelocal.app.ui.theme.kimiMutedTextColor
+import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 
 /**
  * Connectors (parity spec §2.10, route `/connectors`).
@@ -65,6 +88,15 @@ import com.vibelocal.app.ui.common.VibePrimaryButton
  * MCP servers below remain
  * configuration only — no MCP runtime on the phone, always Off
  * with 0 tools, nothing faked.
+ *
+ * Card grid (user, 2026-12-14): the tender-fireant-6 product
+ * form the Models Catalog already uses — logo centred on a
+ * neutral disc, status dot in the top corner (green only when
+ * truly connected: on AND permission granted; grey otherwise,
+ * Gmail included until OAuth exists), and a full-width Connect
+ * pill where the component has Download. Tapping a card opens
+ * its detail full-width below the row: description, status,
+ * switch and permission grant, nothing hidden.
  */
 @Composable
 fun ConnectorsScreen(
@@ -76,6 +108,8 @@ fun ConnectorsScreen(
     var editing by remember { mutableStateOf<ConnectorServer?>(null) }
     var creating by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ConnectorServer?>(null) }
+    var expandedTool by rememberSaveable { mutableStateOf<String?>(null) }
+    var expandedServer by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Toggling Phone control on needs two grants in sequence:
     // POST_NOTIFICATIONS (approval while backgrounded) first,
@@ -180,6 +214,22 @@ fun ConnectorsScreen(
         }
     }
 
+    // One enable path for the card Connect pill and the detail
+    // switch, so the permission sequence cannot drift apart.
+    val setToolEnabled: (DeviceToolUiState, Boolean) -> Unit = { row, enabled ->
+        viewModel.setDeviceToolEnabled(row.tool, enabled)
+        if (enabled && viewModel.needsNotificationPermission(row.tool)) {
+            // Approval notification first; accessibility
+            // Settings (phone) follows from the result.
+            pendingAccessTool =
+                if (row.permissionGranted) null else row.tool.name
+            pendingPermission = Manifest.permission.POST_NOTIFICATIONS
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else if (enabled && !row.permissionGranted) {
+            requestAccess(row.tool)
+        }
+    }
+
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
         BackTopBar(
             title = stringResource(R.string.connectors_title),
@@ -196,150 +246,132 @@ fun ConnectorsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(state.deviceTools, key = { it.tool.name }) { row ->
-                SectionCard(
-                    iconRes = when (row.tool) {
-                        DeviceTool.GALLERY -> R.drawable.ic_keyline_image
-                        DeviceTool.CALENDAR -> R.drawable.ic_keyline_calendar
-                        DeviceTool.CONTACTS -> R.drawable.ic_keyline_users
-                        DeviceTool.WEB -> R.drawable.ic_keyline_globe
-                        DeviceTool.FILES -> R.drawable.ic_keyline_folder
-                        DeviceTool.REMINDERS -> R.drawable.ic_keyline_bell
-                        DeviceTool.LOCATION -> R.drawable.ic_keyline_map_pin
-                        DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
-                        DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
-                    },
-                    title = stringResource(
-                        when (row.tool) {
-                            DeviceTool.GALLERY ->
-                                R.string.connectors_gallery_title
-                            DeviceTool.CALENDAR ->
-                                R.string.connectors_calendar_title
-                            DeviceTool.CONTACTS ->
-                                R.string.connectors_contacts_title
-                            DeviceTool.WEB ->
-                                R.string.connectors_web_title
-                            DeviceTool.FILES ->
-                                R.string.connectors_files_title
-                            DeviceTool.REMINDERS ->
-                                R.string.connectors_reminders_title
-                            DeviceTool.LOCATION ->
-                                R.string.connectors_location_title
-                            DeviceTool.GMAIL ->
-                                R.string.connectors_gmail_title
-                            DeviceTool.PHONE ->
-                                R.string.connectors_phone_title
-                        },
-                    ),
-                ) {
-                    Text(
-                        text = stringResource(
-                            when (row.tool) {
-                                DeviceTool.GALLERY ->
-                                    R.string.connectors_gallery_body
-                                DeviceTool.CALENDAR ->
-                                    R.string.connectors_calendar_body
-                                DeviceTool.CONTACTS ->
-                                    R.string.connectors_contacts_body
-                                DeviceTool.WEB ->
-                                    R.string.connectors_web_body
-                                DeviceTool.FILES ->
-                                    R.string.connectors_files_body
-                                DeviceTool.REMINDERS ->
-                                    R.string.connectors_reminders_body
-                                DeviceTool.LOCATION ->
-                                    R.string.connectors_location_body
-                                DeviceTool.GMAIL ->
-                                    R.string.connectors_gmail_body
-                                DeviceTool.PHONE ->
-                                    R.string.connectors_phone_body
-                            },
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+            // Two-column card grid, same form and margins as
+            // the Models Catalog cards: 12 dp gutter, cards in
+            // a row share one height, detail full-width below.
+            items(
+                state.deviceTools.chunked(2),
+                key = { row -> row.joinToString("+") { it.tool.name } },
+            ) { rowTools ->
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.height(IntrinsicSize.Max),
                     ) {
-                        Text(
-                            text = stringResource(
-                                if (row.tool == DeviceTool.GMAIL) {
-                                    R.string.connectors_tool_not_connected
-                                } else if (row.enabled &&
-                                    row.permissionGranted
-                                ) {
-                                    R.string.connectors_tool_ready
-                                } else if (row.enabled) {
-                                    R.string.connectors_tool_needs_permission
-                                } else {
-                                    R.string.connectors_tool_off
-                                },
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        VibeSwitch(
-                            checked = row.enabled,
-                            onCheckedChange = { enabled ->
-                                viewModel.setDeviceToolEnabled(
-                                    row.tool,
-                                    enabled,
-                                )
-                                if (enabled &&
-                                    viewModel.needsNotificationPermission(
-                                        row.tool,
-                                    )
-                                ) {
-                                    // Approval notification first;
-                                    // accessibility Settings (phone)
-                                    // follows from the result.
-                                    pendingAccessTool =
-                                        if (row.permissionGranted) {
+                        rowTools.forEach { row ->
+                            val connected = row.tool != DeviceTool.GMAIL &&
+                                row.enabled && row.permissionGranted
+                            ConnectorCard(
+                                iconRes = toolIconRes(row.tool),
+                                title = stringResource(toolTitleRes(row.tool)),
+                                status = stringResource(toolStatusRes(row)),
+                                connected = connected,
+                                // Connect until truly connected
+                                // (on + permission; Gmail never
+                                // yet), then Disconnect. Connect
+                                // takes the theme bubble pastel
+                                // like Download; Disconnect stays
+                                // neutral on the soft card.
+                                actionLabel = stringResource(
+                                    if (connected ||
+                                        (row.enabled &&
+                                            row.tool == DeviceTool.GMAIL)
+                                    ) {
+                                        R.string.connectors_disconnect
+                                    } else {
+                                        R.string.connectors_connect
+                                    },
+                                ),
+                                actionFilled = !connected &&
+                                    !(row.enabled &&
+                                        row.tool == DeviceTool.GMAIL),
+                                onTap = {
+                                    expandedTool =
+                                        if (expandedTool == row.tool.name) {
                                             null
                                         } else {
                                             row.tool.name
                                         }
-                                    pendingPermission =
-                                        Manifest.permission
-                                            .POST_NOTIFICATIONS
-                                    permissionLauncher.launch(
-                                        Manifest.permission
-                                            .POST_NOTIFICATIONS,
-                                    )
-                                } else if (enabled &&
-                                    !row.permissionGranted
-                                ) {
-                                    requestAccess(row.tool)
-                                }
-                            },
-                        )
+                                },
+                                onAction = {
+                                    if (row.enabled &&
+                                        !row.permissionGranted &&
+                                        row.tool != DeviceTool.GMAIL
+                                    ) {
+                                        // On but not connected yet:
+                                        // Connect finishes the grant
+                                        // instead of disconnecting.
+                                        requestAccess(row.tool)
+                                    } else {
+                                        setToolEnabled(row, !row.enabled)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                            )
+                        }
+                        if (rowTools.size == 1) Spacer(Modifier.weight(1f))
                     }
-                    if (row.enabled && !row.permissionGranted &&
-                        row.tool != DeviceTool.GMAIL
-                    ) {
-                        TextButton(
-                            onClick = { requestAccess(row.tool) },
+                    rowTools.firstOrNull {
+                        expandedTool == it.tool.name
+                    }?.let { row ->
+                        SectionCard(
+                            iconRes = toolIconRes(row.tool),
+                            title = stringResource(toolTitleRes(row.tool)),
                         ) {
                             Text(
-                                stringResource(
-                                    if (row.tool == DeviceTool.PHONE ||
-                                        (row.tool == DeviceTool.FILES &&
-                                            Build.VERSION.SDK_INT >= 30) ||
-                                        viewModel.permissionFor(
-                                            row.tool,
-                                        ) in deniedPermissions
-                                    ) {
-                                        R.string
-                                            .connectors_open_settings
-                                    } else {
-                                        R.string
-                                            .connectors_grant_permission
-                                    },
-                                ),
+                                text = stringResource(toolBodyRes(row.tool)),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = stringResource(toolStatusRes(row)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                VibeSwitch(
+                                    checked = row.enabled,
+                                    onCheckedChange = { enabled ->
+                                        setToolEnabled(row, enabled)
+                                    },
+                                )
+                            }
+                            if (row.enabled && !row.permissionGranted &&
+                                row.tool != DeviceTool.GMAIL
+                            ) {
+                                TextButton(
+                                    onClick = { requestAccess(row.tool) },
+                                ) {
+                                    Text(
+                                        stringResource(
+                                            if (row.tool == DeviceTool.PHONE ||
+                                                (row.tool ==
+                                                    DeviceTool.FILES &&
+                                                    Build.VERSION.SDK_INT >=
+                                                    30) ||
+                                                viewModel.permissionFor(
+                                                    row.tool,
+                                                ) in deniedPermissions
+                                            ) {
+                                                R.string
+                                                    .connectors_open_settings
+                                            } else {
+                                                R.string
+                                                    .connectors_grant_permission
+                                            },
+                                        ),
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -361,40 +393,131 @@ fun ConnectorsScreen(
                     EmptyHint(stringResource(R.string.connectors_empty))
                 }
             } else {
-                items(state.servers, key = { it.id }) { server ->
-                    SectionCard(
-                        title = server.name,
-                        iconRes = R.drawable.ic_keyline_plug,
+                // MCP servers in the same card form. No runtime
+                // on the phone, so the dot is always grey and
+                // the pill opens the detail instead of faking
+                // a connection.
+                items(
+                    state.servers.chunked(2),
+                    key = { row -> row.joinToString("+") { it.id } },
+                ) { rowServers ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = server.command,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Text(
-                            text = stringResource(R.string.connectors_tools),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement =
+                                Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.height(IntrinsicSize.Max),
                         ) {
-                            Text(
-                                text = stringResource(R.string.connectors_new_chats),
-                                modifier = Modifier.weight(1f),
-                            )
-                            Spacer(Modifier.width(16.dp))
-                            VibeSwitch(
-                                checked = server.enabledForNewChats,
-                                onCheckedChange = { viewModel.setEnabledForNewChats(server, it) },
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(onClick = { editing = server }) {
-                                Text(stringResource(R.string.common_edit))
+                            rowServers.forEach { server ->
+                                ConnectorCard(
+                                    iconRes = R.drawable.ic_keyline_plug,
+                                    title = server.name,
+                                    status = stringResource(
+                                        R.string.connectors_tools,
+                                    ),
+                                    connected = false,
+                                    actionLabel = stringResource(
+                                        R.string.connectors_connect,
+                                    ),
+                                    actionFilled = true,
+                                    onTap = {
+                                        expandedServer =
+                                            if (expandedServer ==
+                                                server.id
+                                            ) {
+                                                null
+                                            } else {
+                                                server.id
+                                            }
+                                    },
+                                    onAction = {
+                                        expandedServer =
+                                            if (expandedServer ==
+                                                server.id
+                                            ) {
+                                                null
+                                            } else {
+                                                server.id
+                                            }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                )
                             }
-                            TextButton(onClick = { deleting = server }) {
-                                Text(stringResource(R.string.common_delete))
+                            if (rowServers.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                        rowServers.firstOrNull {
+                            expandedServer == it.id
+                        }?.let { server ->
+                            SectionCard(
+                                title = server.name,
+                                iconRes = R.drawable.ic_keyline_plug,
+                            ) {
+                                Text(
+                                    text = server.command,
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.connectors_tools,
+                                    ),
+                                    style = MaterialTheme.typography
+                                        .bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                                Row(
+                                    verticalAlignment =
+                                        Alignment.CenterVertically,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.connectors_new_chats,
+                                        ),
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Spacer(Modifier.width(16.dp))
+                                    VibeSwitch(
+                                        checked =
+                                            server.enabledForNewChats,
+                                        onCheckedChange = {
+                                            viewModel
+                                                .setEnabledForNewChats(
+                                                    server,
+                                                    it,
+                                                )
+                                        },
+                                    )
+                                }
+                                Row(
+                                    horizontalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TextButton(
+                                        onClick = { editing = server },
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.common_edit,
+                                            ),
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = { deleting = server },
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                R.string.common_delete,
+                                            ),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -449,6 +572,190 @@ fun ConnectorsScreen(
         )
     }
 }
+
+/**
+ * One connector card in the tender-fireant-6 form, matching the
+ * Models Catalog cards: soft flat surface, 12 dp radius, 15 dp
+ * padding, logo centred on a neutral disc, name and one muted
+ * status line under it, full-width pill action at the bottom.
+ * The status dot sits in the top corner — green only when the
+ * connector is truly connected, grey otherwise — in the app's
+ * functional status green / muted grey, never a theme colour,
+ * so it reads the same in every theme. Connect takes the exact
+ * theme bubble pastel with on-bubble text, like Download;
+ * Disconnect stays neutral white on the soft card. No ripple
+ * anywhere (app-wide NoIndication).
+ */
+@Composable
+private fun ConnectorCard(
+    iconRes: Int,
+    title: String,
+    status: String,
+    connected: Boolean,
+    actionLabel: String,
+    actionFilled: Boolean,
+    onTap: () -> Unit,
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = kimiSoftSurfaceColor(),
+        shadowElevation = 0.dp,
+        modifier = modifier.clickable(onClick = onTap),
+    ) {
+        Box {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.fillMaxHeight().padding(15.dp),
+            ) {
+                Spacer(Modifier.height(12.dp))
+                // Logo centred on the neutral disc, like the
+                // maker disc on catalog cards.
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .background(
+                            MaterialTheme.colorScheme.surface,
+                            CircleShape,
+                        )
+                        .border(0.5.dp, hairlineColor(), CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = status,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Light,
+                    ),
+                    color = kimiMutedTextColor(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.weight(1f))
+                Surface(
+                    onClick = onAction,
+                    shape = CircleShape,
+                    color = if (actionFilled) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = if (actionFilled) {
+                        null
+                    } else {
+                        BorderStroke(0.5.dp, hairlineColor())
+                    },
+                    shadowElevation = 0.dp,
+                    modifier = Modifier.fillMaxWidth().height(40.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = actionLabel,
+                            style = MaterialTheme.typography.bodyLarge
+                                .copy(
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                            color = if (actionFilled) {
+                                MaterialTheme.colorScheme
+                                    .onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+            // Status dot, top corner: functional green when
+            // connected, muted grey when not.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+                    .size(10.dp)
+                    .background(
+                        if (connected) {
+                            Color(0xFF2EAB66)
+                        } else {
+                            kimiMutedTextColor().copy(alpha = 0.45f)
+                        },
+                        CircleShape,
+                    )
+                    .semantics { contentDescription = status },
+            )
+        }
+    }
+}
+
+private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
+    DeviceTool.GALLERY -> R.drawable.ic_keyline_image
+    DeviceTool.CALENDAR -> R.drawable.ic_keyline_calendar
+    DeviceTool.CONTACTS -> R.drawable.ic_keyline_users
+    DeviceTool.WEB -> R.drawable.ic_keyline_globe
+    DeviceTool.FILES -> R.drawable.ic_keyline_folder
+    DeviceTool.REMINDERS -> R.drawable.ic_keyline_bell
+    DeviceTool.LOCATION -> R.drawable.ic_keyline_map_pin
+    DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
+    DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
+}
+
+private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
+    DeviceTool.GALLERY -> R.string.connectors_gallery_title
+    DeviceTool.CALENDAR -> R.string.connectors_calendar_title
+    DeviceTool.CONTACTS -> R.string.connectors_contacts_title
+    DeviceTool.WEB -> R.string.connectors_web_title
+    DeviceTool.FILES -> R.string.connectors_files_title
+    DeviceTool.REMINDERS -> R.string.connectors_reminders_title
+    DeviceTool.LOCATION -> R.string.connectors_location_title
+    DeviceTool.GMAIL -> R.string.connectors_gmail_title
+    DeviceTool.PHONE -> R.string.connectors_phone_title
+}
+
+private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
+    DeviceTool.GALLERY -> R.string.connectors_gallery_body
+    DeviceTool.CALENDAR -> R.string.connectors_calendar_body
+    DeviceTool.CONTACTS -> R.string.connectors_contacts_body
+    DeviceTool.WEB -> R.string.connectors_web_body
+    DeviceTool.FILES -> R.string.connectors_files_body
+    DeviceTool.REMINDERS -> R.string.connectors_reminders_body
+    DeviceTool.LOCATION -> R.string.connectors_location_body
+    DeviceTool.GMAIL -> R.string.connectors_gmail_body
+    DeviceTool.PHONE -> R.string.connectors_phone_body
+}
+
+private fun toolStatusRes(row: DeviceToolUiState): Int =
+    if (row.tool == DeviceTool.GMAIL) {
+        R.string.connectors_tool_not_connected
+    } else if (row.enabled && row.permissionGranted) {
+        R.string.connectors_tool_ready
+    } else if (row.enabled) {
+        R.string.connectors_tool_needs_permission
+    } else {
+        R.string.connectors_tool_off
+    }
 
 @Composable
 private fun ConnectorEditDialog(
