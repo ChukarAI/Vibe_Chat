@@ -74,6 +74,12 @@ class AutoUnloadIdleTimer(
     @Volatile
     private var inBackground = false
 
+    /** A reply failed while away: do not sleep before the
+     * user returns and sees the error / can retry. Cleared
+     * on foreground, load and explicit unload. */
+    @Volatile
+    private var holdAfterFailure = false
+
     init {
         // Generation edges: starting one pins the native timer
         // at effectively-never even if the app is already
@@ -99,7 +105,10 @@ class AutoUnloadIdleTimer(
      * the user's configured value in the background, effectively never
      * while the app is in the foreground or a generation runs. */
     private fun syncNative() {
-        val effective = if (inBackground && !repository.generationActive.value) {
+        val effective = if (
+            inBackground && !repository.generationActive.value &&
+            !holdAfterFailure
+        ) {
             _timeoutSecs.value
         } else {
             FOREGROUND_IDLE_SECS
@@ -124,6 +133,7 @@ class AutoUnloadIdleTimer(
      * loaded while the app is open. */
     fun onAppForegrounded() {
         inBackground = false
+        holdAfterFailure = false
         job?.cancel()
         job = null
         syncNative()
@@ -141,6 +151,7 @@ class AutoUnloadIdleTimer(
      * foreground this only syncs the native timer — the countdown
      * itself starts when the app is backgrounded. */
     fun arm() {
+        holdAfterFailure = false
         _idleUnloaded.value = false
         _armed.value = true
         lastActivity = SystemClock.elapsedRealtime()
@@ -150,6 +161,7 @@ class AutoUnloadIdleTimer(
 
     /** Stop counting (call after an explicit unload). */
     fun disarm() {
+        holdAfterFailure = false
         _idleUnloaded.value = false
         _armed.value = false
         job?.cancel()
@@ -164,11 +176,20 @@ class AutoUnloadIdleTimer(
         if (_armed.value && inBackground) restart()
     }
 
+    fun noteGenerationFailed() {
+        if (inBackground) {
+            holdAfterFailure = true
+            job?.cancel()
+            job = null
+            syncNative()
+        }
+    }
+
     private fun restart() {
         job?.cancel()
         job = scope.launch {
             while (_armed.value && isActive) {
-                if (repository.generationActive.value) {
+                if (repository.generationActive.value || holdAfterFailure) {
                     // Thinking is activity, however long it
                     // takes and wherever the user went
                     // meanwhile (screenshot crop included):

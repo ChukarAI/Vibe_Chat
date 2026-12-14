@@ -42,11 +42,21 @@ const val AUTO_COMPRESS_THRESHOLD = 0.80
 fun estimateTokens(text: String): Long {
     if (text.isEmpty()) return 0L
     var latin = 0L
+    var dense = 0L
     var other = 0L
     for (ch in text) {
-        if (ch.code < 0x250) latin++ else other++
+        when {
+            // Digits and table/code punctuation tokenise much
+            // denser than prose: a Vibe Bench markdown table
+            // estimated at 4 chars/token under-counted the
+            // prompt and the reply hit the length limit with
+            // no answer room (2026-12-14).
+            ch.isDigit() || ch in "|#*_`[](){}<>=+\\/@%&$~^" -> dense++
+            ch.code < 0x250 -> latin++
+            else -> other++
+        }
     }
-    return (latin + 3) / 4 + (other + 1) / 2
+    return (latin + 3) / 4 + (dense + 1) / 2 + (other + 1) / 2
 }
 
 /** Per-turn estimate including chat-template overhead. */
@@ -203,9 +213,10 @@ fun planTrim(
     alreadyCompressed: Int = 0,
     summaryTokens: Long = 0L,
     targetFraction: Double = 0.70,
+    targetTokens: Long? = null,
 ): Int {
     if (limit <= 0) return alreadyCompressed
-    val target = (limit * targetFraction).toLong()
+    val target = targetTokens ?: (limit * targetFraction).toLong()
     var count = alreadyCompressed.coerceIn(0, turns.size)
     fun estimate(): Long =
         summaryTokens + turns.drop(count).sumOf { estimateTurnTokens(it) }

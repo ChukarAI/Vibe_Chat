@@ -1123,12 +1123,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             // exactly once for this launch.
             container.repository.acquireGeneration()
             try {
-                // Auto-compress past 80% of the window before the
-                // payload is built (no-op when the toggle is off,
-                // the window is roomy, or no model is loaded yet —
-                // the held turn re-enters here after load, so the
-                // compression then runs on that send).
-                maybeAutoCompress(cleanedHistory)
+                // Freeze generation settings first so history
+                // compression can reserve real answer room:
+                // capping the prompt at 80% alone still let a
+                // long table + thinking spend the whole window
+                // and hit the length limit before answering.
+                val generationAtSend = _state.value.generation
+                val proModeAtSend = _state.value.proMode
+                val reserveTokens = generationAtSend.forSend(
+                    loadedThinkingLevels(), contextLimit(),
+                    proMode = proModeAtSend,
+                ).maxTokens ?: 2048
+                maybeAutoCompress(cleanedHistory, reserveTokens)
                 val payload = buildPayload(cleanedHistory, images)
                 // The sheet's "keep thinking in context" is a per-session
                 // opt-out of the global strip-think switch: thinking stays
@@ -1215,11 +1221,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // sampling. The thinking level label is the
                 // model's own level when one is sent, else the
                 // app level the wheel/switch stands at.
-                val generationAtSend = _state.value.generation
-                val proModeAtSend = _state.value.proMode
                 val sentGeneration = generationAtSend.forSend(
                     loadedThinkingLevels(), contextLimit(),
                     proMode = proModeAtSend,
+                    promptTokensEstimate =
+                        estimatePayloadTokens(payload).toInt(),
                 )
                 val sentThinkingLevel =
                     sentGeneration.reasoningEffort
@@ -1510,6 +1516,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         }
                     },
                     onFailure = { e ->
+                        // A failed reply must not idle-sleep
+                        // before the user has seen it / can
+                        // retry: hold the model until they
+                        // return to the app.
+                        container.idleTimer.noteGenerationFailed()
                         if (generation != activeGeneration || cancel.get()) {
                             // Stale generation, or stop() already
                             // handled the UI: no error bubble.
@@ -1889,7 +1900,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * (screenshot, 2026-12-14). The toggle chooses summary vs
      * plain omission, never overflow.
      */
-    private suspend fun maybeAutoCompress(history: List<ChatMessage>) {
+    private suspend fun maybeAutoCompress(history: List<ChatMessage>, reserveTokens: Int = 2048) {
         val s = _state.value
         if (s.status?.loadedModel == null) return
         val limit = contextLimit()
@@ -1928,12 +1939,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
         val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
             overheadTokens
-        if (liveEstimate <= limit * AUTO_COMPRESS_THRESHOLD) return
+        val promptBudget = minOf(
+            (limit * AUTO_COMPRESS_THRESHOLD).toLong(),
+            (limit - reserveTokens).toLong(),
+        ).coerceAtLeast((limit / 4).toLong())
+        if (liveEstimate <= promptBudget) return
         // No plan (toggle off, or too few turns to summarise —
         // one huge reply can overflow a 1024 window on its own)
         // still caps: summary stays null and the trim below runs.
         val plan = if (s.autoCompress) {
-            planCompression(turns, limit, alreadyCompressed = coveredTurns)
+            planCompression(
+                turns, limit, alreadyCompressed = coveredTurns,
+                keepFraction = minOf(
+                    0.40, promptBudget.toDouble() / limit.toDouble(),
+                ),
+            )
         } else {
             null
         }
@@ -1973,6 +1993,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     turns, limit,
                     alreadyCompressed = coveredTurns,
                     summaryTokens = overheadTokens,
+                    targetTokens = promptBudget,
                 )
                 var seenTrim = 0
                 var trimVisible = s.compressedCount

@@ -143,6 +143,7 @@ data class GenerationSettings(
         modelLevels: List<String> = emptyList(),
         contextTokens: Int = 32768,
         proMode: Boolean,
+        promptTokensEstimate: Int = 0,
     ): GenerationSettings {
         val switchOnly = modelLevels == listOf("off", "on")
         val budget = if (proMode) {
@@ -222,7 +223,21 @@ data class GenerationSettings(
         } else {
             null
         }
-        val reasoningBudget = levelBudget ?: switchBudget
+        // The prompt already occupies part of the window: a
+        // reasoning cap sized from the whole context can leave
+        // no room to answer when the prompt is a long table /
+        // history (2026-12-14 length-limit screenshot). Fit
+        // thinking inside what actually remains, keeping at
+        // least 512 tokens for the visible answer whenever
+        // the window allows it.
+        val remaining = if (promptTokensEstimate > 0) {
+            contextTokens - promptTokensEstimate - 128
+        } else {
+            contextTokens
+        }
+        val reasoningBudget = (levelBudget ?: switchBudget)?.let { cap ->
+            minOf(cap, maxOf(0, remaining - 512)).takeIf { it > 0 }
+        }
         val base = copy(reasoningEffort = effort, reasoningBudgetTokens = reasoningBudget)
         // Answer-room floor: with no explicit session budget
         // the reply gets at least 2,048 tokens, not the
@@ -241,8 +256,15 @@ data class GenerationSettings(
         // Never ask for more generation than the window can hold
         // beside a minimal prompt; an explicitly larger session
         // maxTokens is the user's own setting and stays.
-        val needed = minOf(wanted, maxOf(1024, contextTokens - 512))
-        return if (needed > 0) base.copy(maxTokens = maxOf(maxTokens ?: 0, needed)) else base
+        val needed = minOf(
+            wanted,
+            maxOf(256, minOf(contextTokens - 512, remaining)),
+        )
+        return if (needed > 0) {
+            base.copy(maxTokens = minOf(maxOf(maxTokens ?: 0, needed), needed))
+        } else {
+            base
+        }
     }
 
     companion object {
