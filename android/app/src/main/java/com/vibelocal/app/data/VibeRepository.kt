@@ -30,6 +30,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Single source of truth for engine access.
@@ -61,6 +62,31 @@ class VibeRepository(
      * load/unload outcomes — never guessed. */
     private val _modelLoaded = MutableStateFlow<Boolean?>(null)
     val modelLoaded: StateFlow<Boolean?> = _modelLoaded.asStateFlow()
+
+    /** True while a generation (chat reply or bench run) is in
+     * flight. Background guards — idle auto-unload, memory
+     * trim — must never kill it (user, 2026-12-14: cropping a
+     * screenshot mid-thinking errored the reply and unloaded
+     * the model). They defer through [unloadModelIfIdle] and
+     * the idle countdown restarts when this flips back to
+     * false. An explicit user unload still force-kills, as
+     * before — that one is the user's own hand. */
+    private val activeGenerations = AtomicInteger(0)
+    private val _generationActive = MutableStateFlow(false)
+    val generationActive: StateFlow<Boolean> = _generationActive.asStateFlow()
+
+    private suspend fun <T> withGenerationActive(block: suspend () -> T): T {
+        if (activeGenerations.incrementAndGet() == 1) {
+            _generationActive.value = true
+        }
+        try {
+            return block()
+        } finally {
+            if (activeGenerations.decrementAndGet() == 0) {
+                _generationActive.value = false
+            }
+        }
+    }
 
     private val _remoteHost = MutableStateFlow(prefs.remoteHost)
     val remoteHost: StateFlow<String> = _remoteHost.asStateFlow()
@@ -326,6 +352,14 @@ class VibeRepository(
         if (nativeAvailable) SafeBridge.cancelLoad()
     }
 
+    /** Background-guard unload: refuses while a generation is
+     * in flight (returns false, model untouched) so leaving
+     * the app mid-thinking can never error the reply. */
+    suspend fun unloadModelIfIdle(): Boolean {
+        if (_generationActive.value) return false
+        return unloadModel().isSuccess
+    }
+
     suspend fun unloadModel(): Result<Unit> = withContext(Dispatchers.IO) {
         val result = if (nativeAvailable) {
             bridgeToResult(SafeBridge.unloadModel()) { }
@@ -350,7 +384,7 @@ class VibeRepository(
     data class VibeBenchOutcome(val result: VibeBenchResult, val entryJson: String?)
 
     suspend fun runVibeBench(path: String, budgetSecs: Int): Result<VibeBenchOutcome> =
-        withContext(Dispatchers.IO) {
+        withGenerationActive { withContext(Dispatchers.IO) {
             val result = if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.runVibeMark(
@@ -373,7 +407,7 @@ class VibeRepository(
             }
             if (result.isSuccess) _modelLoaded.value = true
             result
-        }
+        } }
 
     suspend fun submitLeaderboard(entryJson: String): Result<Unit> = withContext(Dispatchers.IO) {
         if (!nativeAvailable) {
@@ -405,7 +439,7 @@ class VibeRepository(
      * the text parts). Plain-string messages behave exactly like [chat].
      */
     suspend fun chatJson(messagesJson: JSONArray, stripThink: Boolean, sampling: GenerationSettings = GenerationSettings.DEFAULT): Result<String> =
-        withContext(Dispatchers.IO) {
+        withGenerationActive { withContext(Dispatchers.IO) {
             if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessages(
@@ -419,7 +453,7 @@ class VibeRepository(
             } else {
                 http.chat(prepareHttp(), messagesJson, model = null, stripThink = stripThink, sampling = sampling)
             }
-        }
+        } }
 
     /**
      * Same as [chatJson] but returns the reply with its usage and
@@ -428,7 +462,7 @@ class VibeRepository(
      * Anything the engine shape does not carry stays null.
      */
     suspend fun chatDetailed(messagesJson: JSONArray, stripThink: Boolean, sampling: GenerationSettings = GenerationSettings.DEFAULT): Result<ChatReplyStats> =
-        withContext(Dispatchers.IO) {
+        withGenerationActive { withContext(Dispatchers.IO) {
             if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessages(
@@ -443,7 +477,7 @@ class VibeRepository(
                 http.chatRaw(prepareHttp(), messagesJson, model = null, stripThink = stripThink, sampling = sampling)
                     .mapCatching { parseChatReply(it) ?: throw JSONException("No content in chat response") }
             }
-        }
+        } }
 
     /**
      * Streaming [chatDetailed]: [onDelta] receives each piece of
@@ -461,7 +495,7 @@ class VibeRepository(
         sampling: GenerationSettings = GenerationSettings.DEFAULT,
         onDelta: (text: String, thinking: Boolean) -> Boolean,
     ): Result<ChatReplyStats> =
-        withContext(Dispatchers.IO) {
+        withGenerationActive { withContext(Dispatchers.IO) {
             if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessagesStreaming(
@@ -488,7 +522,7 @@ class VibeRepository(
                 }
                 result
             }
-        }
+        } }
 
     // ---------------------------------------------------------------- guards
 

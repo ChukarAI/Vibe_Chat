@@ -1734,6 +1734,15 @@ fn worker_loop(
                             )
                         }
                     };
+                    // Idle counts from when generation ENDS,
+                    // not from when it started: a reply that
+                    // thought longer than the idle timeout
+                    // (app backgrounded meanwhile, e.g. to
+                    // crop a screenshot) must not be
+                    // auto-unloaded the moment it lands.
+                    if let Some(model) = loaded.as_mut() {
+                        model.last_activity = Instant::now();
+                    }
                     let _ = resp.send(result);
                 }
                 EngineCommand::VibeBench { budget_secs, resp } => {
@@ -1750,6 +1759,9 @@ fn worker_loop(
                             run_vibebench(model, budget_secs, &micro, config.internal_port)
                         }
                     };
+                    if let Some(model) = loaded.as_mut() {
+                        model.last_activity = Instant::now();
+                    }
                     let _ = resp.send(result);
                 }
                 EngineCommand::Embeddings { inputs, resp } => {
@@ -1764,6 +1776,9 @@ fn worker_loop(
                             embed_with(model, &inputs, config.internal_port)
                         }
                     };
+                    if let Some(model) = loaded.as_mut() {
+                        model.last_activity = Instant::now();
+                    }
                     let _ = resp.send(result);
                 }
             },

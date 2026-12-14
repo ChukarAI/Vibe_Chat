@@ -26,9 +26,11 @@ import kotlinx.coroutines.launch
  * the model size plus a 512 MB safety margin, otherwise Android's low-memory
  * killer would likely terminate us mid-inference.
  *
- * Also registers ComponentCallbacks2: at TRIM_MEMORY_RUNNING_CRITICAL (or a
- * global onLowMemory) the loaded model is unloaded immediately via
- * [onCriticalTrim].
+ * Also registers ComponentCallbacks2: at a genuinely critical
+ * trim (or a global onLowMemory) the loaded model is unloaded
+ * via [onCriticalTrim] — which itself defers while a
+ * generation is in flight, so backgrounding mid-thinking
+ * (screenshot crop) never errors the reply.
  */
 class LmkdMemoryGuard(
     private val context: Context,
@@ -110,7 +112,18 @@ class LmkdMemoryGuard(
     }
 
     override fun onTrimMemory(level: Int) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+        // The trim levels are NOT one scale: RUNNING_* (5/10/15)
+        // describe a foreground app, UI_HIDDEN (20) fires on
+        // every backgrounding, and BACKGROUND/MODERATE/COMPLETE
+        // (40/60/80) describe a cached app. The old
+        // `level >= RUNNING_CRITICAL` therefore unloaded the
+        // model on UI_HIDDEN — i.e. the moment the user left
+        // to crop a screenshot, mid-generation included. Only
+        // a running-critical app or a background app first in
+        // line to be killed is a real emergency.
+        if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        ) {
             _state.value = readMemoryInfo()
             onCriticalTrim()
         }

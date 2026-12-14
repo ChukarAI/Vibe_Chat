@@ -79,11 +79,14 @@ class AppContainer(val appContext: Context) {
     val http = VibeHttpClient()
     val repository = VibeRepository(appContext, prefs, dataDirs, http)
 
-    /** Guard #1: lmkd-aware memory policy. Critical trim unloads the model. */
+    /** Guard #1: lmkd-aware memory policy. Critical trim
+     * unloads the model — but never under an active
+     * generation: backgrounding mid-thinking (screenshot
+     * crop) must not error the reply. */
     val memoryGuard = LmkdMemoryGuard(
         appContext, appScope, appForeground, repository.modelLoaded,
     ) {
-        appScope.launch { repository.unloadModel() }
+        appScope.launch { repository.unloadModelIfIdle() }
     }
 
     /** Guard #2: OS + native thermal policy. */

@@ -28,6 +28,14 @@ import kotlinx.coroutines.launch
  * a backstop), so RAM is still returned after the app is left alone.
  * [arm] after a successful load, [disarm] after an explicit unload.
  *
+ * An active generation is never idle (user, 2026-12-14:
+ * cropping a screenshot mid-thinking errored the reply and
+ * unloaded the model): while one runs, the countdown does
+ * not advance and the native timer stays at effectively
+ * never, however long the thinking takes. The countdown
+ * starts from when the generation ENDS, not from when the
+ * message was sent.
+ *
  * Cost, stated plainly: a loaded model stays resident in RAM while
  * the app is open. On a 12 GB phone with a ~1 GB model that is fine;
  * the user unloads from the sheet, and the system can still reclaim
@@ -66,11 +74,36 @@ class AutoUnloadIdleTimer(
     @Volatile
     private var inBackground = false
 
+    init {
+        // Generation edges: starting one pins the native timer
+        // at effectively-never even if the app is already
+        // backgrounded; ending one is the activity the idle
+        // countdown measures from, and re-arms it in the
+        // background. The initial false is not an edge.
+        scope.launch {
+            var wasActive = false
+            repository.generationActive.collect { active ->
+                if (active) {
+                    syncNative()
+                } else if (wasActive) {
+                    lastActivity = SystemClock.elapsedRealtime()
+                    syncNative()
+                    if (_armed.value && inBackground) restart()
+                }
+                wasActive = active
+            }
+        }
+    }
+
     /** Syncs the native engine's idle timer to the effective timeout:
      * the user's configured value in the background, effectively never
-     * while the app is in the foreground. */
+     * while the app is in the foreground or a generation runs. */
     private fun syncNative() {
-        val effective = if (inBackground) _timeoutSecs.value else FOREGROUND_IDLE_SECS
+        val effective = if (inBackground && !repository.generationActive.value) {
+            _timeoutSecs.value
+        } else {
+            FOREGROUND_IDLE_SECS
+        }
         scope.launch { repository.setIdleTimeout(effective) }
     }
 
@@ -131,12 +164,28 @@ class AutoUnloadIdleTimer(
         job?.cancel()
         job = scope.launch {
             while (_armed.value && isActive) {
+                if (repository.generationActive.value) {
+                    // Thinking is activity, however long it
+                    // takes and wherever the user went
+                    // meanwhile (screenshot crop included):
+                    // the countdown does not advance, and the
+                    // model is never unloaded under it.
+                    lastActivity = SystemClock.elapsedRealtime()
+                    delay(TICK_MS)
+                    continue
+                }
                 val timeoutMs = _timeoutSecs.value * 1000L
                 val elapsed = SystemClock.elapsedRealtime() - lastActivity
                 val remaining = timeoutMs - elapsed
                 if (remaining <= 0L) {
                     repository.setIdleTimeout(_timeoutSecs.value)
-                    repository.unloadModel()
+                    if (!repository.unloadModelIfIdle()) {
+                        // A generation started in the race
+                        // window: defer, never kill it.
+                        lastActivity = SystemClock.elapsedRealtime()
+                        delay(TICK_MS)
+                        continue
+                    }
                     _armed.value = false
                     // The model really was loaded and inactivity
                     // unloaded it: only now may the Zzz show.
