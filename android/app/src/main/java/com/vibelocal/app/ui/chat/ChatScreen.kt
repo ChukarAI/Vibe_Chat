@@ -2278,8 +2278,9 @@ private fun ModelPill(
     }
     Surface(
         onClick = onClick,
-        // Liquid-metal ring (theme-coloured, thin): the pill is a primary
-        // action; the hairline border stays under the ring.
+        // No liquid-metal ring (user, 2026-12-14): the pill
+        // matches the other top discs — same glass body, soft
+        // shadow and 0.75 dp rim, nothing extra around it.
         modifier = modifier
             .graphicsLayer {
                 val scale = breathScale.value
@@ -2291,8 +2292,7 @@ private fun ModelPill(
                 translationY = -(scale - 1f) * 30.dp.toPx()
             }
             .height(46.dp)
-            .then(kimiSoftShadow(CircleShape, 8.dp))
-            .liquidMetalRing(CircleShape, ringWidth = 1.5.dp),
+            .then(kimiSoftShadow(CircleShape, 8.dp)),
         shape = CircleShape,
         // Frosted glass like the composer capsule (user,
         // 2026-12-13): bubbles blur/refract under the pill.
