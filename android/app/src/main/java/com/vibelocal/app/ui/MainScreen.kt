@@ -280,6 +280,13 @@ fun MainScreen() {
     val skillsVm: SkillsViewModel by rememberLazyViewModel(vmOwner, SkillsViewModel.Factory, SkillsViewModel::class.java)
 
     var destination by rememberSaveable { mutableStateOf(VibeDestination.CHAT) }
+    // Where Back from the current destination returns to: the
+    // destination it was opened from. Screens opened from the
+    // Settings landing (Connectors, Benchmark, Models, ...) must
+    // return to the Settings panel, not skip it straight to Chat
+    // (user, 2026-12-14 — it felt like a double back). Null on
+    // Chat itself.
+    var backTarget by rememberSaveable { mutableStateOf<VibeDestination?>(null) }
     // A child screen one level deep (Settings sub-page, project
     // detail) owns system back itself; while it reports open, the
     // destination-level handler below stays disabled so back can
@@ -353,6 +360,14 @@ fun MainScreen() {
     // steps (Settings sub-page -> landing -> Chat).
     fun goTo(dest: VibeDestination): Boolean {
         if (!NavigationGuard.tryNavigate()) return false
+        backTarget = when {
+            dest == VibeDestination.CHAT -> null
+            // Settings itself always backs to Chat; anything opened
+            // FROM Settings backs to the Settings panel.
+            dest == VibeDestination.SETTINGS -> VibeDestination.CHAT
+            destination == VibeDestination.SETTINGS -> VibeDestination.SETTINGS
+            else -> VibeDestination.CHAT
+        }
         destination = dest
         return true
     }
@@ -367,27 +382,27 @@ fun MainScreen() {
         if (goTo(dest)) setDrawerOpen(false)
     }
 
+    // One back step to wherever the current destination was
+    // opened from — shared by every screen's back disc and the
+    // system back handler below, so the two can never disagree.
+    fun navigateBack() {
+        navigateTo(backTarget ?: VibeDestination.CHAT)
+    }
+
     // Back hierarchy, explicit: drawer first, then a child screen
     // one level deep (Settings sub-page -> Settings landing,
     // project detail -> list; those screens handle it and report
-    // via childBackOpen), then Info -> Settings (its parent;
-    // the Info screen's own back disc goes there too, so system
-    // back must not skip the Settings landing), then any other
-    // destination -> Chat. The model picker lives on Chat,
-    // where this handler is disabled, so its own handler
-    // closes it first.
+    // via childBackOpen), then one step to wherever this
+    // destination was opened from (Settings panel for screens
+    // opened from Settings, Chat otherwise). The model picker
+    // lives on Chat, where this handler is disabled, so its own
+    // handler closes it first.
     BackHandler(
         enabled = destination != VibeDestination.CHAT &&
             !drawerOpenTarget && !drawerMoving &&
             !childBackOpen,
     ) {
-        navigateTo(
-            if (destination == VibeDestination.INFO) {
-                VibeDestination.SETTINGS
-            } else {
-                VibeDestination.CHAT
-            },
-        )
+        navigateBack()
     }
 
     // Each screen re-reads shared prefs/files when it is shown: values
@@ -615,6 +630,7 @@ fun MainScreen() {
             onNewChat = {
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.newChat()
+                    backTarget = null
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -622,6 +638,7 @@ fun MainScreen() {
             onNewTemporaryChat = {
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.newTemporaryChat()
+                    backTarget = null
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -629,6 +646,7 @@ fun MainScreen() {
             onOpenSession = { id ->
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.openSession(id)
+                    backTarget = null
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -655,6 +673,7 @@ fun MainScreen() {
                 if (NavigationGuard.tryNavigate()) {
                     projectsOpenId = id
                     projectsOpenToken++
+                    backTarget = VibeDestination.CHAT
                     destination = VibeDestination.PROJECTS
                     setDrawerOpen(false)
                 }
@@ -746,9 +765,9 @@ fun MainScreen() {
 
                 Box(modifier = Modifier.weight(1f)) {
                     when (destination) {
-                        VibeDestination.SCAN -> ScanMatchScreen(scanVm, onBack = { navigateTo(VibeDestination.CHAT) })
-                        VibeDestination.LEADERBOARD -> LeaderboardScreen(leaderboardVm, onBack = { navigateTo(VibeDestination.CHAT) })
-                        VibeDestination.VIBEBENCH -> VibeBenchScreen(vibeBenchVm, onBack = { navigateTo(VibeDestination.CHAT) }, onShareText = ::shareText)
+                        VibeDestination.SCAN -> ScanMatchScreen(scanVm, onBack = { navigateBack() })
+                        VibeDestination.LEADERBOARD -> LeaderboardScreen(leaderboardVm, onBack = { navigateBack() })
+                        VibeDestination.VIBEBENCH -> VibeBenchScreen(vibeBenchVm, onBack = { navigateBack() }, onShareText = ::shareText)
                         VibeDestination.CHAT -> ChatScreen(
                             onOpenDrawer = openDrawer,
                             onNavigateModels = { goTo(VibeDestination.HUB) },
@@ -758,6 +777,7 @@ fun MainScreen() {
                                     false
                                 } else {
                                     settingsStartPage = SettingsPage.PROVIDERS
+                                    backTarget = VibeDestination.CHAT
                                     destination = VibeDestination.SETTINGS
                                     true
                                 }
@@ -766,24 +786,25 @@ fun MainScreen() {
                             drawerOpen = drawerOpenTarget,
                             viewModel = chatVm,
                         )
-                        VibeDestination.GRID -> GridScreen(gridVm, onBack = { navigateTo(VibeDestination.CHAT) })
+                        VibeDestination.GRID -> GridScreen(gridVm, onBack = { navigateBack() })
                         VibeDestination.HUB -> HubScreen(
                             onNavigateChat = {
                                 modelsVm.refreshModels()
                                 chatVm.refreshModels()
                                 goTo(VibeDestination.CHAT)
                             },
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             viewModel = modelsVm,
                         )
                         VibeDestination.PROJECTS -> ProjectsScreen(
                             onOpenThread = { id ->
                                 if (NavigationGuard.tryNavigate()) {
                                     chatVm.openSession(id)
+                                    backTarget = null
                                     destination = VibeDestination.CHAT
                                 }
                             },
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             onDetailOpenChanged = { childBackOpen = it },
                             viewModel = projectsVm,
                             openProjectId = projectsOpenId,
@@ -791,31 +812,32 @@ fun MainScreen() {
                         )
                         VibeDestination.DOWNLOADS -> DownloadsScreen(
                             onNavigateChat = { goTo(VibeDestination.CHAT) },
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             viewModel = downloadsVm,
                         )
-                        VibeDestination.LAUNCH -> LaunchScreen(onBack = { navigateTo(VibeDestination.CHAT) }, viewModel = launchVm)
+                        VibeDestination.LAUNCH -> LaunchScreen(onBack = { navigateBack() }, viewModel = launchVm)
                         VibeDestination.PALS -> PalsScreen(
                             onStartChat = { pal ->
                                 if (NavigationGuard.tryNavigate()) {
                                     chatVm.newChat()
                                     chatVm.setPal(pal)
+                                    backTarget = null
                                     destination = VibeDestination.CHAT
                                 }
                             },
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             viewModel = palsVm,
                         )
-                        VibeDestination.CONNECTORS -> ConnectorsScreen(onBack = { navigateTo(VibeDestination.CHAT) }, viewModel = connectorsVm)
-                        VibeDestination.SKILLS -> SkillsScreen(onBack = { navigateTo(VibeDestination.CHAT) }, viewModel = skillsVm)
-                        VibeDestination.LOCAL_API -> ApiServerScreen(onBack = { navigateTo(VibeDestination.CHAT) }, viewModel = apiVm)
+                        VibeDestination.CONNECTORS -> ConnectorsScreen(onBack = { navigateBack() }, viewModel = connectorsVm)
+                        VibeDestination.SKILLS -> SkillsScreen(onBack = { navigateBack() }, viewModel = skillsVm)
+                        VibeDestination.LOCAL_API -> ApiServerScreen(onBack = { navigateBack() }, viewModel = apiVm)
                         VibeDestination.LOGS -> LogsScreen(
                             onShareText = ::shareText,
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             viewModel = logsVm,
                         )
                         VibeDestination.SYSTEM_MONITOR -> SystemMonitorScreen(
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             viewModel = monitorVm,
                         )
                         VibeDestination.SETTINGS -> SettingsScreen(
@@ -824,6 +846,7 @@ fun MainScreen() {
                                 if (NavigationGuard.tryNavigate()) {
                                     chatVm.newChat()
                                     chatVm.setPal(pal)
+                                    backTarget = null
                                     destination = VibeDestination.CHAT
                                 }
                             },
@@ -840,14 +863,14 @@ fun MainScreen() {
                             onNavigateLogs = { goTo(VibeDestination.LOGS) },
                             onNavigateProjects = { goTo(VibeDestination.PROJECTS) },
                             onNavigateInfo = { goTo(VibeDestination.INFO) },
-                            onBack = { navigateTo(VibeDestination.CHAT) },
+                            onBack = { navigateBack() },
                             onSubPageOpenChanged = { childBackOpen = it },
                             initialPage = settingsStartPage,
                             onInitialPageConsumed = { settingsStartPage = null },
                             viewModel = settingsVm,
                         )
                         VibeDestination.INFO -> AppInfoScreen(
-                            onBack = { navigateTo(VibeDestination.SETTINGS) },
+                            onBack = { navigateBack() },
                         )
                     }
                 }
