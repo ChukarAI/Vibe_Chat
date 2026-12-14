@@ -2792,8 +2792,15 @@ fn chat_with(
         // answer (same length-cut shape, think block inline).
         anyhow::bail!("{}", empty_reply_error(&finish_reason));
     }
-    let tokens = if strip {
-        tokenize(&text).len() as u64
+    // tokens_generated is the non-thinking visible count in
+    // BOTH strip modes (the ChatReply contract): thinking is
+    // always counted apart, so callers may add the two. With
+    // strip off the server completion count includes the
+    // thinking, and keeping it here double-counted thinking in
+    // the details-line total and the tool-round speed weight.
+    // No thinking at all keeps the server's exact count.
+    let tokens = if strip || thinking_tokens > 0 {
+        tokenize(&strip_think(&text)).len() as u64
     } else {
         tokens
     };
@@ -2802,11 +2809,7 @@ fn chat_with(
     // every generated token — thinking included — over the
     // elapsed time. Visible tokens alone over total elapsed
     // was the 0.4 tok/s screenshot.
-    let generated = if strip {
-        tokens + thinking_tokens
-    } else {
-        tokens
-    };
+    let generated = tokens + thinking_tokens;
     Ok(ChatReply {
         tok_per_sec: if decode_speed > 0.0 {
             decode_speed
@@ -4523,6 +4526,42 @@ mod tests {
         assert_eq!(visible_text(&deltas), "Hello world");
         assert_eq!(thinking_text(&deltas), "plan inner");
         drop(deltas);
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn llama_streaming_no_strip_still_counts_thinking_apart() {
+        // Same stream with strip OFF: the text keeps the think
+        // block, but tokens_generated must stay the
+        // non-thinking visible count — the server completion
+        // count (7) includes thinking, and callers add
+        // thinking_tokens themselves.
+        let dir = tempfile::tempdir().unwrap();
+        let engine = fake_llama_engine(
+            dir.path(),
+            20215,
+            "\x20       send_sse([\\\n\
+             \x20           {'choices':[{'delta':{'reasoning_content':'plan '},'finish_reason':None}]},\\\n\
+             \x20           {'choices':[{'delta':{'content':'<think>inner</think>Hello '},'finish_reason':None}]},\\\n\
+             \x20           {'choices':[{'delta':{'content':'world'},'finish_reason':'stop'}]},\\\n\
+             \x20           {'choices':[],'usage':{'prompt_tokens':11,'completion_tokens':7}},\\\n\
+             \x20           '[DONE]',\\\n\
+             \x20       ])\n",
+        );
+        let (cb, _seen) = collecting_deltas();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                false,
+                128,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert_eq!(reply.text, "<think>inner</think>Hello world");
+        assert_eq!(reply.tokens_generated, 2);
+        assert!(reply.thinking_tokens >= 2, "got {}", reply.thinking_tokens);
         engine.shutdown();
     }
 

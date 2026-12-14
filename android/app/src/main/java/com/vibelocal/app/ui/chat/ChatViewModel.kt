@@ -47,6 +47,7 @@ import com.vibelocal.app.core.ServerStatus
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.core.shortModelName
 import com.vibelocal.app.core.ThinkingLevels
+import com.vibelocal.app.core.aggregateDecodeTokensPerSec
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.ChatHistoryStore
@@ -1204,34 +1205,37 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // MAX_TOOL_ROUNDS calls, so a looping model
                 // cannot spin forever). Stats aggregate across
                 // rounds; the stored reply is the final answer.
-                // The thinking level actually sent, for the
-                // message-details line: the model's own level
-                // when one is sent, else the app level the
-                // wheel/switch stands at. Captured now — the
-                // user may move the wheel mid-generation.
-                val sentThinkingLevel = run {
-                    val gen = _state.value.generation
-                    val sent = gen.forSend(
-                        loadedThinkingLevels(), contextLimit(),
-                        proMode = _state.value.proMode,
-                    )
-                    sent.reasoningEffort?.let { ThinkingLevels.label(it) }
-                        ?: if (_state.value.proMode) {
+                // The generation settings actually sent, frozen
+                // for the whole turn — every tool round included.
+                // The picker stays reachable mid-generation, and
+                // re-deriving per round let a wheel move (or a
+                // model-row tap changing the loaded levels)
+                // change later rounds while the details line
+                // still reported the first round's level and
+                // sampling. The thinking level label is the
+                // model's own level when one is sent, else the
+                // app level the wheel/switch stands at.
+                val generationAtSend = _state.value.generation
+                val proModeAtSend = _state.value.proMode
+                val sentGeneration = generationAtSend.forSend(
+                    loadedThinkingLevels(), contextLimit(),
+                    proMode = proModeAtSend,
+                )
+                val sentThinkingLevel =
+                    sentGeneration.reasoningEffort
+                        ?.let { ThinkingLevels.label(it) }
+                        ?: if (proModeAtSend) {
                             listOf("Standard", "Harder", "Deep")[
-                                gen.thinkingLevel.coerceIn(0, 2)
+                                generationAtSend.thinkingLevel.coerceIn(0, 2)
                             ]
-                        } else if (gen.thinkHarder) {
+                        } else if (generationAtSend.thinkHarder) {
                             "Harder"
                         } else {
                             "Standard"
                         }
-                }
                 var result = container.repository.chatDetailedStreaming(
                     payload, stripThink,
-                    _state.value.generation.forSend(
-                        loadedThinkingLevels(), contextLimit(),
-                        proMode = _state.value.proMode,
-                    ),
+                    sentGeneration,
                     onDelta,
                 )
                 var toolRounds = 0
@@ -1313,10 +1317,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                     val next = container.repository.chatDetailedStreaming(
                         payload, stripThink,
-                        _state.value.generation.forSend(
-                            loadedThinkingLevels(), contextLimit(),
-                            proMode = _state.value.proMode,
-                        ),
+                        sentGeneration,
                         onDelta,
                     )
                     result = next.map { n ->
@@ -1334,28 +1335,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             thinkingTokens = listOfNotNull(
                                 stats.thinkingTokens, n.thinkingTokens,
                             ).sum().takeIf { it > 0 },
-                            // Decode speed across rounds:
-                            // completion-weighted, so a short
-                            // tool-call round cannot outweigh
-                            // the long final answer.
-                            tokensPerSec = run {
-                                val parts = listOf(stats, n).mapNotNull { r ->
-                                    val rate = r.tokensPerSec ?: return@mapNotNull null
-                                    val weight = (r.completionTokens ?: 0L) +
-                                        (r.thinkingTokens ?: 0L)
-                                    if (rate > 0.0 && weight > 0) {
-                                        rate to weight.toDouble()
-                                    } else {
-                                        null
-                                    }
-                                }
-                                val totalWeight = parts.sumOf { it.second }
-                                if (totalWeight > 0.0) {
-                                    parts.sumOf { it.first * it.second } / totalWeight
-                                } else {
-                                    n.tokensPerSec ?: stats.tokensPerSec
-                                }
-                            },
+                            // Decode speed across rounds: total
+                            // generated tokens over total decode
+                            // time (harmonic — see
+                            // aggregateDecodeTokensPerSec), so a
+                            // short fast tool-call round cannot
+                            // outweigh the long final answer.
+                            // Generated = visible + thinking;
+                            // the native reply keeps those apart
+                            // in both strip modes, and the HTTP
+                            // shape reports no thinking count
+                            // beside its completion total.
+                            tokensPerSec = aggregateDecodeTokensPerSec(
+                                listOf(stats, n).mapNotNull { r ->
+                                    val rate = r.tokensPerSec
+                                        ?: return@mapNotNull null
+                                    val generated =
+                                        (r.completionTokens ?: 0L) +
+                                            (r.thinkingTokens ?: 0L)
+                                    rate to generated
+                                },
+                            ) ?: n.tokensPerSec ?: stats.tokensPerSec,
                             prefillTokens = listOfNotNull(
                                 stats.prefillTokens, n.prefillTokens,
                             ).sum().takeIf { it > 0 },
@@ -1416,7 +1416,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             // with the full history.
                             return@fold
                         }
-                        val gen = _state.value.generation
+                        // Sampling metadata is what was sent, not
+                        // whatever the settings stand at now.
+                        val gen = generationAtSend
                         // AI reaction (item 3): when AI reactions are
                         // enabled, a well-formed trailing marker on
                         // the reply is parsed off and shown on the

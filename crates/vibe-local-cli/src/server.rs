@@ -799,13 +799,16 @@ fn route(
             // activity entry gets real token counts + speeds without
             // parsing a response body here. (First-token latency stays
             // absent: this path is non-streaming.)
+            // Completion includes thinking: tokens_generated is
+            // the non-thinking visible count, thinking apart.
+            let completion_tokens = reply.tokens_generated + reply.thinking_tokens;
             if let Some(id) = activity_id {
                 state.activity.attach_usage(
                     id,
                     RequestUsage {
                         prompt_tokens: reply.prompt_tokens,
-                        completion_tokens: reply.tokens_generated,
-                        total_tokens: reply.prompt_tokens + reply.tokens_generated,
+                        completion_tokens,
+                        total_tokens: reply.prompt_tokens + completion_tokens,
                         tok_per_sec: reply.tok_per_sec,
                         prompt_tok_per_sec: reply.prompt_tok_per_sec,
                     },
@@ -823,8 +826,8 @@ fn route(
                 }],
                 "usage": {
                     "prompt_tokens": reply.prompt_tokens,
-                    "completion_tokens": reply.tokens_generated,
-                    "total_tokens": reply.prompt_tokens + reply.tokens_generated,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": reply.prompt_tokens + completion_tokens,
                 },
             });
             Ok(json_response(
