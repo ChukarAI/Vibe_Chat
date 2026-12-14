@@ -1,13 +1,17 @@
 package com.vibelocal.app.ui.vibebench
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,8 +27,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,11 +34,18 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
@@ -50,8 +59,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibelocal.app.R
+import com.vibelocal.app.core.BenchmarkTier
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
+import com.vibelocal.app.ui.theme.kimiMutedTextColor
+import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.ui.theme.statusOkColor
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.makerForModel
@@ -118,30 +132,11 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
 
         item {
             SectionCard(title = stringResource(R.string.vb_budget_title)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    com.vibelocal.app.core.BenchmarkTier.entries.forEach { tier ->
-                        FilterChip(
-                            selected = state.tier == tier,
-                            onClick = { vm.setTier(tier) },
-                            enabled = !state.running,
-                            label = {
-                                Text(
-                                    stringResource(
-                                        when (tier) {
-                                            com.vibelocal.app.core.BenchmarkTier.QUICK -> R.string.vb_tier_quick
-                                            com.vibelocal.app.core.BenchmarkTier.STANDARD -> R.string.vb_tier_standard
-                                            com.vibelocal.app.core.BenchmarkTier.FULL -> R.string.vb_tier_full
-                                        },
-                                    ),
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            ),
-                        )
-                    }
-                }
+                TierSegmented(
+                    tier = state.tier,
+                    enabled = !state.running,
+                    onTier = vm::setTier,
+                )
             }
         }
 
@@ -558,3 +553,169 @@ private fun ResultCard(result: VibeBenchResult) {
         KeyValueRow(stringResource(R.string.vb_provenance), result.provenance)
     }
 }
+/**
+ * Run-length segmented control dressed exactly like the Models
+ * Catalog / Installed / Remote control (user, 2026-12-14): soft
+ * pill track, the selected segment a raised theme-bubble pill
+ * that overshoots and settles over 500 ms with its gradient and
+ * glow travelling, labels cross-fading over 300 ms. The Full
+ * segment additionally carries the drawer New chat capsule's
+ * rising circles inside its pill while selected — ten dots, a
+ * ~15 fps clock read only in the draw phase, paused in the
+ * background, static under reduced motion. Disabled while a run
+ * is going, like the chips it replaced.
+ */
+@Composable
+private fun TierSegmented(
+    tier: BenchmarkTier,
+    enabled: Boolean,
+    onTier: (BenchmarkTier) -> Unit,
+) {
+    val labels = listOf(
+        BenchmarkTier.QUICK to R.string.vb_tier_quick,
+        BenchmarkTier.STANDARD to R.string.vb_tier_standard,
+        BenchmarkTier.FULL to R.string.vb_tier_full,
+    )
+    val reduced = rememberReducedMotion()
+    val indicator by animateFloatAsState(
+        targetValue = labels.indexOfFirst { it.first == tier }.toFloat(),
+        animationSpec = if (reduced) snap() else tween(
+            500,
+            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+        ),
+        label = "tierIndicator",
+    )
+    val glider = MaterialTheme.colorScheme.primaryContainer
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(kimiSoftSurfaceColor()),
+    ) {
+        val segmentWidth = (maxWidth - 8.dp) / labels.size
+        Box(
+            modifier = Modifier
+                .offset(x = 4.dp + segmentWidth * indicator, y = 4.dp)
+                .width(segmentWidth)
+                .height(36.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    ambientColor = glider,
+                    spotColor = glider,
+                )
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(lerp(glider, Color.White, 0.16f), glider),
+                    ),
+                ),
+        ) {
+            if (tier == BenchmarkTier.FULL) {
+                FullRisingDots(reduced = reduced)
+            }
+        }
+        Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            labels.forEach { (value, labelRes) ->
+                val selected = tier == value
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(
+                            selected = selected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onTier(value) },
+                            indication = null,
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                        ),
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Normal
+                            else FontWeight.Light,
+                        ),
+                        color = animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                kimiMutedTextColor()
+                            },
+                            animationSpec = if (reduced) snap() else tween(300),
+                            label = "tierLabel",
+                        ).value,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The New chat capsule's rising circles, same seeds and clock. */
+@Composable
+private fun FullRisingDots(reduced: Boolean) {
+    val resumed = rememberLifecycleResumed()
+    val timeState = remember { mutableFloatStateOf(0f) }
+    val running = !reduced && resumed
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var startMs = -1L
+        var lastMs = -1L
+        val base = timeState.floatValue
+        while (true) {
+            withFrameMillis { frameMs ->
+                if (startMs < 0L) startMs = frameMs
+                if (lastMs >= 0L && frameMs - lastMs < 66L) {
+                    return@withFrameMillis
+                }
+                lastMs = frameMs
+                timeState.floatValue = base + (frameMs - startMs) / 1000f
+            }
+        }
+    }
+    Canvas(Modifier.fillMaxSize()) {
+        val t = if (reduced) 0f else timeState.floatValue
+        FULL_DOTS.forEach { dot ->
+            val rise = (dot.phase + t / dot.periodSeconds) % 1f
+            val y = size.height * (1f - rise)
+            val x = size.width * dot.xFraction +
+                kotlin.math.sin(t * 0.5f + dot.phase * 6.28f) * 2.dp.toPx()
+            val edgeFade = (rise * 5f).coerceAtMost(1f) *
+                ((1f - rise) * 5f).coerceAtMost(1f)
+            drawCircle(
+                color = Color.White.copy(alpha = 0.5f * edgeFade),
+                radius = dot.radiusDp.dp.toPx(),
+                center = Offset(x, y),
+            )
+        }
+    }
+}
+
+private data class FullDot(
+    val xFraction: Float,
+    val periodSeconds: Float,
+    val phase: Float,
+    val radiusDp: Float,
+)
+
+private val FULL_DOTS = listOf(
+    FullDot(0.08f, 7.5f, 0.15f, 1.4f),
+    FullDot(0.18f, 9.0f, 0.65f, 1.0f),
+    FullDot(0.30f, 8.0f, 0.40f, 1.8f),
+    FullDot(0.42f, 10.0f, 0.85f, 1.1f),
+    FullDot(0.52f, 7.0f, 0.25f, 1.5f),
+    FullDot(0.62f, 9.5f, 0.55f, 1.0f),
+    FullDot(0.72f, 8.5f, 0.05f, 1.7f),
+    FullDot(0.82f, 7.8f, 0.75f, 1.2f),
+    FullDot(0.90f, 10.5f, 0.35f, 1.4f),
+    FullDot(0.96f, 8.8f, 0.95f, 1.0f),
+)
