@@ -1164,6 +1164,11 @@ pub struct Engine {
     /// Generation of this engine's current/last load, for
     /// [`Engine::cancel_load`] to target exactly.
     load_generation: Arc<AtomicU64>,
+    /// This engine's sidecar PID, for unload force-kill. The
+    /// process-wide SERVER_PID alone races when several engines
+    /// exist (parallel tests): another engine's load/unload
+    /// overwrote it and unload killed nothing (CI 2026-12-14).
+    server_pid: Arc<AtomicU32>,
     worker: Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -1270,14 +1275,16 @@ impl Engine {
         let thermal = Arc::new(ThermalGovernor::new());
         let stopped = Arc::new(AtomicBool::new(false));
         let load_generation = Arc::new(AtomicU64::new(0));
+        let server_pid = Arc::new(AtomicU32::new(0));
         let worker = {
             let thermal = Arc::clone(&thermal);
             let stopped = Arc::clone(&stopped);
             let load_generation = Arc::clone(&load_generation);
+            let server_pid = Arc::clone(&server_pid);
             std::thread::Builder::new()
                 .name("vibe-engine".into())
                 .spawn(move || {
-                    worker_loop(rx, config, thermal, stopped, load_generation);
+                    worker_loop(rx, config, thermal, stopped, load_generation, server_pid);
                 })
                 .expect("spawn engine worker")
         };
@@ -1286,6 +1293,7 @@ impl Engine {
             thermal,
             stopped,
             load_generation,
+            server_pid,
             worker: Mutex::new(Some(worker)),
         })
     }
@@ -1396,7 +1404,10 @@ impl Engine {
     /// Returns false only if the worker did not confirm within
     /// the bound — callers must surface that, not fake success.
     pub fn unload(&self) -> bool {
-        request_force_kill_server();
+        let pid = self.server_pid.load(Ordering::SeqCst);
+        if pid != 0 {
+            kill_pid(pid);
+        }
         let (tx, rx) = sync_channel(1);
         if self.tx.send(EngineCommand::Unload(tx)).is_err() {
             return false;
@@ -1639,6 +1650,7 @@ fn worker_loop(
     thermal: Arc<ThermalGovernor>,
     stopped: Arc<AtomicBool>,
     load_generation: Arc<AtomicU64>,
+    server_pid: Arc<AtomicU32>,
 ) {
     let mut loaded: Option<LoadedModel> = None;
     let mut idle_secs = config.idle_secs;
@@ -1662,20 +1674,19 @@ fn worker_loop(
                     ));
                 }
                 EngineCommand::Unload(tx) => {
-                    unload_model(&mut loaded);
+                    unload_model(&mut loaded, &server_pid);
                     let _ = tx.send(());
                 }
                 EngineCommand::Load(req, on_stage, tx) => {
-                    unload_model(&mut loaded);
+                    unload_model(&mut loaded, &server_pid);
                     let generation = LOAD_ACTIVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
                     load_generation.store(generation, Ordering::SeqCst);
                     let result = load_model(&req, &config, &micro, on_stage.as_ref(), generation);
                     match result {
                         Ok(model) => {
-                            SERVER_PID.store(
-                                model.child.as_ref().map(|c| c.id()).unwrap_or(0),
-                                Ordering::SeqCst,
-                            );
+                            let pid = model.child.as_ref().map(|c| c.id()).unwrap_or(0);
+                            server_pid.store(pid, Ordering::SeqCst);
+                            SERVER_PID.store(pid, Ordering::SeqCst);
                             loaded = Some(model);
                             let _ = tx.send(Ok(()));
                         }
@@ -1769,13 +1780,13 @@ fn worker_loop(
                         "[vibe-engine] idle {}s reached, auto-unloading model",
                         idle_secs
                     );
-                    unload_model(&mut loaded);
+                    unload_model(&mut loaded, &server_pid);
                 }
             }
             Err(RecvTimeoutError::Disconnected) => break,
         }
     }
-    unload_model(&mut loaded);
+    unload_model(&mut loaded, &server_pid);
 }
 
 fn status_of(
@@ -1809,7 +1820,8 @@ fn status_of(
     }
 }
 
-fn unload_model(loaded: &mut Option<LoadedModel>) {
+fn unload_model(loaded: &mut Option<LoadedModel>, server_pid: &AtomicU32) {
+    server_pid.store(0, Ordering::SeqCst);
     SERVER_PID.store(0, Ordering::SeqCst);
     if let Some(mut model) = loaded.take()
         && let Some(child) = model.child.take()
