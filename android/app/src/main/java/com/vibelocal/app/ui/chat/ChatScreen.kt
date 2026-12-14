@@ -2234,8 +2234,16 @@ private fun StreamingBubble(
     val unitStyle = SpanStyle(
         fontSize = MaterialTheme.typography.bodySmall.fontSize * 0.75f,
     )
+    // Prefill: the model is still reading the prompt and no
+    // token has come back yet, so the header says Reading...
+    // and the skeleton lines are not tappable — there is
+    // nothing under them (user, 2026-12-14). The first delta
+    // (thinking or visible) flips it to Thinking... and arms
+    // the tap. Non-streaming engines deliver one delta at
+    // the end, so they read Reading... until the answer.
+    val prefill = text.isEmpty() && thinking.isEmpty() && chunks == 0
     // Speed/elapsed is Pro-mode information; beginners just
-    // see Thinking and the skeleton lines.
+    // see the label and the skeleton lines.
     val speedLine = if (proMode && elapsedSecs >= 1L) {
         buildAnnotatedString {
             append(elapsedSecs.toString())
@@ -2279,7 +2287,13 @@ private fun StreamingBubble(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         DecodeText(
-                            label = stringResource(R.string.chat_thinking),
+                            label = stringResource(
+                                if (prefill) {
+                                    R.string.chat_reading
+                                } else {
+                                    R.string.chat_thinking
+                                },
+                            ),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -2370,15 +2384,17 @@ private fun StreamingBubble(
                                             MutableInteractionSource()
                                         },
                                         indication = null,
-                                        // Always tappable in Pro mode:
-                                        // early in a reply no thinking
-                                        // tokens have arrived yet, and
-                                        // gating on them made the tap
-                                        // silently do nothing (user,
-                                        // 2026-12-14). The steps fade in
-                                        // as they stream.
+                                        // Tappable in Pro mode once
+                                        // tokens are streaming. During
+                                        // prefill there is nothing
+                                        // under the lines, so the tap
+                                        // stays off (user,
+                                        // 2026-12-14); the first delta
+                                        // arms it and the steps fade
+                                        // in as they stream.
                                         enabled = proMode &&
-                                            !thinkingExpanded,
+                                            !thinkingExpanded &&
+                                            !prefill,
                                     ) { thinkingExpanded = true },
                                 slideOut = { thinkingReveal.value },
                             )
