@@ -200,6 +200,13 @@ fun ProfilePage() {
               key(current) {
                 ProfileFields(
                     initial = current,
+                    onSharePhotoChange = { enabled ->
+                        // Immediate, like Pro mode below: the
+                        // switch must not wait for Save.
+                        scope.launch {
+                            profile = container.profile.setSharePhoto(enabled)
+                        }
+                    },
                     onSave = { edited ->
                         scope.launch {
                             profile = container.profile.save(edited)
@@ -269,6 +276,7 @@ fun ProfilePage() {
 @Composable
 private fun ProfileFields(
     initial: UserProfile,
+    onSharePhotoChange: (Boolean) -> Unit,
     onSave: (UserProfile) -> Unit,
 ) {
     var name by remember { mutableStateOf(initial.name) }
@@ -333,7 +341,10 @@ private fun ProfileFields(
             Spacer(Modifier.width(16.dp))
             VibeSwitch(
                 checked = sharePhoto,
-                onCheckedChange = { sharePhoto = it },
+                onCheckedChange = {
+                    sharePhoto = it
+                    onSharePhotoChange(it)
+                },
             )
         }
         VibePrimaryButton(

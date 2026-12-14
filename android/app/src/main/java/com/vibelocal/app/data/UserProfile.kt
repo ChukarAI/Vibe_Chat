@@ -121,6 +121,34 @@ class UserProfileStore(
     }
 
     /**
+     * Persists the share-photo switch on its own, immediately.
+     * The toggle used to ride along with the form's Save button,
+     * so flipping it and leaving My Profile silently kept the
+     * old value — the model then never received the photo even
+     * though the user had turned sharing on (2026-12-14).
+     * Other stored fields are read back from disk and kept.
+     */
+    suspend fun setSharePhoto(enabled: Boolean): UserProfile = withContext(io) {
+        // Direct read-modify-write: calling load()/save() here
+        // would nest dispatches on the 2-thread slice above.
+        val stored = runCatching {
+            val f = file()
+            if (!f.isFile) JSONObject() else JSONObject(f.readText())
+        }.getOrElse { JSONObject() }
+        stored.put("share_photo", enabled)
+        runCatching { file().writeText(stored.toString()) }
+        UserProfile(
+            name = stored.optString("name"),
+            callName = stored.optString("call_name"),
+            about = stored.optString("about"),
+            interests = stored.optString("interests"),
+            notes = stored.optString("notes"),
+            sharePhotoWithModel = enabled,
+            hasPhoto = photoPath() != null,
+        ).also { cachedProfile = it }
+    }
+
+    /**
      * Imports a picked/captured photo: EXIF-orient, centre-crop to a
      * square, downscale to 512 px and store as JPEG in the
      * app-private data directory. The original is never copied

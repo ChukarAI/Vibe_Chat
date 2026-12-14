@@ -1694,12 +1694,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val arr = JSONArray()
         // Profile photo: only when the user opted in AND a vision
         // projector is loaded — a text-only model never receives
-        // it (no fake "the model saw your photo").
-        val profile = _state.value.userProfile
-        val profilePhoto = if (
-            profile.sharePhotoWithModel && profile.hasPhoto &&
-            _state.value.status?.hasVision == true
-        ) {
+        // it (no fake "the model saw your photo"). Both inputs are
+        // read fresh here, not from state: the profile may have
+        // been edited (photo added, switch flipped) since the chat
+        // last refreshed, and the polled status can predate the
+        // vision model finishing its load — either staleness made
+        // the model truthfully say it had no access to the photo
+        // the user had just shared (2026-12-14).
+        val profile = container.profile.load()
+        _state.update { it.copy(userProfile = profile) }
+        val freshStatus = container.repository.status().getOrNull()
+        if (freshStatus != null) {
+            _state.update { it.copy(status = freshStatus) }
+        }
+        val status = freshStatus ?: _state.value.status
+        val sharePhoto = profile.sharePhotoWithModel && profile.hasPhoto
+        val profilePhoto = if (sharePhoto && status?.hasVision == true) {
             container.profile.photoDataUrl()
         } else {
             null
@@ -1713,9 +1723,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             if (profilePhoto != null) {
                 if (isNotEmpty()) append("\n\n")
                 append(
-                    "The first image in this conversation is the user's " +
-                        "profile photo, shared by them so you know who " +
-                        "you are talking to.",
+                    "The first image attached to the user's latest " +
+                        "message is their profile photo, shared by " +
+                        "them so you know who you are talking to. " +
+                        "You can see it — if they ask about their " +
+                        "photo, look at that image and answer from it.",
+                )
+            } else if (sharePhoto && status?.loadedModel != null) {
+                // Shared, but this model cannot see images: say so
+                // in context, or the model invents a generic "I
+                // have no access to your files" denial.
+                if (isNotEmpty()) append("\n\n")
+                append(
+                    "The user has shared their profile photo with " +
+                        "you in My Profile, but the currently loaded " +
+                        "model cannot see images, so the photo itself " +
+                        "is not attached. If they ask about their " +
+                        "photo, tell them it is shared but they need " +
+                        "to load a vision model (with its mmproj " +
+                        "projector) for you to actually see it.",
                 )
             }
             // Auto-compress summary: replaces the covered turns
@@ -1755,11 +1781,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
         )
-        val firstUserIndex = turns.indexOfFirst { it.first == ChatRoles.USER }
+        // The profile photo rides on the LATEST user turn, not
+        // the first: pinned to the opening message it fell out
+        // of a small model's effective attention (and out of the
+        // window entirely once history was compressed), so when
+        // the user asked about it the model denied having it.
+        val lastUserIndex = turns.indexOfLast { it.first == ChatRoles.USER }
         for ((index, turn) in turns.withIndex()) {
             val (role, content) = turn
             val turnImages = buildList {
-                if (index == firstUserIndex && profilePhoto != null) {
+                if (index == lastUserIndex && profilePhoto != null) {
                     add(AttachedImage("profile-photo", profilePhoto))
                 }
                 if (index == turns.lastIndex && role == ChatRoles.USER) {
