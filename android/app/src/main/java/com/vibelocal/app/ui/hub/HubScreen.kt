@@ -61,7 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -1765,8 +1765,9 @@ private fun CatalogCard(
         }
         // Status dot, top-right corner: functional green when
         // the model is on the device, muted grey when not.
-        // BiasAlignment is absolute, so the dot stays on the
-        // right even in RTL locales where TopEnd flips it left.
+        // AbsoluteAlignment is truly absolute, so the dot stays
+        // on the right even in RTL locales where TopEnd (and
+        // BiasAlignment, which is start/end aware) flips it left.
         val dotStatus = stringResource(
             if (downloaded) {
                 R.string.common_downloaded
@@ -1776,7 +1777,7 @@ private fun CatalogCard(
         )
         Box(
             modifier = Modifier
-                .align(BiasAlignment(1f, -1f))
+                .align(AbsoluteAlignment.TopRight)
                 .padding(12.dp)
                 .size(10.dp)
                 .background(
