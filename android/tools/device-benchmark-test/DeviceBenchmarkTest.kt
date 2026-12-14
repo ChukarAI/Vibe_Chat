@@ -21,8 +21,8 @@ fun main(args: Array<String>) {
     }
 
     val baseDevice = DeviceIdentity(
-        deviceModel = "A142", deviceName = "Nothing A142",
-        socChip = "Dimensity 7200 Pro", ramGb = 12,
+        deviceModel = "A142", deviceName = "Nothing Phone (2a)",
+        socChip = "MediaTek Dimensity 7200 Pro", ramGb = 12,
         osVersion = "15", appVersion = "1.0.0", engineBuild = "llama-server",
     )
     val baseConfig = BenchmarkConfig(
@@ -31,7 +31,7 @@ fun main(args: Array<String>) {
         npuAvailable = false, offloadFraction = null,
     )
     val baseModel = BenchmarkModelIdentity(
-        modelId = "LiquidAI/LFM3-1.7B-GGUF", filename = "LFM3-1.7B-Q4_K_M.gguf",
+        modelId = "LFM3-1.7B", hfRepoId = "LiquidAI/LFM3-1.7B-GGUF", filename = "LFM3-1.7B-Q4_K_M.gguf",
         quant = "Q4_K_M", ggufSha256Prefix = "abc123def4567890",
         fileSizeBytes = 1100000000, architecture = "lfm3",
     )
@@ -72,12 +72,14 @@ fun main(args: Array<String>) {
     check("flat ttft_ms", flat.contains("\"ttft_ms\":640"))
     check("flat peak_ram_mb", flat.contains("\"peak_ram_mb\":2100"))
     check("flat device_model", flat.contains("\"device_model\":\"A142\""))
-    check("flat soc_chip", flat.contains("\"soc_chip\":\"Dimensity 7200 Pro\""))
+    check("flat device_name", flat.contains("\"device_name\":\"Nothing Phone (2a)\""))
+    check("flat soc_chip", flat.contains("\"soc_chip\":\"MediaTek Dimensity 7200 Pro\""))
     check("flat ram_gb", flat.contains("\"ram_gb\":12"))
     check("flat os_platform", flat.contains("\"os_platform\":\"android\""))
     check("flat app_version", flat.contains("\"app_version\":\"1.0.0\""))
     check("flat backend", flat.contains("\"backend\":\"cpu\""))
-    check("flat model_id", flat.contains("\"model_id\":\"LiquidAI/LFM3-1.7B-GGUF\""))
+    check("flat model_id (GGUF internal name)", flat.contains("\"model_id\":\"LFM3-1.7B\""))
+    check("flat hf_repo_id", flat.contains("\"hf_repo_id\":\"LiquidAI/LFM3-1.7B-GGUF\""))
     check("flat quant", flat.contains("\"quant\":\"Q4_K_M\""))
     check("flat gguf_sha256_prefix", flat.contains("\"gguf_sha256_prefix\":\"abc123def4567890\""))
     check("flat ctx_size (real, not server default 8192)", flat.contains("\"ctx_size\":4096"))
@@ -85,6 +87,18 @@ fun main(args: Array<String>) {
     // End thermal state wins over start.
     check("flat thermal_state = end state", flat.contains("\"thermal_state\":\"fair\""))
     check("no imei/serial keys", !payload.contains("imei") && !payload.contains("serial"))
+
+    // Optional identity: unknown values are omitted, never sent
+    // as "unknown" and never guessed (manual file = no hf_repo_id).
+    val manual = build(
+        device = baseDevice.copy(deviceName = null, socChip = "unknown"),
+        model = baseModel.copy(hfRepoId = null),
+    )
+    check("unknown soc_chip omitted", !manual.contains("soc_chip"))
+    check("absent device_name omitted", !manual.contains("device_name"))
+    check("manual file hf_repo_id omitted", !manual.contains("hf_repo_id"))
+    val malformedRepo = build(model = baseModel.copy(hfRepoId = "not a repo"))
+    check("malformed hf_repo_id omitted", !malformedRepo.contains("hf_repo_id"))
 
     // Backend canonicalisation: flat field is the server enum, the
     // true name stays in config.backend.

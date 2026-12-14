@@ -43,9 +43,10 @@ data class MobileCatalogEntry(
     val badges: List<String>,
     val isOnboarding: Boolean,
 ) {
-    val repo: String get() = id.substringBefore("/")
-    val filename: String get() = id.substringAfter("/")
-    val mmprojFilename: String? get() = mmprojId?.substringAfter("/")
+    /** "<owner>/<repo>" — id is "<owner>/<repo>/<file.gguf>". */
+    val repo: String get() = id.substringBeforeLast("/")
+    val filename: String get() = id.substringAfterLast("/")
+    val mmprojFilename: String? get() = mmprojId?.substringAfterLast("/")
     /** Total bytes to fetch (model + mmproj when present). */
     val totalSizeBytes: Long get() = sizeBytes + (mmprojSizeBytes ?: 0L)
     /**
@@ -76,7 +77,7 @@ data class MobileCatalogEntry(
             totalParamsB = 0.0,
             activeParamsB = 0.0,
             sizeBytes = sizeBytes,
-            downloadUrl = "https://huggingface.co/$id/resolve/main/$filename",
+            downloadUrl = "https://huggingface.co/$repo/resolve/main/$filename",
             estRamMb = sizeBytes / (1024 * 1024) + 512,
             fit = "ram",
             ngl = 0,
@@ -93,7 +94,7 @@ data class MobileCatalogEntry(
     /** Same as [toCandidate], for the vision projector file. */
     fun toMmprojCandidate(): ModelCandidate? {
         val mmprojFile = mmprojFilename ?: return null
-        val mmprojRepo = mmprojId!!.substringBefore("/")
+        val mmprojRepo = mmprojId!!.substringBeforeLast("/")
         return ModelCandidate(
             modelId = "$name (mmproj)",
             hfRepo = mmprojRepo,
@@ -103,7 +104,7 @@ data class MobileCatalogEntry(
             totalParamsB = 0.0,
             activeParamsB = 0.0,
             sizeBytes = mmprojSizeBytes ?: 0L,
-            downloadUrl = "https://huggingface.co/$mmprojId/resolve/main/$mmprojFile",
+            downloadUrl = "https://huggingface.co/$mmprojRepo/resolve/main/$mmprojFile",
             estRamMb = 0,
             fit = "ram",
             ngl = 0,
@@ -320,3 +321,16 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         isOnboarding = false,
     ),
 )
+
+/**
+ * HF repo id for an installed file, only when the app catalog
+ * carries that exact filename at that exact byte size and the
+ * match is unique. Anything else — a manually added file, a
+ * renamed copy, a different size — returns null and the field is
+ * omitted; the repo is never guessed from the filename alone.
+ */
+fun catalogHfRepoId(filename: String, sizeBytes: Long): String? =
+    MOBILE_CATALOG_ANDROID
+        .filter { it.filename == filename && it.sizeBytes == sizeBytes }
+        .singleOrNull()
+        ?.repo

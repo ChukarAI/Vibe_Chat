@@ -25,6 +25,7 @@ import com.vibelocal.app.core.DeviceIdentity
 import com.vibelocal.app.core.DeviceSpeedStat
 import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.QueuedSubmission
+import com.vibelocal.app.ui.onboarding.catalogHfRepoId
 import com.vibelocal.app.util.DeviceProfile
 import java.util.UUID
 import com.vibelocal.app.core.ModelFile
@@ -279,8 +280,14 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 tier = runTier,
                 device = DeviceIdentity(
                     deviceModel = Build.MODEL ?: "",
-                    deviceName = DeviceProfile.deviceLabel,
-                    socChip = hw?.cpuModel?.takeIf { it.isNotBlank() },
+                    deviceName = DeviceProfile.commercialDeviceName(container.appContext),
+                    // Android's SOC_MODEL/manufacturer (ro.soc.model
+                    // fallback), not the Rust scan's cpu_model, which
+                    // is empty on the Nothing Phone (2a).
+                    socChip = DeviceProfile.socChip()
+                        ?: hw?.cpuModel?.takeIf {
+                            it.isNotBlank() && !it.equals("unknown", ignoreCase = true)
+                        },
                     ramGb = ramGb,
                     osVersion = Build.VERSION.RELEASE ?: "unknown",
                     appVersion = appVersion,
@@ -298,6 +305,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 ),
                 model = BenchmarkModelIdentity(
                     modelId = entryString("model_id"),
+                    hfRepoId = selected?.let { catalogHfRepoId(it.name, it.sizeBytes) },
                     filename = entryString("filename") ?: selected?.name ?: result.model,
                     quant = entryString("quant"),
                     ggufSha256Prefix = shaPrefix,

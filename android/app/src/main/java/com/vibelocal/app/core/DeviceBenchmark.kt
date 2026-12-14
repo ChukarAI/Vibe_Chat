@@ -19,7 +19,9 @@ enum class BenchmarkTier(val budgetSecs: Int, val label: String) {
 
 data class DeviceIdentity(
     val deviceModel: String,
-    val deviceName: String,
+    /** Commercial name (e.g. "Nothing Phone (2a)"); null when the
+     *  device does not report one — omitted, never the board code. */
+    val deviceName: String?,
     /** Null when the hardware scan did not identify the SoC; the
      *  payload then omits soc_chip instead of inventing "unknown". */
     val socChip: String?,
@@ -43,6 +45,9 @@ data class BenchmarkConfig(
 
 data class BenchmarkModelIdentity(
     val modelId: String?,
+    /** Hugging Face repo id, only when the app catalog knows it for
+     *  this exact file; null (omitted) for manually added files. */
+    val hfRepoId: String? = null,
     val filename: String,
     val quant: String?,
     val ggufSha256Prefix: String?,
@@ -133,6 +138,12 @@ object DeviceBenchmarkPayload {
         require(thermalState in SERVER_THERMAL_STATES) {
             "thermal_state not in server enum: $thermalState"
         }
+        val deviceName = device.deviceName?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+        val socChip = device.socChip?.trim()
+            ?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+        val hfRepoId = model.hfRepoId?.trim()
+            ?.takeIf { HF_REPO_ID.matches(it) }
         require(results.prefillTokS.isFinite() && results.prefillTokS in 0.1..50_000.0) {
             "pp_tok_s out of server bounds (0.1..50000): ${results.prefillTokS}"
         }
@@ -163,7 +174,8 @@ object DeviceBenchmarkPayload {
         b.field("ttft_ms", results.ttftMs.num())
         b.field("peak_ram_mb", results.peakRamMb.num())
         b.field("device_model", device.deviceModel.json())
-        device.socChip?.takeIf { it.isNotBlank() }?.let { b.field("soc_chip", it.json()) }
+        deviceName?.let { b.field("device_name", it.json()) }
+        socChip?.let { b.field("soc_chip", it.json()) }
         b.field("ram_gb", device.ramGb.toString())
         b.field("os_platform", osPlatform.json())
         b.field("app_version", device.appVersion.json())
@@ -172,6 +184,7 @@ object DeviceBenchmarkPayload {
         b.field("backend", flatBackend.json())
         b.field("engine", config.engine.json())
         b.field("model_id", modelId.json())
+        hfRepoId?.let { b.field("hf_repo_id", it.json()) }
         b.field("filename", model.filename.json())
         b.field("quant", quant.json())
         b.field("gguf_sha256_prefix", shaPrefix.json())
@@ -181,8 +194,8 @@ object DeviceBenchmarkPayload {
 
         b.append(",\"device\":{")
         b.field("device_model", device.deviceModel.json(), first = true)
-        b.field("device_name", device.deviceName.json())
-        device.socChip?.takeIf { it.isNotBlank() }?.let { b.field("soc_chip", it.json()) }
+        deviceName?.let { b.field("device_name", it.json()) }
+        socChip?.let { b.field("soc_chip", it.json()) }
         b.field("ram_gb", device.ramGb.toString())
         b.field("os_platform", osPlatform.json())
         b.field("os_version", device.osVersion.json())
@@ -203,6 +216,7 @@ object DeviceBenchmarkPayload {
 
         b.append(",\"model\":{")
         b.field("model_id", modelId.json(), first = true)
+        hfRepoId?.let { b.field("hf_repo_id", it.json()) }
         b.field("filename", model.filename.json())
         b.field("quant", quant.json())
         b.field("gguf_sha256_prefix", shaPrefix.json())
@@ -241,6 +255,7 @@ object DeviceBenchmarkPayload {
     private val SERVER_RUN_TYPES = setOf("speed_test", "passive")
     private val SERVER_THERMAL_STATES = setOf("nominal", "fair", "serious", "critical", "unknown")
     private val SHA_PREFIX = Regex("^[0-9a-f]{8,64}$")
+    private val HF_REPO_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
 
     /** Map a true backend name to the server enum, or null when it has
      *  no honest equivalent (e.g. the builtin micro-eval fallback is
