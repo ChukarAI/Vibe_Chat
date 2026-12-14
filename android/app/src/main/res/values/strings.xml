@@ -416,6 +416,8 @@
     <string name="chat_error_timeout">The model took too long to answer. Try sending again.</string>
     <string name="chat_error_send_failed">Couldn\'t get a reply. Try sending again.</string>
     <string name="chat_error_image_unsupported">This model can\'t see images. Load a vision model (with its mmproj file) to send photos, or remove the image and send text only.</string>
+    <string name="chat_error_image_unsupported_named">%1$s can\'t see images, so the photo was not sent. Load %2$s — its mmproj file is already in your models folder — or remove the image and send text only.</string>
+    <string name="chat_error_image_no_vision_model">%1$s can\'t see images, so the photo was not sent. No vision model is in your models folder yet: download one (for example LFM2.5-VL-1.6B, with its mmproj file) from Models, or remove the image and send text only.</string>
     <string name="chat_error_length">The reply hit the length limit before finishing. Try a lower thinking level or raise max tokens.</string>
     <string name="chat_error_context_full">This conversation is too long for this model\'s context window. Start a new chat, or load a model with a larger context.</string>
     <string name="chat_reply_truncated_note">Reply hit the length limit and may be cut off.</string>

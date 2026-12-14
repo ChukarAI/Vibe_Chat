@@ -36,6 +36,7 @@ import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
 import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.LanWorkerController
+import com.vibelocal.app.core.MmprojMatch
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.ServerStatus
 import com.vibelocal.app.core.ThermalGovernor
@@ -893,7 +894,43 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun send(text: String, replyTo: ReplyReference? = null) {
+    /**
+     * The image-gate error, naming the loaded text model and the
+     * remedy that actually exists on this device: a vision model
+     * already in the folder (with its projector), or none yet.
+     * The profile photo never triggers this gate — it is only
+     * attached when the loaded model has vision (buildPayload).
+     */
+    private fun imageUnsupportedMessage(): String {
+        val loaded = _state.value.status?.loadedModel
+            ?.substringAfterLast('/')
+        val loadedName = loaded?.let { shortModelName(it) }
+            ?: container.appContext.getString(R.string.chat_error_image_unsupported)
+        if (loaded == null) return loadedName
+        val names = _state.value.models.map { it.name }
+        val visionCandidate = _state.value.models.firstOrNull { model ->
+            model.name != loaded &&
+                MmprojMatch.findFor(model.name, names) != null
+        }
+        return if (visionCandidate != null) {
+            container.appContext.getString(
+                R.string.chat_error_image_unsupported_named,
+                loadedName,
+                shortModelName(visionCandidate.name),
+            )
+        } else {
+            container.appContext.getString(
+                R.string.chat_error_image_no_vision_model,
+                loadedName,
+            )
+        }
+    }
+
+    fun send(
+        text: String,
+        replyTo: ReplyReference? = null,
+        visionRechecked: Boolean = false,
+    ) {
         val trimmed = text.trim()
         // A message may be just its attachments: a text file alone
         // (its content is the message) or images with a prompt. An
@@ -929,9 +966,26 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.attachedImages.isNotEmpty() &&
             loadedStatus?.loadedModel != null && !loadedStatus.hasVision
         ) {
-            appendError(
-                container.appContext.getString(R.string.chat_error_image_unsupported),
-            )
+            if (!visionRechecked) {
+                // The polled status can predate a vision model
+                // finishing its load (loaded from Models, or just
+                // now): blocking on it told the user a vision
+                // model "can't see images" (2026-12-14). Re-read
+                // once, fresh; the draft and attachments are
+                // untouched either way, so a confirmed vision
+                // model simply re-enters send() and proceeds.
+                viewModelScope.launch {
+                    refreshStatus()
+                    val fresh = _state.value.status
+                    if (fresh?.loadedModel == null || fresh.hasVision) {
+                        send(text, replyTo, visionRechecked = true)
+                    } else {
+                        appendError(imageUnsupportedMessage())
+                    }
+                }
+            } else {
+                appendError(imageUnsupportedMessage())
+            }
             return
         }
 
@@ -1841,7 +1895,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // unknown at send time): one clear line, never the server's
         // raw mmproj hint plus log tail.
         if (raw.contains("image input is not supported", ignoreCase = true)) {
-            return container.appContext.getString(R.string.chat_error_image_unsupported)
+            return imageUnsupportedMessage()
         }
         // Prompt past the loaded window (small-context model,
         // e.g. gpt2's 1024): one clean line with the remedy —
@@ -2103,11 +2157,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             if (held.attachedImages.isNotEmpty() &&
                                 _state.value.status?.hasVision != true
                             ) {
-                                appendError(
-                                    container.appContext.getString(
-                                        R.string.chat_error_image_unsupported,
-                                    ),
-                                )
+                                appendError(imageUnsupportedMessage())
                             } else {
                                 sendInternal(held.messages, held.attachedImages)
                             }

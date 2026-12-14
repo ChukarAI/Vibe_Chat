@@ -75,6 +75,59 @@ fun main() {
         "no projector in folder",
         MmprojMatch.findFor("LFM2.5-VL-1.6B-Q4_K_M.gguf", folder - "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf") == null,
     )
+    check(
+        "mmproj-model-f16 generic pairs with MiniCPM-V",
+        MmprojMatch.findFor(
+            "MiniCPM-V-4_5-Q4_K_M.gguf",
+            listOf("MiniCPM-V-4_5-Q4_K_M.gguf", "mmproj-model-f16.gguf"),
+        ) == "mmproj-model-f16.gguf",
+    )
+    check(
+        "generic pairs despite another model's named projector",
+        MmprojMatch.findFor(
+            "gemma-4-E2B-it-Q4_K_M.gguf",
+            listOf(
+                "gemma-4-E2B-it-Q4_K_M.gguf",
+                "mmproj-F16.gguf",
+                "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
+            ),
+        ) == "mmproj-F16.gguf",
+    )
+    check(
+        "subset named projector pairs with variant model file",
+        MmprojMatch.findFor(
+            "LFM2.5-VL-1.6B-Extract-Q4_K_M.gguf",
+            listOf(
+                "LFM2.5-VL-1.6B-Extract-Q4_K_M.gguf",
+                "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
+            ),
+        ) == "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
+    )
+    check(
+        "qat variant pairs with its named projector",
+        MmprojMatch.findFor(
+            "gemma-3-4b-it-qat-Q4_0.gguf",
+            listOf("gemma-3-4b-it-qat-Q4_0.gguf", "mmproj-gemma-3-4b-it-f16.gguf"),
+        ) == "mmproj-gemma-3-4b-it-f16.gguf",
+    )
+    check(
+        "explicit generic projector incompatible with text model",
+        !MmprojMatch.isCompatible("LFM3-1.7B-Q4_K_M.gguf", "mmproj-F16.gguf"),
+    )
+    check(
+        "explicit named projector compatible with its model",
+        MmprojMatch.isCompatible(
+            "LFM2.5-VL-1.6B-Q4_K_M.gguf",
+            "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
+        ),
+    )
+    check(
+        "explicit projector for another model is incompatible",
+        !MmprojMatch.isCompatible(
+            "gemma-4-E2B-it-Q4_K_M.gguf",
+            "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
+        ),
+    )
 
     println("mmproj-match: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)

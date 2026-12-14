@@ -25,6 +25,10 @@ object MmprojMatch {
     private val NOISE = setOf(
         "mmproj", "gguf", "instruct", "it", "chat", "base",
         "f16", "f32", "bf16", "fp16", "fp32",
+        // `mmproj-model-f16.gguf` is the generic projector name
+        // several publishers use (MiniCPM-V, llava): "model"
+        // describes the file, not which model it belongs to.
+        "model", "qat",
     )
 
     private val QUANT = Regex(
@@ -34,9 +38,37 @@ object MmprojMatch {
     /** Multimodal families whose projector ships as plain `mmproj-F16`. */
     private val GENERIC_VISION_HINTS = listOf(
         "vl", "vision", "llava", "smolvlm", "pixtral", "internvl",
-        "moondream", "minicpm-v", "gemma-3", "gemma-4", "qwen3.5",
-        "glm-4v", "kimi-vl", "ovis", "paligemma",
+        "moondream", "minicpm-v", "minicpmv", "gemma-3", "gemma-4",
+        "qwen3.5", "glm-4v", "kimi-vl", "ovis", "paligemma",
+        "fastvlm", "mllama", "janus",
     )
+
+    /** The filename itself says this is a multimodal model. */
+    fun isVisionModelName(filename: String): Boolean {
+        if (isMmproj(filename)) return false
+        val lower = filename.lowercase()
+        return GENERIC_VISION_HINTS.any { lower.contains(it) }
+    }
+
+    /**
+     * Whether [projectorFilename] plausibly belongs to
+     * [modelFilename]: a named projector whose stem matches (or is
+     * a unique subset of) the model's, or a generic projector for
+     * a known multimodal family. Used to stop a stale "default
+     * mmproj" setting from riding along on every load — paired
+     * with a text model it either breaks the load or makes the
+     * status claim vision the model does not have.
+     */
+    fun isCompatible(modelFilename: String, projectorFilename: String): Boolean {
+        if (isMmproj(modelFilename) || !isMmproj(projectorFilename)) return false
+        val modelTokens = stemTokens(modelFilename)
+        val projectorTokens = stemTokens(projectorFilename)
+        if (projectorTokens.isEmpty()) return isVisionModelName(modelFilename)
+        return projectorTokens == modelTokens ||
+            (projectorTokens.size >= 3 &&
+                (modelTokens.containsAll(projectorTokens) ||
+                    projectorTokens.containsAll(modelTokens)))
+    }
 
     /** Quant suffix as one unit (`Q4_K_M`, `Q8_0`, `UD-Q4_K_XL`):
      * stripped before tokenising, or its pieces (`k`, `m`, `0`)
@@ -76,14 +108,29 @@ object MmprojMatch {
             return named.sortedByDescending { precisionRank(it) }.first()
         }
 
-        // Generic projector: only when unambiguous and the model is
-        // a known multimodal family.
+        // Named projector whose stem is a subset of the model's
+        // (a variant suffix on the model file, e.g. `-Extract`),
+        // or the reverse. The size token rides in both stems, so
+        // a subset match cannot pair the wrong size; require at
+        // least three shared tokens and exactly one candidate.
+        val subset = projectors.filter { projector ->
+            val tokens = stemTokens(projector)
+            tokens.size >= 3 &&
+                (modelTokens.containsAll(tokens) || tokens.containsAll(modelTokens))
+        }
+        if (subset.size == 1) return subset.single()
+        if (subset.size > 1) {
+            return subset.sortedByDescending { precisionRank(it) }.first()
+        }
+
+        // Generic projector (`mmproj-F16`, `mmproj-model-f16`):
+        // pairs when it is the only generic projector and the
+        // model is a known multimodal family. Named projectors
+        // for other models in the same folder do not make it
+        // ambiguous — they already failed to match this model.
         val generic = projectors.filter { stemTokens(it).isEmpty() }
-        if (generic.size == 1 && projectors.size == 1) {
-            val lower = modelFilename.lowercase()
-            if (GENERIC_VISION_HINTS.any { lower.contains(it) }) {
-                return generic.single()
-            }
+        if (generic.size == 1 && isVisionModelName(modelFilename)) {
+            return generic.single()
         }
         return null
     }

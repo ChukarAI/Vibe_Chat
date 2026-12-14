@@ -242,7 +242,21 @@ class VibeRepository(
             // the caller picked none, look for a confident match in
             // the models folder (see MmprojMatch — conservative, a
             // wrong projector breaks the load).
-            val effectiveMmproj = mmprojPath?.takeIf { it.isNotBlank() }
+            // An explicit projector (the Settings "default mmproj")
+            // is only honoured when it plausibly belongs to THIS
+            // model. It used to ride along on every chat load:
+            // paired with a text model it breaks the load or makes
+            // the status claim vision that is not there, and paired
+            // with a different vision model it blocks the correct
+            // auto-pair below. Incompatible explicit values fall
+            // through to auto-pairing, then to a plain text load.
+            val explicitMmproj = mmprojPath?.takeIf { it.isNotBlank() }?.takeIf {
+                MmprojMatch.isCompatible(
+                    path.substringAfterLast('/'),
+                    it.substringAfterLast('/'),
+                )
+            }
+            val effectiveMmproj = explicitMmproj
                 ?: if (embedding) {
                     null
                 } else {
