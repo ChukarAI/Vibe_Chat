@@ -128,6 +128,33 @@ fun main() {
             "mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
         ),
     )
+    check(
+        "text sibling does not pair with the vision projector",
+        MmprojMatch.findFor(
+            "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+            listOf(
+                "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+                "mmproj-Qwen2.5-VL-3B-f16.gguf",
+            ),
+        ) == null,
+    )
+    check(
+        "vision sibling projector incompatible with text model",
+        !MmprojMatch.isCompatible(
+            "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+            "mmproj-Qwen2.5-VL-3B-f16.gguf",
+        ),
+    )
+    check(
+        "vision-named model still pairs with -vision projector",
+        MmprojMatch.findFor(
+            "llava-v1.6-mistral-7b-Q4_K_M.gguf",
+            listOf(
+                "llava-v1.6-mistral-7b-Q4_K_M.gguf",
+                "mmproj-llava-v1.6-mistral-7b-vision-f16.gguf",
+            ),
+        ) == "mmproj-llava-v1.6-mistral-7b-vision-f16.gguf",
+    )
 
     println("mmproj-match: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)

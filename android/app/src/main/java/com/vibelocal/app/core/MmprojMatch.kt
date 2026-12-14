@@ -65,9 +65,36 @@ object MmprojMatch {
         val projectorTokens = stemTokens(projectorFilename)
         if (projectorTokens.isEmpty()) return isVisionModelName(modelFilename)
         return projectorTokens == modelTokens ||
-            (projectorTokens.size >= 3 &&
-                (modelTokens.containsAll(projectorTokens) ||
-                    projectorTokens.containsAll(modelTokens)))
+            subsetMatch(modelFilename, modelTokens, projectorTokens)
+    }
+
+    /** Stem tokens that mark a projector as belonging to the
+     * vision sibling of a text model (`Qwen2.5-3B` vs
+     * `mmproj-Qwen2.5-VL-3B`). */
+    private val VISION_TOKENS = setOf(
+        "vl", "vision", "v", "4v", "vlm", "multimodal", "image",
+    )
+
+    /**
+     * Subset pairing, either direction, with one guard: when the
+     * projector stem is the superset and its extra tokens are
+     * vision markers the model name does not carry, the projector
+     * belongs to the model's vision sibling — pairing it with the
+     * text model would break the load or fake vision. A model
+     * whose own name already says vision (`llava-...` with a
+     * `-vision` projector suffix) is unaffected.
+     */
+    private fun subsetMatch(
+        modelFilename: String,
+        modelTokens: Set<String>,
+        projectorTokens: Set<String>,
+    ): Boolean {
+        if (projectorTokens.size < 3) return false
+        if (modelTokens.containsAll(projectorTokens)) return true
+        if (!projectorTokens.containsAll(modelTokens)) return false
+        val extra = projectorTokens - modelTokens
+        return extra.none { it in VISION_TOKENS } ||
+            isVisionModelName(modelFilename)
     }
 
     /** Quant suffix as one unit (`Q4_K_M`, `Q8_0`, `UD-Q4_K_XL`):
@@ -112,14 +139,15 @@ object MmprojMatch {
         // (a variant suffix on the model file, e.g. `-Extract`),
         // or the reverse. The size token rides in both stems, so
         // a subset match cannot pair the wrong size; require at
-        // least three shared tokens and exactly one candidate.
+        // least three shared tokens and one unambiguous stem
+        // (several quants of that stem are fine — highest
+        // precision wins, as with the exact match above).
         val subset = projectors.filter { projector ->
-            val tokens = stemTokens(projector)
-            tokens.size >= 3 &&
-                (modelTokens.containsAll(tokens) || tokens.containsAll(modelTokens))
+            subsetMatch(modelFilename, modelTokens, stemTokens(projector))
         }
-        if (subset.size == 1) return subset.single()
-        if (subset.size > 1) {
+        if (subset.isNotEmpty() &&
+            subset.map { stemTokens(it) }.distinct().size == 1
+        ) {
             return subset.sortedByDescending { precisionRank(it) }.first()
         }
 
