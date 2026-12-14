@@ -54,8 +54,10 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shape
@@ -1085,15 +1087,46 @@ fun ChatBackgroundPattern(
     val colour = base.copy(alpha = 0.14f)
     val lineColour = base.copy(alpha = if (dark) 0.16f else 0.20f)
     val spark = remember { Path() }
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            // Fade in below the status bar / floating top bar
+            // (user, 2026-12-14): motifs centred on the top edge
+            // hung as awkward half-shapes behind the clock and
+            // top discs. The mask is static (no clock), so the
+            // offscreen layer is drawn once with the pattern.
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                val fade = (tileDp * 1.75f).dp.toPx()
+                    .coerceAtMost(size.height)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colorStops = arrayOf(
+                            0f to Color.Transparent,
+                            0.55f to Color.Black.copy(alpha = 0.35f),
+                            1f to Color.Black,
+                        ),
+                        startY = 0f,
+                        endY = fade,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+    ) {
         val tile = tileDp.dp.toPx()
         val cols = (size.width / tile).toInt() + 2
         val rows = (size.height / tile).toInt() + 2
         for (row in 0 until rows) {
             for (col in 0 until cols) {
                 // Staggered rows, like the reference patterns.
+                // Centres sit half a tile down from the top edge
+                // so the first row is whole motifs dissolving
+                // through the fade, not halves sliced by it.
                 val cx = col * tile + if (row % 2 == 0) 0f else tile / 2f
-                val cy = row * tile
+                val cy = (row + 0.5f) * tile
                 when (settings.pattern) {
                     BackgroundPattern.NONE -> Unit
                     BackgroundPattern.ARCS -> {
