@@ -347,7 +347,14 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("kanana") -> Maker.KAKAO
         n.startsAny("solar") -> Maker.UPSTAGE
         n.startsAny("palmyra") -> Maker.WRITER
-        n.startsAny("gpt-oss", "gpt_oss", "gpt oss") -> Maker.OPENAI
+        // GPT-2 is OpenAI's too (local file "gpt2-Q4_K_M.gguf"
+        // showed the robot, user report 2026-12-14). EleutherAI's
+        // gpt-neox/gpt-j are matched above, before this.
+        n.startsAny(
+            "gpt-oss", "gpt_oss", "gpt oss",
+            "gpt2", "gpt-2", "gpt_2", "gpt 2",
+            "openai-gpt", "openai_gpt",
+        ) -> Maker.OPENAI
         n.startsAny("danube", "h2o") -> Maker.H2O_AI
         n.startsAny("deci") -> Maker.DECI_AI
         n.hasAny("mellum") -> Maker.JETBRAINS
