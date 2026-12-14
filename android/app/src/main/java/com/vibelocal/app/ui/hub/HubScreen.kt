@@ -61,7 +61,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
@@ -93,7 +97,6 @@ import com.vibelocal.app.data.HfModel
 import com.vibelocal.app.data.HfSort
 import com.vibelocal.app.core.makerFromModelName
 import com.vibelocal.app.core.parseModelDisplayName
-import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.HoldToConfirmButton
 import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
@@ -105,6 +108,7 @@ import com.vibelocal.app.ui.common.ExternalLinkRow
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.onboarding.MOBILE_CATALOG_ANDROID
 import com.vibelocal.app.ui.onboarding.MobileCatalogEntry
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
@@ -1492,18 +1496,20 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
         ?: parseModelDisplayName(entry.filename).size
 
 /**
- * One catalog model card in the tender-fireant-6 form the user
- * approved in Figma (2026-12-13), in our own language: light soft
- * card, tag pill top-left and size top-right, maker logo centred
- * slightly up on its neutral disc, name with small params · maker
- * under it, a full-width quant-select pill (expands the existing
- * inline detail with description + download options), then the
- * Download pill (40 dp, like the component button) in the exact
- * theme bubble pastel — or Downloading
+ * One catalog model card in the tender-fireant-6 form, redone
+ * 2026-12-14 to match the Connectors cards exactly: soft flat
+ * card, maker logo centred on its neutral disc, name with small
+ * params · maker · size under it, a full-width quant-select pill
+ * (expands the existing inline detail with description + download
+ * options), then the Download pill (40 dp, like the component
+ * button) in the exact theme bubble pastel — or Downloading
  * with progress + Cancel/Pause, Resume when paused, Retry when
- * failed, Load when already on the device. Card face stays
- * uncluttered — tag, size, logo, name, params, quant, download
- * only; verdict/badges/description live in the expanded detail.
+ * failed, Load when already on the device. The status dot sits
+ * in the top-right corner — green only when the model is really
+ * on the device, grey otherwise — in the app's functional status
+ * green / muted grey, never a theme colour. Tapping anywhere on
+ * the card toggles the detail, like tapping a connector card;
+ * verdict/badges/description live in the expanded detail.
  * Margins: 15 dp card padding (the component's), 12 dp grid
  * gutter, 16 dp page margin; 12 dp card radius, flat.
  */
@@ -1535,10 +1541,21 @@ private fun CatalogCard(
         listOfNotNull(
             catalogCardParams(entry),
             maker?.displayName,
+            formatSize(entry.totalSizeBytes),
         ).joinToString(" · ")
     }
     val cardName = remember(entry.id) { catalogCardName(entry) }
     val cardShape = RoundedCornerShape(12.dp)
+    // Dark contrast, same fix as the connector cards: the soft
+    // card is #2A2A2A and the plain surface / maker disc are
+    // #232323 / #2A2A2A, so the neutral pieces nearly vanished
+    // into the card. In dark they step up to surfaceVariant
+    // #3A3A3A; light keeps the white pieces on the #F7F7F7 card.
+    val neutral = if (LocalVibeDark.current) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
     Surface(
         shape = cardShape,
         // Lighter than the Figma grey (user, 2026-12-13): the soft
@@ -1546,52 +1563,30 @@ private fun CatalogCard(
         color = kimiSoftSurfaceColor(),
         // Flat like the component: no border, no shadow.
         shadowElevation = 0.dp,
-        modifier = modifier,
+        // Tap anywhere on the card toggles the detail, like a
+        // connector card; the pills inside keep their own taps.
+        modifier = modifier.clickable(onClick = onToggleDetail),
     ) {
+        Box {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier.fillMaxHeight().padding(15.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                // Tag pill top-left, in the theme pastel.
-                entry.badges.firstOrNull()?.let { tag ->
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        shadowElevation = 0.dp,
-                    ) {
-                        Text(
-                            text = tag,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Normal,
-                            ),
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            maxLines = 1,
-                            modifier = Modifier.padding(
-                                horizontal = 12.dp,
-                                vertical = 6.dp,
-                            ),
-                        )
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = formatSize(entry.totalSizeBytes),
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                    color = kimiMutedTextColor(),
-                    maxLines = 1,
-                )
-            }
             Spacer(Modifier.height(12.dp))
-            // Maker logo centred, slightly up, on the neutral disc.
+            // Maker logo centred on the neutral disc.
             if (maker != null) {
-                MakerDisc(maker = maker, discSize = 64.dp, iconSize = 40.dp)
+                MakerDisc(
+                    maker = maker,
+                    discSize = 64.dp,
+                    iconSize = 40.dp,
+                    discColor = neutral,
+                )
             } else {
-                FallbackMakerDisc(discSize = 64.dp, iconSize = 40.dp)
+                FallbackMakerDisc(
+                    discSize = 64.dp,
+                    iconSize = 40.dp,
+                    discColor = neutral,
+                )
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -1602,6 +1597,7 @@ private fun CatalogCard(
                 ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
             if (subtitle.isNotEmpty()) {
                 Spacer(Modifier.height(2.dp))
@@ -1614,6 +1610,7 @@ private fun CatalogCard(
                     color = kimiMutedTextColor(),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
             speedLine?.let { line ->
@@ -1627,16 +1624,17 @@ private fun CatalogCard(
                     color = kimiMutedTextColor(),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
             Spacer(Modifier.height(14.dp))
             Spacer(Modifier.weight(1f))
-            // Quant-select pill: full width, white on the light
-            // card, chevron down (up while the detail is open).
+            // Quant-select pill: full width, neutral on the card,
+            // chevron down (up while the detail is open).
             Surface(
                 onClick = onToggleDetail,
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.surface,
+                color = neutral,
                 border = BorderStroke(0.5.dp, hairlineColor()),
                 shadowElevation = 0.dp,
                 modifier = Modifier.fillMaxWidth().height(40.dp),
@@ -1738,7 +1736,6 @@ private fun CatalogCard(
                         label = stringResource(R.string.common_retry),
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fill = MaterialTheme.colorScheme.primaryContainer,
-                        metalRing = true,
                         onClick = onDownload,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -1761,13 +1758,43 @@ private fun CatalogCard(
                         // component's black.
                         fill = MaterialTheme.colorScheme.primaryContainer,
                         onClick = onDownload,
-                        // Liquid-metal ring on the Download pill
-                        // (the card's primary action) only.
-                        metalRing = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
+        }
+        // Status dot, top-right corner: functional green when
+        // the model is on the device, muted grey when not.
+        // BiasAlignment is absolute, so the dot stays on the
+        // right even in RTL locales where TopEnd flips it left.
+        val dotStatus = stringResource(
+            if (downloaded) {
+                R.string.common_downloaded
+            } else {
+                R.string.common_not_downloaded
+            },
+        )
+        Box(
+            modifier = Modifier
+                .align(BiasAlignment(1f, -1f))
+                .padding(12.dp)
+                .size(10.dp)
+                .background(
+                    if (downloaded) {
+                        Color(0xFF2EAB66)
+                    } else {
+                        kimiMutedTextColor().copy(
+                            alpha = if (LocalVibeDark.current) {
+                                0.65f
+                            } else {
+                                0.45f
+                            },
+                        )
+                    },
+                    CircleShape,
+                )
+                .semantics { contentDescription = dotStatus },
+        )
         }
     }
 }
@@ -1779,7 +1806,6 @@ private fun ModelsPillButton(
     color: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    metalRing: Boolean = false,
     fill: Color? = null,
     height: androidx.compose.ui.unit.Dp = 40.dp,
 ) {
@@ -1787,11 +1813,18 @@ private fun ModelsPillButton(
         onClick = onClick,
         shape = CircleShape,
         // Primary actions take the theme bubble pastel;
-        // Cancel/Pause stay neutral white on the light card.
-        color = fill ?: MaterialTheme.colorScheme.surface,
+        // Cancel/Pause stay neutral on the card (stepped up in
+        // dark so they do not vanish into it, like Connect).
+        color = fill ?: if (LocalVibeDark.current) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        // Hairline always: in the black theme the filled pill
+        // is #2C2C2E on the #2A2A2A card and its edge vanished.
+        border = BorderStroke(0.5.dp, hairlineColor()),
         shadowElevation = 0.dp,
-        modifier = modifier.height(height)
-            .liquidMetalRing(CircleShape, active = metalRing),
+        modifier = modifier.height(height),
     ) {
         Box(contentAlignment = Alignment.Center) {
             // Text swap (220 ms in / 160 ms out, ease-out-quint):

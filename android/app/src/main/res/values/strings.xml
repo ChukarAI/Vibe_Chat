@@ -26,6 +26,7 @@
     <string name="common_loading">Working…</string>
     <string name="common_download">Download</string>
     <string name="common_downloaded">Downloaded</string>
+    <string name="common_not_downloaded">Not downloaded</string>
     <string name="common_downloading">Downloading…</string>
     <string name="common_error">Error</string>
     <string name="common_unknown_error">Unknown error</string>

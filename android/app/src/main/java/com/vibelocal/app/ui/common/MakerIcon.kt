@@ -199,12 +199,15 @@ fun MakerDisc(
     modifier: Modifier = Modifier,
     discSize: Dp = 38.dp,
     iconSize: Dp = 22.dp,
+    // Override for surfaces the default disc would vanish into
+    // (the dark catalog card is the same #2A2A2A as the disc).
+    discColor: Color? = null,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(makerDiscColor(), CircleShape)
+            .background(discColor ?: makerDiscColor(), CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         MakerIcon(maker = maker, size = iconSize)
@@ -235,12 +238,13 @@ fun FallbackMakerDisc(
     modifier: Modifier = Modifier,
     discSize: Dp = 38.dp,
     iconSize: Dp = 22.dp,
+    discColor: Color? = null,
 ) {
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(discSize)
-            .background(makerDiscColor(), CircleShape)
+            .background(discColor ?: makerDiscColor(), CircleShape)
             .border(0.5.dp, hairlineColor(), CircleShape),
     ) {
         FallbackMakerIcon(size = iconSize)
