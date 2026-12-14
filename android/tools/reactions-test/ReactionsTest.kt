@@ -240,6 +240,59 @@ fun main() {
         parseAiReactionMarker("Nice [react:💩]"),
         "Nice" to "💩",
     )
+    // Same-class variants the loose unbracketed form mangled
+    // (audit 2026-12-14): it matched inside these wrappers and
+    // left a stray "*[" / "_[" / "~~[" in the bubble.
+    check(
+        "marker italic wrapper",
+        parseAiReactionMarker("Nice *[react:😊]*"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker underscore wrapper",
+        parseAiReactionMarker("Nice _[react:😊]_"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker strikethrough wrapper",
+        parseAiReactionMarker("Nice ~~[react:😊]~~"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker curly quote wrapper",
+        parseAiReactionMarker("Nice “[react:😊]”"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker blockquote",
+        parseAiReactionMarker("Nice\n> [react:😊]"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker zero width after",
+        parseAiReactionMarker("Nice [react:😊]\u200B"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker ellipsis after",
+        parseAiReactionMarker("Nice [react:😊]..."),
+        "Nice" to "😊",
+    )
+    check(
+        "marker two spaced emoji",
+        parseAiReactionMarker("Nice [react:😊 👍]"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker closing bracket truncated",
+        parseAiReactionMarker("Nice [react:😊"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker quote before kept",
+        parseAiReactionMarker("He said \"hi\" [react:😊]"),
+        "He said \"hi\"" to "😊",
+    )
 
     // --- 5. Marker parser: fail-closed ---
     val mid = "Hello [react:❤️] world"
@@ -256,6 +309,16 @@ fun main() {
     check("marker leading untouched", parseAiReactionMarker(after), after to null)
     val bracket = "Array[0] is first"
     check("marker brackets untouched", parseAiReactionMarker(bracket), bracket to null)
+    // Real sentences are not machinery: the unbracketed form
+    // only counts on its own line (audit 2026-12-14).
+    val sentence = "That was my reaction: 😮"
+    check("marker reaction sentence untouched", parseAiReactionMarker(sentence), sentence to null)
+    val reactSentence = "Here's how I'd react: 😂"
+    check("marker react sentence untouched", parseAiReactionMarker(reactSentence), reactSentence to null)
+    val overreact = "Don't overreact:😊"
+    check("marker overreact untouched", parseAiReactionMarker(overreact), overreact to null)
+    val emojiAfter = "Nice [react:😊] 😊"
+    check("marker emoji after untouched", parseAiReactionMarker(emojiAfter), emojiAfter to null)
 
     // --- 6. Variant normalisation (display-only) ---
     check("tone thumbs", normalizeReaction("👍🏽"), "👍")

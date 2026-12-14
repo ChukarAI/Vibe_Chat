@@ -254,13 +254,22 @@ const val AI_REACTION_INVITE: String =
  * and a space before the closing bracket (user, 2026-12-14) — and
  * the exact-match parser left the machinery visible in the bubble.
  * Accept the harmless variants: case, `reaction`, spacing, `=` /
- * `-` / no separator, bracket pairs, full-width brackets/colon,
- * markdown or quote wrappers, a final sentence punctuation, and an
- * unbracketed trailing `react:<emoji>`. The marker still has to be
+ * `-` / no separator, bracket pairs (or a closing bracket lost to
+ * truncation), full-width brackets/colon, markdown or quote
+ * wrappers (single `*`/`_` included), a blockquote `>`, final
+ * sentence punctuation, and an unbracketed trailing
+ * `react:<emoji>` on its own line. The marker still has to be
  * the last thing in the reply.
+ *
+ * The unbracketed form is deliberately line-anchored and its
+ * token cannot contain brackets or wrappers: the earlier loose
+ * form matched the `react:<emoji>` INSIDE a wrapped bracketed
+ * marker (`*[react:😊]*`) and left a stray `*[` in the bubble,
+ * and it ate real sentences ending "my reaction: 😮" or
+ * "overreact:😊" as if they were machinery.
  */
 private val AI_REACTION_TRAILING_MARKER = Regex(
-    """(?is)(?:\*\*|__|`|'|")?\s*(?:[\[({<【]{1,2}\s*(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)?([^\s\]\)}>】]+)\s*[\]\)}>】]{1,2}|(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)([^\s]+))(?:\*\*|__|`|'|")?[.!?。！？]?\s*$""",
+    """(?is)(?:>\s*)?(?:\*\*|__|\*|_|~~|`|'|"|“|‘)?(?:[\[({<【]{1,2}\s*(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)?([^\]\)}>】]+?)\s*[\]\)}>】]{0,2}|(?:^|\n)\s*(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)([^\s\[\](){}<>【】*_~`'"“”‘’]+))(?:\*\*|__|\*|_|~~|`|'|"|”|’)?[.!?…。！？]*[\s\u200B\uFEFF]*$""",
 )
 
 /**
@@ -284,14 +293,18 @@ private val AI_REACTION_TRAILING_MARKER = Regex(
  *   exported, never copied, and never sent back to the model.
  */
 fun parseAiReactionMarker(content: String): Pair<String, String?> {
-    var remaining = content.trimEnd()
+    // Zero-width space / BOM after the marker is not text after
+    // it — small models emit both; trim them with whitespace.
+    fun String.trimMarkerEnd(): String =
+        trimEnd { it.isWhitespace() || it == '\u200B' || it == '\uFEFF' }
+    var remaining = content.trimMarkerEnd()
     var reaction: String? = null
     while (true) {
         val match = AI_REACTION_TRAILING_MARKER.find(remaining) ?: break
         val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }
         val emoji = parseReactionEmoji(raw) ?: break
         if (reaction == null) reaction = emoji
-        remaining = remaining.substring(0, match.range.first).trimEnd()
+        remaining = remaining.substring(0, match.range.first).trimMarkerEnd()
         if (remaining.isBlank()) return content to null
     }
     return if (reaction == null) content to null else remaining to reaction
