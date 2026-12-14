@@ -191,7 +191,7 @@ fun CircleIconButton(
     glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
-    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
     val isGlass = glassBackdrop != null && !accent && !softAccent
     // Generous touch target: the disc stays `size` visually, but
     // the tappable box is at least 48 dp (user, 2026-12-12: the

@@ -148,12 +148,18 @@ val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
  * content: the recorded band of chat behind the surface,
  * aligned by window coordinates.
  *
- * API 33+: platform blur, then one AGSL pass over the band —
- * bevel refraction (content pulled toward the centre near the
- * rim, easing out over ~10 dp, so bubbles bend as they pass
- * the edge), a whisper of colour fringing along that pull,
- * saturation lifted so colours stay vivid through the frost,
- * and a specular rim that catches light from the top-left.
+ * API 33+: slight platform blur (3 dp), then one AGSL pass
+ * over the band — bevel refraction (content pulled up to
+ * 26 dp toward the centre at the rim, easing out over 12 dp,
+ * so text and icons bend hard as they pass the edge), strong
+ * colour fringing along that pull, saturation lifted, a
+ * material veil that keeps bent glyphs recognisable, and a
+ * specular rim that catches light from the top-left.
+ * Calibration follows the reference liquid-glass material
+ * the user pointed at (2026-12-14): blur 2.5 dp, refraction
+ * 26 dp over a 12 dp bevel — our earlier 11 dp blur / 8 dp
+ * pull smeared everything into frost and Glass read as
+ * Frosted.
  * Techniques after modern liquid-glass materials, written
  * natively here; no library, no Compose upgrade.
  *
@@ -293,13 +299,18 @@ fun Modifier.vibeGlassBackdrop(
                         shader.setFloatUniform("density", density)
                         shader.setFloatUniform("dark", if (dark) 1f else 0f)
                         // Blur FIRST with the platform effect, then
-                        // the shader refracts the blurred band
-                        // (technique after vitro / liquid-glass
-                        // materials). The old in-shader sparse
+                        // the shader refracts the blurred band.
+                        // The blur is deliberately slight (3 dp,
+                        // reference liquid-glass material: 2.5 dp):
+                        // at the old 11 dp the text under the glass
+                        // smeared into frost and the rim bend had
+                        // nothing recognisable left to distort, so
+                        // Glass read as Frosted (user, 2026-12-14).
+                        // The old in-shader sparse
                         // 17-tap blur replicated every letter at
                         // each tap offset — text read oooooo
                         // (user, 2026-12-14).
-                        val blurPx = 11.dp.toPx()
+                        val blurPx = 3.dp.toPx()
                         RenderEffect.createChainEffect(
                             RenderEffect.createRuntimeShaderEffect(shader, "content"),
                             RenderEffect.createBlurEffect(
@@ -310,7 +321,7 @@ fun Modifier.vibeGlassBackdrop(
                         ).asComposeRenderEffect()
                     }
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
-                        val blurRadiusPx = 28.dp.toPx()
+                        val blurRadiusPx = 6.dp.toPx()
                         BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
                     }
                     else -> null
@@ -349,35 +360,55 @@ half4 main(float2 coord) {
     float2 dir = (q.x > 0.0 && q.y > 0.0)
         ? normalize(q) * s
         : (q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y));
-    // Bevel refraction: full pull at the outline, cubic ease to
-    // nothing 12 dp in, so text bends curved as it passes
-    // under the rim (user, 2026-12-13/14: keep the prism edge).
+    // Bevel refraction, reference liquid-glass calibration:
+    // content pulled toward the centre by up to 26 dp at the
+    // outline, cubic ease to nothing 12 dp in, so text and
+    // icons bend hard as they pass under the rim. The old
+    // 8 dp pull was a third of this and barely read.
     float slope = 1.0 - clamp(inset / (12.0 * density), 0.0, 1.0);
-    float2 shift = -dir * 8.0 * density * slope * slope * slope;
+    float2 shift = -dir * 26.0 * density * slope * slope * slope;
     float2 c = coord + shift;
     // Input arrives already platform-blurred; sample it once
-    // per channel with colour fringing along the pull — no
-    // sparse taps, so nothing repeats.
+    // per channel, colours split along the pull (fringe 0.20
+    // of the shift each way = the reference material's strong
+    // dispersion) — no sparse taps, so nothing repeats.
     half4 col = half4(
-        sampleAt(c + shift * -0.14).r,
+        sampleAt(c - shift * 0.20).r,
         sampleAt(c).g,
-        sampleAt(c + shift * 0.14).b,
+        sampleAt(c + shift * 0.20).b,
         sampleAt(c).a
     );
     float a = clamp(col.a, 0.0, 1.0);
     float3 rgb = a > 0.01 ? col.rgb / a : col.rgb;
-    // Saturation lift: colours stay vivid through the frost.
+    // Saturation lift: colours stay vivid through the glass.
     float luma = dot(rgb, float3(0.2126, 0.7152, 0.0722));
-    rgb = mix(float3(luma), rgb, 1.15);
-    // Light veil washes toward white; dark glass deepens a touch.
-    rgb = mix(rgb, mix(rgb, float3(1.0), 0.24), 1.0 - dark);
-    rgb = mix(rgb, rgb * 0.86, dark);
-    // Specular rim catching light from the top-left.
+    rgb = mix(float3(luma), rgb, 1.10);
+    luma = clamp(dot(rgb, float3(0.2126, 0.7152, 0.0722)), 0.0, 1.0);
+    // Material veil (reference curve, brightness 0.35 — between
+    // its Regular 0.5 and Clear 0.1, user asked a bit more
+    // transparent): light glass washes dark content up toward
+    // mid-grey but leaves bright content alone, so bent glyphs
+    // stay recognisable instead of frosting over; dark glass
+    // deepens colour, lifts black a little and holds bright
+    // content down.
+    float3 pale = mix(rgb, float3(luma), 0.203)
+        + 0.35 * (1.32 - 1.34 * luma);
+    float3 vivid = max(mix(float3(luma), rgb, 1.0 + 0.18 * 0.35), 0.0);
+    float lift = 0.19 * pow(1.0 - luma, 16.0);
+    float shade = pow(max(luma - 0.33, 0.0), 1.5);
+    float3 deep = max(vivid * (1.0 + 0.08 * 0.35)
+        + 0.35 * (lift - shade), 0.0);
+    rgb = mix(pale, deep, dark);
+    // Specular rim catching light from the top-left, with the
+    // colour under it pushed vivid so the prism edge glows.
     float2 light = normalize(float2(-0.45, -0.89));
     float facing = dot(dir, light);
-    float rim = 1.0 - smoothstep(0.75 * density, 1.75 * density, inset);
-    float edge = rim * (0.25 + 0.75 * abs(facing));
-    rgb += edge * mix(0.28, 0.18, dark);
+    float rim = 1.0 - smoothstep(0.75 * density, 1.25 * density, inset);
+    float edge = rim * (0.11 + 0.89 * abs(facing));
+    float rimLuma = dot(clamp(rgb, 0.0, 1.0),
+        float3(0.2126, 0.7152, 0.0722));
+    rgb = mix(rgb, mix(float3(rimLuma), rgb, 1.45), edge * 0.65);
+    rgb += edge * mix(0.38, 0.26, dark);
     float alpha = max(a, edge * 0.55);
     return half4(clamp(rgb, 0.0, 1.0) * alpha, alpha);
 }

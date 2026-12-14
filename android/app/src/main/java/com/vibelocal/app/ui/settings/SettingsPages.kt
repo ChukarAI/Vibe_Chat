@@ -1691,7 +1691,7 @@ private fun AppearancePreview(
     val previewOrigin = remember {
         object { var value = Offset.Zero }
     }
-    val previewGlass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val previewGlass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
     // Same gate as the chat surfaces: the backdrop blur needs
     // API 31+ (below that Glass.kt has no blur to apply and the
     // recorded bubbles would show sharp through the capsule),

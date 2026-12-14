@@ -411,6 +411,16 @@ project.
   microphone level (`SpeechRecognizer.onRmsChanged`). No
   third-party waveform code or assets.
 
+- **vitro** (https://github.com/itshedimisawi/vitro, Apache-2.0)
+  — the liquid-glass material calibration behind
+  `ui/common/Glass.kt`: slight blur, strong bevel refraction
+  over a 12 dp rim, dispersion along the pull, and the
+  light/dark material veil curves. Studied 2026-12-14 at the
+  user's request; the shader here is our own single-shape
+  implementation (no library dependency, no code copied),
+  with brightness tuned more transparent than its Regular
+  preset.
+
 ## Design-system effect patterns (uiverse.io)
 
 Added 2026-12-12. The approved Figma design system adapts

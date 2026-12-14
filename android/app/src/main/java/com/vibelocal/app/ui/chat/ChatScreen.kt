@@ -2007,7 +2007,7 @@ private fun ModelPill(
     glassBackdropActive: Boolean = false,
 ) {
     val muted = kimiMutedTextColor()
-    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
     // Sleeping breathing: slow scale loop while the wake state
     // shows (1.0 <-> 1.045, ~3.5 s in-out — user, 2026-12-13:
     // make it clearly noticeable; 1.025 was too subtle to read
@@ -3308,7 +3308,7 @@ private fun RamFreeDisc(
     glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
-    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
     val reducedMotion = rememberReducedMotion()
     val gbText = availMb?.let { String.format(Locale.US, "%.1f", it / 1024f) } ?: "–"
     val labelText = availMb?.let { stringResource(R.string.chat_ram_free, it) }
@@ -3429,7 +3429,7 @@ private fun TempWarningButton(
     glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
-    val glass = rememberVibeGlass(bodyAlphaLight = 0.78f, bodyAlphaDark = 0.74f)
+    val glass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
     val reducedMotion = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val animationsVisible = LocalVibeAnimationsVisible.current
@@ -4816,8 +4816,8 @@ private fun Composer(
     // a 1 dp hairline, so its boundary against the chat stays
     // clear with many lines/spaces inside, light and dark.
     val glass = rememberVibeGlass(
-        bodyAlphaLight = if (expanded) 0.90f else 0.78f,
-        bodyAlphaDark = if (expanded) 0.86f else 0.74f,
+        bodyAlphaLight = if (expanded) 0.78f else 0.58f,
+        bodyAlphaDark = if (expanded) 0.74f else 0.54f,
         edgeStrength = if (expanded) 1.6f else 1f,
     )
     BoxWithConstraints(
