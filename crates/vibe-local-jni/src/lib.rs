@@ -227,6 +227,7 @@ fn api_status() -> Value {
             "loaded_model": status.loaded_model,
             "backend": status.backend,
             "engine": status.engine,
+            "has_vision": status.has_vision,
             "idle_timeout_secs": status.idle_timeout_secs,
             "thermal": {"celsius": status.thermal_celsius, "state": status.thermal_state},
             "server_pid": status.server_pid,

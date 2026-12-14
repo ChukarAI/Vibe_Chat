@@ -9,6 +9,7 @@ import com.vibelocal.app.core.LoadStageCallback
 import com.vibelocal.app.core.ChatReplyStats
 import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.LeaderboardData
+import com.vibelocal.app.core.MmprojMatch
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.NativeLib
 import com.vibelocal.app.core.Recommendations
@@ -209,6 +210,22 @@ class VibeRepository(
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
+            // Auto-pair the vision projector: loading a vision model
+            // without its mmproj makes every image send fail with the
+            // server's raw "image input is not supported" error. When
+            // the caller picked none, look for a confident match in
+            // the models folder (see MmprojMatch — conservative, a
+            // wrong projector breaks the load).
+            val effectiveMmproj = mmprojPath?.takeIf { it.isNotBlank() }
+                ?: if (embedding) {
+                    null
+                } else {
+                    val files = runCatching { listModels() }.getOrDefault(emptyList())
+                    MmprojMatch.findFor(
+                        path.substringAfterLast('/'),
+                        files.map { it.name },
+                    )?.let { name -> files.firstOrNull { it.name == name }?.path }
+                }
             if (nativeAvailable) {
                 val config = JSONObject()
                     .put("path", path)
@@ -216,7 +233,7 @@ class VibeRepository(
                     .put("ctx", ctx)
                 if (!backend.isNullOrBlank()) config.put("backend", backend)
                 if (!draftModelPath.isNullOrBlank()) config.put("draft_model_path", draftModelPath)
-                if (!mmprojPath.isNullOrBlank()) config.put("mmproj_path", mmprojPath)
+                if (!effectiveMmproj.isNullOrBlank()) config.put("mmproj_path", effectiveMmproj)
                 if (embedding) config.put("embedding", true)
                 // Snapdragon Hexagon toggle (default on when detected;
                 // the engine decides honestly per quant/device).

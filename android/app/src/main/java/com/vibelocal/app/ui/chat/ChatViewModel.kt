@@ -918,6 +918,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
 
+        // Image gate: a text-only model (no vision projector loaded)
+        // rejects the whole turn with llama-server's raw mmproj
+        // error. Say it plainly BEFORE sending and keep the draft
+        // and attachments, so the user can load a vision model or
+        // remove the image. With no model loaded the reply gate
+        // holds the turn and this is re-checked after the load.
+        val loadedStatus = _state.value.status
+        if (_state.value.attachedImages.isNotEmpty() &&
+            loadedStatus?.loadedModel != null && !loadedStatus.hasVision
+        ) {
+            appendError(
+                container.appContext.getString(R.string.chat_error_image_unsupported),
+            )
+            return
+        }
+
         container.idleTimer.touch()
         // The draft is sent now: clear it (state + stored) so it
         // does not reappear when the chat is reopened. Cleared
@@ -1651,8 +1667,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val profile = _state.value.userProfile
         val profilePhoto = if (
             profile.sharePhotoWithModel && profile.hasPhoto &&
-            _state.value.mmprojPath != null &&
-            _state.value.status?.loadedModel != null
+            _state.value.status?.hasVision == true
         ) {
             container.profile.photoDataUrl()
         } else {
@@ -1760,6 +1775,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // Length cut with no answer text: one clean, honest line
         // with the remedy — never the server's timing logs, which
         // is what this used to surface (screenshot, 2026-12-13).
+        // Image sent to a model without vision (status was stale or
+        // unknown at send time): one clear line, never the server's
+        // raw mmproj hint plus log tail.
+        if (raw.contains("image input is not supported", ignoreCase = true)) {
+            return container.appContext.getString(R.string.chat_error_image_unsupported)
+        }
         if (isLengthLimitError(raw)) {
             return container.appContext.getString(R.string.chat_error_length)
         }
@@ -2005,7 +2026,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     if (held.replyGate) {
                         _state.update { it.copy(replyGate = false) }
                         if (held.messages.lastOrNull()?.role == ChatRoles.USER) {
-                            sendInternal(held.messages, held.attachedImages)
+                            // The held turn may carry images: only
+                            // release it when the model that just
+                            // loaded can actually see them.
+                            if (held.attachedImages.isNotEmpty() &&
+                                _state.value.status?.hasVision != true
+                            ) {
+                                appendError(
+                                    container.appContext.getString(
+                                        R.string.chat_error_image_unsupported,
+                                    ),
+                                )
+                            } else {
+                                sendInternal(held.messages, held.attachedImages)
+                            }
                         }
                     }
                 },

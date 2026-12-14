@@ -276,6 +276,11 @@ data class ServerStatus(
     val device: String? = null,
     /** Why the NPU was not used although Hexagon was detected. */
     val deviceNote: String? = null,
+    /** The loaded model can actually see images (vision projector
+     * loaded with it). False for a text-only model: the chat must
+     * not send image parts then — llama-server rejects the whole
+     * turn with a raw mmproj error. */
+    val hasVision: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject): ServerStatus = ServerStatus(
@@ -294,6 +299,7 @@ data class ServerStatus(
             },
             device = o.strOrNull("device"),
             deviceNote = o.strOrNull("device_note"),
+            hasVision = o.bool("has_vision", false),
             contextTokens = if (o.has("context_tokens") && !o.isNull("context_tokens")) {
                 o.optInt("context_tokens").takeIf { it > 0 }
             } else {
