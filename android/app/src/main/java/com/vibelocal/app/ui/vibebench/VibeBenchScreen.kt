@@ -613,7 +613,7 @@ private fun TierSegmented(
                 ),
         ) {
             if (tier == BenchmarkTier.FULL) {
-                FullRisingDots(reduced = reduced)
+                FullRisingDots(reduced = reduced, animate = enabled)
             }
         }
         Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
@@ -662,10 +662,13 @@ private fun TierSegmented(
 
 /** The New chat capsule's rising circles, same seeds and clock. */
 @Composable
-private fun FullRisingDots(reduced: Boolean) {
+private fun FullRisingDots(reduced: Boolean, animate: Boolean) {
     val resumed = rememberLifecycleResumed()
     val timeState = remember { mutableFloatStateOf(0f) }
-    val running = !reduced && resumed
+    // Paused while a run is measuring (animate = !running): the
+    // dots stay as a still frame instead of redrawing at ~15 fps
+    // through the whole benchmark they decorate.
+    val running = animate && !reduced && resumed
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var startMs = -1L

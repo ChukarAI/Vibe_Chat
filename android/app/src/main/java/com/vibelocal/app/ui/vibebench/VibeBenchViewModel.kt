@@ -75,6 +75,10 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     /** Cached hardware scan used to enrich submitted entries. */
     private var hardware: HardwareInfo? = null
 
+    /** In-flight maker inspection; a newer refresh cancels it so
+     * a stale completion cannot overwrite newer marks. */
+    private var makersJob: Job? = null
+
     init {
         refreshModels()
         refreshHistory()
@@ -121,7 +125,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         // header (organization metadata), exactly like the chat
         // picker. A file that cannot be inspected stays absent
         // and the row falls back to the name / robot mark.
-        viewModelScope.launch {
+        makersJob?.cancel()
+        makersJob = viewModelScope.launch {
             val makers = mutableMapOf<String, String?>()
             for (model in models) {
                 val org = container.repository.inspectGguf(model.path)
@@ -228,6 +233,12 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         result: VibeBenchResult,
         entryJson: String?,
         conditionsStart: RunConditions,
+        // The model and tier the run actually used, captured at
+        // run start: the selector re-enables when the run ends,
+        // and reading the live selection while the payload hashes
+        // the GGUF could stamp another model's hash/tier on it.
+        runModel: ModelFile?,
+        runTier: BenchmarkTier,
     ): Pair<String?, String?> {
         val results = BenchmarkResults(
             prefillTokS = result.prefillTps,
@@ -243,7 +254,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         fun entryString(key: String): String? =
             entry.optString(key).trim().takeIf { it.isNotBlank() }
         val hw = hardware
-        val selected = _state.value.models.firstOrNull { it.path == _state.value.selectedPath }
+        val selected = runModel
         val ramGb = ((hw?.ramTotalMb ?: 0L) / 1024).toInt().takeIf { it > 0 }
             ?: run {
                 val am = container.appContext
@@ -265,7 +276,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             DeviceBenchmarkPayload.build(
                 installId = container.deviceBenchmark.installId(),
                 runUuid = UUID.randomUUID().toString(),
-                tier = _state.value.tier,
+                tier = runTier,
                 device = DeviceIdentity(
                     deviceModel = Build.MODEL ?: "",
                     deviceName = DeviceProfile.deviceLabel,
@@ -341,8 +352,13 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(running = false, result = outcome.result, entryJson = outcome.entryJson)
                     }
                     viewModelScope.launch {
-                        val (preview, blockReason) =
-                            buildPayload(outcome.result, outcome.entryJson, conditionsStart)
+                        val (preview, blockReason) = buildPayload(
+                            outcome.result,
+                            outcome.entryJson,
+                            conditionsStart,
+                            runModel = s.models.firstOrNull { it.path == path },
+                            runTier = s.tier,
+                        )
                         _state.update {
                             if (it.result === outcome.result) {
                                 it.copy(payloadPreview = preview, payloadBlockReason = blockReason)
