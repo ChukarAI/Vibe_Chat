@@ -2302,7 +2302,7 @@ private fun StreamingBubble(
                                 },
                             ),
                     ) {
-                        if (showThinkingSteps && cleanThinking.isNotEmpty()) {
+                        if (showThinkingSteps) {
                             val slideInPx = with(LocalDensity.current) {
                                 12.dp.toPx()
                             }
@@ -2353,9 +2353,15 @@ private fun StreamingBubble(
                                             MutableInteractionSource()
                                         },
                                         indication = null,
+                                        // Always tappable in Pro mode:
+                                        // early in a reply no thinking
+                                        // tokens have arrived yet, and
+                                        // gating on them made the tap
+                                        // silently do nothing (user,
+                                        // 2026-12-14). The steps fade in
+                                        // as they stream.
                                         enabled = proMode &&
-                                            !thinkingExpanded &&
-                                            cleanThinking.isNotEmpty(),
+                                            !thinkingExpanded,
                                     ) { thinkingExpanded = true },
                                 slideOut = { thinkingReveal.value },
                             )
@@ -4586,9 +4592,37 @@ private fun Composer(
         // keystroke starts in the single-row pill again.
         if (input.isEmpty()) textNeedsTall = false
     }
+    // Text just sent, kept briefly so an IME composing-region
+    // recommit (the underlined word in the screenshot) cannot
+    // resurrect the sent draft after it was cleared (user,
+    // 2026-12-14: the sent message stayed in the box).
+    var justSentText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(justSentText) {
+        if (justSentText != null) {
+            delay(1500)
+            justSentText = null
+        }
+    }
     val onFieldValueChange: (TextFieldValue) -> Unit = { value ->
-        fieldValue = value
-        onInputChange(value.text)
+        if (value.text.isNotEmpty() && value.text == justSentText &&
+            input.isEmpty()
+        ) {
+            // IME recommitted the composing text we just sent;
+            // keep the box empty instead of restoring the draft.
+            fieldValue = TextFieldValue("")
+        } else {
+            justSentText = null
+            fieldValue = value
+            onInputChange(value.text)
+        }
+    }
+    val sendAndClear: () -> Unit = {
+        justSentText = fieldValue.text.ifEmpty { null }
+        // Clear the field itself at once, not only via the
+        // ViewModel draft round-trip, so the capsule empties
+        // in the same frame as the tap.
+        fieldValue = TextFieldValue("")
+        onSend()
     }
     // Scroll for the expanded text area: the field itself grows
     // with the draft and this viewport caps it at eight lines, so
@@ -5000,7 +5034,7 @@ private fun Composer(
                         sending = sending,
                         canSend = canSend,
                         followUpStarted = followUpStarted,
-                        onSend = onSend,
+                        onSend = sendAndClear,
                         onStop = onStop,
                         onVoiceInput = onVoiceInput,
                         hideMic = voiceListening,
@@ -5088,7 +5122,7 @@ private fun Composer(
                     sending = sending,
                     canSend = canSend,
                     followUpStarted = followUpStarted,
-                    onSend = onSend,
+                    onSend = sendAndClear,
                     onStop = onStop,
                     onVoiceInput = onVoiceInput,
                     hideMic = voiceListening,
