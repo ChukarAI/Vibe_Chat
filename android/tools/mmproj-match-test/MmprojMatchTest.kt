@@ -156,6 +156,27 @@ fun main() {
         ) == "mmproj-llava-v1.6-mistral-7b-vision-f16.gguf",
     )
 
+    check(
+        "omni sibling projector does not pair with text model",
+        MmprojMatch.findFor(
+            "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+            listOf(
+                "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+                "mmproj-Qwen2.5-Omni-7B-f16.gguf",
+            ),
+        ) == null,
+    )
+    check(
+        "size-less projector does not subset-pair",
+        MmprojMatch.findFor(
+            "Qwen2.5-VL-32B-Q4_K_M.gguf",
+            listOf(
+                "Qwen2.5-VL-32B-Q4_K_M.gguf",
+                "mmproj-Qwen2.5-VL-f16.gguf",
+            ),
+        ) == null,
+    )
+
     println("mmproj-match: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

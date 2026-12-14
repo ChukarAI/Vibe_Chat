@@ -1664,7 +1664,19 @@ fn worker_loop(
         match rx.recv_timeout(Duration::from_secs(1)) {
             Ok(cmd) => match cmd {
                 EngineCommand::Shutdown => break,
-                EngineCommand::SetIdle(secs) => idle_secs = secs,
+                EngineCommand::SetIdle(secs) => {
+                    // Dropping from effectively-never (foreground)
+                    // to a real timeout starts the countdown now:
+                    // last_activity may be far older than the new
+                    // timeout after long foreground use, which
+                    // unloaded the model on backgrounding.
+                    if secs < idle_secs {
+                        if let Some(model) = loaded.as_mut() {
+                            model.last_activity = Instant::now();
+                        }
+                    }
+                    idle_secs = secs;
+                }
                 EngineCommand::Status(tx) => {
                     let _ = tx.send(status_of(
                         &loaded,

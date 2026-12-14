@@ -86,8 +86,20 @@ fun rememberVibeGlass(
     // everywhere — near-opaque body, no backdrop. The caller's
     // glassier alphas only apply under GLASS.
     val frosted = LocalVibeSurfaceEffect.current == SurfaceEffect.FROSTED
-    val alphaLight = if (frosted) maxOf(bodyAlphaLight, 0.97f) else bodyAlphaLight
-    val alphaDark = if (frosted) maxOf(bodyAlphaDark, 0.93f) else bodyAlphaDark
+    // Below API 31 there is no backdrop blur at all, so the
+    // glassy body alphas would show sharp text straight
+    // through: same readability floor as Frosted there.
+    val noBlur = Build.VERSION.SDK_INT < Build.VERSION_CODES.S
+    val alphaLight = if (frosted || noBlur) {
+        maxOf(bodyAlphaLight, 0.97f)
+    } else {
+        bodyAlphaLight
+    }
+    val alphaDark = if (frosted || noBlur) {
+        maxOf(bodyAlphaDark, 0.93f)
+    } else {
+        bodyAlphaDark
+    }
     return remember(scheme, dark, alphaLight, alphaDark, edgeStrength) {
         val body = if (dark) {
             lerp(scheme.surface, scheme.primaryContainer, 0.06f)
@@ -366,7 +378,11 @@ half4 main(float2 coord) {
     // icons bend hard as they pass under the rim. The old
     // 8 dp pull was a third of this and barely read.
     float slope = 1.0 - clamp(inset / (12.0 * density), 0.0, 1.0);
-    float2 shift = -dir * 26.0 * density * slope * slope * slope;
+    // Clamp the pull to the surface: on a 44 dp disc the full
+    // 26 dp crosses the centre and the rim shows content from
+    // the opposite side instead of bending the edge.
+    float pull = min(26.0 * density, min(halfSize.x, halfSize.y) * 0.9);
+    float2 shift = -dir * pull * slope * slope * slope;
     float2 c = coord + shift;
     // Input arrives already platform-blurred; sample it once
     // per channel, colours split along the pull (fringe 0.20

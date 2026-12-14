@@ -73,7 +73,14 @@ object MmprojMatch {
      * `mmproj-Qwen2.5-VL-3B`). */
     private val VISION_TOKENS = setOf(
         "vl", "vision", "v", "4v", "vlm", "multimodal", "image",
+        // Omni/OCR/visual/mllm siblings are just as much a
+        // different model as the -VL one (Qwen2.5-7B text vs
+        // mmproj-Qwen2.5-Omni-7B).
+        "omni", "ocr", "visual", "mllm",
     )
+
+    /** Size token (`7b`, `1.6b`, `e2b`): which size a stem is. */
+    private val SIZE_TOKEN = Regex("""^e?\d+(\.\d+)?b$""")
 
     /**
      * Subset pairing, either direction, with one guard: when the
@@ -90,6 +97,16 @@ object MmprojMatch {
         projectorTokens: Set<String>,
     ): Boolean {
         if (projectorTokens.size < 3) return false
+        // A size token on one side only means the other side's
+        // size is unknown: `mmproj-Qwen2.5-VL-f16` is a subset
+        // of both the 7B and the 32B stem, and pairing the
+        // wrong size breaks the load. Conservative: no pair.
+        val modelSizes = modelTokens.filter { SIZE_TOKEN.matches(it) }
+        val projectorSizes =
+            projectorTokens.filter { SIZE_TOKEN.matches(it) }
+        if (modelSizes.isNotEmpty() != projectorSizes.isNotEmpty()) {
+            return false
+        }
         if (modelTokens.containsAll(projectorTokens)) return true
         if (!projectorTokens.containsAll(modelTokens)) return false
         val extra = projectorTokens - modelTokens

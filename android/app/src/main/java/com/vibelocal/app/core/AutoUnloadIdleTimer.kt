@@ -112,6 +112,10 @@ class AutoUnloadIdleTimer(
      * left alone. */
     fun onAppBackgrounded() {
         inBackground = true
+        // The countdown measures time in the BACKGROUND: reading
+        // a reply in the foreground longer than the timeout must
+        // not unload the model the moment the app is left.
+        lastActivity = SystemClock.elapsedRealtime()
         syncNative()
         if (_armed.value) restart()
     }
