@@ -115,7 +115,6 @@ import com.vibelocal.app.ui.chats.ChatHistoryThreadRow
 import com.vibelocal.app.ui.chats.sortedChatSessions
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
-import com.vibelocal.app.ui.common.MorphChevron
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
@@ -1197,16 +1196,15 @@ private fun DrawerContent(
                     onClick = { onNavigate(dest) },
                 )
             }
-            // Workspace section header, Kimi "Project" style: plain
-            // grey text with the chevron IMMEDIATELY after the label
-            // — right when collapsed, down when expanded (it rotates
-            // with the state) — and the New workspace row below it
-            // when open. Tapping expands or collapses. Collapsed by
-            // default. (The Chat history header keeps NO chevron.)
+            // Workspace section header: plain text, no chevron
+            // (user, 2026-12-14), and the New workspace row below
+            // it when open. Tapping expands or collapses.
+            // Collapsed by default.
             item(key = "projects_row") {
-                // Section header, Kimi "Project" style: grey 13.5 sp Light
-                // Regular label (cap 24–26 px measured), chevron
-                // immediately after it. Spacing system: 44 dp row
+                // Section header: 13.5 sp, one weight step bolder
+                // than the Light rows below it (user, 2026-12-14)
+                // so it does not read as another chat title.
+                // Spacing system: 44 dp row
                 // pitch + a 14 dp section break = 58 dp centre to
                 // centre (breathing-space step, was 10/54).
                 Row(
@@ -1219,19 +1217,13 @@ private fun DrawerContent(
                 ) {
                     Text(
                         text = stringResource(R.string.drawer_workspace),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.5.sp),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
                         color = sectionHeaderColor(projectsExpanded),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    // Chevron morph (190 ms ease-out-expo): one
-                    // chevron rotates right -> down with the state,
-                    // instead of swapping drawables.
-                    MorphChevron(
-                        expanded = projectsExpanded,
-                        tint = sectionHeaderColor(projectsExpanded),
-                        modifier = Modifier.size(17.dp),
                     )
                 }
             }
@@ -1305,7 +1297,10 @@ private fun DrawerContent(
                 ) {
                     Text(
                         text = stringResource(R.string.drawer_chat_history),
-                        style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.5.sp),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
                         color = sectionHeaderColor(chatHistoryExpanded),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
