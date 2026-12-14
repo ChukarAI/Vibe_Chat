@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import com.vibelocal.app.data.AccentColor
+import com.vibelocal.app.data.ChatBackgroundSettings
 import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.ThemeMode
 
@@ -38,6 +39,10 @@ val LocalVibeAccent = staticCompositionLocalOf { AccentColor.SILVER }
 /** Floating-surface material the user picked (GLASS default).
  * Glass surfaces read it to decide backdrop vs frosted body. */
 val LocalVibeSurfaceEffect = staticCompositionLocalOf { SurfaceEffect.GLASS }
+
+/** Chat background dressing the user picked (plain/off default).
+ * The chat background field and the Customization preview read it. */
+val LocalVibeChatBackground = staticCompositionLocalOf { ChatBackgroundSettings() }
 
 /** Functional status colours (measured ≥ 4.5:1 on bg and card, both themes). */
 @Composable
@@ -276,6 +281,7 @@ fun VibeLocalTheme(
     themeMode: ThemeMode = ThemeMode.AUTO,
     accent: AccentColor = AccentColor.SILVER,
     surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
+    chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -327,6 +333,7 @@ fun VibeLocalTheme(
             LocalVibeDark provides darkTheme,
             LocalVibeAccent provides accent,
             LocalVibeSurfaceEffect provides surfaceEffect,
+            LocalVibeChatBackground provides chatBackground,
             // Default content colour for anything not inside a
             // Surface/Scaffold (drawer sheet, onboarding): without
             // this, uncoloured Text falls back to black and vanishes

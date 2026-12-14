@@ -128,6 +128,8 @@ import com.vibelocal.app.util.DisplayRefreshRates
 import com.vibelocal.app.util.readDisplayRefreshRates
 import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AppPrefs
+import com.vibelocal.app.data.BackgroundPattern
+import com.vibelocal.app.data.ParticleShape
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.GenerationSettings
@@ -141,7 +143,9 @@ import java.util.Date
 import java.util.Locale
 import com.vibelocal.app.data.VoiceModel
 import com.vibelocal.app.ui.chat.GenerationSettingsSheet
+import com.vibelocal.app.ui.common.ChatBackgroundPattern
 import com.vibelocal.app.ui.common.EaseOutQuint
+import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
@@ -1109,6 +1113,9 @@ fun InterfacePage(
                 )
             }
         }
+        item(key = "customization-background") {
+            BackgroundSection(state = state, viewModel = viewModel)
+        }
         // Font size sits where Avatar size was: directly under
         // Chat theme (preview → Chat theme → Font size; mode is
         // the circular toggle overlapping the preview corner). There is no
@@ -1254,11 +1261,190 @@ fun InterfacePage(
                     viewModel.setReactionHeartColour(HEART_COLOUR_THEME)
                     viewModel.setReactionOrderManual(false)
                     viewModel.setAiReactionsEnabled(false)
+                    viewModel.setChatBackground(
+                        com.vibelocal.app.data.ChatBackgroundSettings(),
+                    )
                 }) {
                     Text(stringResource(R.string.settings_interface_reset))
                 }
             }
         }
+    }
+}
+
+/**
+ * Chat background (Settings -> Customization, user 2026-12-14):
+ * plain/off by default. Rising shapes can stay always-on
+ * behind the chat (dots / hearts / logo stars; they become
+ * the z field while the model sleeps), and a single-motif
+ * vector pattern can tile the background in the theme colour
+ * or a hand-picked theme colour, always at low opacity. The
+ * live preview above shows both as they are picked.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewModel) {
+    val background = state.chatBackground
+    SectionCard(
+        shape = RoundedCornerShape(24.dp),
+        title = stringResource(R.string.settings_background_title),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = stringResource(R.string.settings_background_particles_always))
+                Text(
+                    text = stringResource(R.string.settings_background_particles_always_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(16.dp))
+            VibeSwitch(
+                checked = background.particlesAlwaysOn,
+                onCheckedChange = {
+                    viewModel.setChatBackground(background.copy(particlesAlwaysOn = it))
+                },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(text = stringResource(R.string.settings_background_shape))
+        Spacer(Modifier.height(8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_shape_circle),
+                selected = background.particleShape == ParticleShape.CIRCLE,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(particleShape = ParticleShape.CIRCLE),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_shape_heart),
+                selected = background.particleShape == ParticleShape.HEART,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(particleShape = ParticleShape.HEART),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_shape_star),
+                selected = background.particleShape == ParticleShape.STAR,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(particleShape = ParticleShape.STAR),
+                    )
+                },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(text = stringResource(R.string.settings_background_pattern))
+        Spacer(Modifier.height(8.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_pattern_none),
+                selected = background.pattern == BackgroundPattern.NONE,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(pattern = BackgroundPattern.NONE),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_pattern_arcs),
+                selected = background.pattern == BackgroundPattern.ARCS,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(pattern = BackgroundPattern.ARCS),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_pattern_semicircles),
+                selected = background.pattern == BackgroundPattern.SEMICIRCLES,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(pattern = BackgroundPattern.SEMICIRCLES),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_pattern_scallops),
+                selected = background.pattern == BackgroundPattern.SCALLOPS,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(pattern = BackgroundPattern.SCALLOPS),
+                    )
+                },
+            )
+            BackgroundChoiceChip(
+                label = stringResource(R.string.settings_background_pattern_sparks),
+                selected = background.pattern == BackgroundPattern.SPARKS,
+                onSelect = {
+                    viewModel.setChatBackground(
+                        background.copy(pattern = BackgroundPattern.SPARKS),
+                    )
+                },
+            )
+        }
+        if (background.pattern != BackgroundPattern.NONE) {
+            Spacer(Modifier.height(12.dp))
+            Text(text = stringResource(R.string.settings_background_pattern_colour))
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                BackgroundChoiceChip(
+                    label = stringResource(R.string.settings_background_pattern_colour_theme),
+                    selected = background.patternColor == null,
+                    onSelect = {
+                        viewModel.setChatBackground(background.copy(patternColor = null))
+                    },
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            AccentColorRow(
+                selected = background.patternColor ?: state.accentColor,
+                onSelect = {
+                    viewModel.setChatBackground(background.copy(patternColor = it))
+                },
+            )
+        }
+    }
+}
+
+/** Pill choice in the switch family: theme bubble fill when
+ * selected, calm surface otherwise, no ripple/box. */
+@Composable
+private fun BackgroundChoiceChip(
+    label: String,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerHigh
+                },
+            )
+            .clickable(interactionSource = null, indication = null) { onSelect() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onPrimaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
     }
 }
 
@@ -1749,6 +1935,27 @@ private fun AppearancePreview(
                     drawPath(path = path, color = ring, style = Stroke(width = stroke))
                 },
         ) {
+            // Chat background dressing, live in the preview
+            // (user, 2026-12-14): the tiled pattern and the
+            // rising shapes behind the sample bubbles, at
+            // preview scale. Plain/off shows nothing extra.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(frameShape),
+            ) {
+                ChatBackgroundPattern(
+                    settings = state.chatBackground,
+                    modifier = Modifier.fillMaxSize(),
+                    tileDp = 36f,
+                )
+                RisingParticles(
+                    active = true,
+                    paused = false,
+                    modifier = Modifier.fillMaxSize(),
+                    shape = state.chatBackground.particleShape,
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()

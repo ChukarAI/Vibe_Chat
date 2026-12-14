@@ -218,6 +218,7 @@ import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.LavaOrbDisc
 import com.vibelocal.app.ui.common.LocalGlassContentMoving
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
+import com.vibelocal.app.ui.common.ChatBackgroundPattern
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
@@ -275,6 +276,7 @@ import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
 import com.vibelocal.app.ui.theme.LocalVibeAccent
+import com.vibelocal.app.ui.theme.LocalVibeChatBackground
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -1092,37 +1094,55 @@ fun ChatScreen(
                 }
             },
     ) {
-        // Empty-home rising silver particles (Figma frame 10):
-        // behind everything, only before the chat starts; they
-        // fade out on the first message. They keep rising in
-        // the drawer peek / under the picker — visible beauty
-        // wins over the saving (user, 2026-12-14).
-        // Pointer-transparent (a Canvas takes no clicks).
-        RisingParticles(
-            active = state.messages.isEmpty() && !state.sending,
-            paused = false,
+        // Chat background dressing (user, 2026-12-14), behind
+        // everything, pointer-transparent Canvases:
+        // - the tiled vector pattern (plain by default, static,
+        //   no clock, low opacity under the bubbles);
+        // - the rising shapes: empty-home only by default, or
+        //   always-on behind the whole chat when the user opts
+        //   in (Customization), as dots / hearts / logo stars;
+        // - asleep, the shapes become the rising "z" field;
+        //   on wake the z's tumble down and, a beat later, the
+        //   shapes rise back in from the bottom.
+        // Without always-on the old rule stands (2026-12-14):
+        // the empty home keeps its particles alone and the z
+        // field is mid-chat only, so the two never merge into
+        // one confusing field. They keep animating in the
+        // drawer peek / under the picker — visible beauty wins
+        // over the saving (user, 2026-12-14).
+        val chatBackground = LocalVibeChatBackground.current
+        ChatBackgroundPattern(
+            settings = chatBackground,
             modifier = Modifier.fillMaxSize(),
         )
-        // Wake/asleep: small z letters rising across the WHOLE
-        // page behind the messages, like the home dots but
-        // letters — no box, no background (user, 2026-12-12).
-        // Pointer-transparent Canvas: touches pass straight
-        // through to the chat. On shake they tumble down and
-        // fade while the model loads.
-        // Mid-chat only (user, 2026-12-14): on the empty home
-        // the z field merged with the rising silver particles
-        // into one confusing field, so the empty home keeps
-        // its particles alone; the z's appear once the user
-        // is in a chat and the model has gone to sleep. The
-        // capsule Zzz, shake hint and shake-to-wake stay on
-        // the empty home, so waking still works there.
-        if (wakeActive && state.messages.isNotEmpty()) {
+        val zFieldVisible = (wakeActive || zzzFallLinger) &&
+            (state.messages.isNotEmpty() || chatBackground.particlesAlwaysOn)
+        // Shapes return 1.5 s after the z field leaves (the
+        // fall takes ~1.4 s), rising from the bottom.
+        var shapesReturnDelayMs by remember { mutableStateOf(0) }
+        var zFieldWasVisible by remember { mutableStateOf(false) }
+        LaunchedEffect(zFieldVisible) {
+            if (zFieldVisible) {
+                zFieldWasVisible = true
+                shapesReturnDelayMs = 1500
+            } else if (zFieldWasVisible) {
+                zFieldWasVisible = false
+                delay(4000)
+                shapesReturnDelayMs = 0
+            }
+        }
+        RisingParticles(
+            active = !zFieldVisible &&
+                (chatBackground.particlesAlwaysOn ||
+                    (state.messages.isEmpty() && !state.sending)),
+            paused = false,
+            modifier = Modifier.fillMaxSize(),
+            shape = chatBackground.particleShape,
+            enterDelayMs = shapesReturnDelayMs,
+        )
+        if (zFieldVisible) {
             WakeZParticles(
-                loading = state.loadingModel,
-                // Picker descends over the top bar only and the
-                // drawer leaves a peek: the field and capsule
-                // stay visible under both, so they keep
-                // animating (user, 2026-12-14).
+                loading = state.loadingModel || zzzFallLinger,
                 paused = false,
                 modifier = Modifier.fillMaxSize(),
             )

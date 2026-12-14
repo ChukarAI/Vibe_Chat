@@ -17,6 +17,7 @@ import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.encodeManualOrder
 import com.vibelocal.app.data.AccentColor
+import com.vibelocal.app.data.ChatBackgroundSettings
 import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.AvatarSize
@@ -74,6 +75,8 @@ data class SettingsUiState(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     /** Floating-surface material (Settings -> Customization). */
     val surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
+    /** Chat background dressing (Settings -> Customization). */
+    val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     /** Temperature ring ceiling °C (Settings → Customization). */
     val tempRingCeilingCelsius: Int = 45,
     val appVersion: String = "?",
@@ -158,7 +161,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             accentColor = container.prefs.accentColor,
             temperatureUnit = container.prefs.temperatureUnit,
             surfaceEffect = container.prefs.surfaceEffect,
-            tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
+                chatBackground = container.prefs.chatBackground,
+                tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
             appVersion = readAppVersion(container),
             attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
@@ -265,7 +269,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 accentColor = container.prefs.accentColor,
                 temperatureUnit = container.prefs.temperatureUnit,
                 surfaceEffect = container.prefs.surfaceEffect,
-            tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
+                chatBackground = container.prefs.chatBackground,
+                tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
             attachmentResizeMaxDim = container.prefs.attachmentResizeMaxDim,
@@ -466,6 +471,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(surfaceEffect = effect) }
     }
 
+    /** Chat background dressing: writes prefs + the container
+     * flow, applies live in chat and the preview. */
+    fun setChatBackground(settings: ChatBackgroundSettings) {
+        container.prefs.chatBackground = settings
+        container.chatBackgroundFlow.value = settings
+        _state.update { it.copy(chatBackground = settings) }
+    }
+
     /** Temperature display unit (strip + System Monitor screen). */
     fun setTemperatureUnit(unit: TemperatureUnit) {
         container.prefs.temperatureUnit = unit
@@ -508,6 +521,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         LauncherIcon.request(container.prefs.accentColor)
         container.themeModeFlow.value = container.prefs.themeMode
         container.surfaceEffectFlow.value = container.prefs.surfaceEffect
+        container.chatBackgroundFlow.value = container.prefs.chatBackground
         refresh()
     }
 

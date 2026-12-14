@@ -195,6 +195,34 @@ class AppPrefs(context: Context) {
             .getOrDefault(SurfaceEffect.GLASS)
         set(value) = sp.edit().putString(KEY_SURFACE_EFFECT, value.name).apply()
 
+    /** Chat background dressing (Settings -> Customization).
+     * Plain/off by default; see [ChatBackgroundSettings]. */
+    var chatBackground: ChatBackgroundSettings
+        get() = ChatBackgroundSettings(
+            particlesAlwaysOn = sp.getBoolean(KEY_BG_PARTICLES_ALWAYS_ON, false),
+            particleShape = runCatching {
+                ParticleShape.valueOf(sp.getString(KEY_BG_PARTICLE_SHAPE, null) ?: "CIRCLE")
+            }.getOrDefault(ParticleShape.CIRCLE),
+            pattern = runCatching {
+                BackgroundPattern.valueOf(sp.getString(KEY_BG_PATTERN, null) ?: "NONE")
+            }.getOrDefault(BackgroundPattern.NONE),
+            patternColor = sp.getString(KEY_BG_PATTERN_COLOR, null)
+                ?.takeIf { it != "THEME" }
+                ?.let { stored ->
+                    if (stored == "SKY") {
+                        AccentColor.OLIVE
+                    } else {
+                        runCatching { AccentColor.valueOf(stored) }.getOrNull()
+                    }
+                },
+        )
+        set(value) = sp.edit()
+            .putBoolean(KEY_BG_PARTICLES_ALWAYS_ON, value.particlesAlwaysOn)
+            .putString(KEY_BG_PARTICLE_SHAPE, value.particleShape.name)
+            .putString(KEY_BG_PATTERN, value.pattern.name)
+            .putString(KEY_BG_PATTERN_COLOR, value.patternColor?.name ?: "THEME")
+            .apply()
+
     var temperatureUnit: TemperatureUnit
         get() = runCatching { TemperatureUnit.valueOf(sp.getString(KEY_TEMPERATURE_UNIT, null) ?: "CELSIUS") }
             .getOrDefault(TemperatureUnit.CELSIUS)
@@ -648,6 +676,10 @@ class AppPrefs(context: Context) {
         private const val KEY_ACCENT_SILVER_MIGRATED = "accent_silver_migrated"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
         private const val KEY_SURFACE_EFFECT = "surface_effect"
+        private const val KEY_BG_PARTICLES_ALWAYS_ON = "bg_particles_always_on"
+        private const val KEY_BG_PARTICLE_SHAPE = "bg_particle_shape"
+        private const val KEY_BG_PATTERN = "bg_pattern"
+        private const val KEY_BG_PATTERN_COLOR = "bg_pattern_color"
         private const val KEY_TEMP_RING_CEILING = "temp_ring_ceiling_celsius"
         private const val KEY_ATTACHMENTS_ENABLED = "attachments_enabled"
         private const val KEY_ATTACHMENT_IMAGE_LIMIT = "attachment_image_limit"

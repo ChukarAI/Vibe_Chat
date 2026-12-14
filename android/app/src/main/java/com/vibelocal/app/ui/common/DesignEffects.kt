@@ -41,6 +41,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -73,6 +74,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.R
+import com.vibelocal.app.data.BackgroundPattern
+import com.vibelocal.app.data.ChatBackgroundSettings
+import com.vibelocal.app.data.ParticleShape
 import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
@@ -905,12 +909,38 @@ fun RisingParticles(
     active: Boolean,
     paused: Boolean,
     modifier: Modifier = Modifier,
+    shape: ParticleShape = ParticleShape.CIRCLE,
+    enterDelayMs: Int = 0,
 ) {
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
+    // Return entrance (user, 2026-12-14): after the wake z's
+    // have fallen, the shapes wait a beat, then rise back in
+    // from the bottom instead of popping into place. Only a
+    // field that was actually away gets the entrance — the
+    // empty home at app start is already there.
+    var seenInactive by remember { mutableStateOf(false) }
+    LaunchedEffect(active) { if (!active) seenInactive = true }
+    val enterOffset by animateFloatAsState(
+        targetValue = if (active) 0f else 1f,
+        animationSpec = if (reduced || !seenInactive) {
+            snap()
+        } else {
+            tween(1100, delayMillis = enterDelayMs, easing = EaseOutQuint)
+        },
+        label = "particlesEnter",
+    )
     val fade by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
-        animationSpec = if (reduced) snap() else tween(450, easing = EaseOutQuint),
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(
+                450,
+                delayMillis = if (active && seenInactive) enterDelayMs else 0,
+                easing = EaseOutQuint,
+            )
+        },
         label = "particlesFade",
     )
     val timeState = remember { mutableFloatStateOf(0f) }
@@ -940,22 +970,151 @@ fun RisingParticles(
             // Rise: phase + speed*t wrapped over the height, so a
             // particle leaving the top re-enters at the bottom.
             val rise = (seed.phase + seed.speed * t) % 1f
-            val y = size.height * (1f - rise)
+            val y = size.height * (1f - rise) +
+                enterOffset * size.height * 0.55f
             val x = size.width * seed.xFraction +
                 sin((t * 0.25f + seed.phase * 6.28f)) * seed.sway.dp.toPx() * 0.4f
             // Fade near the top/bottom edges so wrapping is invisible.
             val edgeFade = (rise * 6f).coerceAtMost(1f) *
                 ((1f - rise) * 6f).coerceAtMost(1f)
-            drawCircle(
-                color = (if (index % 3 == 0) bubble else tint)
-                    .copy(alpha = seed.alpha * edgeFade * fade),
-                radius = seed.radiusDp.dp.toPx(),
-                center = Offset(x, y),
-            )
+            val colour = (if (index % 3 == 0) bubble else tint)
+                .copy(alpha = seed.alpha * edgeFade * fade)
+            when (shape) {
+                ParticleShape.CIRCLE -> drawCircle(
+                    color = colour,
+                    radius = seed.radiusDp.dp.toPx(),
+                    center = Offset(x, y),
+                )
+                // Hearts / logo stars read at a larger size than
+                // dots; same seeds, same slow rise, draw phase
+                // only — one small path per particle.
+                ParticleShape.HEART -> drawPath(
+                    path = heartPath(Offset(x, y), seed.radiusDp.dp.toPx() * 3.4f),
+                    color = colour,
+                )
+                ParticleShape.STAR -> drawPath(
+                    path = sparkPath(Offset(x, y), seed.radiusDp.dp.toPx() * 3.8f),
+                    color = colour,
+                )
+            }
         }
     }
 }
 
+
+/** Filled heart centred on [centre], [size] px wide. */
+private fun heartPath(centre: Offset, size: Float): Path {
+    val w = size
+    val h = size * 0.92f
+    val left = centre.x - w / 2f
+    val top = centre.y - h / 2f
+    return Path().apply {
+        moveTo(centre.x, top + h * 0.32f)
+        cubicTo(
+            left + w * 0.06f, top - h * 0.04f,
+            left - w * 0.04f, top + h * 0.42f,
+            centre.x, top + h,
+        )
+        cubicTo(
+            left + w * 1.04f, top + h * 0.42f,
+            left + w * 0.94f, top - h * 0.04f,
+            centre.x, top + h * 0.32f,
+        )
+        close()
+    }
+}
+
+/** Four-point star (the spark in the middle of the VL logo). */
+private fun sparkPath(centre: Offset, size: Float): Path {
+    val r = size / 2f
+    val waist = r * 0.22f
+    return Path().apply {
+        moveTo(centre.x, centre.y - r)
+        quadraticBezierTo(centre.x + waist, centre.y - waist, centre.x + r, centre.y)
+        quadraticBezierTo(centre.x + waist, centre.y + waist, centre.x, centre.y + r)
+        quadraticBezierTo(centre.x - waist, centre.y + waist, centre.x - r, centre.y)
+        quadraticBezierTo(centre.x - waist, centre.y - waist, centre.x, centre.y - r)
+        close()
+    }
+}
+
+/**
+ * Tiled chat-background pattern (user, 2026-12-14): ONE simple
+ * vector motif repeated over the page — arcs, semicircles,
+ * scallops or logo sparks, after the reference patterns he
+ * sent, redrawn as plain geometry (no artwork copied). A
+ * static Canvas with no clock: it draws once and costs
+ * nothing while the model works. Colour follows the chat
+ * theme unless the user picked one of the theme colours by
+ * hand, always at low opacity so chat bubbles never fight it.
+ * NONE (the default) draws nothing — plain background.
+ */
+@Composable
+fun ChatBackgroundPattern(
+    settings: ChatBackgroundSettings,
+    modifier: Modifier = Modifier,
+    tileDp: Float = 64f,
+) {
+    if (settings.pattern == BackgroundPattern.NONE) return
+    val dark = LocalVibeDark.current
+    val accent = settings.patternColor ?: LocalVibeAccent.current
+    val colour = accent.bubbleFor(dark)
+        .copy(alpha = if (dark) 0.14f else 0.20f)
+    val lineColour = accent.ring.copy(alpha = if (dark) 0.16f else 0.22f)
+    Canvas(modifier = modifier.fillMaxSize()) {
+        val tile = tileDp.dp.toPx()
+        val cols = (size.width / tile).toInt() + 2
+        val rows = (size.height / tile).toInt() + 2
+        for (row in 0 until rows) {
+            for (col in 0 until cols) {
+                // Staggered rows, like the reference patterns.
+                val cx = col * tile + if (row % 2 == 0) 0f else tile / 2f
+                val cy = row * tile
+                when (settings.pattern) {
+                    BackgroundPattern.NONE -> Unit
+                    BackgroundPattern.ARCS -> {
+                        // Quarter arcs, alternating corner by cell.
+                        val flip = (row + col) % 2 == 0
+                        drawArc(
+                            color = lineColour,
+                            startAngle = if (flip) 0f else 180f,
+                            sweepAngle = 90f,
+                            useCenter = false,
+                            topLeft = Offset(cx - tile * 0.42f, cy - tile * 0.42f),
+                            size = Size(tile * 0.84f, tile * 0.84f),
+                            style = Stroke(width = tile * 0.11f, cap = StrokeCap.Round),
+                        )
+                    }
+                    BackgroundPattern.SEMICIRCLES -> {
+                        val flip = (row + col) % 2 == 0
+                        drawArc(
+                            color = colour,
+                            startAngle = if (flip) 0f else 180f,
+                            sweepAngle = 180f,
+                            useCenter = true,
+                            topLeft = Offset(cx - tile * 0.40f, cy - tile * 0.40f),
+                            size = Size(tile * 0.80f, tile * 0.80f),
+                        )
+                    }
+                    BackgroundPattern.SCALLOPS -> {
+                        drawRoundRect(
+                            color = colour,
+                            topLeft = Offset(cx - tile * 0.36f, cy - tile * 0.36f),
+                            size = Size(tile * 0.72f, tile * 0.72f),
+                            cornerRadius = CornerRadius(tile * 0.22f, tile * 0.22f),
+                        )
+                    }
+                    BackgroundPattern.SPARKS -> {
+                        drawPath(
+                            path = sparkPath(Offset(cx, cy), tile * 0.52f),
+                            color = colour,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
 
 /**
  * Full-page wake "z" field: small theme-coloured z letters rising slowly

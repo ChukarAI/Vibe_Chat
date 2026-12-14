@@ -10,6 +10,7 @@ import com.vibelocal.app.core.LmkdMemoryGuard
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.AgentWorkspace
 import com.vibelocal.app.data.AppPrefs
+import com.vibelocal.app.data.ChatBackgroundSettings
 import com.vibelocal.app.data.BenchmarkHistoryStore
 import com.vibelocal.app.data.ChatHistoryStore
 import com.vibelocal.app.data.ConnectorStore
@@ -56,6 +57,10 @@ class AppContainer(val appContext: Context) {
     /** Floating-surface material, reactive like the accent:
      * picking Glass/Frosted in Customization applies live. */
     val surfaceEffectFlow = MutableStateFlow(prefs.surfaceEffect)
+
+    /** Chat background dressing, reactive like the accent:
+     * picking shapes/pattern in Customization applies live. */
+    val chatBackgroundFlow = MutableStateFlow(prefs.chatBackground)
 
     /** True while any activity is started. Every periodic poll
      * and decorative clock gates on this (or on its own
