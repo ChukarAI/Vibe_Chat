@@ -354,8 +354,19 @@ fn api_cancel_load() -> Value {
 }
 
 fn api_unload() -> Value {
+    // Force-kill BEFORE taking the state lock: an in-flight chat
+    // holds that lock for the whole generation (BitNet has no
+    // total cap), so locking first left unload spinning behind
+    // it for minutes (user report 2026-12-14). Killing the
+    // sidecar breaks the generation, the lock frees, and the
+    // unload below confirms the cleared state — or honestly
+    // errors instead of faking success.
+    vibe_local_engine::request_force_kill_server();
     wrap(with_state(None, |s| {
-        s.engine.unload();
+        anyhow::ensure!(
+            s.engine.unload(),
+            "unload timed out; the model process was killed but the engine did not confirm"
+        );
         Ok(json!({"unloaded": true}))
     }))
 }

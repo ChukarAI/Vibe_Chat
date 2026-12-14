@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -66,6 +66,35 @@ fn check_load_cancelled() -> anyhow::Result<()> {
     }
     Ok(())
 }
+/// PID of the loaded sidecar server, for force-kill from any
+/// thread. Unload must not queue behind an in-flight generation
+/// (the worker is serial and BitNet chat has no total cap, so a
+/// queued unload once spun for five minutes — user report
+/// 2026-12-14): killing the server breaks the generation's HTTP
+/// connection, the chat call errors out, and the queued unload
+/// then lands at once. 0 = no sidecar loaded.
+static SERVER_PID: AtomicU32 = AtomicU32::new(0);
+
+/// Force-kill the loaded sidecar server now, without taking any
+/// lock or queueing on the worker. No-op when nothing is loaded.
+/// The worker still owns reaping and clearing the loaded state.
+pub fn request_force_kill_server() {
+    let pid = SERVER_PID.load(Ordering::SeqCst);
+    if pid != 0 {
+        kill_pid(pid);
+    }
+}
+
+#[cfg(unix)]
+fn kill_pid(pid: u32) {
+    // SAFETY: plain libc call; a stale pid just returns ESRCH.
+    unsafe {
+        libc::kill(pid as libc::pid_t, libc::SIGKILL);
+    }
+}
+#[cfg(not(unix))]
+fn kill_pid(_pid: u32) {}
+
 pub const DEFAULT_INTERNAL_PORT: u16 = 20130;
 const COMMAND_CHANNEL_CAPACITY: usize = 16;
 
@@ -1349,11 +1378,18 @@ impl Engine {
         self.load(req)
     }
 
-    pub fn unload(&self) {
+    /// Unload now: force-kill the sidecar first so an in-flight
+    /// generation cannot hold the unload hostage, then wait
+    /// (bounded) for the worker to clear the loaded state.
+    /// Returns false only if the worker did not confirm within
+    /// the bound — callers must surface that, not fake success.
+    pub fn unload(&self) -> bool {
+        request_force_kill_server();
         let (tx, rx) = sync_channel(1);
-        if self.tx.send(EngineCommand::Unload(tx)).is_ok() {
-            let _ = rx.recv_timeout(Duration::from_secs(30));
+        if self.tx.send(EngineCommand::Unload(tx)).is_err() {
+            return false;
         }
+        rx.recv_timeout(Duration::from_secs(10)).is_ok()
     }
 
     pub fn chat(&self, prompt: &str, strip: bool, max_tokens: u32) -> anyhow::Result<ChatReply> {
@@ -1624,6 +1660,10 @@ fn worker_loop(
                     let result = load_model(&req, &config, &micro, on_stage.as_ref(), generation);
                     match result {
                         Ok(model) => {
+                            SERVER_PID.store(
+                                model.child.as_ref().map(|c| c.id()).unwrap_or(0),
+                                Ordering::SeqCst,
+                            );
                             loaded = Some(model);
                             let _ = tx.send(Ok(()));
                         }
@@ -1758,11 +1798,32 @@ fn status_of(
 }
 
 fn unload_model(loaded: &mut Option<LoadedModel>) {
+    SERVER_PID.store(0, Ordering::SeqCst);
     if let Some(mut model) = loaded.take()
-        && let Some(child) = model.child.as_mut()
+        && let Some(child) = model.child.take()
     {
-        let _ = child.kill();
-        let _ = child.wait();
+        kill_child_bounded(child);
+    }
+}
+
+/// Kill a sidecar and reap it, but never block the worker
+/// forever on `wait()`: SIGKILL first, poll for up to 3 s, and
+/// if the child still has not exited (uninterruptible sleep),
+/// hand reaping to a detached thread so unload/load proceed.
+fn kill_child_bounded(mut child: Child) {
+    let _ = child.kill();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => return,
+            Ok(None) if Instant::now() >= deadline => {
+                std::thread::spawn(move || {
+                    let _ = child.wait();
+                });
+                return;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+        }
     }
 }
 
@@ -2054,8 +2115,7 @@ fn spawn_llama_server(
     let mut healthy = false;
     while Instant::now() < deadline {
         if load_cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_child_bounded(child);
             anyhow::bail!(LOAD_CANCELLED_MSG);
         }
         if let Some(status) = child.try_wait().ok().flatten() {
@@ -2073,8 +2133,7 @@ fn spawn_llama_server(
         std::thread::sleep(Duration::from_millis(500));
     }
     if !healthy {
-        let _ = child.kill();
-        let _ = child.wait();
+        kill_child_bounded(child);
         anyhow::bail!(
             "llama-server did not become healthy within 150s{}",
             stderr_tail_text(&stderr_tail)
@@ -2149,8 +2208,7 @@ fn load_bitnet_model(
     let mut healthy = false;
     while Instant::now() < deadline {
         if load_cancelled() {
-            let _ = child.kill();
-            let _ = child.wait();
+            kill_child_bounded(child);
             anyhow::bail!(LOAD_CANCELLED_MSG);
         }
         if let Some(status) = child.try_wait().ok().flatten() {
@@ -2168,8 +2226,7 @@ fn load_bitnet_model(
         std::thread::sleep(Duration::from_millis(500));
     }
     if !healthy {
-        let _ = child.kill();
-        let _ = child.wait();
+        kill_child_bounded(child);
         anyhow::bail!(
             "bitnet.cpp server did not become healthy within 150s{}",
             stderr_tail_text(&stderr_tail)
@@ -3830,6 +3887,62 @@ mod tests {
         let reply = engine.chat("hi", true, 32).unwrap();
         assert_eq!(reply.text, "bitnet hello");
         assert_eq!(reply.engine, "bitnet-server");
+        engine.shutdown();
+    }
+
+    /// Unload during a hanging generation force-kills the
+    /// sidecar instead of queueing behind the chat (user report
+    /// 2026-12-14: BitNet unload spun for five minutes).
+    #[cfg(unix)]
+    #[test]
+    fn unload_force_kills_sidecar_during_hanging_chat() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "ggml-model-i2_s.gguf", "bitnet");
+        let fake = dir.path().join("bitnet-server");
+        std::fs::write(
+            &fake,
+            "#!/usr/bin/env python3\n\
+             import sys, time\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       body = b'{\"status\":\"ok\"}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\
+             \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
+             \x20       self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       time.sleep(60)\n\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Arc::new(Engine::start(EngineConfig {
+            llama_server_path: None,
+            bitnet_server_path: Some(fake),
+            android_lib_dir: None,
+            internal_port: 20203,
+            idle_secs: 300,
+        }));
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap();
+        let chat_engine = Arc::clone(&engine);
+        let chat = std::thread::spawn(move || chat_engine.chat("hi", true, 32));
+        std::thread::sleep(Duration::from_millis(700));
+        let started = Instant::now();
+        assert!(engine.unload(), "unload must confirm, not time out");
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert!(
+            chat.join().unwrap().is_err(),
+            "killed generation errors out"
+        );
+        assert!(engine.status().unwrap().loaded_model.is_none());
         engine.shutdown();
     }
 
