@@ -26,6 +26,16 @@
          runtime when the user taps the mic; nothing is recorded
          or stored by the app. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Built-in connector tools (Connectors screen): gallery,
+         calendar and contacts for the local model. All requested
+         at runtime only when the user turns the connector on and
+         taps Grant; results go to the on-device model only. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <!-- Speech recognition service visibility (Android 11+):
          SpeechRecognizer.createSpeechRecognizer needs this query

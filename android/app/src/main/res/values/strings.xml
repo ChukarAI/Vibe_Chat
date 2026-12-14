@@ -653,6 +653,19 @@
     <string name="connectors_no_runtime">MCP servers cannot start on this phone yet — there is no MCP runtime here. Configurations are stored so they can move to a machine with one.</string>
     <string name="connectors_delete_title">Delete connector</string>
     <string name="connectors_delete_body">Delete %1$s?</string>
+    <string name="connectors_device_body">Tools the model can use on this phone. Each one is off until you turn it on and grant its permission. Results go to the local model only — nothing leaves the device.</string>
+    <string name="connectors_gallery_title">Gallery</string>
+    <string name="connectors_gallery_body">Search your photos by name or album, and list recent photos.</string>
+    <string name="connectors_calendar_title">Calendar</string>
+    <string name="connectors_calendar_body">See your upcoming events.</string>
+    <string name="connectors_contacts_title">Contacts</string>
+    <string name="connectors_contacts_body">Look up contacts by name, with phone numbers.</string>
+    <string name="connectors_tool_ready">On — the model can use this in chat</string>
+    <string name="connectors_tool_needs_permission">On, but permission is not granted yet</string>
+    <string name="connectors_tool_off">Off</string>
+    <string name="connectors_grant_permission">Grant permission</string>
+    <string name="connectors_later_phase">Coming in a later phase: Gmail and browser. They are not connected yet.</string>
+    <string name="chat_tool_loop_limit">I kept calling tools without finishing. Please try asking again, more specifically.</string>
 
     <!-- Skills (§2.10) -->
     <string name="skills_title">Skills</string>

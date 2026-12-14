@@ -451,6 +451,24 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_AI_REACTIONS, false)
         set(value) = sp.edit().putBoolean(KEY_AI_REACTIONS, value).apply()
 
+    /**
+     * Built-in connector tools (Connectors screen): gallery,
+     * calendar, contacts. All default OFF — the model only gets
+     * a tool when its toggle is on AND the Android permission
+     * is granted. Data stays on the phone.
+     */
+    var connectorGalleryEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_GALLERY, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_GALLERY, value).apply()
+
+    var connectorCalendarEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_CALENDAR, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CALENDAR, value).apply()
+
+    var connectorContactsEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_CONTACTS, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CONTACTS, value).apply()
+
     /** HTTPS proxy URL (Settings → HTTPS proxy). Stored only: the
      * download and Hub clients connect directly today, so the stored
      * value is not used yet — the screen says so instead of pretending
@@ -622,6 +640,9 @@ class AppPrefs(context: Context) {
         private const val KEY_REACTION_MANUAL_ORDER = "reaction_manual_order"
         private const val KEY_REACTION_USAGE = "reaction_usage"
         private const val KEY_AI_REACTIONS = "ai_reactions_enabled"
+        private const val KEY_CONNECTOR_GALLERY = "connector_gallery_enabled"
+        private const val KEY_CONNECTOR_CALENDAR = "connector_calendar_enabled"
+        private const val KEY_CONNECTOR_CONTACTS = "connector_contacts_enabled"
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"
         private const val KEY_LAST_LOADED_MODEL = "last_loaded_model"

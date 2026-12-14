@@ -34,6 +34,9 @@ import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.looksLikeToolCallStart
+import com.vibelocal.app.core.parseToolCall
+import com.vibelocal.app.core.toolPrompt
 import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.LanWorkerController
 import com.vibelocal.app.core.MmprojMatch
@@ -1103,10 +1106,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // The sink returns false once stop()/a follow-up
                 // set the cancel switch, which stops generation
                 // natively at the next delta.
-                val visible = StringBuilder()
-                val thinking = StringBuilder()
+                var visible = StringBuilder()
+                var thinking = StringBuilder()
                 var chunks = 0
                 var lastPublishMs = 0L
+                val toolNames = container.deviceTools.availableTools()
+                    .map { it.spec.name }.toSet()
                 val onDelta: (String, Boolean) -> Boolean = { text, isThinking ->
                     if (cancel.get()) {
                         false
@@ -1117,7 +1122,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             chunks++
                             if (now - lastPublishMs >= STREAM_PUBLISH_MS) {
                                 lastPublishMs = now
-                                Triple(visible.toString(), thinking.toString(), chunks)
+                                // A tool-call block is machinery,
+                                // not reply text: keep it out of
+                                // the streaming bubble.
+                                val shown = if (toolNames.isNotEmpty() &&
+                                    looksLikeToolCallStart(visible.toString())
+                                ) {
+                                    ""
+                                } else {
+                                    visible.toString()
+                                }
+                                Triple(shown, thinking.toString(), chunks)
                             } else {
                                 null
                             }
@@ -1134,7 +1149,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         !cancel.get()
                     }
                 }
-                val result = container.repository.chatDetailedStreaming(
+                // Tool-calling loop: when the reply is exactly a
+                // <tool_call> block for an available connector
+                // tool, run it on the phone, hand the result back
+                // as the next turn and generate again (at most
+                // MAX_TOOL_ROUNDS calls, so a looping model
+                // cannot spin forever). Stats aggregate across
+                // rounds; the stored reply is the final answer.
+                var result = container.repository.chatDetailedStreaming(
                     payload, stripThink,
                     _state.value.generation.forSend(
                         loadedThinkingLevels(), contextLimit(),
@@ -1142,6 +1164,85 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     ),
                     onDelta,
                 )
+                var toolRounds = 0
+                while (toolNames.isNotEmpty() &&
+                    toolRounds < MAX_TOOL_ROUNDS &&
+                    !cancel.get() && !followUpPending
+                ) {
+                    val stats = result.getOrNull() ?: break
+                    if (stats.cancelled) break
+                    val call = parseToolCall(stats.content, toolNames)
+                        ?: break
+                    toolRounds++
+                    val toolResult = container.deviceTools.execute(call)
+                    payload.put(
+                        JSONObject()
+                            .put("role", ChatRoles.ASSISTANT)
+                            .put("content", stats.content.trim()),
+                    )
+                    payload.put(
+                        JSONObject()
+                            .put("role", ChatRoles.USER)
+                            .put(
+                                "content",
+                                "[Tool result: ${call.tool}]\n" +
+                                    toolResult +
+                                    "\n\nAnswer the user's request " +
+                                    "using this result. Call another " +
+                                    "tool only if you still need data.",
+                            ),
+                    )
+                    visible = StringBuilder()
+                    thinking = StringBuilder()
+                    if (generation == activeGeneration) {
+                        _state.update {
+                            it.copy(
+                                streamingText = "",
+                                streamingThinking = "",
+                            )
+                        }
+                    }
+                    val next = container.repository.chatDetailedStreaming(
+                        payload, stripThink,
+                        _state.value.generation.forSend(
+                            loadedThinkingLevels(), contextLimit(),
+                            proMode = _state.value.proMode,
+                        ),
+                        onDelta,
+                    )
+                    result = next.map { n ->
+                        n.copy(
+                            promptTokens = listOfNotNull(
+                                stats.promptTokens, n.promptTokens,
+                            ).sum().takeIf { it > 0 },
+                            completionTokens = listOfNotNull(
+                                stats.completionTokens,
+                                n.completionTokens,
+                            ).sum().takeIf { it > 0 },
+                            elapsedSecs = listOfNotNull(
+                                stats.elapsedSecs, n.elapsedSecs,
+                            ).sum().takeIf { it > 0 },
+                            thinkingTokens = listOfNotNull(
+                                stats.thinkingTokens, n.thinkingTokens,
+                            ).sum().takeIf { it > 0 },
+                        )
+                    }
+                }
+                // A tool call that never resolved (round cap hit)
+                // must not land in the chat as raw machinery.
+                result = result.map { stats ->
+                    if (toolNames.isNotEmpty() &&
+                        parseToolCall(stats.content, toolNames) != null
+                    ) {
+                        stats.copy(
+                            content = container.appContext.getString(
+                                R.string.chat_tool_loop_limit,
+                            ),
+                        )
+                    } else {
+                        stats
+                    }
+                }
                 container.idleTimer.touch()
                 result.fold(
                     onSuccess = { stats ->
@@ -1808,6 +1909,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             if (_state.value.aiReactionsEnabled) {
                 if (isNotEmpty()) append("\n\n")
                 append(AI_REACTION_INVITE)
+            }
+            // Built-in connector tools: only the ones toggled on
+            // in Connectors AND permission-granted are taught to
+            // the model (gallery / calendar / contacts).
+            val tools = container.deviceTools.availableTools()
+            if (tools.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append(toolPrompt(tools.map { it.spec }))
             }
         }
         if (systemContent.isNotBlank()) {
@@ -2773,6 +2882,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
          * re-render while generating, so menus keep their frame
          * rate (the delta sink accumulates between publishes). */
         private const val STREAM_PUBLISH_MS = 100L
+
+        /** Connector tool calls allowed per reply. */
+        private const val MAX_TOOL_ROUNDS = 3
         private const val STATUS_POLL_MS = 5_000L
         private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5

@@ -14,6 +14,7 @@ import com.vibelocal.app.data.BenchmarkHistoryStore
 import com.vibelocal.app.data.ChatHistoryStore
 import com.vibelocal.app.data.ConnectorStore
 import com.vibelocal.app.data.DataDirManager
+import com.vibelocal.app.data.DeviceTools
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
 import com.vibelocal.app.data.LauncherIcon
@@ -114,6 +115,9 @@ class AppContainer(val appContext: Context) {
 
     /** MCP connector server configurations (no runtime on-device yet). */
     val connectors = ConnectorStore(dataDirs)
+
+    /** Built-in connector tools: gallery, calendar, contacts. */
+    val deviceTools = DeviceTools(appContext, prefs)
 
     /** Agent skills (stored intent; no agent mode on-device yet). */
     val skills = SkillStore(dataDirs)

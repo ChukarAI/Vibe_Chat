@@ -1,6 +1,9 @@
 package com.vibelocal.app.ui.connectors
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +32,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ConnectorServer
+import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.BackTopBar
@@ -37,11 +41,15 @@ import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
 
 /**
- * Connectors (parity spec §2.10, route `/connectors`): MCP server
- * configuration only. Servers are always shown Off with 0 tools —
- * there is no MCP runtime on the phone, so no connection is ever
- * faked; the configuration is stored and can move to a machine with
- * a runtime. Deferred scope (§6) is recorded, not built.
+ * Connectors (parity spec §2.10, route `/connectors`).
+ *
+ * Built-in on-device tools first (user, 2026-12-14): gallery,
+ * calendar and contacts the local model can call in chat, each
+ * behind its own toggle (default off) and Android permission.
+ * Gmail and browser are a later phase and are labelled as such,
+ * never shown as connected. MCP servers below remain
+ * configuration only — no MCP runtime on the phone, always Off
+ * with 0 tools, nothing faked.
  */
 @Composable
 fun ConnectorsScreen(
@@ -54,28 +62,126 @@ fun ConnectorsScreen(
     var creating by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ConnectorServer?>(null) }
 
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { viewModel.refresh() }
+
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
         BackTopBar(
             title = stringResource(R.string.connectors_title),
             onBack = onBack,
         )
-        Text(
-            text = stringResource(R.string.connectors_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        InfoBanner(
-            text = stringResource(R.string.connectors_no_runtime),
-            modifier = Modifier.padding(top = 8.dp),
-        )
-        if (state.servers.isEmpty()) {
-            EmptyHint(stringResource(R.string.connectors_empty))
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).padding(top = 8.dp),
-            ) {
+        LazyColumn(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f).padding(top = 4.dp),
+        ) {
+            item {
+                Text(
+                    text = stringResource(R.string.connectors_device_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            items(state.deviceTools, key = { it.tool.name }) { row ->
+                SectionCard(
+                    title = stringResource(
+                        when (row.tool) {
+                            DeviceTool.GALLERY ->
+                                R.string.connectors_gallery_title
+                            DeviceTool.CALENDAR ->
+                                R.string.connectors_calendar_title
+                            DeviceTool.CONTACTS ->
+                                R.string.connectors_contacts_title
+                        },
+                    ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            when (row.tool) {
+                                DeviceTool.GALLERY ->
+                                    R.string.connectors_gallery_body
+                                DeviceTool.CALENDAR ->
+                                    R.string.connectors_calendar_body
+                                DeviceTool.CONTACTS ->
+                                    R.string.connectors_contacts_body
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = stringResource(
+                                if (row.enabled && row.permissionGranted) {
+                                    R.string.connectors_tool_ready
+                                } else if (row.enabled) {
+                                    R.string.connectors_tool_needs_permission
+                                } else {
+                                    R.string.connectors_tool_off
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        VibeSwitch(
+                            checked = row.enabled,
+                            onCheckedChange = { enabled ->
+                                viewModel.setDeviceToolEnabled(
+                                    row.tool,
+                                    enabled,
+                                )
+                                if (enabled && !row.permissionGranted) {
+                                    permissionLauncher.launch(
+                                        viewModel.permissionFor(row.tool),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    if (row.enabled && !row.permissionGranted) {
+                        TextButton(
+                            onClick = {
+                                permissionLauncher.launch(
+                                    viewModel.permissionFor(row.tool),
+                                )
+                            },
+                        ) {
+                            Text(
+                                stringResource(
+                                    R.string.connectors_grant_permission,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+            item {
+                InfoBanner(
+                    text = stringResource(R.string.connectors_later_phase),
+                )
+            }
+            item {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.connectors_body),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                InfoBanner(
+                    text = stringResource(R.string.connectors_no_runtime),
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+            if (state.servers.isEmpty()) {
+                item {
+                    EmptyHint(stringResource(R.string.connectors_empty))
+                }
+            } else {
                 items(state.servers, key = { it.id }) { server ->
                     SectionCard(title = server.name) {
                         Text(

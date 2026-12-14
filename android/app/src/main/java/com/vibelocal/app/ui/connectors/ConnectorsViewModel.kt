@@ -8,14 +8,23 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.ConnectorServer
+import com.vibelocal.app.data.DeviceTool
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** One built-in connector tool row: toggle + permission state. */
+data class DeviceToolUiState(
+    val tool: DeviceTool,
+    val enabled: Boolean,
+    val permissionGranted: Boolean,
+)
+
 data class ConnectorsUiState(
     val servers: List<ConnectorServer> = emptyList(),
+    val deviceTools: List<DeviceToolUiState> = emptyList(),
 )
 
 class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
@@ -28,10 +37,30 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refresh() {
+        _state.update {
+            it.copy(
+                deviceTools = DeviceTool.entries.map { tool ->
+                    DeviceToolUiState(
+                        tool = tool,
+                        enabled = container.deviceTools.isEnabled(tool),
+                        permissionGranted =
+                            container.deviceTools.hasPermission(tool),
+                    )
+                },
+            )
+        }
         viewModelScope.launch {
             _state.update { it.copy(servers = container.connectors.list()) }
         }
     }
+
+    fun setDeviceToolEnabled(tool: DeviceTool, enabled: Boolean) {
+        container.deviceTools.setEnabled(tool, enabled)
+        refresh()
+    }
+
+    fun permissionFor(tool: DeviceTool): String =
+        container.deviceTools.permissionFor(tool)
 
     fun saveServer(server: ConnectorServer) {
         viewModelScope.launch {
