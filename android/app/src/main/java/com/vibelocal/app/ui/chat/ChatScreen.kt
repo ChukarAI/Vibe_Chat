@@ -1174,9 +1174,17 @@ fun ChatScreen(
         // translate/scale is corrected for in Glass.kt, so
         // the band stays aligned in the peek.
         val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
-        val topBackdropActive = glassEffect &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            listState.canScrollBackward
+        // Glass is the material, not a scroll state (user,
+        // 2026-12-14): gating the top discs/pill on
+        // canScrollBackward and the capsule on canScrollForward
+        // left the pill and capsule plain solid in the drawer
+        // peek (at the chat bottom the capsule gate is false)
+        // while the menu disc stayed glassy. Every floating
+        // surface keeps its backdrop whenever Glass is on;
+        // the static-reuse path in Glass.kt keeps a still
+        // page ~free.
+        val glassBackdropActive = glassEffect &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
         Column(
             modifier = Modifier.fillMaxSize().imePadding(),
         ) {
@@ -1244,10 +1252,8 @@ fun ChatScreen(
                 0.dp
             }
             // Picker/drawer open keeps the capsule glass (see
-            // topBackdropActive above).
-            val backdropActive = glassEffect &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                listState.canScrollForward
+            // glassBackdropActive above).
+            val backdropActive = glassBackdropActive
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1268,7 +1274,7 @@ fun ChatScreen(
                         // that layer; glass surfaces sample it.
                         // Glass off / nothing under the glass:
                         // plain draw, no layer.
-                        if (topBackdropActive || backdropActive) {
+                        if (glassBackdropActive) {
                             chatBackdrop.record(
                                 size = IntSize(
                                     size.width.roundToInt(),
@@ -1641,7 +1647,7 @@ fun ChatScreen(
                 size = 46.dp,
                 glassBackdrop = chatBackdrop,
                 glassBackdropOrigin = { messageAreaOriginWindow },
-                glassBackdropActive = topBackdropActive,
+                glassBackdropActive = glassBackdropActive,
             )
             Spacer(Modifier.width(12.dp))
             val pillModel = state.models.firstOrNull {
@@ -1679,7 +1685,7 @@ fun ChatScreen(
                 sleepingBreathing = wakeActive && !state.loadingModel,
                 glassBackdrop = chatBackdrop,
                 glassBackdropOrigin = { messageAreaOriginWindow },
-                glassBackdropActive = topBackdropActive,
+                glassBackdropActive = glassBackdropActive,
                 modifier = Modifier
                     // Status discs sit right, beside the ⋯
                     // menu; the pill only gives up the width
@@ -1704,7 +1710,7 @@ fun ChatScreen(
                     onToggle = { ramExpanded = !ramExpanded },
                     glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = { messageAreaOriginWindow },
-                    glassBackdropActive = topBackdropActive,
+                    glassBackdropActive = glassBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
             }
@@ -1713,7 +1719,7 @@ fun ChatScreen(
                     onClick = { tempDialog = true },
                     glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = { messageAreaOriginWindow },
-                    glassBackdropActive = topBackdropActive,
+                    glassBackdropActive = glassBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
             }
@@ -1728,7 +1734,7 @@ fun ChatScreen(
                     size = 46.dp,
                     glassBackdrop = chatBackdrop,
                     glassBackdropOrigin = { messageAreaOriginWindow },
-                    glassBackdropActive = topBackdropActive,
+                    glassBackdropActive = glassBackdropActive,
                 )
                 if (moreMenu) {
                     val usage = contextUsage(
@@ -2303,6 +2309,12 @@ private fun ModelPill(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
+                // Full pill height: the backdrop/rim must reach
+                // the pill's own edge, not sit 2 dp inside it
+                // (the disc's Box is fillMaxSize; the pill read
+                // plain beside it in the drawer peek, user
+                // 2026-12-14).
+                .fillMaxHeight()
                 .vibeGlassBackdrop(
                     glassBackdrop,
                     glassBackdropOrigin,
@@ -2312,7 +2324,7 @@ private fun ModelPill(
                 )
                 .vibeGlassSheen(glass, CircleShape)
                 .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape)
-                .padding(horizontal = 12.dp, vertical = 11.dp),
+                .padding(horizontal = 12.dp),
         ) {
             if (maker != null) {
                 MakerIcon(maker = maker, size = 18.dp)
