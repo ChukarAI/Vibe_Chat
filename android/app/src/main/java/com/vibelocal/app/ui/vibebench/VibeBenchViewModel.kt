@@ -1,5 +1,12 @@
 package com.vibelocal.app.ui.vibebench
 
+import android.app.ActivityManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.Build
+import android.os.PowerManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,7 +15,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
-import android.os.Build
 import com.vibelocal.app.core.BenchmarkConditions
 import com.vibelocal.app.core.BenchmarkConfig
 import com.vibelocal.app.core.BenchmarkModelIdentity
@@ -50,6 +56,10 @@ data class VibeBenchUiState(
     val tier: BenchmarkTier = BenchmarkTier.STANDARD,
     /** Exact payload v2 JSON shown to the user before submission. */
     val payloadPreview: String? = null,
+    /** Why [payloadPreview] is absent for a finished run (unknown
+     *  model identity/ctx/hash, out-of-bounds measurement): the run
+     *  stays local-only, and the screen says so honestly. */
+    val payloadBlockReason: String? = null,
     val queuedCount: Int = 0,
     val deviceStats: List<DeviceSpeedStat> = emptyList(),
 )
@@ -131,7 +141,63 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private suspend fun buildPayload(result: VibeBenchResult): String? {
+    /** Conditions sampled at run start; end values are read when the
+     *  payload is built, right after the run finishes. */
+    private data class RunConditions(
+        val batteryPctStart: Int?,
+        val charging: Boolean?,
+        val thermalStateStart: String?,
+    )
+
+    private fun sampleConditions(): RunConditions {
+        val ctx = container.appContext
+        val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        return RunConditions(
+            batteryPctStart = if (level >= 0 && scale > 0) level * 100 / scale else null,
+            charging = if (status >= 0) {
+                status == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    status == BatteryManager.BATTERY_STATUS_FULL
+            } else {
+                null
+            },
+            thermalStateStart = thermalState(),
+        )
+    }
+
+    /** OS thermal status mapped to the server enum (nominal|fair|
+     *  serious|critical|unknown). Null before API 29: the payload
+     *  then honestly reports "unknown", never a guessed nominal. */
+    private fun thermalState(): String? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val pm = container.appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            ?: return null
+        return when (pm.currentThermalStatus) {
+            PowerManager.THERMAL_STATUS_NONE -> "nominal"
+            PowerManager.THERMAL_STATUS_LIGHT -> "fair"
+            PowerManager.THERMAL_STATUS_MODERATE,
+            PowerManager.THERMAL_STATUS_SEVERE -> "serious"
+            else -> "critical" // CRITICAL / EMERGENCY / SHUTDOWN
+        }
+    }
+
+    /**
+     * Build the submittable payload, or null + reason when a required
+     * value is genuinely unknown. Model identity comes from the
+     * Rust-built entry (model_id/quant/architecture/filename/
+     * size_bytes read from the GGUF header), ctx_size from the
+     * engine result (window the run actually used), and the GGUF
+     * hash from the file itself. Nothing is invented: a null here
+     * keeps the run local-only instead of sending a payload the
+     * server would 400 or complete with fabricated defaults.
+     */
+    private suspend fun buildPayload(
+        result: VibeBenchResult,
+        entryJson: String?,
+        conditionsStart: RunConditions,
+    ): Pair<String?, String?> {
         val results = BenchmarkResults(
             prefillTokS = result.prefillTps,
             decodeTokS = result.decodeTps,
@@ -140,52 +206,74 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             decodeTokens = result.decodeTokens,
             prefillTokens = result.prefillTokens,
         )
-        if (!results.complete) return null
+        if (!results.complete) return null to "run collected too few tokens"
+        val entry = entryJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            ?: return null to "model identity unavailable (no engine entry for this run)"
+        fun entryString(key: String): String? =
+            entry.optString(key).trim().takeIf { it.isNotBlank() }
         val hw = hardware
         val selected = _state.value.models.firstOrNull { it.path == _state.value.selectedPath }
-        return DeviceBenchmarkPayload.build(
-            installId = container.deviceBenchmark.installId(),
-            runUuid = UUID.randomUUID().toString(),
-            tier = _state.value.tier,
-            device = DeviceIdentity(
-                deviceModel = Build.MODEL ?: "unknown",
-                deviceName = DeviceProfile.deviceLabel,
-                socChip = hw?.cpuModel ?: "unknown",
-                ramGb = ((hw?.ramTotalMb ?: 0L) / 1024).toInt(),
-                osVersion = Build.VERSION.RELEASE ?: "unknown",
-                appVersion = runCatching {
-                    container.appContext.packageManager
-                        .getPackageInfo(container.appContext.packageName, 0).versionName
-                }.getOrNull() ?: "unknown",
-                engineBuild = result.engine,
-            ),
-            config = BenchmarkConfig(
-                backend = result.backend,
-                engine = result.engine,
-                threads = null,
-                ctxSize = null,
-                kvCacheQuant = null,
-                flashAttn = null,
-                npuAvailable = false,
-                offloadFraction = null,
-            ),
-            model = BenchmarkModelIdentity(
-                modelId = null,
-                filename = selected?.name ?: result.model,
-                quant = null,
-                ggufSha256Prefix = null,
-                fileSizeBytes = selected?.sizeBytes ?: 0L,
-                architecture = null,
-            ),
-            conditions = BenchmarkConditions(
-                batteryPctStart = null,
-                charging = null,
-                thermalStateStart = null,
-                thermalStateEnd = null,
-                durationS = result.durationS,
-            ),
-            results = results,
-        )
+        val ramGb = ((hw?.ramTotalMb ?: 0L) / 1024).toInt().takeIf { it > 0 }
+            ?: run {
+                val am = container.appContext
+                    .getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val info = ActivityManager.MemoryInfo()
+                am?.getMemoryInfo(info)
+                (info.totalMem / (1024L * 1024L * 1024L)).toInt()
+            }
+        val appVersion = runCatching {
+            container.appContext.packageManager
+                .getPackageInfo(container.appContext.packageName, 0).versionName
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return null to "app version unavailable"
+        // Hashing a 1-2 GB GGUF runs on IO inside the store and is
+        // cached by path+size+mtime; the result card is already shown
+        // by the time this completes.
+        val shaPrefix = selected?.let { container.deviceBenchmark.ggufSha256Prefix(it.path) }
+        val payload = runCatching {
+            DeviceBenchmarkPayload.build(
+                installId = container.deviceBenchmark.installId(),
+                runUuid = UUID.randomUUID().toString(),
+                tier = _state.value.tier,
+                device = DeviceIdentity(
+                    deviceModel = Build.MODEL ?: "",
+                    deviceName = DeviceProfile.deviceLabel,
+                    socChip = hw?.cpuModel?.takeIf { it.isNotBlank() },
+                    ramGb = ramGb,
+                    osVersion = Build.VERSION.RELEASE ?: "unknown",
+                    appVersion = appVersion,
+                    engineBuild = result.engine,
+                ),
+                config = BenchmarkConfig(
+                    backend = result.backend,
+                    engine = result.engine,
+                    threads = null,
+                    ctxSize = result.ctxSize,
+                    kvCacheQuant = null,
+                    flashAttn = null,
+                    npuAvailable = false,
+                    offloadFraction = null,
+                ),
+                model = BenchmarkModelIdentity(
+                    modelId = entryString("model_id"),
+                    filename = entryString("filename") ?: selected?.name ?: result.model,
+                    quant = entryString("quant"),
+                    ggufSha256Prefix = shaPrefix,
+                    fileSizeBytes = entry.optLong("size_bytes", 0L).takeIf { it > 0 }
+                        ?: selected?.sizeBytes ?: 0L,
+                    architecture = entryString("architecture"),
+                ),
+                conditions = BenchmarkConditions(
+                    batteryPctStart = conditionsStart.batteryPctStart,
+                    charging = conditionsStart.charging,
+                    thermalStateStart = conditionsStart.thermalStateStart,
+                    thermalStateEnd = thermalState(),
+                    durationS = result.durationS,
+                ),
+                results = results,
+            )
+        }
+        return payload.getOrNull() to payload.exceptionOrNull()?.message
     }
 
     fun run() {
@@ -197,8 +285,13 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
         if (s.running) return
         _state.update {
-            it.copy(running = true, elapsedSecs = 0, result = null, error = null, submitted = false, entryJson = null)
+            it.copy(
+                running = true, elapsedSecs = 0, result = null, error = null,
+                submitted = false, entryJson = null,
+                payloadPreview = null, payloadBlockReason = null,
+            )
         }
+        val conditionsStart = sampleConditions()
         viewModelScope.launch {
             val ticker: Job = launch {
                 while (isActive) {
@@ -211,9 +304,21 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             ticker.cancel()
             result.fold(
                 onSuccess = { outcome ->
-                    val preview = buildPayload(outcome.result)
+                    // Show the result first; building the preview may
+                    // hash the GGUF (IO, cached) and must not delay it.
                     _state.update {
-                        it.copy(running = false, result = outcome.result, entryJson = outcome.entryJson, payloadPreview = preview)
+                        it.copy(running = false, result = outcome.result, entryJson = outcome.entryJson)
+                    }
+                    viewModelScope.launch {
+                        val (preview, blockReason) =
+                            buildPayload(outcome.result, outcome.entryJson, conditionsStart)
+                        _state.update {
+                            if (it.result === outcome.result) {
+                                it.copy(payloadPreview = preview, payloadBlockReason = blockReason)
+                            } else {
+                                it
+                            }
+                        }
                     }
                     viewModelScope.launch {
                         _state.update { it.copy(queuedCount = container.deviceBenchmark.queued().size) }
@@ -248,7 +353,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         val payload = s.payloadPreview
         if (payload == null) {
             _state.update {
-                it.copy(error = container.appContext.getString(R.string.vb_run_incomplete))
+                it.copy(
+                    error = s.payloadBlockReason?.let { reason ->
+                        container.appContext.getString(R.string.vb_payload_blocked, reason)
+                    } ?: container.appContext.getString(R.string.vb_run_incomplete),
+                )
             }
             return
         }

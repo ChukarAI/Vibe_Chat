@@ -4,7 +4,15 @@ import java.io.File
 
 /** Contract test: payload v2 golden fixture + queue/validity rules.
  *  The fixture is the app-server contract (design 15.8): changing the
- *  schema must update it deliberately, never silently. */
+ *  schema must update it deliberately, never silently.
+ *
+ *  The flat-field assertions mirror the worker's
+ *  handlePostDeviceTelemetry validation exactly: it reads ONLY flat
+ *  fields, 400s on missing os_platform/backend/model_id/quant, and
+ *  silently defaults ctx_size/thermal_state/run_type/
+ *  gguf_sha256_prefix/app_version when absent. Every one of those
+ *  must be present flat with the real value, and unknown or
+ *  out-of-bounds inputs must refuse to build. */
 fun main(args: Array<String>) {
     var passed = 0
     fun check(name: String, cond: Boolean) {
@@ -12,58 +20,139 @@ fun main(args: Array<String>) {
         passed++
     }
 
-    val payload = DeviceBenchmarkPayload.build(
+    val baseDevice = DeviceIdentity(
+        deviceModel = "A142", deviceName = "Nothing A142",
+        socChip = "Dimensity 7200 Pro", ramGb = 12,
+        osVersion = "15", appVersion = "1.0.0", engineBuild = "llama-server",
+    )
+    val baseConfig = BenchmarkConfig(
+        backend = "cpu", engine = "llama.cpp", threads = 4, ctxSize = 4096,
+        kvCacheQuant = "f16", flashAttn = true,
+        npuAvailable = false, offloadFraction = null,
+    )
+    val baseModel = BenchmarkModelIdentity(
+        modelId = "LiquidAI/LFM3-1.7B-GGUF", filename = "LFM3-1.7B-Q4_K_M.gguf",
+        quant = "Q4_K_M", ggufSha256Prefix = "abc123def4567890",
+        fileSizeBytes = 1100000000, architecture = "lfm3",
+    )
+    val baseConditions = BenchmarkConditions(
+        batteryPctStart = 82, charging = false,
+        thermalStateStart = "nominal", thermalStateEnd = "fair",
+        durationS = 61.2,
+    )
+    val baseResults = BenchmarkResults(
+        prefillTokS = 96.2, decodeTokS = 7.1, ttftMs = 640.0,
+        peakRamMb = 2100.0, decodeTokens = 320, prefillTokens = 512,
+    )
+
+    fun build(
+        device: DeviceIdentity = baseDevice,
+        config: BenchmarkConfig = baseConfig,
+        model: BenchmarkModelIdentity = baseModel,
+        conditions: BenchmarkConditions = baseConditions,
+        results: BenchmarkResults = baseResults,
+    ): String = DeviceBenchmarkPayload.build(
         installId = "11111111-2222-3333-4444-555555555555",
         runUuid = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
         tier = BenchmarkTier.STANDARD,
-        device = DeviceIdentity(
-            deviceModel = "A142", deviceName = "Nothing A142",
-            socChip = "Dimensity 7200 Pro", ramGb = 12,
-            osVersion = "15", appVersion = "1.0.0", engineBuild = "llama-server",
-        ),
-        config = BenchmarkConfig(
-            backend = "cpu", engine = "llama.cpp", threads = 4, ctxSize = 4096,
-            kvCacheQuant = "f16", flashAttn = true,
-            npuAvailable = false, offloadFraction = null,
-        ),
-        model = BenchmarkModelIdentity(
-            modelId = "LiquidAI/LFM3-1.7B-GGUF", filename = "LFM3-1.7B-Q4_K_M.gguf",
-            quant = "Q4_K_M", ggufSha256Prefix = "abc123",
-            fileSizeBytes = 1100000000, architecture = "lfm3",
-        ),
-        conditions = BenchmarkConditions(
-            batteryPctStart = 82, charging = false,
-            thermalStateStart = "nominal", thermalStateEnd = "fair",
-            durationS = 61.2,
-        ),
-        results = BenchmarkResults(
-            prefillTokS = 96.2, decodeTokS = 7.1, ttftMs = 640.0,
-            peakRamMb = 2100.0, decodeTokens = 320, prefillTokens = 512,
-        ),
+        device = device, config = config, model = model,
+        conditions = conditions, results = results,
     )
+
+    val payload = build()
+    // Flat fields live before the nested "device" object; asserting on
+    // that prefix proves they are flat, not merely nested copies.
+    val flat = payload.substringBefore(",\"device\":{")
 
     val golden = File(args[0]).readText().trim()
     check("golden fixture matches", payload == golden)
-    check("schema v2", payload.contains("\"schema_version\":2"))
-    check("flat compat pp", payload.contains("\"pp_tok_s\":96.2"))
-    check("flat compat tg", payload.contains("\"tg_tok_s\":7.1"))
+    check("schema v2", flat.contains("\"schema_version\":2"))
+    check("flat pp_tok_s", flat.contains("\"pp_tok_s\":96.2"))
+    check("flat tg_tok_s", flat.contains("\"tg_tok_s\":7.1"))
+    check("flat ttft_ms", flat.contains("\"ttft_ms\":640"))
+    check("flat peak_ram_mb", flat.contains("\"peak_ram_mb\":2100"))
+    check("flat device_model", flat.contains("\"device_model\":\"A142\""))
+    check("flat soc_chip", flat.contains("\"soc_chip\":\"Dimensity 7200 Pro\""))
+    check("flat ram_gb", flat.contains("\"ram_gb\":12"))
+    check("flat os_platform", flat.contains("\"os_platform\":\"android\""))
+    check("flat app_version", flat.contains("\"app_version\":\"1.0.0\""))
+    check("flat backend", flat.contains("\"backend\":\"cpu\""))
+    check("flat model_id", flat.contains("\"model_id\":\"LiquidAI/LFM3-1.7B-GGUF\""))
+    check("flat quant", flat.contains("\"quant\":\"Q4_K_M\""))
+    check("flat gguf_sha256_prefix", flat.contains("\"gguf_sha256_prefix\":\"abc123def4567890\""))
+    check("flat ctx_size (real, not server default 8192)", flat.contains("\"ctx_size\":4096"))
+    check("flat run_type", flat.contains("\"run_type\":\"speed_test\""))
+    // End thermal state wins over start.
+    check("flat thermal_state = end state", flat.contains("\"thermal_state\":\"fair\""))
     check("no imei/serial keys", !payload.contains("imei") && !payload.contains("serial"))
+
+    // Backend canonicalisation: flat field is the server enum, the
+    // true name stays in config.backend.
+    val hexagon = build(config = baseConfig.copy(backend = "Hexagon"))
+    check("flat backend canonicalised", hexagon.substringBefore(",\"device\":{")
+        .contains("\"backend\":\"qnn\""))
+    check("config backend verbatim", hexagon.contains("\"config\":{\"backend\":\"Hexagon\""))
+    val vulkan = build(config = baseConfig.copy(backend = "Vulkan"))
+    check("flat backend lowercased", vulkan.substringBefore(",\"device\":{")
+        .contains("\"backend\":\"vulkan\""))
+
+    // Unknown thermal is honest "unknown", never guessed nominal.
+    val noThermal = build(conditions = baseConditions.copy(
+        thermalStateStart = null, thermalStateEnd = null))
+    check("flat thermal_state unknown when unmeasured",
+        noThermal.substringBefore(",\"device\":{").contains("\"thermal_state\":\"unknown\""))
+    val startOnly = build(conditions = baseConditions.copy(thermalStateEnd = null))
+    check("flat thermal_state falls back to start",
+        startOnly.substringBefore(",\"device\":{").contains("\"thermal_state\":\"nominal\""))
+
+    // Negative cases: unknown/out-of-bounds must refuse to build, so
+    // the run stays local-only instead of 400ing or being completed
+    // with fabricated server defaults.
+    fun refuses(name: String, block: () -> String) =
+        check(name, runCatching(block).isFailure)
+
+    refuses("null model_id refuses") { build(model = baseModel.copy(modelId = null)) }
+    refuses("blank model_id refuses") { build(model = baseModel.copy(modelId = " ")) }
+    refuses("null quant refuses") { build(model = baseModel.copy(quant = null)) }
+    refuses("UNKNOWN quant refuses") { build(model = baseModel.copy(quant = "UNKNOWN")) }
+    refuses("null ctx_size refuses") { build(config = baseConfig.copy(ctxSize = null)) }
+    refuses("ctx_size below server bound refuses") { build(config = baseConfig.copy(ctxSize = 256)) }
+    refuses("ctx_size above server bound refuses") {
+        build(config = baseConfig.copy(ctxSize = 2_097_152))
+    }
+    refuses("null gguf sha refuses") { build(model = baseModel.copy(ggufSha256Prefix = null)) }
+    refuses("short gguf sha refuses") { build(model = baseModel.copy(ggufSha256Prefix = "abc123")) }
+    refuses("non-hex gguf sha refuses") {
+        build(model = baseModel.copy(ggufSha256Prefix = "zzzz1234zzzz1234"))
+    }
+    refuses("ram_gb 0 refuses") { build(device = baseDevice.copy(ramGb = 0)) }
+    refuses("ram_gb above server bound refuses") { build(device = baseDevice.copy(ramGb = 2048)) }
+    refuses("tg above mobile ceiling refuses (android)") {
+        build(results = baseResults.copy(decodeTokS = 400.0))
+    }
+    refuses("tg below server bound refuses") { build(results = baseResults.copy(decodeTokS = 0.01)) }
+    refuses("pp above server bound refuses") {
+        build(results = baseResults.copy(prefillTokS = 60_000.0))
+    }
+    refuses("ttft above server bound refuses") {
+        build(results = baseResults.copy(ttftMs = 700_000.0))
+    }
+    refuses("peak_ram 0 (unmeasured) refuses") {
+        build(results = baseResults.copy(peakRamMb = 0.0))
+    }
+    refuses("unknown backend refuses") { build(config = baseConfig.copy(backend = "builtin-microeval")) }
+    refuses("unknown os_platform refuses") { build(device = baseDevice.copy(osPlatform = "amigaos")) }
+    refuses("blank app_version refuses") { build(device = baseDevice.copy(appVersion = "")) }
+    refuses("unknown thermal_state refuses") {
+        build(conditions = baseConditions.copy(thermalStateEnd = "toasty"))
+    }
+    refuses("unknown run_type refuses") {
+        build(conditions = baseConditions.copy(runType = "synthetic"))
+    }
 
     val incomplete = BenchmarkResults(10.0, 2.0, 100.0, 500.0, decodeTokens = 10, prefillTokens = 512)
     check("incomplete gate", !incomplete.complete)
-    check(
-        "incomplete never builds",
-        runCatching {
-            DeviceBenchmarkPayload.build(
-                "i", "r", BenchmarkTier.QUICK,
-                DeviceIdentity("m", "n", "s", 8, osVersion = "15", appVersion = "1", engineBuild = "e"),
-                BenchmarkConfig("cpu", "llama.cpp", null, null, null, null, false, null),
-                BenchmarkModelIdentity(null, "f.gguf", null, null, 1, null),
-                BenchmarkConditions(null, null, null, null, durationS = 1.0),
-                incomplete,
-            )
-        }.isFailure,
-    )
+    refuses("incomplete never builds") { build(results = incomplete) }
 
     val q1 = QueuedSubmission("run-1", "{}", 1L)
     val queue = SubmissionQueueLogic.enqueue(listOf(q1), q1)

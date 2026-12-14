@@ -20,7 +20,9 @@ enum class BenchmarkTier(val budgetSecs: Int, val label: String) {
 data class DeviceIdentity(
     val deviceModel: String,
     val deviceName: String,
-    val socChip: String,
+    /** Null when the hardware scan did not identify the SoC; the
+     *  payload then omits soc_chip instead of inventing "unknown". */
+    val socChip: String?,
     val ramGb: Int,
     val osPlatform: String = "android",
     val osVersion: String,
@@ -85,6 +87,68 @@ object DeviceBenchmarkPayload {
         results: BenchmarkResults,
     ): String {
         require(results.complete) { "incomplete run is never submitted" }
+
+        // Server contract (worker handlePostDeviceTelemetry): the flat
+        // fields below are what the endpoint actually reads. It 400s on
+        // missing os_platform/backend/model_id/quant and silently
+        // defaults ctx_size=8192, thermal_state=unknown,
+        // run_type=speed_test, gguf_sha256_prefix/app_version=null when
+        // the flat fields are absent — so every one is emitted here
+        // from the nested values, and anything unknown or out of the
+        // server's bounds refuses to build (run stays local-only)
+        // instead of submitting a payload the server rejects or
+        // completes with fabricated defaults.
+        val osPlatform = device.osPlatform.trim().lowercase()
+        require(osPlatform in SERVER_OS_PLATFORMS) { "os_platform not in server enum: $osPlatform" }
+        val flatBackend = canonicalBackend(config.backend)
+            ?: throw IllegalArgumentException("backend not in server enum: ${config.backend}")
+        val modelId = model.modelId?.trim().orEmpty()
+        require(modelId.length >= 2) { "model_id unknown; run stays local-only" }
+        val quant = model.quant?.trim().orEmpty()
+        // The GGUF parser reports the literal "UNKNOWN" when neither
+        // general.file_type nor the filename carries a quant tag;
+        // that is unknown identity, not a quant.
+        require(quant.length >= 2 && !quant.equals("UNKNOWN", ignoreCase = true)) {
+            "quant unknown; run stays local-only"
+        }
+        val ctxSize = config.ctxSize
+        require(ctxSize != null && ctxSize in 512..1_048_576) {
+            "ctx_size unknown or out of server bounds (512..1048576): $ctxSize"
+        }
+        val shaPrefix = model.ggufSha256Prefix?.trim()?.lowercase().orEmpty()
+        require(SHA_PREFIX.matches(shaPrefix)) {
+            "gguf_sha256_prefix unknown or malformed; run stays local-only"
+        }
+        require(device.deviceModel.trim().length >= 2) { "device_model required (2..80 chars)" }
+        require(device.appVersion.isNotBlank()) { "app_version unknown; run stays local-only" }
+        require(device.ramGb in 1..1024) { "ram_gb out of server bounds (1..1024): ${device.ramGb}" }
+        require(model.filename.isNotBlank()) { "filename required" }
+        require(model.fileSizeBytes > 0) { "file_size_bytes unknown; run stays local-only" }
+        val runType = conditions.runType.trim().lowercase()
+        require(runType in SERVER_RUN_TYPES) { "run_type not in server enum: $runType" }
+        // End state wins (conditions during the run), else start, else
+        // honestly "unknown" — never a guessed nominal.
+        val thermalState = (conditions.thermalStateEnd ?: conditions.thermalStateStart)
+            ?.trim()?.lowercase() ?: "unknown"
+        require(thermalState in SERVER_THERMAL_STATES) {
+            "thermal_state not in server enum: $thermalState"
+        }
+        require(results.prefillTokS.isFinite() && results.prefillTokS in 0.1..50_000.0) {
+            "pp_tok_s out of server bounds (0.1..50000): ${results.prefillTokS}"
+        }
+        require(results.decodeTokS.isFinite() && results.decodeTokS in 0.05..2_000.0) {
+            "tg_tok_s out of server bounds (0.05..2000): ${results.decodeTokS}"
+        }
+        require(osPlatform !in MOBILE_PLATFORMS || results.decodeTokS <= 350.0) {
+            "tg_tok_s exceeds plausible mobile ceiling (350): ${results.decodeTokS}"
+        }
+        require(results.ttftMs.isFinite() && results.ttftMs in 0.0..600_000.0) {
+            "ttft_ms out of server bounds (0..600000): ${results.ttftMs}"
+        }
+        require(results.peakRamMb.isFinite() && results.peakRamMb in 64.0..524_288.0) {
+            "peak_ram_mb out of server bounds (64..524288): ${results.peakRamMb}"
+        }
+
         val b = StringBuilder()
         b.append('{')
         b.field("schema_version", SCHEMA_VERSION.toString(), first = true)
@@ -99,20 +163,28 @@ object DeviceBenchmarkPayload {
         b.field("ttft_ms", results.ttftMs.num())
         b.field("peak_ram_mb", results.peakRamMb.num())
         b.field("device_model", device.deviceModel.json())
-        b.field("soc_chip", device.socChip.json())
+        device.socChip?.takeIf { it.isNotBlank() }?.let { b.field("soc_chip", it.json()) }
         b.field("ram_gb", device.ramGb.toString())
-        b.field("backend", config.backend.json())
+        b.field("os_platform", osPlatform.json())
+        b.field("app_version", device.appVersion.json())
+        // Flat backend is canonicalised to the server enum; the true
+        // backend name stays verbatim in config.backend below.
+        b.field("backend", flatBackend.json())
         b.field("engine", config.engine.json())
-        b.field("model_id", (model.modelId ?: "").json())
+        b.field("model_id", modelId.json())
         b.field("filename", model.filename.json())
-        b.field("quant", (model.quant ?: "").json())
+        b.field("quant", quant.json())
+        b.field("gguf_sha256_prefix", shaPrefix.json())
+        b.field("ctx_size", ctxSize.toString())
+        b.field("run_type", runType.json())
+        b.field("thermal_state", thermalState.json())
 
         b.append(",\"device\":{")
         b.field("device_model", device.deviceModel.json(), first = true)
         b.field("device_name", device.deviceName.json())
-        b.field("soc_chip", device.socChip.json())
+        device.socChip?.takeIf { it.isNotBlank() }?.let { b.field("soc_chip", it.json()) }
         b.field("ram_gb", device.ramGb.toString())
-        b.field("os_platform", device.osPlatform.json())
+        b.field("os_platform", osPlatform.json())
         b.field("os_version", device.osVersion.json())
         b.field("app_version", device.appVersion.json())
         b.field("engine_build", device.engineBuild.json())
@@ -122,7 +194,7 @@ object DeviceBenchmarkPayload {
         b.field("backend", config.backend.json(), first = true)
         b.field("engine", config.engine.json())
         config.threads?.let { b.field("threads", it.toString()) }
-        config.ctxSize?.let { b.field("ctx_size", it.toString()) }
+        b.field("ctx_size", ctxSize.toString())
         config.kvCacheQuant?.let { b.field("kv_cache_quant", it.json()) }
         config.flashAttn?.let { b.field("flash_attn", it.toString()) }
         b.field("npu_available", config.npuAvailable.toString())
@@ -130,10 +202,10 @@ object DeviceBenchmarkPayload {
         b.append('}')
 
         b.append(",\"model\":{")
-        model.modelId?.let { b.field("model_id", it.json(), first = true) }
-        b.field("filename", model.filename.json(), first = model.modelId == null)
-        model.quant?.let { b.field("quant", it.json()) }
-        model.ggufSha256Prefix?.let { b.field("gguf_sha256_prefix", it.json()) }
+        b.field("model_id", modelId.json(), first = true)
+        b.field("filename", model.filename.json())
+        b.field("quant", quant.json())
+        b.field("gguf_sha256_prefix", shaPrefix.json())
         b.field("file_size_bytes", model.fileSizeBytes.toString())
         model.architecture?.let { b.field("architecture", it.json()) }
         b.field("model_format", model.modelFormat.json())
@@ -145,7 +217,7 @@ object DeviceBenchmarkPayload {
         conditions.charging?.let { b.field("charging", it.toString(), first = firstCond); firstCond = false }
         conditions.thermalStateStart?.let { b.field("thermal_state_start", it.json(), first = firstCond); firstCond = false }
         conditions.thermalStateEnd?.let { b.field("thermal_state_end", it.json(), first = firstCond); firstCond = false }
-        b.field("run_type", conditions.runType.json(), first = firstCond)
+        b.field("run_type", runType.json(), first = firstCond)
         b.field("duration_s", conditions.durationS.num())
         b.append('}')
 
@@ -161,6 +233,26 @@ object DeviceBenchmarkPayload {
         b.append('}')
         return b.toString()
     }
+
+    // Server enums (worker VALID_* sets). Keep in sync deliberately:
+    // a value outside them is a 400 or a silently fabricated default.
+    private val SERVER_OS_PLATFORMS = setOf("ios", "android", "macos", "windows", "linux")
+    private val MOBILE_PLATFORMS = setOf("ios", "android")
+    private val SERVER_RUN_TYPES = setOf("speed_test", "passive")
+    private val SERVER_THERMAL_STATES = setOf("nominal", "fair", "serious", "critical", "unknown")
+    private val SHA_PREFIX = Regex("^[0-9a-f]{8,64}$")
+
+    /** Map a true backend name to the server enum, or null when it has
+     *  no honest equivalent (e.g. the builtin micro-eval fallback is
+     *  not a device backend and must never be submitted as one). */
+    private fun canonicalBackend(backend: String): String? =
+        when (backend.trim().lowercase()) {
+            "metal", "vulkan", "opencl", "cuda", "cpu", "qnn", "coreml", "mlx", "sycl" ->
+                backend.trim().lowercase()
+            "core_ml", "core-ml" -> "coreml"
+            "hexagon", "htp" -> "qnn"
+            else -> null
+        }
 
     private fun StringBuilder.field(name: String, rawValue: String, first: Boolean = false) {
         if (!first) append(',')

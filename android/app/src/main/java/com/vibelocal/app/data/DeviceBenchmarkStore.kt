@@ -9,7 +9,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileInputStream
 import java.net.HttpURLConnection
+import java.security.MessageDigest
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
@@ -26,6 +28,44 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
 
     private fun idFile() = File(dataDirs.dataDirPath, "benchmark_install_id.txt")
     private fun queueFile() = File(dataDirs.dataDirPath, "benchmark_submission_queue.json")
+    private fun hashCacheFile() = File(dataDirs.dataDirPath, "benchmark_gguf_hash_cache.json")
+
+    /**
+     * First 16 hex chars of the GGUF file's SHA-256, computed on IO
+     * (a 1-2 GB model takes seconds; never on the UI thread) and
+     * cached by path+size+mtime so repeat runs are instant. Null for
+     * SAF/content-URI models and unreadable files: the payload
+     * builder then keeps the run local-only instead of submitting an
+     * unidentified model file.
+     */
+    suspend fun ggufSha256Prefix(path: String): String? = withContext(Dispatchers.IO) {
+        val file = File(path)
+        if (!file.isFile) return@withContext null
+        val key = "${file.absolutePath}|${file.length()}|${file.lastModified()}"
+        val cache = runCatching {
+            JSONObject(hashCacheFile().readText())
+        }.getOrDefault(JSONObject())
+        cache.optString(key).takeIf { it.isNotBlank() }?.let { return@withContext it }
+        val prefix = runCatching {
+            val digest = MessageDigest.getInstance("SHA-256")
+            FileInputStream(file).use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            digest.digest().joinToString("") { "%02x".format(it) }.take(16)
+        }.getOrNull() ?: return@withContext null
+        try {
+            cache.put(key, prefix)
+            hashCacheFile().writeText(cache.toString())
+        } catch (_: Exception) {
+            // Cache is best-effort; the hash itself is already computed.
+        }
+        prefix
+    }
 
     suspend fun installId(): String = withContext(Dispatchers.IO) {
         val f = idFile()

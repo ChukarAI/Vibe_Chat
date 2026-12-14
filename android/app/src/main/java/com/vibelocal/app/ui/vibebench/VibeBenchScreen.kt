@@ -178,6 +178,15 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (state.payloadPreview == null) {
+                        state.payloadBlockReason?.let { reason ->
+                            Text(
+                                text = stringResource(R.string.vb_payload_blocked, reason),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     state.payloadPreview?.let { payload ->
                         var showPayload by remember { mutableStateOf(false) }
                         TextButton(onClick = { showPayload = !showPayload }) {

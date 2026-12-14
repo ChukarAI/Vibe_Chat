@@ -1179,6 +1179,7 @@
     <string name="vb_payload_show">Show payload</string>
     <string name="vb_payload_hide">Hide payload</string>
     <string name="vb_run_incomplete">This run collected too few tokens to submit. It stays on this device only.</string>
+    <string name="vb_payload_blocked">This run stays on this device only: %1$s.</string>
     <string name="vb_queued">%1$d submission(s) waiting offline</string>
     <string name="vb_retry_queued">Retry sending</string>
     <string name="vb_reset_install_id">Reset anonymous install ID</string>

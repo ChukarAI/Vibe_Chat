@@ -125,7 +125,15 @@ pub fn bench(
         cache_type_v: None,
         use_npu: None,
     })?;
-    let result = engine.vibebench(budget_secs)?;
+    let mut result = engine.vibebench(budget_secs)?;
+    // Capture the context window the run actually used (auto-picked at
+    // load) before unloading; after unload status reports none, and
+    // the trained context length would be a fabricated substitute.
+    result.ctx_size = engine
+        .status()
+        .ok()
+        .and_then(|s| s.context_tokens)
+        .filter(|ctx| *ctx > 0);
     engine.unload();
 
     {
@@ -623,6 +631,10 @@ mod tests {
             peak_ram_mb: 5200.0,
             duration_s: 15.0,
             provenance: "measured".into(),
+            decode_tokens: 320,
+            prefill_tokens: 512,
+            complete: true,
+            ctx_size: Some(4096),
         };
         let mut hw = HardwareProbe::scan();
         hw.preferred_backend = "vulkan".into();

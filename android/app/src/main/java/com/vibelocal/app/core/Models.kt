@@ -322,6 +322,11 @@ data class VibeBenchResult(
     val decodeTokens: Long = 0,
     val prefillTokens: Long = 0,
     val complete: Boolean = false,
+    /** Context window the run actually used, captured by the engine
+     *  before unload. Null when not reported (HTTP fallback, older
+     *  engine) — the payload builder then refuses to submit rather
+     *  than letting the server default it to 8192. */
+    val ctxSize: Int? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject): VibeBenchResult = VibeBenchResult(
@@ -337,6 +342,11 @@ data class VibeBenchResult(
             decodeTokens = o.long("decode_tokens"),
             prefillTokens = o.long("prefill_tokens"),
             complete = o.optBoolean("complete", false),
+            ctxSize = if (o.has("ctx_size") && !o.isNull("ctx_size")) {
+                o.optInt("ctx_size").takeIf { it > 0 }
+            } else {
+                null
+            },
         )
     }
 }

@@ -36,6 +36,12 @@ pub struct VibeBenchResult {
     pub prefill_tokens: u64,
     #[serde(default)]
     pub complete: bool,
+    /// Context window the loaded model actually ran with (the
+    /// auto-picked `-c`, captured from engine status before unload).
+    /// None when the caller did not capture it — never the model's
+    /// trained context length, which is a different number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ctx_size: Option<u32>,
 }
 
 /// Fixed ~512-token prefill workload (deterministic, reproducible).
@@ -132,6 +138,7 @@ where
         decode_tokens,
         prefill_tokens: prefill.prompt_tokens,
         complete: decode_tokens >= 32 && prefill.prompt_tokens >= 128,
+        ctx_size: None,
     })
 }
 
