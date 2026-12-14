@@ -973,7 +973,14 @@ fun ChatScreen(
         // Pointer-transparent Canvas: touches pass straight
         // through to the chat. On shake they tumble down and
         // fade while the model loads.
-        if (wakeActive) {
+        // Mid-chat only (user, 2026-12-14): on the empty home
+        // the z field merged with the rising silver particles
+        // into one confusing field, so the empty home keeps
+        // its particles alone; the z's appear once the user
+        // is in a chat and the model has gone to sleep. The
+        // capsule Zzz, shake hint and shake-to-wake stay on
+        // the empty home, so waking still works there.
+        if (wakeActive && state.messages.isNotEmpty()) {
             WakeZParticles(
                 loading = state.loadingModel,
                 // Picker descends over the top bar only and the
