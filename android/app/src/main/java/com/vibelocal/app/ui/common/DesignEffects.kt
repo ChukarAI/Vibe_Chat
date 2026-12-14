@@ -1075,6 +1075,11 @@ fun ChatBackgroundPattern(
     settings: ChatBackgroundSettings,
     modifier: Modifier = Modifier,
     tileDp: Float = 64f,
+    // The Customization preview passes false: its frame
+    // already fades the whole miniature out over its bottom
+    // 60 dp, so a second pattern-only fade there would make
+    // the pattern vanish ahead of the bubbles it sits behind.
+    fadeBottomEdge: Boolean = true,
 ) {
     if (settings.pattern == BackgroundPattern.NONE) return
     val dark = LocalVibeDark.current
@@ -1093,24 +1098,47 @@ fun ChatBackgroundPattern(
             // Fade in below the status bar / floating top bar
             // (user, 2026-12-14): motifs centred on the top edge
             // hung as awkward half-shapes behind the clock and
-            // top discs. The mask is static (no clock), so the
-            // offscreen layer is drawn once with the pattern.
+            // top discs. The bottom edge is the same shape of
+            // problem: the Scaffold's system-bar padding ends
+            // the pattern above the home indicator, so motifs
+            // were sliced flat on that artificial edge in the
+            // strip below the composer capsule — fade out over
+            // the same span there. The mask is static (no
+            // clock), so the offscreen layer is drawn once with
+            // the pattern. Alpha only (DstIn), so dark/black
+            // themes get no colour band from it.
             .graphicsLayer {
                 compositingStrategy = CompositingStrategy.Offscreen
             }
             .drawWithContent {
                 drawContent()
-                val fade = (tileDp * 1.75f).dp.toPx()
-                    .coerceAtMost(size.height)
+                if (size.height <= 0f) return@drawWithContent
+                val fade = (tileDp * 1.75f).dp.toPx().coerceAtMost(
+                    if (fadeBottomEdge) size.height / 2f else size.height,
+                )
+                val edge = fade / size.height
+                val stops = if (fadeBottomEdge) {
+                    arrayOf(
+                        0f to Color.Transparent,
+                        0.55f * edge to Color.Black.copy(alpha = 0.35f),
+                        edge to Color.Black,
+                        1f - edge to Color.Black,
+                        1f - 0.55f * edge to Color.Black.copy(alpha = 0.35f),
+                        1f to Color.Transparent,
+                    )
+                } else {
+                    arrayOf(
+                        0f to Color.Transparent,
+                        0.55f * edge to Color.Black.copy(alpha = 0.35f),
+                        edge to Color.Black,
+                        1f to Color.Black,
+                    )
+                }
                 drawRect(
                     brush = Brush.verticalGradient(
-                        colorStops = arrayOf(
-                            0f to Color.Transparent,
-                            0.55f to Color.Black.copy(alpha = 0.35f),
-                            1f to Color.Black,
-                        ),
+                        colorStops = stops,
                         startY = 0f,
-                        endY = fade,
+                        endY = size.height,
                     ),
                     blendMode = BlendMode.DstIn,
                 )

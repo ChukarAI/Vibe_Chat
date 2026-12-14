@@ -1978,6 +1978,9 @@ private fun AppearancePreview(
                     settings = state.chatBackground,
                     modifier = Modifier.fillMaxSize(),
                     tileDp = 36f,
+                    // The frame's own 60 dp bottom fade already
+                    // dissolves the pattern with the bubbles.
+                    fadeBottomEdge = false,
                 )
                 RisingParticles(
                     // The preview is a mid-chat: shapes show only
