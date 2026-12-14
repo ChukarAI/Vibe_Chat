@@ -676,6 +676,13 @@
     <string name="connectors_gmail_body">Search your mail. Not connected yet: Gmail needs Google sign-in (OAuth), which is not set up in this build. Turning this on stores your choice only — the model gets no mail access.</string>
     <string name="connectors_tool_not_connected">Not connected yet — no access</string>
     <string name="connectors_open_settings">Open system Settings</string>
+    <string name="connectors_phone_title">Phone control</string>
+    <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like computer use. Off by default. It also needs the Vibe Local accessibility service switched on in system Settings, and every single action still asks for your Allow in chat first. Password fields are never read. Screen content goes to the local model only.</string>
+    <string name="connectors_phone_service_description">Lets Vibe Local\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action in chat.</string>
+    <string name="chat_phone_control_title">Phone control</string>
+    <string name="chat_phone_control_body">The model wants to do this on your phone:\n\n%1$s</string>
+    <string name="chat_phone_control_allow">Allow</string>
+    <string name="chat_phone_control_deny">Deny</string>
     <string name="chat_tool_loop_limit">I kept calling tools without finishing. Please try asking again, more specifically.</string>
 
     <!-- Skills (§2.10) -->

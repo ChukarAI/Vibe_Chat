@@ -1848,6 +1848,46 @@ fun ChatScreen(
     }
     }
 
+    // Phone control: every action parks here for an explicit
+    // Allow. Dismissing the dialog is a Deny, never a yes.
+    state.pendingPhoneAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { viewModel.resolvePhoneAction(false) },
+            title = {
+                Text(stringResource(R.string.chat_phone_control_title))
+            },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.chat_phone_control_body,
+                        action,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { viewModel.resolvePhoneAction(true) },
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.chat_phone_control_allow,
+                        ),
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { viewModel.resolvePhoneAction(false) },
+                ) {
+                    Text(
+                        stringResource(
+                            R.string.chat_phone_control_deny,
+                        ),
+                    )
+                }
+            },
+        )
+    }
     if (tempDialog) {
         // What the red thermometer means: the chip temperature in
         // the user's unit, what is hot (SoC, not battery), and the

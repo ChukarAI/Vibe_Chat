@@ -53,7 +53,9 @@ import com.vibelocal.app.data.ChatSession
 import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
+import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.PhoneControlGate
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.util.imageToDataUrl
@@ -123,6 +125,10 @@ data class ChatUiState(
      * info/control — thinking wheel, message metadata,
      * context numbers, generation speed. */
     val proMode: Boolean = false,
+    /** Phone-control action waiting for the user's Allow
+     * (plain-words description), or null. Every phone_*
+     * tool call parks here first. */
+    val pendingPhoneAction: String? = null,
     val status: ServerStatus? = null,
     val models: List<ModelFile> = emptyList(),
     /**
@@ -383,6 +389,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshProMode()
+        viewModelScope.launch {
+            PhoneControlGate.pending.collect { pending ->
+                _state.update {
+                    it.copy(pendingPhoneAction = pending?.description)
+                }
+            }
+        }
         refreshModels()
         preloadLastModel()
         viewModelScope.launch {
@@ -1185,8 +1198,19 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     onDelta,
                 )
                 var toolRounds = 0
+                // Phone control is a sequence (open, read, tap,
+                // read, type...), so it gets more rounds; plain
+                // data tools keep the tight loop cap.
+                val maxToolRounds = if (
+                    DeviceTool.PHONE in
+                    container.deviceTools.availableTools()
+                ) {
+                    MAX_PHONE_TOOL_ROUNDS
+                } else {
+                    MAX_TOOL_ROUNDS
+                }
                 while (toolNames.isNotEmpty() &&
-                    toolRounds < MAX_TOOL_ROUNDS &&
+                    toolRounds < maxToolRounds &&
                     !cancel.get() && !followUpPending
                 ) {
                     val stats = result.getOrNull() ?: break
@@ -1479,7 +1503,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * lands, as before. The UI settles immediately — it does not
      * wait for the native call to unwind.
      */
+    /** Allow/Deny for the parked phone-control action. */
+    fun resolvePhoneAction(allowed: Boolean) {
+        PhoneControlGate.resolve(allowed)
+    }
+
     fun stop() {
+        // A parked phone action must not outlive the stop:
+        // denying releases the tool loop immediately.
+        PhoneControlGate.resolve(false)
         // No restart after a user stop: the follow-up (if any) stays
         // as a held user turn and the user sends it when they
         // choose. Its presence also means the partial text answers
@@ -1695,6 +1727,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             estimateTokens(s.userProfile.promptContext().orEmpty()) +
             (if (toolSpecs.isNotEmpty()) {
                 estimateTokens(toolPrompt(toolSpecs))
+            } else {
+                0L
+            }) +
+            (if (container.repository.nativeAvailable) {
+                estimateTokens(
+                    container.deviceTools.phoneControlNote(),
+                )
             } else {
                 0L
             }) +
@@ -1968,6 +2007,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             if (tools.isNotEmpty()) {
                 if (isNotEmpty()) append("\n\n")
                 append(toolPrompt(tools.flatMap { it.specs }))
+            }
+            // Phone control: the model always knows the
+            // capability exists (user, 2026-12-14) — on, it
+            // gets the operating rules; off, it asks the user
+            // to enable it instead of pretending.
+            if (container.repository.nativeAvailable) {
+                if (isNotEmpty()) append("\n\n")
+                append(container.deviceTools.phoneControlNote())
             }
         }
         if (systemContent.isNotBlank()) {
@@ -2936,6 +2983,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
         /** Connector tool calls allowed per reply. */
         private const val MAX_TOOL_ROUNDS = 3
+        private const val MAX_PHONE_TOOL_ROUNDS = 16
         private const val STATUS_POLL_MS = 5_000L
         private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5

@@ -99,6 +99,11 @@ fun ConnectorsScreen(
                 )
             }
             DeviceTool.GMAIL -> Unit
+            DeviceTool.PHONE -> runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                )
+            }
             else -> viewModel.permissionFor(tool)?.let {
                 permissionLauncher.launch(it)
             }
@@ -141,6 +146,8 @@ fun ConnectorsScreen(
                                 R.string.connectors_location_title
                             DeviceTool.GMAIL ->
                                 R.string.connectors_gmail_title
+                            DeviceTool.PHONE ->
+                                R.string.connectors_phone_title
                         },
                     ),
                 ) {
@@ -163,6 +170,8 @@ fun ConnectorsScreen(
                                     R.string.connectors_location_body
                                 DeviceTool.GMAIL ->
                                     R.string.connectors_gmail_body
+                                DeviceTool.PHONE ->
+                                    R.string.connectors_phone_body
                             },
                         ),
                         style = MaterialTheme.typography.bodySmall,
@@ -212,7 +221,9 @@ fun ConnectorsScreen(
                         ) {
                             Text(
                                 stringResource(
-                                    if (row.tool == DeviceTool.FILES) {
+                                    if (row.tool == DeviceTool.FILES ||
+                                        row.tool == DeviceTool.PHONE
+                                    ) {
                                         R.string
                                             .connectors_open_settings
                                     } else {

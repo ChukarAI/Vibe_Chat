@@ -51,6 +51,12 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <!-- Phone control "open app by name" needs to see
+             launcher apps (Android 11+ package visibility). -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -225,6 +231,23 @@
             android:name=".core.VibeLinkForegroundService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <!-- Phone control (Connectors, default off): the model
+             reads the screen and taps/types/scrolls only while
+             the toggle is on, this service is on in system
+             Settings, and the user allows each action in chat. -->
+        <service
+            android:name=".data.PhoneControlService"
+            android:exported="true"
+            android:label="@string/connectors_phone_title"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/phone_control_service" />
+        </service>
 
         <!-- Shares camera photos with the camera app only: the
              attachment panel's Camera item writes a JPEG to the app

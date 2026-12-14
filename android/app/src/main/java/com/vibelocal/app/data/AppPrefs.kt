@@ -491,6 +491,14 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_CONNECTOR_GMAIL, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_GMAIL, value).apply()
 
+    /** Phone control (accessibility): default OFF, and the
+     * service must also be on in system Settings. Every
+     * action still needs the user's Allow in chat. */
+    var connectorPhoneControlEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_PHONE_CONTROL, false)
+        set(value) = sp.edit()
+            .putBoolean(KEY_CONNECTOR_PHONE_CONTROL, value).apply()
+
     /** Pending model reminders, one `id|fireAtMs|title` per line. */
     var connectorReminders: String
         get() = sp.getString(KEY_CONNECTOR_REMINDER_LIST, "") ?: ""
@@ -676,6 +684,8 @@ class AppPrefs(context: Context) {
         private const val KEY_CONNECTOR_REMINDERS = "connector_reminders_enabled"
         private const val KEY_CONNECTOR_LOCATION = "connector_location_enabled"
         private const val KEY_CONNECTOR_GMAIL = "connector_gmail_enabled"
+        private const val KEY_CONNECTOR_PHONE_CONTROL =
+            "connector_phone_control_enabled"
         private const val KEY_CONNECTOR_REMINDER_LIST = "connector_reminder_list"
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"

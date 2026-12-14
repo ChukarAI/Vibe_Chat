@@ -23,7 +23,9 @@ import com.vibelocal.app.core.ToolSpec
 import com.vibelocal.app.core.htmlToText
 import com.vibelocal.app.core.isPrivateHost
 import com.vibelocal.app.core.parseSearchResults
+import android.accessibilityservice.AccessibilityService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -154,6 +156,57 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ),
         ),
     ),
+    PHONE(
+        listOf(
+            ToolSpec(
+                name = "phone_read_screen",
+                description = "Read the phone's current screen: " +
+                    "visible text and what is tappable/editable. " +
+                    "Always read before tapping or typing.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "phone_tap",
+                description = "Tap an element by its exact text " +
+                    "from phone_read_screen, or by x/y " +
+                    "coordinates 0-1000.",
+                argumentsHint = "{\"text\":\"Settings\"}",
+            ),
+            ToolSpec(
+                name = "phone_type",
+                description = "Type text into the focused text " +
+                    "field (tap the field first). Replaces its " +
+                    "current content.",
+                argumentsHint = "{\"text\":\"hello\"}",
+            ),
+            ToolSpec(
+                name = "phone_scroll",
+                description = "Scroll the current screen.",
+                argumentsHint = "{\"direction\":\"down\"}",
+            ),
+            ToolSpec(
+                name = "phone_open_app",
+                description = "Open an installed app by name.",
+                argumentsHint = "{\"name\":\"Gallery\"}",
+            ),
+            ToolSpec(
+                name = "phone_back",
+                description = "Press the system Back button.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "phone_home",
+                description = "Press the system Home button.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "phone_wait",
+                description = "Wait a few seconds for an app " +
+                    "or page to load, then read the screen.",
+                argumentsHint = "{\"seconds\":2}",
+            ),
+        ),
+    ),
     ;
 
     val spec: ToolSpec get() = specs.first()
@@ -172,6 +225,7 @@ class DeviceTools(
         DeviceTool.REMINDERS -> prefs.connectorRemindersEnabled
         DeviceTool.LOCATION -> prefs.connectorLocationEnabled
         DeviceTool.GMAIL -> prefs.connectorGmailEnabled
+        DeviceTool.PHONE -> prefs.connectorPhoneControlEnabled
     }
 
     fun setEnabled(tool: DeviceTool, enabled: Boolean) {
@@ -184,6 +238,8 @@ class DeviceTools(
             DeviceTool.REMINDERS -> prefs.connectorRemindersEnabled = enabled
             DeviceTool.LOCATION -> prefs.connectorLocationEnabled = enabled
             DeviceTool.GMAIL -> prefs.connectorGmailEnabled = enabled
+            DeviceTool.PHONE ->
+                prefs.connectorPhoneControlEnabled = enabled
         }
     }
 
@@ -207,12 +263,17 @@ class DeviceTools(
         }
         DeviceTool.LOCATION -> Manifest.permission.ACCESS_FINE_LOCATION
         DeviceTool.GMAIL -> null
+        // Accessibility is switched on in system Settings,
+        // not a runtime permission.
+        DeviceTool.PHONE -> null
     }
 
     fun hasPermission(tool: DeviceTool): Boolean = when (tool) {
         // No OAuth account is connected yet: never ready, so
         // gmail_search is never advertised to the model.
         DeviceTool.GMAIL -> false
+        DeviceTool.PHONE ->
+            PhoneControlService.isServiceEnabled(context)
         DeviceTool.WEB -> true
         DeviceTool.FILES -> Build.VERSION.SDK_INT < 30 ||
             Environment.isExternalStorageManager()
@@ -266,6 +327,24 @@ class DeviceTools(
                     "The user can grant it in Connectors."
             }
         }
+        if (tool == DeviceTool.PHONE) {
+            // Every phone action — reading the screen included
+            // — waits for the user's explicit Allow in chat.
+            val allowed = PhoneControlGate.confirm(
+                context,
+                describePhoneAction(call),
+            )
+            if (!allowed) {
+                return@withContext "The user did not allow " +
+                    "this phone action. Stop controlling the " +
+                    "phone and explain what you wanted to do " +
+                    "instead of retrying."
+            }
+            if (!isEnabled(tool) || !hasPermission(tool)) {
+                return@withContext "Phone control was turned " +
+                    "off before the action ran."
+            }
+        }
         runCatching {
             when (call.tool) {
                 "gallery_search" -> gallerySearch(call)
@@ -279,12 +358,105 @@ class DeviceTools(
                 "reminder_list" -> reminderList()
                 "location_current" -> locationCurrent()
                 "maps_search" -> mapsSearch(call)
+                "phone_read_screen" -> phoneService().readScreen()
+                "phone_tap" -> phoneService().tap(
+                    call.stringArg("text"),
+                    call.arguments["x"]?.toIntOrNull(),
+                    call.arguments["y"]?.toIntOrNull(),
+                )
+                "phone_type" -> call.stringArg("text")
+                    ?.let { phoneService().type(it) }
+                    ?: "phone_type needs text."
+                "phone_scroll" -> phoneService().scroll(
+                    down = call.stringArg("direction")
+                        ?.lowercase() != "up",
+                )
+                "phone_open_app" -> call.stringArg("name")
+                    ?.let { phoneService().openApp(it) }
+                    ?: "phone_open_app needs an app name."
+                "phone_back" -> phoneService().global(
+                    AccessibilityService.GLOBAL_ACTION_BACK, "Back",
+                )
+                "phone_home" -> phoneService().global(
+                    AccessibilityService.GLOBAL_ACTION_HOME, "Home",
+                )
+                "phone_wait" -> {
+                    val seconds = call.intArg(
+                        "seconds", default = 2, range = 1..10,
+                    )
+                    delay(seconds * 1000L)
+                    "Waited $seconds seconds."
+                }
                 else -> "Unknown tool: ${call.tool}"
             }
         }.getOrElse { e ->
             "Tool ${tool.spec.name} failed: ${e.message ?: "unknown error"}"
         }.take(MAX_RESULT_CHARS)
     }
+
+    private fun phoneService(): PhoneControlService =
+        PhoneControlService.instance
+            ?: error(
+                "Phone control accessibility service is not " +
+                    "running. The user can switch it on in " +
+                    "system Settings > Accessibility.",
+            )
+
+    /** Plain-words action for the Allow/Deny dialog. */
+    private fun describePhoneAction(call: ToolCall): String =
+        when (call.tool) {
+            "phone_read_screen" -> "Read the current screen"
+            "phone_tap" -> call.stringArg("text")
+                ?.let { "Tap \"$it\"" }
+                ?: "Tap at (${call.arguments["x"]}, " +
+                    "${call.arguments["y"]})"
+            "phone_type" -> "Type \"" +
+                (call.stringArg("text") ?: "") + "\""
+            "phone_scroll" -> "Scroll " +
+                (call.stringArg("direction") ?: "down")
+            "phone_open_app" -> "Open the app \"" +
+                (call.stringArg("name") ?: "") + "\""
+            "phone_back" -> "Press Back"
+            "phone_home" -> "Press Home"
+            "phone_wait" -> "Wait " +
+                (call.arguments["seconds"] ?: "2") + " seconds"
+            else -> call.tool
+        }
+
+    /**
+     * What the model is told about phone control (user,
+     * 2026-12-14): it must KNOW the capability exists even
+     * while it is off, so it asks the user to enable it
+     * instead of claiming it cannot — or worse, claiming it
+     * did something it did not.
+     */
+    fun phoneControlNote(): String =
+        if (isEnabled(DeviceTool.PHONE) &&
+            hasPermission(DeviceTool.PHONE)
+        ) {
+            "Phone control is ON: you can operate the phone " +
+                "with the phone_* tools. Read the screen " +
+                "first, do one action at a time, and read " +
+                "again after each change. Every action asks " +
+                "the user to Allow it in chat; if they deny, " +
+                "stop and explain. Never enter passwords, " +
+                "payment details or codes, and never send " +
+                "messages or confirm purchases unless the " +
+                "user explicitly asked for exactly that."
+        } else {
+            "Phone control exists in this app (Connectors > " +
+                "Phone control, plus the Vibe Local " +
+                "accessibility service in system Settings) " +
+                "but it is currently OFF, so you cannot see " +
+                "or operate the screen or other apps. If " +
+                "the user asks you to do something in " +
+                "another app or on the phone itself, tell " +
+                "them you can do it with Phone control and " +
+                "ask them to turn it on in Connectors and " +
+                "switch on the accessibility service. Never " +
+                "claim you opened, tapped or typed anything " +
+                "while it is off."
+        }
 
     private fun gallerySearch(call: ToolCall): String {
         val query = call.stringArg("query").orEmpty()
