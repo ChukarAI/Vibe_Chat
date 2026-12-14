@@ -88,6 +88,25 @@ fun main() {
         ) == null,
     )
     check("plain reply is not a call", parseToolCall("Hello!", allowed) == null)
+    check(
+        "unicode escape in arg",
+        parseToolCall(
+            """<tool_call>{"tool":"contacts_search","arguments":{"query":"S\u00e4ra"}}</tool_call>""",
+            allowed,
+        )?.stringArg("query") == "Sära",
+    )
+    // Unknown/malformed blocks are still machinery: the chat
+    // replaces the whole wrapper instead of storing it raw.
+    check(
+        "unknown tool is still a wrapper",
+        isToolCallWrapper(
+            """<tool_call>{"tool":"gmail_search","arguments":{}}</tool_call>""",
+        ),
+    )
+    check(
+        "prose is not a wrapper",
+        !isToolCallWrapper("Here is <tool_call>{}</tool_call> for you"),
+    )
 
     check("streaming prefix", looksLikeToolCallStart("<tool"))
     check("streaming full marker", looksLikeToolCallStart("<tool_call>{"))

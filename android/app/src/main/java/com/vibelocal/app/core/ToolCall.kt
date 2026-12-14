@@ -73,6 +73,18 @@ fun parseToolCall(content: String, allowedTools: Set<String>): ToolCall? {
     return ToolCall(tool, arguments)
 }
 
+/**
+ * True when the whole reply is a tool-call block, parseable or
+ * not. A hallucinated/unknown/malformed block is machinery the
+ * user must never see stored as the reply, even though
+ * [parseToolCall] rightly refuses to execute it.
+ */
+fun isToolCallWrapper(content: String): Boolean {
+    val text = content.trim()
+    return text.startsWith(TOOL_CALL_OPEN) &&
+        text.endsWith(TOOL_CALL_CLOSE)
+}
+
 /** True while [text] could still become a tool call (streaming). */
 fun looksLikeToolCallStart(text: String): Boolean {
     val t = text.trimStart()
@@ -145,6 +157,22 @@ private fun unescapeJsonString(s: String): String = buildString {
                 'n' -> append('\n')
                 't' -> append('\t')
                 'r' -> append('\r')
+                'b' -> append('\b')
+                'f' -> append('\u000C')
+                'u' -> {
+                    // JSON unicode escape: models emit these for
+                    // non-ASCII names; dropping the backslash
+                    // alone would search for "u00e4" literally.
+                    val hex = s.substring(i + 2, minOf(i + 6, s.length))
+                    val code = hex.takeIf { it.length == 4 }
+                        ?.toIntOrNull(16)
+                    if (code != null) {
+                        append(code.toChar())
+                        i += 6
+                        continue
+                    }
+                    append('u')
+                }
                 else -> append(s[i + 1])
             }
             i += 2

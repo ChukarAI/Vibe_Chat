@@ -216,6 +216,21 @@ class DeviceTools(
         DeviceTool.WEB -> true
         DeviceTool.FILES -> Build.VERSION.SDK_INT < 30 ||
             Environment.isExternalStorageManager()
+        DeviceTool.GALLERY -> listOfNotNull(
+            permissionFor(tool),
+            // Android 14+ "Select photos": partial access is a
+            // real grant — the gallery query then returns only
+            // the picked photos, which is exactly what the user
+            // chose to share.
+            if (Build.VERSION.SDK_INT >= 34) {
+                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
+            } else {
+                null
+            },
+        ).any {
+            ContextCompat.checkSelfPermission(context, it) ==
+                PackageManager.PERMISSION_GRANTED
+        }
         DeviceTool.LOCATION -> listOf(
             Manifest.permission.ACCESS_FINE_LOCATION,
             Manifest.permission.ACCESS_COARSE_LOCATION,
@@ -283,13 +298,13 @@ class DeviceTools(
         val selection = if (query.isBlank()) {
             null
         } else {
-            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ? OR " +
-                "${MediaStore.Images.Media.BUCKET_DISPLAY_NAME} LIKE ?"
+            "${MediaStore.Images.Media.DISPLAY_NAME} LIKE ? ESCAPE '\\' OR " +
+                "${MediaStore.Images.Media.BUCKET_DISPLAY_NAME} LIKE ? ESCAPE '\\'"
         }
         val args = if (query.isBlank()) {
             null
         } else {
-            arrayOf("%$query%", "%$query%")
+            arrayOf("%${escapeLike(query)}%", "%${escapeLike(query)}%")
         }
         var total = 0
         val lines = mutableListOf<String>()
@@ -307,8 +322,8 @@ class DeviceTools(
             while (cursor.moveToNext()) {
                 total++
                 if (lines.size < limit) {
-                    val name = cursor.getString(nameAt) ?: "photo"
-                    val album = cursor.getString(albumAt) ?: ""
+                    val name = clean(cursor.getString(nameAt) ?: "photo")
+                    val album = clean(cursor.getString(albumAt) ?: "")
                     val taken = cursor.getLong(dateAt)
                     val sizeKb = cursor.getLong(sizeAt) / 1024
                     lines += "- $name" +
@@ -326,12 +341,13 @@ class DeviceTools(
                 "No photos match \"$query\"."
             }
         }
+        val count = if (total >= MAX_SCAN) "$MAX_SCAN+" else "$total"
         return buildString {
             append(
                 if (query.isBlank()) {
-                    "$total photos in the gallery, newest first"
+                    "$count photos in the gallery, newest first"
                 } else {
-                    "$total photos match \"$query\", newest first"
+                    "$count photos match \"${clean(query)}\", newest first"
                 },
             )
             append(" (showing ${lines.size}):\n")
@@ -368,16 +384,21 @@ class DeviceTools(
             val endAt = cursor.getColumnIndexOrThrow(projection[2])
             val placeAt = cursor.getColumnIndexOrThrow(projection[3])
             val allDayAt = cursor.getColumnIndexOrThrow(projection[4])
-            while (cursor.moveToNext() && lines.size < 30) {
-                val title = cursor.getString(titleAt) ?: "(untitled)"
+            while (cursor.moveToNext() && lines.size < 31) {
+                val title = clean(
+                    cursor.getString(titleAt) ?: "(untitled)",
+                )
                 if (query != null && query !in title.lowercase()) continue
                 val begin = cursor.getLong(beginAt)
                 val end = cursor.getLong(endAt)
-                val place = cursor.getString(placeAt).orEmpty()
+                val place = clean(cursor.getString(placeAt).orEmpty())
                 val allDay = cursor.getInt(allDayAt) != 0
                 lines += "- $title · " +
                     if (allDay) {
-                        "${formatDate(begin)} (all day)"
+                        // All-day BEGIN is UTC midnight; formatting
+                        // in the device zone shows the previous
+                        // day west of UTC.
+                        "${formatDateUtc(begin)} (all day)"
                     } else {
                         "${formatDateTime(begin)}–${formatTime(end)}"
                     } +
@@ -388,8 +409,10 @@ class DeviceTools(
             return "No calendar events in the next $days days" +
                 (if (query != null) " matching \"$query\"." else ".")
         }
+        val more = lines.size > 30
         return "Upcoming events (next $days days):\n" +
-            lines.joinToString("\n")
+            lines.take(30).joinToString("\n") +
+            if (more) "\n(more events exist beyond these 30)" else ""
     }
 
     private fun contactsSearch(call: ToolCall): String {
@@ -403,8 +426,9 @@ class DeviceTools(
                 ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
             ),
-            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
-            arrayOf("%$query%"),
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} " +
+                "LIKE ? ESCAPE '\\'",
+            arrayOf("%${escapeLike(query)}%"),
             "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC",
         )?.use { cursor ->
             val nameAt = cursor.getColumnIndexOrThrow(
@@ -413,14 +437,19 @@ class DeviceTools(
             val numberAt = cursor.getColumnIndexOrThrow(
                 ContactsContract.CommonDataKinds.Phone.NUMBER,
             )
-            while (cursor.moveToNext() && lines.size < limit) {
+            while (cursor.moveToNext() && lines.size <= limit) {
                 val name = cursor.getString(nameAt) ?: continue
                 val number = cursor.getString(numberAt) ?: continue
-                lines += "- $name · $number"
+                lines += "- ${clean(name)} · ${clean(number)}"
             }
         }
-        if (lines.isEmpty()) return "No contacts match \"$query\"."
-        return "Contacts matching \"$query\":\n" + lines.joinToString("\n")
+        if (lines.isEmpty()) {
+            return "No contacts match \"${clean(query)}\"."
+        }
+        val more = lines.size > limit
+        return "Contacts matching \"${clean(query)}\":\n" +
+            lines.take(limit).joinToString("\n") +
+            if (more) "\n(more contacts match beyond these)" else ""
     }
 
     // ---- Browser / search ------------------------------------
@@ -436,8 +465,12 @@ class DeviceTools(
         val hits = parseSearchResults(fetchUrl(url), limit)
         if (hits.isEmpty()) return "No web results for \"$query\"."
         return "Web results for \"$query\":\n" + hits.joinToString("\n") {
-            "- ${it.title}\n  ${it.url}" +
-                if (it.snippet.isNotBlank()) "\n  ${it.snippet}" else ""
+            "- ${clean(it.title)}\n  ${clean(it.url)}" +
+                if (it.snippet.isNotBlank()) {
+                    "\n  ${clean(it.snippet)}"
+                } else {
+                    ""
+                }
         }
     }
 
@@ -558,7 +591,7 @@ class DeviceTools(
             ", newest first (showing ${minOf(limit, sorted.size)}):\n" +
             sorted.take(limit).joinToString("\n") { file ->
                 val rel = file.relativeTo(base).path
-                "- $rel · ${file.length() / 1024} KB · " +
+                "- ${clean(rel)} · ${file.length() / 1024} KB · " +
                     formatDate(file.lastModified())
             }
     }
@@ -595,7 +628,8 @@ class DeviceTools(
     // permission, so deep doze can delay them a few minutes.
 
     private fun reminderSet(call: ToolCall): String {
-        val title = call.stringArg("title")
+        val title = call.stringArg("title")?.let { clean(it) }
+            ?.takeIf { it.isNotBlank() }
             ?: return "reminder_set needs a title."
         val minutes = call.intArg(
             "minutes_from_now",
@@ -624,7 +658,7 @@ class DeviceTools(
             .sortedBy { it.second }
         if (pending.isEmpty()) return "No pending reminders."
         return "Pending reminders:\n" + pending.joinToString("\n") {
-            "- ${it.third} · ${formatDateTime(it.second)}"
+            "- ${clean(it.third)} · ${formatDateTime(it.second)}"
         }
     }
 
@@ -722,7 +756,7 @@ class DeviceTools(
                     .mapNotNull { addr.getAddressLine(it) }
                     .joinToString(", ")
                     .ifBlank { query }
-                "- $name · " + "%.5f, %.5f".format(
+                "- ${clean(name)} · " + "%.5f, %.5f".format(
                     Locale.US,
                     addr.latitude,
                     addr.longitude,
@@ -743,6 +777,30 @@ class DeviceTools(
             addr.countryName,
         ).distinct().joinToString(", ").ifBlank { null }
     }
+
+    /**
+     * One-line, bounded field for tool results. Titles, names
+     * and file names are third-party data (a calendar invite, a
+     * contact card): newlines/control chars in them must not
+     * fake extra result lines or instructions to the model.
+     */
+    private fun clean(value: String): String =
+        value.replace(Regex("[\\p{Cc}\\p{Cf}]+"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(200)
+
+    /** LIKE pattern escaping: "%" must search literally, not
+     * dump arbitrary rows. Pairs with ESCAPE '\\' in the SQL. */
+    private fun escapeLike(query: String): String = query
+        .replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+
+    private fun formatDateUtc(ms: Long): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(Date(ms))
 
     private fun formatDate(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
