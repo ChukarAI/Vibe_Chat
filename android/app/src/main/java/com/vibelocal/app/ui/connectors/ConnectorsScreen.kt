@@ -38,7 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -269,24 +269,26 @@ fun ConnectorsScreen(
                                 status = stringResource(toolStatusRes(row)),
                                 connected = connected,
                                 // Connect until truly connected
-                                // (on + permission; Gmail never
-                                // yet), then Disconnect. Connect
-                                // takes the theme bubble pastel
-                                // like Download; Disconnect stays
-                                // neutral on the soft card.
+                                // (on + permission), then
+                                // Disconnect. Gmail has no OAuth
+                                // yet, so its pill never claims a
+                                // connection: it opens the detail
+                                // where the honest status and the
+                                // toggle live. Connect takes the
+                                // theme bubble pastel like
+                                // Download; the rest stay neutral.
                                 actionLabel = stringResource(
-                                    if (connected ||
-                                        (row.enabled &&
-                                            row.tool == DeviceTool.GMAIL)
-                                    ) {
-                                        R.string.connectors_disconnect
-                                    } else {
-                                        R.string.connectors_connect
+                                    when {
+                                        row.tool == DeviceTool.GMAIL ->
+                                            R.string.hub_detail
+                                        connected ->
+                                            R.string.connectors_disconnect
+                                        else ->
+                                            R.string.connectors_connect
                                     },
                                 ),
                                 actionFilled = !connected &&
-                                    !(row.enabled &&
-                                        row.tool == DeviceTool.GMAIL),
+                                    row.tool != DeviceTool.GMAIL,
                                 onTap = {
                                     expandedTool =
                                         if (expandedTool == row.tool.name) {
@@ -296,7 +298,16 @@ fun ConnectorsScreen(
                                         }
                                 },
                                 onAction = {
-                                    if (row.enabled &&
+                                    if (row.tool == DeviceTool.GMAIL) {
+                                        expandedTool =
+                                            if (expandedTool ==
+                                                row.tool.name
+                                            ) {
+                                                null
+                                            } else {
+                                                row.tool.name
+                                            }
+                                    } else if (row.enabled &&
                                         !row.permissionGranted &&
                                         row.tool != DeviceTool.GMAIL
                                     ) {
@@ -419,10 +430,13 @@ fun ConnectorsScreen(
                                         R.string.connectors_tools,
                                     ),
                                     connected = false,
+                                    // No runtime: the pill opens
+                                    // the detail, it does not
+                                    // connect anything.
                                     actionLabel = stringResource(
-                                        R.string.connectors_connect,
+                                        R.string.hub_detail,
                                     ),
-                                    actionFilled = true,
+                                    actionFilled = false,
                                     onTap = {
                                         expandedServer =
                                             if (expandedServer ==
@@ -699,26 +713,28 @@ private fun ConnectorCard(
                 }
             }
             // Status dot, top-right corner: functional green
-            // when connected, muted grey when not. BiasAlignment
-            // is absolute, so the dot stays on the right even
-            // in RTL locales where TopEnd would flip it left.
+            // when connected, muted grey when not.
+            // AbsoluteAlignment is truly absolute, so the dot
+            // stays on the right even in RTL locales where
+            // TopEnd (and BiasAlignment, which is start/end
+            // aware) would flip it left.
             Box(
                 modifier = Modifier
-                    .align(BiasAlignment(1f, -1f))
+                    .align(AbsoluteAlignment.TopRight)
                     .padding(12.dp)
                     .size(10.dp)
                     .background(
                         if (connected) {
                             Color(0xFF2EAB66)
                         } else {
-                            // 0.45 alpha grey was only ~2.3:1
-                            // on the dark card; 0.65 reads as
-                            // clearly off without looking on.
+                            // Alpha per theme for ~3:1 on the
+                            // card: 0.65 dark, 0.85 light (0.45
+                            // light measured only ~1.75:1).
                             kimiMutedTextColor().copy(
                                 alpha = if (LocalVibeDark.current) {
                                     0.65f
                                 } else {
-                                    0.45f
+                                    0.85f
                                 },
                             )
                         },

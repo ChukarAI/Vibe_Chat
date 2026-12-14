@@ -133,7 +133,13 @@ fun SettingsScreen(
     }
     var page by rememberSaveable { mutableStateOf(initialPage) }
     LaunchedEffect(initialPage) {
-        if (initialPage != null) onInitialPageConsumed()
+        if (initialPage != null) {
+            // A deep link wins over the saveable-restored page:
+            // returning to Settings restores the last sub-page,
+            // and the picker must still land on Providers.
+            page = initialPage
+            onInitialPageConsumed()
+        }
     }
     // Provider detail is one level deeper than the Providers page
     // (route 27, `/settings/providers/$providerName`); back from it
@@ -150,7 +156,14 @@ fun SettingsScreen(
     }
     fun settingsBack() {
         if (!NavigationGuard.tryNavigate()) return
-        if (providerDetail) providerDetail = false else page = null
+        when {
+            providerDetail -> providerDetail = false
+            // Voice is only reached from Customization
+            // (Interface), so back returns there, not past it
+            // to the landing — one step, like provider detail.
+            page == SettingsPage.VOICE -> page = SettingsPage.INTERFACE
+            else -> page = null
+        }
     }
 
     BackHandler(enabled = providerDetail || page != null) {
