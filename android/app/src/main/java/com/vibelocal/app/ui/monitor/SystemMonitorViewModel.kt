@@ -251,20 +251,43 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         }
     }
 
+    /**
+     * Smoothed App CPU % between two samples, or null when no
+     * honest delta exists. Two spike sources are filtered
+     * (user, 2026-12-14: "sometimes it mixes up and CPU is
+     * 100%, then fixes itself after a few seconds"):
+     *  - the llama-server child appearing/disappearing between
+     *    samples: its cumulative ticks since process start
+     *    would land inside one short window and clamp to
+     *    100 — a PID change re-baselines instead;
+     *  - the 400 ms first window right after the drawer
+     *    opens, which catches the open-animation burst: the
+     *    value is blended with the last shown one, weighted
+     *    by window length, so a short window moves the
+     *    needle only a little and the 5 s cadence dominates.
+     */
+    private fun cpuPercentBetween(prev: AppCpuSample?, current: AppCpuSample?): Double? {
+        if (prev == null || current == null) return null
+        if (prev.serverPid != current.serverPid) return null
+        val tickDelta = current.ticks - prev.ticks
+        val wallSecs = (current.wallMs - prev.wallMs) / 1000.0
+        if (tickDelta < 0 || wallSecs < 0.3) return null
+        val cores = _state.value.cpuCores
+            .takeIf { it > 0 } ?: Runtime.getRuntime().availableProcessors()
+        val raw = (tickDelta / clockTicksPerSecond / wallSecs / cores * 100.0)
+            .coerceIn(0.0, 100.0)
+        val shown = _state.value.cpuPercent ?: return raw
+        val alpha = wallSecs / (wallSecs + 1.5)
+        return shown + (raw - shown) * alpha
+    }
+
     /** CPU % only, 400 ms after becoming visible: enough wall
      * time for an honest delta without re-reading everything. */
     private suspend fun sampleCpuOnly() {
         val current = withContext(Dispatchers.IO) { readAppCpuSample() }
         val prev = prevAppCpu
         if (current != null) prevAppCpu = current
-        if (prev == null || current == null) return
-        val tickDelta = current.ticks - prev.ticks
-        val wallSecs = (current.wallMs - prev.wallMs) / 1000.0
-        if (tickDelta < 0 || wallSecs <= 0) return
-        val cores = _state.value.cpuCores
-            .takeIf { it > 0 } ?: Runtime.getRuntime().availableProcessors()
-        val percent = (tickDelta / clockTicksPerSecond / wallSecs / cores * 100.0)
-            .coerceIn(0.0, 100.0)
+        val percent = cpuPercentBetween(prev, current) ?: return
         _state.update { it.copy(cpuPercent = percent) }
         lastKnownState = _state.value
     }
@@ -273,20 +296,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
         val current = withContext(Dispatchers.IO) { readAppCpuSample() }
         val prev = prevAppCpu
-        val cpuPercent = if (cpuDeltaReady && prev != null && current != null) {
-            val tickDelta = current.ticks - prev.ticks
-            val wallSecs = (current.wallMs - prev.wallMs) / 1000.0
-            val cores = _state.value.cpuCores
-                .takeIf { it > 0 } ?: Runtime.getRuntime().availableProcessors()
-            if (tickDelta >= 0 && wallSecs > 0) {
-                (tickDelta / clockTicksPerSecond / wallSecs / cores * 100.0)
-                    .coerceIn(0.0, 100.0)
-            } else {
-                null
-            }
-        } else {
-            null
-        }
+        val cpuPercent = if (cpuDeltaReady) cpuPercentBetween(prev, current) else null
         if (current != null) prevAppCpu = current
         val ramPercent = if (snapshot.ramTotalMb > 0) {
             snapshot.ramUsedMb.toDouble() / snapshot.ramTotalMb * 100.0
@@ -554,7 +564,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         val ticks = readProcessCpuTicks(Process.myPid())
             ?.plus(lastServerPid?.let { readProcessCpuTicks(it) } ?: 0L)
             ?: return null
-        return AppCpuSample(ticks = ticks, wallMs = SystemClock.elapsedRealtime())
+        return AppCpuSample(ticks = ticks, wallMs = SystemClock.elapsedRealtime(), serverPid = lastServerPid)
     }
 
     /**
@@ -801,7 +811,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
 }
 
 /** One app-CPU baseline: total process ticks + wall clock. */
-private data class AppCpuSample(val ticks: Long, val wallMs: Long)
+private data class AppCpuSample(val ticks: Long, val wallMs: Long, val serverPid: Int?)
 
 private data class WifiInfo(
     val enabled: Boolean,
