@@ -1956,6 +1956,15 @@ private fun AppearancePreview(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    // Inset by the frame stroke: the outline is
+                    // drawn behind this layer, so without the
+                    // inset rising shapes paint over the line
+                    // itself (user screenshot, 2026-12-14).
+                    .padding(
+                        start = PreviewFrameStroke,
+                        end = PreviewFrameStroke,
+                        top = PreviewFrameStroke,
+                    )
                     .clip(frameShape),
             ) {
                 ChatBackgroundPattern(
