@@ -582,7 +582,92 @@ data class ReplyReference(
      * labels it as a partial quote so the model knows the user
      * is pointing at that part specifically. */
     val isExcerpt: Boolean = false,
+    /** Identity of the quoted message, recorded at reply time so
+     * tapping the quote can scroll back to the original even
+     * after later messages, deletions above it, or an edit of
+     * its text. [targetCreatedAtMs] is the quoted message's own
+     * timestamp; [targetIndex] its position when quoted (a
+     * tie-breaker / fallback for messages with no timestamp).
+     * Both null on replies saved before this existed — those
+     * resolve by role + text search instead. */
+    val targetCreatedAtMs: Long? = null,
+    val targetIndex: Int? = null,
 )
+
+/** The text a message shows in its bubble: a reply's stored
+ * content starts with the `> quote` block the send path
+ * prepends, which the bubble renders as the nested card
+ * instead. Mirrors the UI's strip so a reply-to-a-reply still
+ * matches its original by the words the user actually saw. */
+private fun replyMatchText(message: ChatMessage): String {
+    val content = message.content.trim()
+    if (message.replyTo == null) return content
+    val lines = content.lines()
+    var i = 0
+    while (i < lines.size && lines[i].startsWith(">")) i++
+    if (i == 0) return content
+    val rest = lines.drop(i).joinToString("\n").trim()
+    return rest.ifBlank { content }
+}
+
+/**
+ * Finds the message a reply quotes, for tap-to-jump: the index
+ * in [messages] of the original, searching only before
+ * [replyIndex] (a reply always quotes an earlier message).
+ * Identity first — the recorded timestamp (with the recorded
+ * index breaking ties between same-millisecond messages) —
+ * so duplicates and later edits cannot send the jump to the
+ * wrong bubble. A recorded identity that no longer exists
+ * (the original was deleted) returns null rather than
+ * guessing a lookalike. Replies saved before identity was
+ * recorded fall back to the nearest preceding message from
+ * the same sender whose shown text is the quoted text (or,
+ * for an excerpt, contains it), preferring a model-name
+ * match for assistant quotes. Null when nothing matches.
+ */
+fun resolveReplyTargetIndex(
+    messages: List<ChatMessage>,
+    replyIndex: Int,
+    ref: ReplyReference,
+): Int? {
+    val limit = minOf(replyIndex, messages.size)
+    if (limit <= 0) return null
+    val recordedAt = ref.targetCreatedAtMs
+    if (recordedAt != null) {
+        val matches = (0 until limit).filter { i ->
+            messages[i].role == ref.role &&
+                messages[i].createdAtMs == recordedAt
+        }
+        if (matches.isEmpty()) return null
+        val recordedIndex = ref.targetIndex
+        return if (recordedIndex != null && recordedIndex in matches) {
+            recordedIndex
+        } else {
+            matches.last()
+        }
+    }
+    val quoted = ref.text.trim()
+    if (quoted.isBlank()) return null
+    fun textMatches(i: Int): Boolean {
+        if (messages[i].role != ref.role || messages[i].isError) return false
+        val shown = replyMatchText(messages[i])
+        return if (ref.isExcerpt) shown.contains(quoted) else shown == quoted
+    }
+    val recordedIndex = ref.targetIndex
+    if (recordedIndex != null && recordedIndex in 0 until limit &&
+        textMatches(recordedIndex)
+    ) {
+        return recordedIndex
+    }
+    val candidates = (0 until limit).filter(::textMatches)
+    if (candidates.isEmpty()) return null
+    val modelName = ref.modelName
+    if (modelName != null) {
+        candidates.lastOrNull { messages[it].modelName == modelName }
+            ?.let { return it }
+    }
+    return candidates.last()
+}
 
 object ChatRoles {
     const val USER = "user"

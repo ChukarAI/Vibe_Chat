@@ -169,6 +169,16 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                                     text = text,
                                     modelName = r.optString("model").takeIf { it.isNotBlank() },
                                     isExcerpt = r.optBoolean("excerpt", false),
+                                    targetCreatedAtMs = if (r.isNull("target_created_at_ms")) {
+                                        null
+                                    } else {
+                                        r.optLong("target_created_at_ms")
+                                    },
+                                    targetIndex = if (r.isNull("target_index")) {
+                                        null
+                                    } else {
+                                        r.optInt("target_index")
+                                    },
                                 )
                             } else {
                                 null
@@ -266,6 +276,8 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                 val ro = JSONObject().put("role", ref.role).put("text", ref.text)
                 ref.modelName?.let { ro.put("model", it) }
                 if (ref.isExcerpt) ro.put("excerpt", true)
+                ref.targetCreatedAtMs?.let { ro.put("target_created_at_ms", it) }
+                ref.targetIndex?.let { ro.put("target_index", it) }
                 mo.put("reply_to", ro)
             }
             arr.put(mo)

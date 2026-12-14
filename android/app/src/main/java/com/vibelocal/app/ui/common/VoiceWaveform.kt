@@ -18,11 +18,12 @@ import androidx.compose.ui.unit.dp
  * Honest level only: [levels] is the recent history of REAL
  * microphone levels (SpeechRecognizer `onRmsChanged`, mapped and
  * smoothed by the caller), oldest first, each 0..1. Silence is
- * flat low bars; speech moves them. There is no looping or
- * decorative animation — if the recogniser reports nothing, the
- * bars do not move. Reduced motion keeps the level display (it
- * is information, not decoration); only the caller's smoothing
- * applies, nothing here animates on its own.
+ * flat low bars; speech moves them. The caller samples the
+ * latest level on a steady clock (user, 2026-12-14), so the
+ * bars advance evenly with time while each bar's height is
+ * the voice level at that moment and nothing else — no
+ * decorative height, no looping animation. Reduced motion
+ * keeps the level display (it is information, not decoration).
  *
  * Calm silver styling: thin rounded bars (3 dp, 3 dp gap) in the
  * theme primary (silver #67707A light / light silver dark),

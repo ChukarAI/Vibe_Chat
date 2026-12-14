@@ -26,6 +26,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -52,6 +54,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
@@ -138,6 +141,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -240,6 +244,7 @@ import com.vibelocal.app.core.contextUsage
 import com.vibelocal.app.core.EXTRA_REACTIONS
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.ReplyReference
+import com.vibelocal.app.core.resolveReplyTargetIndex
 import com.vibelocal.app.core.displayReaction
 import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.core.shortModelName
@@ -297,11 +302,19 @@ private const val TEMP_WARN_CELSIUS = 40.0
 /** Clear the warning below 39 °C (hysteresis: no flicker at 40 °C). */
 private const val TEMP_WARN_CLEAR_CELSIUS = 39.0
 
-/** Saves a reply target across rotation: role, quoted text, model. */
+/** Saves a reply target across rotation: role, quoted text, model,
+ * and the quoted message's identity for tap-to-jump. */
 private val replyReferenceSaver = Saver<ReplyReference?, List<String>>(
     save = { ref ->
         ref?.let {
-            listOf(it.role, it.text, it.modelName ?: "", if (it.isExcerpt) "1" else "")
+            listOf(
+                it.role,
+                it.text,
+                it.modelName ?: "",
+                if (it.isExcerpt) "1" else "",
+                it.targetCreatedAtMs?.toString() ?: "",
+                it.targetIndex?.toString() ?: "",
+            )
         }
     },
     restore = { list ->
@@ -311,6 +324,8 @@ private val replyReferenceSaver = Saver<ReplyReference?, List<String>>(
                 text = list[1],
                 modelName = list.getOrNull(2)?.takeIf { it.isNotBlank() },
                 isExcerpt = list.getOrNull(3) == "1",
+                targetCreatedAtMs = list.getOrNull(4)?.toLongOrNull(),
+                targetIndex = list.getOrNull(5)?.toIntOrNull(),
             )
         } else {
             null
@@ -573,6 +588,32 @@ fun ChatScreen(
     var voiceLevels by remember { mutableStateOf<List<Float>>(emptyList()) }
     var voicePartial by remember { mutableStateOf("") }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    // Latest real microphone level, written by onRmsChanged
+    // whenever the recogniser happens to report. The waveform
+    // samples it on a steady clock (below) instead of
+    // appending a bar per callback — callbacks arrive
+    // irregularly, so the bars used to advance in bursts and
+    // freeze between reports (user, 2026-12-14). Bar height
+    // is this level only; time moves the bars, never their
+    // height.
+    val voiceLevelHolder = remember {
+        object {
+            var level = 0f
+            var lastRmsMs = 0L
+        }
+    }
+    LaunchedEffect(voiceListening) {
+        if (!voiceListening) return@LaunchedEffect
+        while (true) {
+            delay(90)
+            // No fresh report: the level falls toward flat
+            // silence instead of freezing at the last height.
+            if (SystemClock.uptimeMillis() - voiceLevelHolder.lastRmsMs > 180) {
+                voiceLevelHolder.level *= 0.7f
+            }
+            voiceLevels = (voiceLevels + voiceLevelHolder.level).takeLast(36)
+        }
+    }
 
     fun finishVoiceInput() {
         voiceListening = false
@@ -602,19 +643,25 @@ fun ChatScreen(
             return
         }
         recognizer = rec
-        voiceLevels = emptyList()
+        // Full-width flat row from the first frame; the steady
+        // clock then shifts real levels in from the right.
+        voiceLevels = List(36) { 0f }
         voicePartial = ""
-        var smoothedLevel = 0f
+        voiceLevelHolder.level = 0f
+        voiceLevelHolder.lastRmsMs = 0L
         rec.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {
                 // Real level, honestly mapped (rmsToLevel clamps
                 // the platform's unguaranteed dB range) with
-                // attack/release smoothing only.
+                // attack/release smoothing only. Stored, not
+                // appended: the steady sampling clock above
+                // decides when a bar advances.
                 val level = rmsToLevel(rmsdB)
-                smoothedLevel = maxOf(level, smoothedLevel * 0.82f)
-                voiceLevels = (voiceLevels + smoothedLevel).takeLast(36)
+                voiceLevelHolder.level =
+                    maxOf(level, voiceLevelHolder.level * 0.82f)
+                voiceLevelHolder.lastRmsMs = SystemClock.uptimeMillis()
             }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() {}
@@ -891,6 +938,33 @@ fun ChatScreen(
     // is far below the fold. Distance-to-bottom can.
     val followThresholdPx = with(LocalDensity.current) { 96.dp.roundToPx() }
     var followLiveBubble by remember { mutableStateOf(true) }
+    val chatReducedMotion = rememberReducedMotion()
+    // Scroll-to-bottom disc (user, 2026-12-14): appears only
+    // when the user has scrolled far up from the newest
+    // message — a small scroll to re-read the last bubble
+    // does not summon it. Updated by the follow collector
+    // below from the same distance-to-bottom reading.
+    var showScrollToBottom by remember { mutableStateOf(false) }
+    // Plain holder: the follow collector reads it, the session
+    // effect writes it. Keeps the disc from flashing while a
+    // freshly opened chat is still travelling to its bottom.
+    val scrollButtonReady = remember {
+        object { var value = false }
+    }
+    val scrollToBottomThresholdPx =
+        with(LocalDensity.current) { 560.dp.roundToPx() }
+    // Reply jump halo (user, 2026-12-14): tapping a reply's
+    // quote/header scrolls to the original and rings it with
+    // a theme-colour halo for a couple of seconds. The key
+    // re-triggers the pulse on a repeat tap of the same reply.
+    var highlightedIndex by remember { mutableStateOf<Int?>(null) }
+    var highlightKey by remember { mutableIntStateOf(0) }
+    LaunchedEffect(highlightKey) {
+        if (highlightKey > 0) {
+            delay(2600)
+            highlightedIndex = null
+        }
+    }
     // Hoisted so the follow loop below can pin the list while
     // the skeleton lines slide aside and the thinking steps
     // expand the bubble (620 ms of growth with no new tokens).
@@ -910,6 +984,15 @@ fun ChatScreen(
         snapshotFlow {
             listState.isScrollInProgress to distanceToBottomPx()
         }.collect { (scrolling, distance) ->
+            // Far from the bottom: the last item is not even
+            // composed (distance unknown), or its bottom is
+            // more than the threshold below the fold.
+            if (scrollButtonReady.value &&
+                listState.layoutInfo.visibleItemsInfo.isNotEmpty()
+            ) {
+                showScrollToBottom =
+                    distance == null || distance > scrollToBottomThresholdPx
+            }
             when {
                 // At the bottom: follow (re-)engages, however
                 // we got here — user scroll, opening a chat,
@@ -924,6 +1007,101 @@ fun ChatScreen(
             }
         }
     }
+    // Explicit scroll to the newest message: the scroll-to-
+    // bottom disc, and sending a message while scrolled up
+    // (user, 2026-12-14 — the follow flag alone lost the pin
+    // when the list was still flinging, because the follow
+    // effect skips while a scroll is in progress and nothing
+    // retried once it settled). This runs its own scroll,
+    // which interrupts any fling, and re-engages the follow.
+    // A long way up, it jumps near the bottom first and
+    // glides the last stretch instead of animating through
+    // the whole history.
+    fun requestScrollToBottom() {
+        followLiveBubble = true
+        scope.launch {
+            // Let a just-sent message (and the streaming
+            // bubble) land in the list before measuring it.
+            delay(60)
+            val target = listState.layoutInfo.totalItemsCount - 1
+            if (target < 0) return@launch
+            if (chatReducedMotion) {
+                listState.scrollToItem(target, Int.MAX_VALUE)
+            } else {
+                val firstVisible =
+                    listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+                if (firstVisible != null && target - firstVisible > 15) {
+                    val viewport = listState.layoutInfo.viewportEndOffset -
+                        listState.layoutInfo.viewportStartOffset
+                    listState.scrollToItem(target, -viewport / 2)
+                }
+                val distance = distanceToBottomPx()
+                if (distance != null && distance > 0) {
+                    listState.animateScrollBy(
+                        distance.toFloat(),
+                        tween(380, easing = FastOutSlowInEasing),
+                    )
+                } else if (distance == null) {
+                    listState.animateScrollToItem(target)
+                    listState.scrollToItem(target, Int.MAX_VALUE)
+                }
+            }
+            followLiveBubble = true
+        }
+    }
+
+    // Tap a reply's quote/header: scroll to the quoted
+    // original and halo it in the theme colour (user,
+    // 2026-12-14). The original sits below the floating top
+    // bar, not under its glass. An original that was deleted
+    // says so instead of jumping somewhere wrong.
+    val replyJumpTopOffsetPx =
+        with(LocalDensity.current) { 84.dp.roundToPx() }
+    fun jumpToReply(replyIndex: Int, ref: ReplyReference) {
+        val target = resolveReplyTargetIndex(
+            state.messages,
+            replyIndex,
+            ref,
+        )
+        if (target == null) {
+            Toast.makeText(
+                context,
+                R.string.chat_replied_gone,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        followLiveBubble = false
+        scope.launch {
+            if (chatReducedMotion) {
+                listState.scrollToItem(target, -replyJumpTopOffsetPx)
+            } else {
+                val firstVisible =
+                    listState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+                if (firstVisible != null && firstVisible - target > 15) {
+                    // Land a few messages below the original
+                    // and glide up the last stretch.
+                    listState.scrollToItem(
+                        minOf(target + 4, state.messages.lastIndex),
+                    )
+                }
+                listState.animateScrollToItem(
+                    target,
+                    -replyJumpTopOffsetPx,
+                )
+            }
+            // Halo only once the original is actually on
+            // screen — a user scroll that interrupted the
+            // jump does not leave a pulse running off-screen.
+            val visible = listState.layoutInfo.visibleItemsInfo
+                .any { it.index == target }
+            if (visible) {
+                highlightedIndex = target
+                highlightKey++
+            }
+        }
+    }
+
     // Opening a chat lands at its newest message (bottom), not the
     // top of its history.
     var lastSessionId by remember { mutableStateOf<String?>(null) }
@@ -938,11 +1116,18 @@ fun ChatScreen(
             editingIndex = null
             editingText = ""
             replyTarget = null
+            highlightedIndex = null
+            showScrollToBottom = false
         }
         lastSessionId = state.currentSessionId
         followLiveBubble = true
-        if (state.messages.isNotEmpty()) {
-            listState.scrollToItem(state.messages.lastIndex, Int.MAX_VALUE)
+        scrollButtonReady.value = false
+        try {
+            if (state.messages.isNotEmpty()) {
+                listState.scrollToItem(state.messages.lastIndex, Int.MAX_VALUE)
+            }
+        } finally {
+            scrollButtonReady.value = true
         }
     }
     LaunchedEffect(state.messages.size) {
@@ -1387,7 +1572,7 @@ fun ChatScreen(
                             if (!state.sending &&
                                 editingText.isNotBlank()
                             ) {
-                                followLiveBubble = true
+                                requestScrollToBottom()
                                 viewModel.editMessage(index, editingText)
                                 editingIndex = null
                             }
@@ -1395,7 +1580,7 @@ fun ChatScreen(
                         onEditCancel = { editingIndex = null },
                         onCopy = { clipboard.setText(AnnotatedString(message.content)) },
                         onRegenerate = {
-                            followLiveBubble = true
+                            requestScrollToBottom()
                             viewModel.regenerateFrom(index)
                         },
                         onEdit = {
@@ -1412,6 +1597,8 @@ fun ChatScreen(
                                 role = message.role,
                                 text = message.content,
                                 modelName = message.modelName,
+                                targetCreatedAtMs = message.createdAtMs,
+                                targetIndex = index,
                             )
                         },
                         onQuote = { excerpt ->
@@ -1420,7 +1607,19 @@ fun ChatScreen(
                                 text = excerpt,
                                 modelName = message.modelName,
                                 isExcerpt = true,
+                                targetCreatedAtMs = message.createdAtMs,
+                                targetIndex = index,
                             )
+                        },
+                        highlightKey = if (highlightedIndex == index) {
+                            highlightKey
+                        } else {
+                            0
+                        },
+                        onJumpToReply = {
+                            message.replyTo?.let { ref ->
+                                jumpToReply(index, ref)
+                            }
                         },
                         onBranch = { viewModel.branchFrom(index) },
                         onDelete = { viewModel.deleteMessage(index) },
@@ -1456,6 +1655,82 @@ fun ChatScreen(
                             onThinkingExpandedChange = { thinkingExpanded = it },
                             fontScale = fontScale,
                             onShareText = onShareText,
+                        )
+                    }
+                }
+            }
+
+            // Scroll-to-bottom disc (user, 2026-12-14, like
+            // the reference): a theme-colour disc with a down
+            // arrow, centred above the composer, only while
+            // scrolled far up. Tapping it glides back to the
+            // newest message and re-engages the follow.
+            AnimatedVisibility(
+                visible = showScrollToBottom &&
+                    editingIndex == null &&
+                    state.messages.isNotEmpty(),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        bottom = composerReservedHeight +
+                            replyGateReservedHeight + 12.dp,
+                    ),
+                enter = if (chatReducedMotion) {
+                    fadeIn(tween(0))
+                } else {
+                    fadeIn(tween(220)) +
+                        slideInVertically(tween(280, easing = EaseOutQuint)) {
+                            it / 2
+                        } +
+                        scaleIn(tween(280, easing = EaseOutQuint), 0.8f)
+                },
+                exit = if (chatReducedMotion) {
+                    fadeOut(tween(0))
+                } else {
+                    fadeOut(tween(180)) +
+                        slideOutVertically(tween(220, easing = EaseOutQuint)) {
+                            it / 2
+                        } +
+                        scaleOut(tween(220, easing = EaseOutQuint), 0.8f)
+                },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clickable(
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                            indication = null,
+                            role = Role.Button,
+                            onClickLabel = stringResource(
+                                R.string.chat_scroll_to_bottom,
+                            ),
+                        ) { requestScrollToBottom() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(
+                                MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                R.drawable.ic_keyline_arrow_up,
+                            ),
+                            contentDescription = stringResource(
+                                R.string.chat_scroll_to_bottom,
+                            ),
+                            tint = MaterialTheme.colorScheme
+                                .onPrimaryContainer,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .graphicsLayer { rotationZ = 180f },
                         )
                     }
                 }
@@ -1565,9 +1840,10 @@ fun ChatScreen(
                             target.text.trim().replace("\n", "\n> ") +
                             "\n\n" + state.composerDraft
                     } ?: state.composerDraft
-                    // An explicit send pins to the bottom again,
-                    // even after scrolling up to read history.
-                    followLiveBubble = true
+                    // An explicit send scrolls to the bottom
+                    // again, even after scrolling up to read
+                    // history (user, 2026-12-14).
+                    requestScrollToBottom()
                     // send() clears the draft (state + stored).
                     viewModel.send(text, replyTo = replyTarget)
                     replyTarget = null
@@ -2719,6 +2995,12 @@ private fun MessageBubble(
     onSetReaction: (String?) -> Unit = {},
     onDoubleTapLike: () -> Unit = {},
     selectionCoordinator: MessageSelectionCoordinator,
+    // Reply-jump halo trigger: 0 = none, a new positive key
+    // pulses the theme-colour halo around this bubble once.
+    highlightKey: Int = 0,
+    // Tap on this message's reply header / quote card:
+    // scroll to the quoted original.
+    onJumpToReply: () -> Unit = {},
 ) {
     var actionsMenu by remember { mutableStateOf(false) }
     val rowInteraction = remember { MutableInteractionSource() }
@@ -2765,6 +3047,24 @@ private fun MessageBubble(
         if (popKey > 0) {
             badgePop.snapTo(1.3f)
             badgePop.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
+        }
+    }
+    // Reply-jump halo: fades in around the bubble the user
+    // jumped to, holds, then melts away. Reduced motion
+    // shows it steady and drops it without the pulse.
+    val haloAlpha = remember { Animatable(0f) }
+    LaunchedEffect(highlightKey) {
+        if (highlightKey > 0) {
+            if (reducedMotion) {
+                haloAlpha.snapTo(1f)
+                delay(1800)
+                haloAlpha.snapTo(0f)
+            } else {
+                haloAlpha.snapTo(0f)
+                haloAlpha.animateTo(1f, tween(240, easing = EaseOutQuint))
+                delay(1100)
+                haloAlpha.animateTo(0f, tween(800, easing = EaseOutQuint))
+            }
         }
     }
     val isUser = message.role == ChatRoles.USER
@@ -2916,7 +3216,9 @@ private fun MessageBubble(
         Column(modifier = Modifier.fillMaxWidth()) {
             // Reply header above the bubble (only user messages are
             // replies): curved arrow + "You replied to <model>".
-            message.replyTo?.let { ref -> ReplyHeader(ref) }
+            message.replyTo?.let { ref ->
+                ReplyHeader(ref, onClick = onJumpToReply)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3010,8 +3312,57 @@ private fun MessageBubble(
                     // Errors get a red hairline as well as their own
                     // error-container colour, so the bubble reads as
                     // an error at a glance in either theme.
+                    val haloColor = MaterialTheme.colorScheme.primary
+                    val haloRadius = if (isUser) userRound else assistantRound
                     Box(
                         modifier = Modifier
+                            // Reply-jump halo (user, 2026-12-14):
+                            // layered theme-colour glow outside
+                            // the bubble, drawn behind it so the
+                            // bubble itself never changes colour.
+                            // Read in the draw phase only — the
+                            // pulse never recomposes the bubble.
+                            .drawBehind {
+                                val alpha = haloAlpha.value
+                                if (alpha > 0f) {
+                                    for (layer in 5 downTo 1) {
+                                        val expand = layer * 3.dp.toPx()
+                                        drawRoundRect(
+                                            color = haloColor.copy(
+                                                alpha = alpha *
+                                                    (0.11f - layer * 0.016f),
+                                            ),
+                                            topLeft = Offset(-expand, -expand),
+                                            size = Size(
+                                                size.width + expand * 2,
+                                                size.height + expand * 2,
+                                            ),
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                                                haloRadius.toPx() + expand,
+                                            ),
+                                        )
+                                    }
+                                    drawRoundRect(
+                                        color = haloColor.copy(
+                                            alpha = alpha * 0.45f,
+                                        ),
+                                        topLeft = Offset(
+                                            -1.5.dp.toPx(),
+                                            -1.5.dp.toPx(),
+                                        ),
+                                        size = Size(
+                                            size.width + 3.dp.toPx(),
+                                            size.height + 3.dp.toPx(),
+                                        ),
+                                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(
+                                            haloRadius.toPx() + 1.5.dp.toPx(),
+                                        ),
+                                        style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                            width = 1.5.dp.toPx(),
+                                        ),
+                                    )
+                                }
+                            }
                             .clip(bubbleShape)
                             .background(bubbleColor)
                             .then(
@@ -3146,6 +3497,7 @@ private fun MessageBubble(
                                         bubbleColor = bubbleColor,
                                         contentColor = contentColor,
                                         fontScale = fontScale,
+                                        onClick = onJumpToReply,
                                     )
                                 }
                                 CompositionLocalProvider(
@@ -3463,7 +3815,7 @@ private fun MessageBubble(
  * widens the bubble; the text truncates at 280 dp.
  */
 @Composable
-private fun ReplyHeader(ref: ReplyReference) {
+private fun ReplyHeader(ref: ReplyReference, onClick: () -> Unit) {
     val label = when {
         ref.role == ChatRoles.USER -> stringResource(R.string.chat_replied_to_self)
         ref.modelName != null -> stringResource(
@@ -3477,21 +3829,40 @@ private fun ReplyHeader(ref: ReplyReference) {
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            painter = painterResource(R.drawable.ic_keyline_reply),
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.widthIn(max = 280.dp),
-        )
+        // Tapping the header jumps to the quoted original
+        // (user, 2026-12-14). Only the label itself is the
+        // target, not the empty width beside it; no ripple.
+        Row(
+            modifier = Modifier
+                .clickable(
+                    interactionSource = remember {
+                        MutableInteractionSource()
+                    },
+                    indication = null,
+                    role = Role.Button,
+                    onClickLabel = stringResource(
+                        R.string.chat_jump_to_replied,
+                    ),
+                ) { onClick() }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_reply),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 280.dp),
+            )
+        }
     }
     Spacer(Modifier.height(4.dp))
 }
@@ -3512,6 +3883,7 @@ private fun ReplyQuoteCard(
     bubbleColor: Color,
     contentColor: Color,
     fontScale: Float,
+    onClick: () -> Unit,
 ) {
     val isSelf = ref.role == ChatRoles.USER
     val cardColor = if (isSelf) {
@@ -3529,6 +3901,18 @@ private fun ReplyQuoteCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(cardColor)
+            // Tapping the quoted card jumps to the original
+            // message (user, 2026-12-14); no ripple/box.
+            .clickable(
+                interactionSource = remember {
+                    MutableInteractionSource()
+                },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = stringResource(
+                    R.string.chat_jump_to_replied,
+                ),
+            ) { onClick() }
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Text(
