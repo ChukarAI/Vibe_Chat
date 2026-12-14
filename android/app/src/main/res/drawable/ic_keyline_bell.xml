@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Drawn in the Keyline style (1.25 stroke, round caps) for the Connectors rows. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M6 16.5L6 11C6 7.6863 8.6863 5 12 5C15.3137 5 18 7.6863 18 11L18 16.5L19.5 19L4.5 19L6 16.5ZM10 21C10.5523 21 11 20.5523 11 20L13 20C13 20.5523 13.4477 21 14 21"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

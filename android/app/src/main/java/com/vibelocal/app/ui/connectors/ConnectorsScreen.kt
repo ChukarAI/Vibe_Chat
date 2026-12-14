@@ -198,6 +198,17 @@ fun ConnectorsScreen(
             }
             items(state.deviceTools, key = { it.tool.name }) { row ->
                 SectionCard(
+                    iconRes = when (row.tool) {
+                        DeviceTool.GALLERY -> R.drawable.ic_keyline_image
+                        DeviceTool.CALENDAR -> R.drawable.ic_keyline_calendar
+                        DeviceTool.CONTACTS -> R.drawable.ic_keyline_users
+                        DeviceTool.WEB -> R.drawable.ic_keyline_globe
+                        DeviceTool.FILES -> R.drawable.ic_keyline_folder
+                        DeviceTool.REMINDERS -> R.drawable.ic_keyline_bell
+                        DeviceTool.LOCATION -> R.drawable.ic_keyline_map_pin
+                        DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
+                        DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
+                    },
                     title = stringResource(
                         when (row.tool) {
                             DeviceTool.GALLERY ->
@@ -351,7 +362,10 @@ fun ConnectorsScreen(
                 }
             } else {
                 items(state.servers, key = { it.id }) { server ->
-                    SectionCard(title = server.name) {
+                    SectionCard(
+                        title = server.name,
+                        iconRes = R.drawable.ic_keyline_plug,
+                    ) {
                         Text(
                             text = server.command,
                             style = MaterialTheme.typography.bodySmall,
