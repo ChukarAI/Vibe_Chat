@@ -319,6 +319,9 @@ data class VibeBenchResult(
     val peakRamMb: Long,
     val durationS: Double,
     val provenance: String,
+    val decodeTokens: Long = 0,
+    val prefillTokens: Long = 0,
+    val complete: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject): VibeBenchResult = VibeBenchResult(
@@ -331,6 +334,9 @@ data class VibeBenchResult(
             peakRamMb = o.long("peak_ram_mb"),
             durationS = o.double("duration_s"),
             provenance = o.str("provenance", "measured"),
+            decodeTokens = o.long("decode_tokens"),
+            prefillTokens = o.long("prefill_tokens"),
+            complete = o.optBoolean("complete", false),
         )
     }
 }

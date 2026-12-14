@@ -1,0 +1,147 @@
+package com.vibelocal.app.data
+
+import com.vibelocal.app.core.DeviceBenchmarkPayload
+import com.vibelocal.app.core.DeviceSpeedStat
+import com.vibelocal.app.core.QueuedSubmission
+import com.vibelocal.app.core.SubmissionQueueLogic
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+
+/**
+ * Install identity + offline submission queue for device benchmarks.
+ * The install id is random and resettable (reset severs the link to
+ * past submissions). Submissions are manual and opt-in only: this
+ * store never sends anything by itself; the UI calls [submit] after
+ * the user previews the exact payload, and [retryQueued] only from
+ * that same explicit action.
+ */
+class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
+
+    private fun idFile() = File(dataDirs.dataDirPath, "benchmark_install_id.txt")
+    private fun queueFile() = File(dataDirs.dataDirPath, "benchmark_submission_queue.json")
+
+    suspend fun installId(): String = withContext(Dispatchers.IO) {
+        val f = idFile()
+        val existing = if (f.isFile) f.readText().trim() else ""
+        if (existing.isNotBlank()) existing
+        else UUID.randomUUID().toString().also { f.writeText(it) }
+    }
+
+    suspend fun resetInstallId(): String = withContext(Dispatchers.IO) {
+        UUID.randomUUID().toString().also { idFile().writeText(it) }
+    }
+
+    suspend fun queued(): List<QueuedSubmission> = withContext(Dispatchers.IO) {
+        val f = queueFile()
+        if (!f.isFile) return@withContext emptyList()
+        runCatching {
+            val arr = JSONObject(f.readText()).optJSONArray("queue") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.let {
+                    QueuedSubmission(
+                        runUuid = it.optString("run_uuid"),
+                        payloadJson = it.optString("payload"),
+                        queuedAtMs = it.optLong("queued_at_ms"),
+                    ).takeIf { q -> q.runUuid.isNotBlank() && q.payloadJson.isNotBlank() }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    suspend fun enqueue(item: QueuedSubmission) = withContext(Dispatchers.IO) {
+        writeQueue(SubmissionQueueLogic.enqueue(queued(), item))
+    }
+
+    private fun writeQueue(items: List<QueuedSubmission>) {
+        val arr = JSONArray()
+        items.forEach {
+            arr.put(
+                JSONObject()
+                    .put("run_uuid", it.runUuid)
+                    .put("payload", it.payloadJson)
+                    .put("queued_at_ms", it.queuedAtMs),
+            )
+        }
+        queueFile().writeText(JSONObject().put("queue", arr).toString())
+    }
+
+    /** POST one payload. 410 = server kill switch; surfaced honestly. */
+    suspend fun submit(payloadJson: String): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val conn = URL(DeviceBenchmarkPayload.SUBMIT_URL).openConnection() as HttpURLConnection
+            try {
+                conn.requestMethod = "POST"
+                conn.connectTimeout = 15_000
+                conn.readTimeout = 15_000
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json")
+                conn.outputStream.use { it.write(payloadJson.toByteArray(Charsets.UTF_8)) }
+                val code = conn.responseCode
+                if (code !in 200..299) error("server returned $code")
+            } finally {
+                conn.disconnect()
+            }
+        }
+    }
+
+    /** Retry queued submissions; successes leave the queue. Returns
+     *  how many were delivered. Called only from explicit user action. */
+    suspend fun retryQueued(): Int = withContext(Dispatchers.IO) {
+        var delivered = 0
+        var remaining = queued()
+        for (item in remaining.toList()) {
+            if (submit(item.payloadJson).isSuccess) {
+                remaining = SubmissionQueueLogic.remove(remaining, item.runUuid)
+                delivered++
+            }
+        }
+        writeQueue(remaining)
+        delivered
+    }
+
+    /**
+     * Community speed rows for this device from the hardware matrix.
+     * Tolerant parsing: unknown/missing fields yield no row rather
+     * than a fabricated number. Empty list = no data yet (honest).
+     */
+    suspend fun deviceStats(deviceModel: String, socChip: String): List<DeviceSpeedStat> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val q = "device=" + URLEncoder.encode(deviceModel, "UTF-8") +
+                    "&soc=" + URLEncoder.encode(socChip, "UTF-8")
+                val url = DeviceBenchmarkPayload.SUBMIT_URL
+                    .replace("/api/telemetry/device", "/api/hardware-matrix") + "?" + q
+                val conn = URL(url).openConnection() as HttpURLConnection
+                try {
+                    conn.connectTimeout = 15_000
+                    conn.readTimeout = 15_000
+                    if (conn.responseCode !in 200..299) return@runCatching emptyList()
+                    val root = JSONObject(conn.inputStream.bufferedReader().readText())
+                    val rows = root.optJSONArray("rows") ?: root.optJSONArray("matrix") ?: JSONArray()
+                    (0 until rows.length()).mapNotNull { i ->
+                        val r = rows.optJSONObject(i) ?: return@mapNotNull null
+                        val median = r.optDouble("tg_tok_s_median", r.optDouble("decode_tok_s_median", Double.NaN))
+                        if (!median.isFinite() || median <= 0) return@mapNotNull null
+                        DeviceSpeedStat(
+                            modelId = r.optString("model_id"),
+                            quant = r.optString("quant"),
+                            decodeTokSMedian = median,
+                            decodeTokSP25 = r.optDouble("tg_tok_s_p25", Double.NaN).takeIf { it.isFinite() },
+                            decodeTokSP75 = r.optDouble("tg_tok_s_p75", Double.NaN).takeIf { it.isFinite() },
+                            samples = r.optInt("samples", r.optInt("sample_count", 0)),
+                            estimated = r.optBoolean("estimated", false),
+                        )
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrDefault(emptyList())
+        }
+}

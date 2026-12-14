@@ -129,6 +129,7 @@ class AppContainer(val appContext: Context) {
 
     /** Saved Vibe Bench runs (benchmark history). */
     val benchmarkHistory = BenchmarkHistoryStore(dataDirs)
+    val deviceBenchmark = com.vibelocal.app.data.DeviceBenchmarkStore(dataDirs)
 
     /** Read-aloud for chat replies (Android system voice for now;
      * the local Piper engine is not wired yet — see VoiceReader). */

@@ -28,6 +28,14 @@ pub struct VibeBenchResult {
     pub peak_ram_mb: f64,
     pub duration_s: f64,
     pub provenance: String,
+    /// Sample sizes behind the rates (validity gate: decode >= 32,
+    /// prefill >= 128 tokens, else the run is not submittable).
+    #[serde(default)]
+    pub decode_tokens: u64,
+    #[serde(default)]
+    pub prefill_tokens: u64,
+    #[serde(default)]
+    pub complete: bool,
 }
 
 /// Fixed ~512-token prefill workload (deterministic, reproducible).
@@ -52,7 +60,7 @@ where
     F: FnMut(&str, u32, bool) -> anyhow::Result<ProbeOutcome>,
     S: FnMut() -> Option<f64>,
 {
-    let budget = budget_secs.clamp(5, 120);
+    let budget = budget_secs.clamp(5, 240);
     let start = Instant::now();
     let mut peak_ram: f64 = 0.0;
     let sample = |peak: &mut f64, s: &mut S| {
@@ -62,7 +70,11 @@ where
     };
 
     // 1) Prefill probe: long prompt, single generated token.
-    let prefill = probe(&prefill_prompt(), 1, false)?;
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let prefill = probe(&format!("[run {nonce}] {}", prefill_prompt()), 1, false)?;
     sample(&mut peak_ram, &mut sample_ram);
     let prefill_tps = prefill.prompt_tokens as f64 / (prefill.prompt_ms / 1000.0);
 
@@ -71,37 +83,39 @@ where
     sample(&mut peak_ram, &mut sample_ram);
     let ttft_ms = ttft_probe.ttft_ms.unwrap_or(ttft_probe.prompt_ms);
 
-    // 3) Decode probe sized to the remaining budget.
-    let elapsed = start.elapsed().as_secs_f64();
-    let remaining = (budget as f64 - elapsed).max(1.0);
+    // 3) Decode probe: hard wall-clock deadline (design section 13.1).
+    // Fixed token counts overrun slow phones, so decode runs in small
+    // chunks until the deadline; the first chunk is warmup and is
+    // discarded, the reported rate is the median chunk rate.
+    let deadline = start + std::time::Duration::from_secs(budget);
     let mut decode_tokens = 0u64;
-    let mut decode_ms = 0.0f64;
-    if engine == "builtin-microeval" {
-        // Real repeated work until the budget is consumed.
-        let mut prompt = DECODE_PROMPT.to_string();
-        while start.elapsed().as_secs_f64() < budget as f64 {
-            let out = probe(&prompt, 64, false)?;
-            decode_tokens += out.predicted_tokens;
-            decode_ms += out.predicted_ms;
-            sample(&mut peak_ram, &mut sample_ram);
-            if out.text.is_empty() {
-                break;
-            }
-            prompt = out.text;
-        }
-    } else {
-        // Estimate a safe token count from a conservative 10 tok/s floor,
-        // then measure the actual rate in one request.
-        let n_predict = ((remaining * 0.85) * 10.0).clamp(16.0, 1024.0) as u32;
-        let out = probe(DECODE_PROMPT, n_predict, false)?;
-        decode_tokens = out.predicted_tokens;
-        decode_ms = out.predicted_ms;
+    let mut window_rates: Vec<f64> = Vec::new();
+    let mut prompt = DECODE_PROMPT.to_string();
+    let mut first = true;
+    while Instant::now() < deadline {
+        let out = probe(&prompt, 32, false)?;
         sample(&mut peak_ram, &mut sample_ram);
+        if !first && out.predicted_tokens > 0 && out.predicted_ms > 0.0 {
+            decode_tokens += out.predicted_tokens;
+            window_rates.push(out.predicted_tokens as f64 / (out.predicted_ms / 1000.0));
+        }
+        first = false;
+        if out.text.is_empty() {
+            break;
+        }
+        prompt = out.text;
+        // A single chunk must not be able to blow the budget by much:
+        // 32 tokens at even 1 tok/s is bounded, and the loop re-checks
+        // the deadline before every chunk.
+        if decode_tokens >= 32 && Instant::now() >= deadline {
+            break;
+        }
     }
-    let decode_tps = if decode_ms > 0.0 {
-        decode_tokens as f64 / (decode_ms / 1000.0)
-    } else {
+    window_rates.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let decode_tps = if window_rates.is_empty() {
         0.0
+    } else {
+        window_rates[window_rates.len() / 2]
     };
     sample(&mut peak_ram, &mut sample_ram);
 
@@ -115,6 +129,9 @@ where
         peak_ram_mb: peak_ram,
         duration_s: start.elapsed().as_secs_f64(),
         provenance: "measured".into(),
+        decode_tokens,
+        prefill_tokens: prefill.prompt_tokens,
+        complete: decode_tokens >= 32 && prefill.prompt_tokens >= 128,
     })
 }
 

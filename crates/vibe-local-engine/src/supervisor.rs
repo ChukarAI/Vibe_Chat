@@ -2736,6 +2736,7 @@ fn probe(
             "n_predict": n_predict,
             "stream": stream,
             "cache_prompt": false,
+            "ignore_eos": true,
             "temperature": 0.0,
         });
         let agent = ureq::AgentBuilder::new()

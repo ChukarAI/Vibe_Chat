@@ -404,6 +404,9 @@ fun HubScreen(
                                     it.filename == entry.filename
                                 }
                                 CatalogCard(
+                                    speedLine = state.deviceStats
+                                        .firstOrNull { it.modelId == entry.repo }
+                                        ?.displayLine(com.vibelocal.app.util.DeviceProfile.deviceLabel),
                                     entry = entry,
                                     downloaded = downloaded,
                                     download = download,
@@ -1506,6 +1509,7 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
  */
 @Composable
 private fun CatalogCard(
+    speedLine: String? = null,
     entry: MobileCatalogEntry,
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
@@ -1609,6 +1613,19 @@ private fun CatalogCard(
                     ),
                     color = kimiMutedTextColor(),
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            speedLine?.let { line ->
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Light,
+                    ),
+                    color = kimiMutedTextColor(),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -95,12 +95,22 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
         item {
             SectionCard(title = stringResource(R.string.vb_budget_title)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf(15, 30, 60).forEach { seconds ->
+                    com.vibelocal.app.core.BenchmarkTier.entries.forEach { tier ->
                         FilterChip(
-                            selected = state.budgetSecs == seconds,
-                            onClick = { vm.setBudgetSecs(seconds) },
+                            selected = state.tier == tier,
+                            onClick = { vm.setTier(tier) },
                             enabled = !state.running,
-                            label = { Text(stringResource(R.string.vb_budget_secs, seconds)) },
+                            label = {
+                                Text(
+                                    stringResource(
+                                        when (tier) {
+                                            com.vibelocal.app.core.BenchmarkTier.QUICK -> R.string.vb_tier_quick
+                                            com.vibelocal.app.core.BenchmarkTier.STANDARD -> R.string.vb_tier_standard
+                                            com.vibelocal.app.core.BenchmarkTier.FULL -> R.string.vb_tier_full
+                                        },
+                                    ),
+                                )
+                            },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                                 selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -163,6 +173,40 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         text = DeviceProfile.deviceLabel,
                         style = MaterialTheme.typography.bodyMedium,
                     )
+                    Text(
+                        text = stringResource(R.string.vb_submit_consent),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    state.payloadPreview?.let { payload ->
+                        var showPayload by remember { mutableStateOf(false) }
+                        TextButton(onClick = { showPayload = !showPayload }) {
+                            Text(
+                                stringResource(
+                                    if (showPayload) R.string.vb_payload_hide else R.string.vb_payload_show,
+                                ),
+                            )
+                        }
+                        if (showPayload) {
+                            Text(
+                                text = stringResource(R.string.vb_payload_preview),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Text(text = payload, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (state.queuedCount > 0) {
+                        Text(
+                            text = stringResource(R.string.vb_queued, state.queuedCount),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        TextButton(onClick = vm::retryQueued) {
+                            Text(stringResource(R.string.vb_retry_queued))
+                        }
+                    }
+                    TextButton(onClick = vm::resetInstallId) {
+                        Text(stringResource(R.string.vb_reset_install_id))
+                    }
                     VibePrimaryButton(
                         onClick = vm::submit,
                         enabled = !state.submitting && !state.submitted,

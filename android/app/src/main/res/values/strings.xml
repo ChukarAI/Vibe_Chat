@@ -1172,6 +1172,17 @@
     <string name="vb_history_line">Decode %1$.1f tok/s · Prefill %2$.1f tok/s · %3$s</string>
     <string name="vb_history_clear">Clear all</string>
     <string name="vb_history_clear_confirm">Clear all saved runs?</string>
+    <string name="vb_tier_quick">Quick · 35 s</string>
+    <string name="vb_tier_standard">Standard · 100 s</string>
+    <string name="vb_tier_full">Full · 240 s</string>
+    <string name="vb_payload_preview">Exactly what will be sent</string>
+    <string name="vb_payload_show">Show payload</string>
+    <string name="vb_payload_hide">Hide payload</string>
+    <string name="vb_run_incomplete">This run collected too few tokens to submit. It stays on this device only.</string>
+    <string name="vb_queued">%1$d submission(s) waiting offline</string>
+    <string name="vb_retry_queued">Retry sending</string>
+    <string name="vb_reset_install_id">Reset anonymous install ID</string>
+    <string name="vb_submit_consent">Sending is optional. The payload has a random install ID you can reset — no IMEI, serial or account.</string>
 
     <!-- App info -->
     <string name="info_title">About Vibe Local</string>

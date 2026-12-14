@@ -64,6 +64,9 @@ data class ModelsUiState(
      * null when idle. Shown while a USB/SD file loads or copies. */
     val fileLoadMessage: String? = null,
     val fileLoadProgress: Float? = null,
+    /** Community measured speed on this device, by model repo id.
+     *  Empty until the server has rows for this device — never faked. */
+    val deviceStats: List<com.vibelocal.app.core.DeviceSpeedStat> = emptyList(),
 )
 
 /** A picked file whose name collides with an existing model. */
@@ -91,6 +94,13 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
     init {
         refreshModels()
         refreshFreeRam()
+        viewModelScope.launch {
+            val stats = container.deviceBenchmark.deviceStats(
+                android.os.Build.MODEL ?: "",
+                "",
+            )
+            if (stats.isNotEmpty()) _state.update { it.copy(deviceStats = stats) }
+        }
         viewModelScope.launch {
             container.downloads.states.collect { states ->
                 _state.update {
