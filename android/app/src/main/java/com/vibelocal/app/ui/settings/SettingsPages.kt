@@ -1899,16 +1899,23 @@ private fun AppearancePreview(
     // near-opaque body carries the capsule, CPU stays free.
     val previewBackdropActive = state.surfaceEffect == SurfaceEffect.GLASS &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    // Top padding leaves room for the mode toggle, which
-    // overlaps the frame's top-right corner (user,
-    // 2026-12-13, circled in their screenshot).
+    // The corner toggles overlap the frame by 18 dp at the
+    // top and 28 dp at each side. Reserve that overlap in
+    // the measured bounds instead of drawing it with negative
+    // offsets outside the preview box: the settings list
+    // clips at its top edge, so the overflow half of each
+    // circle was cut off flat (user screenshot, 2026-12-14).
+    // The extra 8 dp above is breathing room for the soft
+    // shadow so it is not shaved by the list edge either.
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 18.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(modifier = Modifier.width(190.dp)) {
+        Box(modifier = Modifier.width(246.dp).height(228.dp)) {
         Box(
             modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = 18.dp)
                 .width(190.dp)
                 .height(210.dp)
                 .onGloballyPositioned { previewOrigin.value = it.positionInWindow() }
@@ -2097,7 +2104,6 @@ private fun AppearancePreview(
             onEffectChange = onSurfaceEffectChange,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .offset(x = (-28).dp, y = (-18).dp)
                 .zIndex(1f),
         )
         ModeCycleToggle(
@@ -2106,7 +2112,6 @@ private fun AppearancePreview(
             onModeChange = onModeChange,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset(x = 28.dp, y = (-18).dp)
                 .zIndex(1f),
         )
         }
