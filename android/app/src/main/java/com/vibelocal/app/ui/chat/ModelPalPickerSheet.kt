@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -1316,6 +1317,14 @@ private fun ThinkingLevelWheel(
             modifier = Modifier
                 .width(132.dp)
                 .height(104.dp)
+                // Clip to the wheel's own bounds only (user,
+                // 2026-12-14): distant levels translate up to
+                // ~228 dp from the slot at alpha 0.14, so
+                // without this their ghosts spilled across
+                // the whole picker — over "More models" and
+                // the model rows. The picker itself stays
+                // unclipped; only this box masks the wheel.
+                .clipToBounds()
                 .clickable(interactionSource = null, indication = null) {
                     onSelect((selectedIndex + 1) % labels.size)
                 },
@@ -1349,7 +1358,16 @@ private fun ThinkingLevelWheel(
                             scaleY = s
                         }
                         .blur((2f * (1f - closeness)).dp)
-                        .clickable(interactionSource = null, indication = null) { onSelect(index) }
+                        // Only labels inside the wheel bounds
+                        // take taps: clipToBounds masks the
+                        // drawing, but a translated label's
+                        // hit area would otherwise still sit
+                        // over the rows above/below the wheel.
+                        .clickable(
+                            interactionSource = null,
+                            indication = null,
+                            enabled = kotlin.math.abs(distance) < 1.5f,
+                        ) { onSelect(index) }
                         .semantics { contentDescription = label },
                 ) {
                     Text(
