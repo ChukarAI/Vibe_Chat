@@ -451,7 +451,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.prefs.accentColor = color
         container.accentColorFlow.value = color
         // Icon halo follows, but the alias switch is deferred
-        // to backgrounding — switching now would close the
+        // to activity finish — switching now would close the
         // running activity (see LauncherIcon).
         LauncherIcon.request(color)
         _state.update { it.copy(accentColor = color) }

@@ -20,21 +20,22 @@ import android.os.Bundle
  * charcoal with a white VL). Exactly one alias is enabled at
  * a time, so the launcher always shows a single entry.
  *
- * CRITICAL — why switching is deferred: disabling the alias
- * that launched the running activity makes Android close that
- * activity even with [PackageManager.DONT_KILL_APP] (the
- * process survives, the screen does not). Switching the icon
- * the moment the accent was picked therefore threw the user
- * out of the app on every theme change (2026-12-12). So an
- * accent pick only records a pending icon here; the actual
- * component switch happens exclusively once the app is fully
- * backgrounded (every activity stopped), when there is no
- * visible screen to close. The user sees the new halo next
- * time they look at the launcher, and returning to the app
- * resumes the same task. A pick followed by force-stop
- * before backgrounding simply syncs on the next backgrounding
- * after launch, because the stored accent is re-requested at
- * startup.
+ * CRITICAL — why switching is deferred to activity finish:
+ * disabling the alias that launched the task makes Android
+ * destroy that task even with [PackageManager.DONT_KILL_APP],
+ * and the recents entry / home shortcut pinned to the old
+ * alias then reports "app is not installed" (2026-12-14:
+ * backgrounding to crop a screenshot applied the switch,
+ * and returning found the app gone). Backgrounded is NOT
+ * safe — the task is still alive and resumable. So an accent
+ * pick only records a pending icon here; the component
+ * switch happens exclusively when the last activity is
+ * destroyed because it is finishing (the user backed out),
+ * when no task remains to destroy. The halo therefore
+ * updates after the app is closed, not merely backgrounded.
+ * A pick followed by force-stop or a recents swipe (process
+ * killed, no destroy callback) simply re-requests the stored
+ * accent at next startup and syncs on the next finish.
  *
  * Some launchers refresh the icon slowly, and a home-screen
  * shortcut pinned to the previous alias may need re-adding
@@ -43,14 +44,14 @@ import android.os.Bundle
  */
 object LauncherIcon {
 
-    /** Accent whose alias should be enabled; applied only in
-     * the background. */
+    /** Accent whose alias should be enabled; applied only
+     * once the last activity finishes. */
     @Volatile
     private var pending: AccentColor? = null
 
-    /** Activities currently started; the switch is allowed
-     * only at zero. Main thread only (lifecycle callbacks). */
-    private var startedCount = 0
+    /** Activities currently created (task alive); the switch
+     * is allowed only at zero. Main thread only. */
+    private var createdCount = 0
 
     /** Alias class name; must match AndroidManifest. OLIVE
      * keeps the old MainActivitySky component name — renaming
@@ -75,26 +76,22 @@ object LauncherIcon {
     }
 
     /**
-     * Track foreground state and apply any pending switch the
-     * moment the last activity stops. Call once from
-     * Application.onCreate.
+     * Track task lifetime and apply any pending switch only
+     * when the last activity is destroyed finishing. Call
+     * once from Application.onCreate.
      */
     fun install(app: Application) {
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
-                override fun onActivityStarted(activity: Activity) {
-                    startedCount++
-                }
-
-                override fun onActivityStopped(activity: Activity) {
-                    startedCount = (startedCount - 1).coerceAtLeast(0)
-                    if (startedCount == 0) applyPending(app)
-                }
+                override fun onActivityStarted(activity: Activity) = Unit
+                override fun onActivityStopped(activity: Activity) = Unit
 
                 override fun onActivityCreated(
                     activity: Activity,
                     savedInstanceState: Bundle?,
-                ) = Unit
+                ) {
+                    createdCount++
+                }
 
                 override fun onActivityResumed(activity: Activity) = Unit
                 override fun onActivityPaused(activity: Activity) = Unit
@@ -103,14 +100,23 @@ object LauncherIcon {
                     outState: Bundle,
                 ) = Unit
 
-                override fun onActivityDestroyed(activity: Activity) = Unit
+                override fun onActivityDestroyed(activity: Activity) {
+                    createdCount = (createdCount - 1).coerceAtLeast(0)
+                    // Finishing only: a config-change destroy
+                    // recreates into the same task, and applying
+                    // then would kill that task. Backgrounding
+                    // (stopped) never applies — see class doc.
+                    if (createdCount == 0 && activity.isFinishing) {
+                        applyPending(app)
+                    }
+                }
             },
         )
     }
 
     /**
      * Enable the pending accent's alias and disable the rest.
-     * Defence in depth: refuses while any activity is started,
+     * Defence in depth: refuses while any activity exists,
      * whatever the caller. Idempotent — components already in
      * the right state are untouched. Enable first, then
      * disable, so there is never a moment with no launcher
@@ -118,7 +124,7 @@ object LauncherIcon {
      * never crash the app.
      */
     private fun applyPending(context: Context) {
-        if (startedCount > 0) return
+        if (createdCount > 0) return
         val accent = pending ?: return
         runCatching {
             val pm = context.packageManager

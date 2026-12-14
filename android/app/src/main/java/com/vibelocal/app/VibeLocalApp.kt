@@ -163,9 +163,9 @@ class VibeLocalApp : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
         // Launcher icon halo follows the accent, switched only
-        // while fully backgrounded (see LauncherIcon). Request
-        // the stored accent so an upgrade/first launch syncs
-        // on the first backgrounding, never during startup.
+        // once the activity finishes (see LauncherIcon).
+        // Request the stored accent so an upgrade/first launch
+        // syncs on the first finish, never during startup.
         LauncherIcon.install(this)
         LauncherIcon.request(container.prefs.accentColor)
     }

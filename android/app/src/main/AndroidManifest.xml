@@ -53,8 +53,8 @@
              the theme aliases below, exactly one enabled at a
              time, so the icon halo matches the chosen accent
              (SILVER grey by default; see data/LauncherIcon.kt).
-             The enabled alias is only ever switched while the
-             app is fully backgrounded, never in the foreground. -->
+             The enabled alias is only ever switched once the
+             activity has finished, never while a task lives. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
