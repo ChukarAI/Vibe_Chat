@@ -41,6 +41,9 @@ import kotlinx.coroutines.launch
 
 data class VibeBenchUiState(
     val models: List<ModelFile> = emptyList(),
+    /** GGUF `general.organization` per model path, for the maker
+     *  disc in the selector — same source as the chat picker. */
+    val makers: Map<String, String?> = emptyMap(),
     val selectedPath: String? = null,
     val running: Boolean = false,
     val elapsedSecs: Int = 0,
@@ -113,6 +116,34 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             val selected = it.selectedPath?.takeIf { p -> models.any { m -> m.path == p } }
                 ?: models.firstOrNull()?.path
             it.copy(models = models, selectedPath = selected)
+        }
+        // Maker marks for the selector, from each file's GGUF
+        // header (organization metadata), exactly like the chat
+        // picker. A file that cannot be inspected stays absent
+        // and the row falls back to the name / robot mark.
+        viewModelScope.launch {
+            val makers = mutableMapOf<String, String?>()
+            for (model in models) {
+                val org = container.repository.inspectGguf(model.path)
+                    .getOrNull()
+                    ?.let { json ->
+                        fun clean(value: String?): String? =
+                            value?.takeIf { it.isNotBlank() && it != "null" }
+                        clean(json.optString("organization"))
+                            ?: clean(
+                                json.optJSONObject("kv")
+                                    ?.optString("general.organization"),
+                            )
+                    }
+                if (org != null) makers[model.path] = org
+            }
+            _state.update { state ->
+                // Only keep entries for the models still listed —
+                // a refresh mid-inspection must not resurrect
+                // marks for files that left the folder.
+                val current = state.models.mapTo(mutableSetOf()) { it.path }
+                state.copy(makers = makers.filterKeys { it in current })
+            }
         }
     }
 

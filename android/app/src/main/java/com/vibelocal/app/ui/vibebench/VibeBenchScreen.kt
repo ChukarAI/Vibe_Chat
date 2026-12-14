@@ -1,17 +1,26 @@
 package com.vibelocal.app.ui.vibebench
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -21,12 +30,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -35,11 +54,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibelocal.app.R
 import com.vibelocal.app.ui.theme.statusOkColor
 import com.vibelocal.app.core.ModelFile
+import com.vibelocal.app.core.makerForModel
+import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.core.VibeBenchResult
 import com.vibelocal.app.data.VibeBenchRecord
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.EmptyHint
-import com.vibelocal.app.ui.common.VibeRadio
+import com.vibelocal.app.ui.common.FallbackMakerDisc
+import com.vibelocal.app.ui.common.MakerDisc
+import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.common.rememberVibeGlass
+import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.KeyValueRow
@@ -80,14 +105,13 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                 if (state.models.isEmpty()) {
                     EmptyHint(stringResource(R.string.vb_no_models))
                 } else {
-                    state.models.forEach { model ->
-                        ModelRow(
-                            model = model,
-                            selected = model.path == state.selectedPath,
-                            enabled = !state.running,
-                            onSelect = { vm.select(model.path) },
-                        )
-                    }
+                    ModelSelector(
+                        models = state.models,
+                        makers = state.makers,
+                        selectedPath = state.selectedPath,
+                        enabled = !state.running,
+                        onSelect = vm::select,
+                    )
                 }
             }
         }
@@ -328,10 +352,138 @@ private fun HistoryRow(
     }
 }
 
+/**
+ * The benchmark model list, dressed like the chat model picker
+ * (user, 2026-12-14): maker mark on the neutral disc, short name
+ * with a maker · size · quant detail line, and the same glass
+ * glider springing behind the selected row (500 ms overshoot)
+ * instead of a radio button teleporting. Row bounds are measured
+ * so the glider stays exact; reduced motion snaps.
+ */
 @Composable
-private fun ModelRow(model: ModelFile, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
+private fun ModelSelector(
+    models: List<ModelFile>,
+    makers: Map<String, String?>,
+    selectedPath: String?,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val rowBounds = remember { mutableMapOf<String, Pair<Float, Float>>() }
+    var gliderBounds by remember { mutableStateOf<Pair<Float, Float>?>(null) }
+    LaunchedEffect(selectedPath) {
+        gliderBounds = selectedPath?.let { rowBounds[it] }
+    }
+    val gliderTarget = gliderBounds
+    val glideSpec = if (reducedMotion) {
+        snap<Float>()
+    } else {
+        tween<Float>(500, easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f))
+    }
+    val gliderYState = animateFloatAsState(
+        targetValue = gliderTarget?.first ?: 0f,
+        animationSpec = glideSpec,
+        label = "benchGliderY",
+    )
+    val gliderHState = animateFloatAsState(
+        targetValue = gliderTarget?.second ?: 0f,
+        animationSpec = glideSpec,
+        label = "benchGliderH",
+    )
+    Box {
+        // Isolated so the glide recomposes only the glider.
+        BenchGlider(
+            visible = gliderTarget != null,
+            yValue = { gliderYState.value },
+            heightValue = { gliderHState.value },
+        )
+        Column {
+            models.forEach { model ->
+                ModelRow(
+                    model = model,
+                    maker = makers[model.path],
+                    selected = model.path == selectedPath,
+                    enabled = enabled,
+                    onSelect = { onSelect(model.path) },
+                    modifier = Modifier.onGloballyPositioned { coords ->
+                        val y = coords.positionInParent().y
+                        val h = coords.size.height.toFloat()
+                        val prev = rowBounds[model.path]
+                        if (prev == null || prev.first != y || prev.second != h) {
+                            rowBounds[model.path] = y to h
+                            if (model.path == selectedPath) {
+                                gliderBounds = y to h
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** The picker's glass glider, same wash and sheen. */
+@Composable
+private fun BenchGlider(
+    visible: Boolean,
+    yValue: () -> Float,
+    heightValue: () -> Float,
+) {
+    val gliderH = heightValue()
+    if (visible && gliderH > 0f) {
+        val density = LocalDensity.current
+        val gliderShape = RoundedCornerShape(16.dp)
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(x = 0, y = yValue().roundToInt()) }
+                .layout { measurable, constraints ->
+                    val extra = 16.dp.roundToPx()
+                    val placeable = measurable.measure(
+                        constraints.copy(maxWidth = constraints.maxWidth + extra),
+                    )
+                    layout(constraints.maxWidth, placeable.height) {
+                        placeable.place(-extra / 2, 0)
+                    }
+                }
+                .fillMaxWidth()
+                .height(with(density) { gliderH.toDp() })
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            MaterialTheme.colorScheme.primaryContainer
+                                .copy(alpha = 0.55f),
+                            MaterialTheme.colorScheme.primaryContainer
+                                .copy(alpha = 0.28f),
+                        ),
+                    ),
+                    shape = gliderShape,
+                )
+                .vibeGlassSheen(
+                    rememberVibeGlass(
+                        bodyAlphaLight = 0.9f,
+                        bodyAlphaDark = 0.86f,
+                    ),
+                    gliderShape,
+                ),
+        )
+    }
+}
+
+@Composable
+private fun ModelRow(
+    model: ModelFile,
+    maker: String?,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val parsed = remember(model.name) { parseModelDisplayName(model.name) }
+    val resolvedMaker = remember(maker, model.name) {
+        makerForModel(maker, model.name)
+    }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .selectable(
                 selected = selected,
@@ -341,17 +493,48 @@ private fun ModelRow(model: ModelFile, selected: Boolean, enabled: Boolean, onSe
                 indication = null,
                 interactionSource = remember { MutableInteractionSource() },
             )
-            .padding(vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        VibeRadio(selected = selected, onClick = null, enabled = enabled)
+        if (resolvedMaker != null) {
+            MakerDisc(maker = resolvedMaker, discSize = 38.dp, iconSize = 22.dp)
+        } else {
+            FallbackMakerDisc(discSize = 38.dp, iconSize = 22.dp)
+        }
         Column(modifier = Modifier.weight(1f)) {
-            Text(model.name, style = MaterialTheme.typography.bodyMedium)
             Text(
-                text = formatBytes(model.sizeBytes),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = parsed.short,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Normal,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val makerLabel = resolvedMaker?.displayName
+                ?: maker?.takeIf { it.isNotBlank() && it != "null" }
+            val detail = listOfNotNull(
+                makerLabel,
+                parsed.size,
+                parsed.quant,
+                formatBytes(model.sizeBytes),
+            ).joinToString(" · ")
+            Text(
+                text = detail,
+                style = MaterialTheme.typography.bodyMedium,
+                // Same black-accent wash guard as the picker: the
+                // muted tone vanishes on the mid-grey blend.
+                color = if (
+                    selected &&
+                    MaterialTheme.colorScheme.primaryContainer.luminance() < 0.05f &&
+                    MaterialTheme.colorScheme.background.luminance() > 0.5f
+                ) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
