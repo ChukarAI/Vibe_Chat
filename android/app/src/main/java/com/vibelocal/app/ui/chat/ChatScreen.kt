@@ -4612,21 +4612,45 @@ private fun Composer(
     // Text just sent, kept briefly so an IME composing-region
     // recommit (the underlined word in the screenshot) cannot
     // resurrect the sent draft after it was cleared (user,
-    // 2026-12-14: the sent message stayed in the box).
+    // 2026-12-14: the sent message stayed in the box — twice;
+    // the first guard also required the ViewModel draft to be
+    // empty already, but the IME recommits before that state
+    // round-trips, so the guard saw a non-empty draft, let the
+    // recommit through and disarmed itself).
     var justSentText by remember { mutableStateOf<String?>(null) }
+    val currentInput by rememberUpdatedState(input)
     LaunchedEffect(justSentText) {
-        if (justSentText != null) {
-            delay(1500)
+        val sent = justSentText ?: return@LaunchedEffect
+        delay(350)
+        if (currentInput == sent) {
+            // The send was blocked (video attached, thermal
+            // pause, image gate) and the draft was kept on
+            // purpose: put it back in the box instead of
+            // leaving an empty capsule over a kept draft.
+            fieldValue = TextFieldValue(sent, TextRange(sent.length))
             justSentText = null
+            return@LaunchedEffect
         }
+        delay(1650)
+        if (justSentText == sent) justSentText = null
     }
     val onFieldValueChange: (TextFieldValue) -> Unit = { value ->
-        if (value.text.isNotEmpty() && value.text == justSentText &&
-            input.isEmpty()
-        ) {
+        val sent = justSentText
+        val recommitted = sent != null && value.text.isNotBlank() && (
+            // The whole sent text back again (maybe with the
+            // trailing space some IMEs add on commit), or only
+            // the composing fragment that was underlined.
+            value.text.trim() == sent.trim() ||
+                (value.composition != null &&
+                    value.text.trim().length >= 3 &&
+                    sent.trim().endsWith(value.text.trim()))
+            )
+        if (recommitted) {
             // IME recommitted the composing text we just sent;
-            // keep the box empty instead of restoring the draft.
+            // keep the box empty and the guard armed — a second
+            // recommit can follow the form flip to the pill.
             fieldValue = TextFieldValue("")
+            onInputChange("")
         } else {
             justSentText = null
             fieldValue = value
