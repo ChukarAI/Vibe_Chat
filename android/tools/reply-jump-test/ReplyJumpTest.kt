@@ -138,6 +138,34 @@ fun main() {
         ),
         1,
     )
+    // Reply to an error bubble: no timestamp, recorded index only.
+    val errorReply = listOf(
+        assistant("generation failed").copy(isError = true),
+        user("reply"),
+    )
+    check(
+        "reply to error bubble resolves by index",
+        resolveReplyTargetIndex(
+            errorReply, 1,
+            ReplyReference(
+                ChatRoles.ASSISTANT, "generation failed", targetIndex = 0,
+            ),
+        ),
+        0,
+    )
+    // Legacy reply to a reply: ref.text is the original's full
+    // stored content, quote block included (the send path's shape).
+    check(
+        "legacy nested reply matches raw content",
+        resolveReplyTargetIndex(
+            nested, 2,
+            ReplyReference(
+                ChatRoles.USER,
+                "> [In reply to my earlier message:]\n> first\n\nsecond",
+            ),
+        ),
+        1,
+    )
     // Nothing matches / nothing before the reply.
     check(
         "no match returns null",

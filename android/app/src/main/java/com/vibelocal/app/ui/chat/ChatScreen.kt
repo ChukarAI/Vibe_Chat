@@ -265,6 +265,7 @@ import kotlinx.coroutines.withContext
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import com.vibelocal.app.core.Maker
 import com.vibelocal.app.core.MarkdownTableData
@@ -959,6 +960,9 @@ fun ChatScreen(
     // re-triggers the pulse on a repeat tap of the same reply.
     var highlightedIndex by remember { mutableStateOf<Int?>(null) }
     var highlightKey by remember { mutableIntStateOf(0) }
+    // The in-flight reply jump: cancelled when the chat changes
+    // so it cannot scroll/halo a message in the next chat.
+    val jumpJob = remember { object { var value: Job? = null } }
     LaunchedEffect(highlightKey) {
         if (highlightKey > 0) {
             delay(2600)
@@ -982,16 +986,32 @@ fun ChatScreen(
 
     LaunchedEffect(listState) {
         snapshotFlow {
-            listState.isScrollInProgress to distanceToBottomPx()
-        }.collect { (scrolling, distance) ->
-            // Far from the bottom: the last item is not even
-            // composed (distance unknown), or its bottom is
-            // more than the threshold below the fold.
+            Triple(
+                listState.isScrollInProgress,
+                distanceToBottomPx(),
+                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
+            )
+        }.collect { (scrolling, distance, lastVisibleIndex) ->
+            // Far from the bottom means the threshold really is
+            // exceeded: the measured distance when the last item
+            // is composed, or — when it is not — at least ~15
+            // whole bubbles below the fold (each is 36 dp+ of
+            // bubble and gap, so 15 of them clear 560 dp). A
+            // small scroll-up that merely pushes the last bubble
+            // out of composition must not summon the disc.
             if (scrollButtonReady.value &&
                 listState.layoutInfo.visibleItemsInfo.isNotEmpty()
             ) {
+                val itemsBelow = if (lastVisibleIndex == null) {
+                    0
+                } else {
+                    listState.layoutInfo.totalItemsCount - 1 -
+                        lastVisibleIndex
+                }
                 showScrollToBottom =
-                    distance == null || distance > scrollToBottomThresholdPx
+                    (distance != null &&
+                        distance > scrollToBottomThresholdPx) ||
+                    itemsBelow >= 15
             }
             when {
                 // At the bottom: follow (re-)engages, however
@@ -1072,7 +1092,8 @@ fun ChatScreen(
             return
         }
         followLiveBubble = false
-        scope.launch {
+        jumpJob.value?.cancel()
+        jumpJob.value = scope.launch {
             if (chatReducedMotion) {
                 listState.scrollToItem(target, -replyJumpTopOffsetPx)
             } else {
@@ -1116,6 +1137,7 @@ fun ChatScreen(
             editingIndex = null
             editingText = ""
             replyTarget = null
+            jumpJob.value?.cancel()
             highlightedIndex = null
             showScrollToBottom = false
         }
@@ -1130,12 +1152,22 @@ fun ChatScreen(
             scrollButtonReady.value = true
         }
     }
+    var lastMessageCount by remember { mutableIntStateOf(-1) }
     LaunchedEffect(state.messages.size) {
         val editing = editingIndex
         if (editing != null && editing !in state.messages.indices) {
             editingIndex = null
             editingText = ""
         }
+        // The halo is index-keyed: a deletion above it would
+        // slide the glow onto the next bubble, so it ends with
+        // any shrink of the list.
+        if (lastMessageCount >= 0 &&
+            state.messages.size < lastMessageCount
+        ) {
+            highlightedIndex = null
+        }
+        lastMessageCount = state.messages.size
     }
     LaunchedEffect(state.messages.size, state.sending) {
         if (state.messages.isNotEmpty() && followLiveBubble &&
@@ -1302,20 +1334,11 @@ fun ChatScreen(
         )
         val zFieldVisible = (wakeActive || zzzFallLinger) &&
             (state.messages.isNotEmpty() || chatBackground.particlesAlwaysOn)
-        // Shapes return 1.5 s after the z field leaves (the
-        // fall takes ~1.4 s), rising from the bottom.
-        var shapesReturnDelayMs by remember { mutableStateOf(0) }
-        var zFieldWasVisible by remember { mutableStateOf(false) }
-        LaunchedEffect(zFieldVisible) {
-            if (zFieldVisible) {
-                zFieldWasVisible = true
-                shapesReturnDelayMs = 1500
-            } else if (zFieldWasVisible) {
-                zFieldWasVisible = false
-                delay(4000)
-                shapesReturnDelayMs = 0
-            }
-        }
+        // Shapes rise back as soon as the z field leaves: the
+        // fall already ran during loading (1 s hang + 1.4 s
+        // fall) and zzzFallLinger held the field for it, so an
+        // extra return delay only left the background bare for
+        // seconds after the model was awake.
         RisingParticles(
             active = !zFieldVisible &&
                 (chatBackground.particlesAlwaysOn ||
@@ -1323,7 +1346,6 @@ fun ChatScreen(
             paused = false,
             modifier = Modifier.fillMaxSize(),
             shape = chatBackground.particleShape,
-            enterDelayMs = shapesReturnDelayMs,
         )
         if (zFieldVisible) {
             WakeZParticles(
@@ -1723,9 +1745,9 @@ fun ChatScreen(
                             painter = painterResource(
                                 R.drawable.ic_keyline_arrow_up,
                             ),
-                            contentDescription = stringResource(
-                                R.string.chat_scroll_to_bottom,
-                            ),
+                            // The disc's onClickLabel already
+                            // names it; no duplicate announcement.
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme
                                 .onPrimaryContainer,
                             modifier = Modifier
@@ -3065,6 +3087,11 @@ private fun MessageBubble(
                 delay(1100)
                 haloAlpha.animateTo(0f, tween(800, easing = EaseOutQuint))
             }
+        } else {
+            // A second jump moved the halo elsewhere (or it
+            // ended): never leave this bubble glowing at the
+            // alpha the cancelled pulse stopped at.
+            haloAlpha.snapTo(0f)
         }
     }
     val isUser = message.role == ChatRoles.USER

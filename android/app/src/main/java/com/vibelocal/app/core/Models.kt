@@ -649,9 +649,19 @@ fun resolveReplyTargetIndex(
     val quoted = ref.text.trim()
     if (quoted.isBlank()) return null
     fun textMatches(i: Int): Boolean {
-        if (messages[i].role != ref.role || messages[i].isError) return false
+        if (messages[i].role != ref.role) return false
+        // Error bubbles can be replied to and carry no timestamp,
+        // so they must match here or the jump falsely reports the
+        // original gone. A reply to a reply records the original's
+        // full stored content (quote block included) as ref.text,
+        // while its bubble shows the stripped text — match either.
         val shown = replyMatchText(messages[i])
-        return if (ref.isExcerpt) shown.contains(quoted) else shown == quoted
+        val raw = messages[i].content.trim()
+        return if (ref.isExcerpt) {
+            shown.contains(quoted) || raw.contains(quoted)
+        } else {
+            shown == quoted || raw == quoted
+        }
     }
     val recordedIndex = ref.targetIndex
     if (recordedIndex != null && recordedIndex in 0 until limit &&
