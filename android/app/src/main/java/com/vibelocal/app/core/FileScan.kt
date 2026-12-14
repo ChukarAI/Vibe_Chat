@@ -64,7 +64,7 @@ fun scanFiles(
     // anyway, but only after wasting the whole scan).
     val visited = canonical.map { it.path }.toMutableSet()
     val queue = ArrayDeque(canonical.map { it to 0 })
-    walk@ while (queue.isNotEmpty()) {
+    while (queue.isNotEmpty() && !truncated) {
         val (dir, depth) = queue.removeFirst()
         val stream = runCatching {
             Files.newDirectoryStream(dir.toPath())
@@ -77,7 +77,7 @@ fun scanFiles(
                     (scanned % 64 == 0 && nowMs() >= deadlineMs)
                 ) {
                     truncated = true
-                    break@walk
+                    break
                 }
                 val entry = iterator.next().toFile()
                 scanned++
