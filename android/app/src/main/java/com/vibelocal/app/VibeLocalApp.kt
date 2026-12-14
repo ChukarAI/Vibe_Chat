@@ -116,8 +116,10 @@ class AppContainer(val appContext: Context) {
     /** MCP connector server configurations (no runtime on-device yet). */
     val connectors = ConnectorStore(dataDirs)
 
-    /** Built-in connector tools: gallery, calendar, contacts. */
-    val deviceTools = DeviceTools(appContext, prefs)
+    /** Built-in connector tools: gallery, calendar, contacts.
+     * The foreground flow drives the confirmation gate's
+     * notification (posted only while backgrounded). */
+    val deviceTools = DeviceTools(appContext, prefs, appForeground)
 
     /** Agent skills (stored intent; no agent mode on-device yet). */
     val skills = SkillStore(dataDirs)

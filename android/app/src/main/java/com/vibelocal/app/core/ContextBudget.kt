@@ -54,6 +54,43 @@ fun estimateTurnTokens(turn: ContextTurn): Long =
     estimateTokens(turn.content) + 4L
 
 /**
+ * [text] cut to fit [maxTokens] estimated tokens, with a plain
+ * truncation note when anything was dropped. Tool results are
+ * the unbounded input here: sixteen phone-control rounds of
+ * 4,000-char screen reads overflow a 4k window many times
+ * over, so each result is trimmed to the budget the payload
+ * actually has left (see ChatViewModel's tool loop) instead
+ * of failing the whole reply with a context error. The head
+ * is kept — tool results put their summary line first.
+ */
+fun trimTextToTokenBudget(text: String, maxTokens: Long): String {
+    if (maxTokens <= 0L) return ""
+    if (estimateTokens(text) <= maxTokens) return text
+    val note = "\n[truncated to fit the context window]"
+    val noteTokens = estimateTokens(note)
+    if (maxTokens <= noteTokens) {
+        // No room for content plus the note; a bare marker is
+        // still more honest than a silent empty result.
+        return "[truncated]"
+    }
+    // Longest prefix whose estimate plus the note fits. The
+    // estimate is monotonic in prefix length, so binary search.
+    var lo = 0
+    var hi = text.length
+    while (lo < hi) {
+        val mid = (lo + hi + 1) / 2
+        if (estimateTokens(text.substring(0, mid)) + noteTokens <=
+            maxTokens
+        ) {
+            lo = mid
+        } else {
+            hi = mid - 1
+        }
+    }
+    return text.substring(0, lo).trimEnd() + note
+}
+
+/**
  * The effective context limit: engine-reported first, then the
  * user's context-length setting. Null only when neither exists
  * (the setting always exists in the app, so the menu always has

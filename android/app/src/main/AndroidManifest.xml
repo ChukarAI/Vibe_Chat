@@ -232,10 +232,20 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- Allow/Deny taps on the tool-approval notification
+             (phone control + web access). A broadcast, never an
+             activity: approving must not foreground Vibe, or
+             the approved action would land on Vibe's own UI
+             instead of the app the model opened. -->
+        <receiver
+            android:name=".data.ToolConfirmationReceiver"
+            android:exported="false" />
+
         <!-- Phone control (Connectors, default off): the model
              reads the screen and taps/types/scrolls only while
              the toggle is on, this service is on in system
-             Settings, and the user allows each action in chat. -->
+             Settings, and the user allows each action (in chat
+             or from the approval notification). -->
         <service
             android:name=".data.PhoneControlService"
             android:exported="true"

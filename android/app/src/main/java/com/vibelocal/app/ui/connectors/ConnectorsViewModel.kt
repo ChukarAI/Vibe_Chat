@@ -62,6 +62,14 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
     fun permissionFor(tool: DeviceTool): String? =
         container.deviceTools.permissionFor(tool)
 
+    fun hasPermission(tool: DeviceTool): Boolean =
+        container.deviceTools.hasPermission(tool)
+
+    /** Phone/web approval happens on a notification while
+     * backgrounded, so their toggles ask for it up front. */
+    fun needsNotificationPermission(tool: DeviceTool): Boolean =
+        container.deviceTools.needsNotificationPermission(tool)
+
     fun saveServer(server: ConnectorServer) {
         viewModelScope.launch {
             container.connectors.save(server)

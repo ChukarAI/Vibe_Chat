@@ -85,6 +85,31 @@ fun main() {
     )
     check("trim no-op when fits", planTrim(long, limit = 100000) == 0)
 
+    // Tool-result trimming to a token budget.
+    check(
+        "trim text no-op when fits",
+        trimTextToTokenBudget("hello", 100) == "hello",
+    )
+    val trimmed = trimTextToTokenBudget("a".repeat(4000), 128)
+    check(
+        "trim text fits budget",
+        estimateTokens(trimmed) <= 128,
+    )
+    check("trim text keeps head", trimmed.startsWith("aaaa"))
+    check(
+        "trim text notes truncation",
+        "truncated" in trimmed,
+    )
+    check(
+        "trim text zero budget",
+        trimTextToTokenBudget("hello", 0) == "",
+    )
+    val trimmedFa = trimTextToTokenBudget("ا".repeat(4000), 128)
+    check(
+        "trim text denser script fits",
+        estimateTokens(trimmedFa) <= 128,
+    )
+
     println("context-budget: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

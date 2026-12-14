@@ -75,16 +75,36 @@ class VibeRepository(
     private val _generationActive = MutableStateFlow(false)
     val generationActive: StateFlow<Boolean> = _generationActive.asStateFlow()
 
-    private suspend fun <T> withGenerationActive(block: suspend () -> T): T {
+    /**
+     * Hold [generationActive] true across a whole reply, not
+     * just one engine call. The chat tool loop generates,
+     * runs a tool, waits for the user's Allow (up to the
+     * confirmation timeout), then generates again: between
+     * engine calls the flag used to drop, and the idle
+     * auto-unload could kill the model mid-loop while the
+     * user was deciding. ChatViewModel acquires once per
+     * send and releases in its finally; the per-call wrapper
+     * below nests inside it. Every acquire must pair with
+     * exactly one release.
+     */
+    fun acquireGeneration() {
         if (activeGenerations.incrementAndGet() == 1) {
             _generationActive.value = true
         }
+    }
+
+    fun releaseGeneration() {
+        if (activeGenerations.decrementAndGet() == 0) {
+            _generationActive.value = false
+        }
+    }
+
+    private suspend fun <T> withGenerationActive(block: suspend () -> T): T {
+        acquireGeneration()
         try {
             return block()
         } finally {
-            if (activeGenerations.decrementAndGet() == 0) {
-                _generationActive.value = false
-            }
+            releaseGeneration()
         }
     }
 

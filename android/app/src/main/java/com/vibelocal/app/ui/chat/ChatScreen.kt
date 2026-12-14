@@ -251,6 +251,7 @@ import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.SurfaceEffect
+import com.vibelocal.app.data.ToolConfirmationGate
 import com.vibelocal.app.data.format
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -1848,25 +1849,40 @@ fun ChatScreen(
     }
     }
 
-    // Phone control: every action parks here for an explicit
-    // Allow. Dismissing the dialog is a Deny, never a yes.
-    state.pendingPhoneAction?.let { action ->
+    // Tool approval: every phone-control action and web
+    // search/fetch parks here for an explicit Allow (or on
+    // the notification while backgrounded). Dismissing the
+    // dialog is a Deny, never a yes.
+    state.pendingConfirmation?.let { pending ->
         AlertDialog(
-            onDismissRequest = { viewModel.resolvePhoneAction(false) },
+            onDismissRequest = {
+                viewModel.resolveToolConfirmation(false)
+            },
             title = {
-                Text(stringResource(R.string.chat_phone_control_title))
+                Text(
+                    stringResource(
+                        when (pending.kind) {
+                            ToolConfirmationGate.Kind.PHONE ->
+                                R.string.chat_phone_control_title
+                            ToolConfirmationGate.Kind.WEB ->
+                                R.string.chat_web_confirm_title
+                        },
+                    ),
+                )
             },
             text = {
                 Text(
                     stringResource(
                         R.string.chat_phone_control_body,
-                        action,
+                        pending.description,
                     ),
                 )
             },
             confirmButton = {
                 TextButton(
-                    onClick = { viewModel.resolvePhoneAction(true) },
+                    onClick = {
+                        viewModel.resolveToolConfirmation(true)
+                    },
                 ) {
                     Text(
                         stringResource(
@@ -1877,7 +1893,9 @@ fun ChatScreen(
             },
             dismissButton = {
                 TextButton(
-                    onClick = { viewModel.resolvePhoneAction(false) },
+                    onClick = {
+                        viewModel.resolveToolConfirmation(false)
+                    },
                 ) {
                     Text(
                         stringResource(

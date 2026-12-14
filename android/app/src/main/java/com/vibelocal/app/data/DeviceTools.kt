@@ -14,6 +14,7 @@ import android.location.LocationManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.Looper
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
@@ -21,18 +22,25 @@ import androidx.core.content.ContextCompat
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
 import com.vibelocal.app.core.htmlToText
+import com.vibelocal.app.core.isBlockedAddress
 import com.vibelocal.app.core.isPrivateHost
 import com.vibelocal.app.core.parseSearchResults
 import android.accessibilityservice.AccessibilityService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -45,7 +53,10 @@ import kotlin.coroutines.resume
  * its permission. On-device data goes to the local model
  * only; the browser tool is the one exception — turning it
  * on lets the model search and read public web pages, and
- * the card says so. Gmail has no OAuth account connected
+ * the card says so. Because a model-chosen query or URL can
+ * smuggle private data off the device, every web search and
+ * fetch still waits for the user's Allow, exactly like a
+ * phone-control action. Gmail has no OAuth account connected
  * yet, so its tool is never advertised: the toggle is
  * stored and the card states the gap, nothing is faked.
  *
@@ -85,13 +96,15 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ToolSpec(
                 name = "web_search",
                 description = "Search the public web. Returns " +
-                    "titles, URLs and snippets.",
+                    "titles, URLs and snippets. The user is " +
+                    "asked to Allow each search first.",
                 argumentsHint = "{\"query\":\"weather Tehran\",\"limit\":5}",
             ),
             ToolSpec(
                 name = "web_fetch",
                 description = "Read one public web page by URL " +
-                    "and return its text.",
+                    "and return its text. The user is asked " +
+                    "to Allow each page first.",
                 argumentsHint = "{\"url\":\"https://example.com\"}",
             ),
         ),
@@ -215,6 +228,14 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
 class DeviceTools(
     private val context: Context,
     private val prefs: AppPrefs,
+    /**
+     * Whether Vibe is in the foreground. The confirmation
+     * gate posts its Allow/Deny notification only while
+     * backgrounded; in the foreground the chat dialog is the
+     * approval surface.
+     */
+    private val appForeground: StateFlow<Boolean> =
+        MutableStateFlow(true),
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = when (tool) {
         DeviceTool.GALLERY -> prefs.connectorGalleryEnabled
@@ -267,6 +288,22 @@ class DeviceTools(
         // not a runtime permission.
         DeviceTool.PHONE -> null
     }
+
+    /**
+     * Phone control and web access approve from a
+     * notification while the app is backgrounded (approving
+     * must not foreground Vibe), so turning either toggle on
+     * also asks for POST_NOTIFICATIONS on Android 13+. It is
+     * not a hard gate: without it the in-chat dialog still
+     * works, the user just has to come back to the app.
+     */
+    fun needsNotificationPermission(tool: DeviceTool): Boolean =
+        (tool == DeviceTool.PHONE || tool == DeviceTool.WEB) &&
+            Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
 
     fun hasPermission(tool: DeviceTool): Boolean = when (tool) {
         // No OAuth account is connected yet: never ready, so
@@ -327,25 +364,100 @@ class DeviceTools(
                     "The user can grant it in Connectors."
             }
         }
-        if (tool == DeviceTool.PHONE) {
-            // Every phone action — reading the screen included
-            // — waits for the user's explicit Allow in chat.
-            val allowed = PhoneControlGate.confirm(
-                context,
-                describePhoneAction(call),
-            )
-            if (!allowed) {
-                return@withContext "The user did not allow " +
-                    "this phone action. Stop controlling the " +
-                    "phone and explain what you wanted to do " +
-                    "instead of retrying."
-            }
-            if (!isEnabled(tool) || !hasPermission(tool)) {
-                return@withContext "Phone control was turned " +
-                    "off before the action ran."
+        // Malformed calls are refused before any confirmation:
+        // the user is never asked to Allow a no-op.
+        missingArgument(call)?.let { return@withContext it }
+        if (call.tool == "web_fetch") {
+            // Literal-host refusal also comes first, and with
+            // no DNS lookup: resolving a model-chosen host
+            // before the Allow would itself leak the hostname
+            // (a subdomain can carry data). Resolution and the
+            // resolved-address check happen inside fetchUrl,
+            // after approval.
+            val host = normalizedWebUrl(call)
+                ?.let { runCatching { URL(it).host }.getOrNull() }
+                ?: return@withContext "That URL is not valid."
+            if (isPrivateHost(host)) {
+                return@withContext "Refused: $host is a " +
+                    "private/local address. The browser tool " +
+                    "only reads public web pages."
             }
         }
-        runCatching {
+        if (tool == DeviceTool.PHONE || tool == DeviceTool.WEB) {
+            // Every phone action — reading the screen included
+            // — and every web search/fetch waits for the
+            // user's explicit Allow. The web half is the
+            // exfiltration guard: a query or URL the model
+            // composed can encode anything it has read, so it
+            // is shown to the user before it leaves the phone.
+            val (description, notificationText) =
+                if (tool == DeviceTool.PHONE) {
+                    describePhoneAction(call)
+                } else {
+                    describeWebAction(call)
+                }
+            val allowed = ToolConfirmationGate.confirm(
+                context,
+                if (tool == DeviceTool.PHONE) {
+                    ToolConfirmationGate.Kind.PHONE
+                } else {
+                    ToolConfirmationGate.Kind.WEB
+                },
+                description,
+                notificationText,
+                appForeground,
+            )
+            if (!allowed) {
+                return@withContext if (tool == DeviceTool.PHONE) {
+                    "The user did not allow this phone action. " +
+                        "Stop controlling the phone and explain " +
+                        "what you wanted to do instead of retrying."
+                } else {
+                    "The user did not allow this web access. " +
+                        "Do not retry it or rephrase the query " +
+                        "to get around the refusal; answer " +
+                        "without the web or explain what you " +
+                        "wanted to look up."
+                }
+            }
+            if (!isEnabled(tool) || !hasPermission(tool)) {
+                return@withContext if (tool == DeviceTool.PHONE) {
+                    "Phone control was turned off before the " +
+                        "action ran."
+                } else {
+                    "Browser & search was turned off before " +
+                        "the request ran."
+                }
+            }
+        }
+        if (call.tool in TARGET_PHONE_TOOLS) {
+            // Approval may have foregrounded Vibe (chat dialog)
+            // or left the notification shade over the target:
+            // bring the target app back and let it settle, or
+            // the action would land on Vibe's own UI.
+            val service = PhoneControlService.instance
+                ?: return@withContext "Phone control " +
+                    "accessibility service is not running. The " +
+                    "user can switch it on in system Settings " +
+                    "> Accessibility."
+            when (service.ensureTargetForeground()) {
+                PhoneControlService.TargetState.READY -> Unit
+                PhoneControlService.TargetState.OWN_FOREGROUND ->
+                    if (call.tool != "phone_read_screen") {
+                        return@withContext "Vibe Local itself is " +
+                            "in front and no target app is open, " +
+                            "so this action would land on Vibe's " +
+                            "own screen. Open an app first with " +
+                            "phone_open_app."
+                    }
+                PhoneControlService.TargetState.UNAVAILABLE ->
+                    return@withContext "The target app could " +
+                        "not be brought back to the front, so " +
+                        "the action was not run. Read the " +
+                        "screen or open the app again."
+            }
+        }
+        try {
             when (call.tool) {
                 "gallery_search" -> gallerySearch(call)
                 "calendar_upcoming" -> calendarUpcoming(call)
@@ -377,9 +489,15 @@ class DeviceTools(
                 "phone_back" -> phoneService().global(
                     AccessibilityService.GLOBAL_ACTION_BACK, "Back",
                 )
-                "phone_home" -> phoneService().global(
-                    AccessibilityService.GLOBAL_ACTION_HOME, "Home",
-                )
+                "phone_home" -> phoneService().let { service ->
+                    val result = service.global(
+                        AccessibilityService.GLOBAL_ACTION_HOME, "Home",
+                    )
+                    // The next read is the home screen; do not
+                    // relaunch the app Home just left.
+                    service.clearTarget()
+                    result
+                }
                 "phone_wait" -> {
                     val seconds = call.intArg(
                         "seconds", default = 2, range = 1..10,
@@ -388,11 +506,52 @@ class DeviceTools(
                     "Waited $seconds seconds."
                 }
                 else -> "Unknown tool: ${call.tool}"
-            }
-        }.getOrElse { e ->
-            "Tool ${tool.spec.name} failed: ${e.message ?: "unknown error"}"
-        }.take(MAX_RESULT_CHARS)
+            }.take(MAX_RESULT_CHARS)
+        } catch (e: CancellationException) {
+            // Stop must actually stop: swallowing cancellation
+            // here would hand the loop a fake result and keep
+            // generating after the user stopped it.
+            throw e
+        } catch (e: Exception) {
+            "Tool ${call.tool} failed: " +
+                (e.message ?: "unknown error")
+        }
     }
+
+    /** Required-argument check, run before any confirmation. */
+    private fun missingArgument(call: ToolCall): String? =
+        when (call.tool) {
+            "phone_type" -> if (call.stringArg("text") == null) {
+                "phone_type needs text."
+            } else {
+                null
+            }
+            "phone_open_app" -> if (call.stringArg("name") == null) {
+                "phone_open_app needs an app name."
+            } else {
+                null
+            }
+            "phone_tap" -> if (call.stringArg("text") == null &&
+                (call.arguments["x"]?.toIntOrNull() == null ||
+                    call.arguments["y"]?.toIntOrNull() == null)
+            ) {
+                "phone_tap needs the element text, or x and " +
+                    "y (0–1000)."
+            } else {
+                null
+            }
+            "web_search" -> if (call.stringArg("query") == null) {
+                "web_search needs a query."
+            } else {
+                null
+            }
+            "web_fetch" -> if (call.stringArg("url") == null) {
+                "web_fetch needs a url."
+            } else {
+                null
+            }
+            else -> null
+        }
 
     private fun phoneService(): PhoneControlService =
         PhoneControlService.instance
@@ -402,26 +561,74 @@ class DeviceTools(
                     "system Settings > Accessibility.",
             )
 
-    /** Plain-words action for the Allow/Deny dialog. */
-    private fun describePhoneAction(call: ToolCall): String =
-        when (call.tool) {
-            "phone_read_screen" -> "Read the current screen"
-            "phone_tap" -> call.stringArg("text")
-                ?.let { "Tap \"$it\"" }
-                ?: "Tap at (${call.arguments["x"]}, " +
-                    "${call.arguments["y"]})"
-            "phone_type" -> "Type \"" +
-                (call.stringArg("text") ?: "") + "\""
-            "phone_scroll" -> "Scroll " +
-                (call.stringArg("direction") ?: "down")
-            "phone_open_app" -> "Open the app \"" +
-                (call.stringArg("name") ?: "") + "\""
-            "phone_back" -> "Press Back"
-            "phone_home" -> "Press Home"
-            "phone_wait" -> "Wait " +
-                (call.arguments["seconds"] ?: "2") + " seconds"
-            else -> call.tool
+    /**
+     * Plain-words phone action for the Allow/Deny dialog,
+     * plus the generic notification variant. Both name the
+     * target app when it is known — approving "Tap Send"
+     * means little without knowing in which app — but the
+     * notification never carries the typed text or the
+     * tapped element's label.
+     */
+    private fun describePhoneAction(
+        call: ToolCall,
+    ): Pair<String, String> {
+        val target = PhoneControlService.instance
+            ?.knownTargetLabel()
+        val inApp = target?.let { " in $it" }.orEmpty()
+        return when (call.tool) {
+            "phone_read_screen" ->
+                "Read the current screen$inApp" to
+                    "Read the current screen$inApp"
+            "phone_tap" -> {
+                val dialog = call.stringArg("text")
+                    ?.let { "Tap \"$it\"$inApp" }
+                    ?: "Tap at (${call.arguments["x"]}, " +
+                        "${call.arguments["y"]})$inApp"
+                dialog to "Tap an element$inApp"
+            }
+            "phone_type" ->
+                "Type \"${call.stringArg("text") ?: ""}\"$inApp" to
+                    "Type text$inApp"
+            "phone_scroll" -> {
+                val text = "Scroll " +
+                    (call.stringArg("direction") ?: "down") + inApp
+                text to text
+            }
+            "phone_open_app" -> {
+                val text = "Open the app \"" +
+                    (call.stringArg("name") ?: "") + "\""
+                text to text
+            }
+            "phone_back" ->
+                "Press Back$inApp" to "Press Back$inApp"
+            "phone_home" -> "Press Home" to "Press Home"
+            "phone_wait" -> {
+                val text = "Wait " +
+                    (call.arguments["seconds"] ?: "2") + " seconds"
+                text to text
+            }
+            else -> call.tool to call.tool
         }
+    }
+
+    /**
+     * Plain-words web action for the Allow/Deny dialog, plus
+     * the generic notification variant. The dialog shows the
+     * exact query/URL — that is the exfiltration check — the
+     * notification shows neither.
+     */
+    private fun describeWebAction(
+        call: ToolCall,
+    ): Pair<String, String> = when (call.tool) {
+        "web_search" ->
+            "Search the web for " +
+                "\"${call.stringArg("query") ?: ""}\"" to
+                "Search the web"
+        "web_fetch" ->
+            "Read the web page ${normalizedWebUrl(call) ?: ""}" to
+                "Read a web page"
+        else -> call.tool to call.tool
+    }
 
     /**
      * What the model is told about phone control (user,
@@ -438,7 +645,8 @@ class DeviceTools(
                 "with the phone_* tools. Read the screen " +
                 "first, do one action at a time, and read " +
                 "again after each change. Every action asks " +
-                "the user to Allow it in chat; if they deny, " +
+                "the user to Allow it (in chat or from the " +
+                "notification); if they deny, " +
                 "stop and explain. Never enter passwords, " +
                 "payment details or codes, and never send " +
                 "messages or confirm purchases unless the " +
@@ -646,31 +854,76 @@ class DeviceTools(
         }
     }
 
-    private fun webFetch(call: ToolCall): String {
-        val raw = call.stringArg("url")
-            ?: return "web_fetch needs a url."
-        val url = if (raw.startsWith("http://") ||
-            raw.startsWith("https://")
+    /** The fetch URL with a scheme, or null without one. */
+    private fun normalizedWebUrl(call: ToolCall): String? {
+        val raw = call.stringArg("url")?.trim() ?: return null
+        return if (raw.startsWith("http://", ignoreCase = true) ||
+            raw.startsWith("https://", ignoreCase = true)
         ) {
             raw
         } else {
             "https://$raw"
         }
-        val host = runCatching { URL(url).host }.getOrNull()
-            ?: return "That URL is not valid."
-        if (isPrivateHost(host)) {
-            return "Refused: $host is a private/local address. " +
-                "The browser tool only reads public web pages."
-        }
+    }
+
+    private fun webFetch(call: ToolCall): String {
+        val url = normalizedWebUrl(call)
+            ?: return "web_fetch needs a url."
+        // The literal-host check already ran before the
+        // confirmation; fetchUrl re-checks it and the
+        // resolved addresses on this and every redirect hop.
         val text = htmlToText(fetchUrl(url))
         if (text.isBlank()) return "No readable text at $url."
         return "Page $url:\n" + text.take(MAX_PAGE_CHARS)
     }
 
+    /**
+     * SSRF guard, resolved half: [host] must not be a
+     * private/local literal (core/WebText.kt, every literal
+     * form), and EVERY address it resolves to — A and AAAA
+     * alike — must be globally routable. One private answer
+     * among public ones refuses the fetch, because the
+     * connection could pick that one. Runs before connecting
+     * to each hop, redirects included; a redirect to a LAN
+     * address is refused exactly like a direct one.
+     */
+    private fun requirePublicHost(host: String) {
+        if (isPrivateHost(host)) {
+            throw IOException(
+                "Refused: $host is a private/local address. " +
+                    "The browser tool only reads public web pages.",
+            )
+        }
+        val addresses = try {
+            InetAddress.getAllByName(host.trimEnd('.'))
+        } catch (e: UnknownHostException) {
+            throw IOException("Could not resolve $host.")
+        }
+        if (addresses.isEmpty() ||
+            addresses.any { isBlockedAddress(it.address) }
+        ) {
+            throw IOException(
+                "Refused: $host resolves to a private/local " +
+                    "address. The browser tool only reads " +
+                    "public web pages.",
+            )
+        }
+    }
+
     private fun fetchUrl(url: String): String {
         var current = url
         repeat(4) {
-            val conn = URL(current).openConnection() as HttpURLConnection
+            val parsed = URL(current)
+            if (parsed.protocol != "http" &&
+                parsed.protocol != "https"
+            ) {
+                throw IOException(
+                    "Refused: only http and https pages can " +
+                        "be read.",
+                )
+            }
+            requirePublicHost(parsed.host)
+            val conn = parsed.openConnection() as HttpURLConnection
             conn.connectTimeout = 10_000
             conn.readTimeout = 15_000
             conn.instanceFollowRedirects = false
@@ -682,13 +935,19 @@ class DeviceTools(
                 val code = conn.responseCode
                 if (code in 301..308) {
                     val next = conn.getHeaderField("Location")
-                        ?: return ""
-                    val resolved = URL(URL(current), next)
-                    if (isPrivateHost(resolved.host)) return ""
-                    current = resolved.toString()
+                        ?: throw IOException(
+                            "The page redirected without a " +
+                                "destination.",
+                        )
+                    // Re-validated at the top of the next
+                    // hop: scheme, literal host and every
+                    // resolved address.
+                    current = URL(parsed, next).toString()
                 } else {
                     if (code !in 200..299) {
-                        return "The page answered HTTP $code."
+                        throw IOException(
+                            "The page answered HTTP $code.",
+                        )
                     }
                     val bytes = conn.inputStream.use { input ->
                         val buffer = ByteArray(MAX_FETCH_BYTES)
@@ -713,7 +972,7 @@ class DeviceTools(
                 conn.disconnect()
             }
         }
-        return "Too many redirects."
+        throw IOException("Too many redirects.")
     }
 
     // ---- Files ------------------------------------------------
@@ -841,11 +1100,29 @@ class DeviceTools(
     private suspend fun locationCurrent(): String {
         val manager = context.getSystemService(LocationManager::class.java)
             ?: return "Location is not available on this phone."
-        val providers = listOf(
-            LocationManager.GPS_PROVIDER,
-            LocationManager.NETWORK_PROVIDER,
-            LocationManager.PASSIVE_PROVIDER,
-        ).filter { runCatching { manager.isProviderEnabled(it) }
+        // A coarse-only grant (the user picked "approximate"
+        // in the permission dialog) must not touch GPS: the
+        // GPS provider needs ACCESS_FINE_LOCATION and throws
+        // SecurityException without it. Network/passive are
+        // the coarse providers.
+        val fineGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val providers = (
+            if (fineGranted) {
+                listOf(
+                    LocationManager.GPS_PROVIDER,
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER,
+                )
+            } else {
+                listOf(
+                    LocationManager.NETWORK_PROVIDER,
+                    LocationManager.PASSIVE_PROVIDER,
+                )
+            }
+            ).filter { runCatching { manager.isProviderEnabled(it) }
             .getOrDefault(false) }
         if (providers.isEmpty()) {
             return "Location is turned off on this phone."
@@ -883,12 +1160,18 @@ class DeviceTools(
                         manager.removeUpdates(listener)
                     }
                     runCatching {
+                        // The listener overload without a
+                        // Looper binds to the calling thread;
+                        // tools run on Dispatchers.IO, which
+                        // has none, so the fresh fix always
+                        // threw. Deliver on the main Looper.
                         @Suppress("MissingPermission")
                         manager.requestLocationUpdates(
                             providers.first(),
                             0L,
                             0f,
                             listener,
+                            Looper.getMainLooper(),
                         )
                     }.onFailure {
                         if (cont.isActive) cont.resume(null)
@@ -984,6 +1267,17 @@ class DeviceTools(
         SimpleDateFormat("HH:mm", Locale.US).format(Date(ms))
 
     companion object {
+        /** Phone actions that land on the target app's screen
+         * and so need it back in front after approval. Open,
+         * Home and Wait do not. */
+        private val TARGET_PHONE_TOOLS = setOf(
+            "phone_read_screen",
+            "phone_tap",
+            "phone_type",
+            "phone_scroll",
+            "phone_back",
+        )
+
         private const val MAX_RESULT_CHARS = 4000
         private const val MAX_SCAN = 5000
         private const val MAX_FETCH_BYTES = 256 * 1024

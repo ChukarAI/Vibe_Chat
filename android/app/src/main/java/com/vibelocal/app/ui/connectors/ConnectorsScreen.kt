@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ConnectorServer
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -72,9 +73,31 @@ fun ConnectorsScreen(
     var creating by rememberSaveable { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<ConnectorServer?>(null) }
 
+    // Toggling Phone control on needs two grants in sequence:
+    // POST_NOTIFICATIONS (approval while backgrounded) first,
+    // then the accessibility service in system Settings.
+    // Launching both at once would bury the permission dialog
+    // under Settings, so the second step waits for the first.
+    var pendingAccessTool by rememberSaveable {
+        mutableStateOf<String?>(null)
+    }
+    val contextForSettings = LocalContext.current
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { viewModel.refresh() }
+    ) {
+        viewModel.refresh()
+        val pending = pendingAccessTool
+        pendingAccessTool = null
+        if (pending == DeviceTool.PHONE.name &&
+            !viewModel.hasPermission(DeviceTool.PHONE)
+        ) {
+            runCatching {
+                contextForSettings.startActivity(
+                    Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+                )
+            }
+        }
+    }
 
     // All-files access is granted in system Settings; refresh
     // the rows when the user comes back from there.
@@ -207,7 +230,27 @@ fun ConnectorsScreen(
                                     row.tool,
                                     enabled,
                                 )
-                                if (enabled && !row.permissionGranted) {
+                                if (enabled &&
+                                    viewModel.needsNotificationPermission(
+                                        row.tool,
+                                    )
+                                ) {
+                                    // Approval notification first;
+                                    // accessibility Settings (phone)
+                                    // follows from the result.
+                                    pendingAccessTool =
+                                        if (row.permissionGranted) {
+                                            null
+                                        } else {
+                                            row.tool.name
+                                        }
+                                    permissionLauncher.launch(
+                                        Manifest.permission
+                                            .POST_NOTIFICATIONS,
+                                    )
+                                } else if (enabled &&
+                                    !row.permissionGranted
+                                ) {
                                     requestAccess(row.tool)
                                 }
                             },

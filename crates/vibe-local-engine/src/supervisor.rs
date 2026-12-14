@@ -1670,10 +1670,10 @@ fn worker_loop(
                     // last_activity may be far older than the new
                     // timeout after long foreground use, which
                     // unloaded the model on backgrounding.
-                    if secs < idle_secs {
-                        if let Some(model) = loaded.as_mut() {
-                            model.last_activity = Instant::now();
-                        }
+                    if secs < idle_secs
+                        && let Some(model) = loaded.as_mut()
+                    {
+                        model.last_activity = Instant::now();
                     }
                     idle_secs = secs;
                 }

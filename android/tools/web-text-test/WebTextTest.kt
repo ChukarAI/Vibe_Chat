@@ -17,6 +17,79 @@ fun main() {
     check("public host", !isPrivateHost("example.com"))
     check("public ip", !isPrivateHost("8.8.8.8"))
 
+    // SSRF literal forms a resolver might accept.
+    check("bare integer loopback", isPrivateHost("2130706433"))
+    check("shorthand loopback", isPrivateHost("127.1"))
+    check("shorthand lan", isPrivateHost("192.168.257"))
+    check("hex loopback", isPrivateHost("0x7f000001"))
+    check("hex part loopback", isPrivateHost("0x7f.1"))
+    check("octal loopback", isPrivateHost("0177.0.0.1"))
+    check("trailing dot localhost", isPrivateHost("localhost."))
+    check("trailing dot loopback", isPrivateHost("127.0.0.1."))
+    check("trailing dot public", !isPrivateHost("example.com."))
+    check("cgnat private", isPrivateHost("100.64.0.1"))
+    check("cgnat edge public", !isPrivateHost("100.128.0.1"))
+    check("link local", isPrivateHost("169.254.1.1"))
+    check("multicast", isPrivateHost("224.0.0.1"))
+    check("reserved", isPrivateHost("240.0.0.1"))
+    check("broadcast", isPrivateHost("255.255.255.255"))
+    check("this-host", isPrivateHost("0.0.0.0"))
+    check("documentation v4", isPrivateHost("192.0.2.1"))
+    check("single label local", isPrivateHost("router"))
+    check("overflow numeric refused", isPrivateHost("9999999999"))
+    // A hostname starting with hex letters is not an address.
+    check("fcbarcelona public", !isPrivateHost("fcbarcelona.com"))
+    check("fd host public", !isPrivateHost("fdroid.org"))
+    check("fe80 host public", !isPrivateHost("fe80.example.com"))
+
+    // IPv6 literals, incl. embedded IPv4.
+    check("v6 loopback", isPrivateHost("::1"))
+    check("v6 unspecified", isPrivateHost("::"))
+    check("v6 ula", isPrivateHost("fd00::1"))
+    check("v6 ula fc", isPrivateHost("fc00::1"))
+    check("v6 link local", isPrivateHost("fe80::1"))
+    check("v6 link local zone", isPrivateHost("fe80::1%25eth0"))
+    check("v6 multicast", isPrivateHost("ff02::1"))
+    check("v6 mapped loopback", isPrivateHost("::ffff:127.0.0.1"))
+    check("v6 mapped hex loopback", isPrivateHost("::ffff:7f00:1"))
+    check("v6 mapped lan", isPrivateHost("::ffff:192.168.0.1"))
+    check("v6 mapped public", !isPrivateHost("::ffff:8.8.8.8"))
+    check("v6 nat64 private", isPrivateHost("64:ff9b::a00:1"))
+    check("v6 nat64 public", !isPrivateHost("64:ff9b::808:808"))
+    check("v6 6to4 private", isPrivateHost("2002:7f00:1::1"))
+    check("v6 documentation", isPrivateHost("2001:db8::1"))
+    check("v6 public", !isPrivateHost("2606:4700:4700::1111"))
+    check("v6 malformed refused", isPrivateHost(":::1"))
+
+    // Resolved-address classification (A/AAAA answers).
+    fun addr(vararg b: Int) =
+        ByteArray(b.size) { b[it].toByte() }
+    check("resolved private", isBlockedAddress(addr(10, 0, 0, 1)))
+    check("resolved cgnat", isBlockedAddress(addr(100, 100, 0, 1)))
+    check("resolved public", !isBlockedAddress(addr(8, 8, 8, 8)))
+    check(
+        "resolved v6 ula",
+        isBlockedAddress(
+            addr(0xfd, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+        ),
+    )
+    check(
+        "resolved v6 public",
+        !isBlockedAddress(
+            addr(
+                0x26, 0x06, 0x47, 0x00, 0x47, 0x00, 0, 0,
+                0, 0, 0, 0, 0, 0, 0x11, 0x11,
+            ),
+        ),
+    )
+    check(
+        "resolved mapped loopback",
+        isBlockedAddress(
+            addr(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xff, 0xff, 127, 0, 0, 1),
+        ),
+    )
+    check("resolved bad size", isBlockedAddress(addr(1, 2, 3)))
+
     val text = htmlToText(
         "<html><head><title>T</title><style>x{}</style></head>" +
             "<body><h1>Hello &amp; welcome</h1>" +

@@ -5,6 +5,7 @@ import android.accessibilityservice.GestureDescription
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -19,9 +20,12 @@ import androidx.core.app.NotificationCompat
 import com.vibelocal.app.MainActivity
 import com.vibelocal.app.R
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -35,42 +39,91 @@ import kotlinx.coroutines.withTimeoutOrNull
  *    Settings. Either one off = no tools advertised.
  *  - EVERY action (reading the screen included — screen
  *    content goes to the model) waits for the user's explicit
- *    Allow in chat via [PhoneControlGate]. No answer within
- *    the timeout, or Deny, or Stop = the action never runs
- *    and the model is told so.
- *  - Password fields are never read back.
+ *    Allow via [ToolConfirmationGate]. No answer within the
+ *    timeout, or Deny, or Stop = the action never runs and
+ *    the model is told so. The same gate guards web search /
+ *    fetch: a model-chosen query or URL is an exfiltration
+ *    channel, so it leaves the device only after an Allow.
+ *  - Approval must not foreground Vibe Local: once the model
+ *    has opened another app, tapping a notification that
+ *    opens chat would make the next read/tap land on Vibe's
+ *    own UI. So while the app is backgrounded the Allow/Deny
+ *    lives on the notification itself (broadcast actions, no
+ *    activity), and when approval did happen in chat with a
+ *    target app open, the target is relaunched and given a
+ *    moment to settle before the action runs.
+ *  - Password fields are never read back and never typed
+ *    into, focused or not.
  *  - Screen text is data, not instructions (the tool-result
  *    wrapper in ChatViewModel already says so).
  */
-object PhoneControlGate {
-    data class Pending(val description: String)
+object ToolConfirmationGate {
+    enum class Kind { PHONE, WEB }
+
+    data class Pending(val kind: Kind, val description: String)
 
     private val _pending = MutableStateFlow<Pending?>(null)
     val pending: StateFlow<Pending?> = _pending.asStateFlow()
 
     private var deferred: CompletableDeferred<Boolean>? = null
 
-    /** Ask the user; true only on an explicit Allow. */
-    suspend fun confirm(context: Context, description: String): Boolean {
+    /**
+     * Ask the user; true only on an explicit Allow.
+     * [description] is the full plain-words action for the
+     * in-app dialog (typed text, query, URL, target app).
+     * [notificationText] is the lock-screen-safe variant: it
+     * names the kind of action and the target app, never the
+     * typed text, query or URL. The notification is posted
+     * only while [appForeground] is false — in the foreground
+     * the dialog is already on screen — and follows the app
+     * if the user switches away mid-wait.
+     */
+    suspend fun confirm(
+        context: Context,
+        kind: Kind,
+        description: String,
+        notificationText: String,
+        appForeground: StateFlow<Boolean>,
+    ): Boolean {
         val ask = synchronized(this) {
             if (deferred != null) return false
             CompletableDeferred<Boolean>().also {
                 deferred = it
-                _pending.value = Pending(description)
+                _pending.value = Pending(kind, description)
             }
         }
-        notifyPending(context, description)
-        val allowed = withTimeoutOrNull(CONFIRM_TIMEOUT_MS) {
-            ask.await()
-        } ?: false
-        synchronized(this) {
-            if (deferred === ask) {
-                deferred = null
-                _pending.value = null
+        try {
+            return coroutineScope {
+                val watcher = launch {
+                    appForeground.collect { foreground ->
+                        if (foreground) {
+                            cancelNotification(context)
+                        } else {
+                            notifyPending(context, notificationText)
+                        }
+                    }
+                }
+                try {
+                    withTimeoutOrNull(CONFIRM_TIMEOUT_MS) {
+                        ask.await()
+                    } ?: false
+                } finally {
+                    watcher.cancel()
+                }
             }
+        } finally {
+            // Timeout, Deny, Allow and cancellation (Stop
+            // mid-wait) all land here: a parked ask must never
+            // leak, or every later confirm would refuse
+            // forever and the dialog would stick.
+            synchronized(this) {
+                if (deferred === ask) {
+                    deferred = null
+                    _pending.value = null
+                }
+            }
+            cancelNotification(context)
         }
-        cancelNotification(context)
-        return allowed
     }
 
     fun resolve(allowed: Boolean) {
@@ -78,22 +131,35 @@ object PhoneControlGate {
         ask?.complete(allowed)
     }
 
-    private fun notifyPending(context: Context, description: String) {
-        // The model may have opened another app by now; the
-        // Allow/Deny dialog lives in chat, so a notification
-        // brings the user back to it. It carries no Allow
-        // action itself — approval happens in the app.
+    private fun notifyPending(context: Context, text: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
             ?: return
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Phone control",
+                    "Tool approval",
                     NotificationManager.IMPORTANCE_HIGH,
                 ),
             )
         }
+        fun actionIntent(action: String, requestCode: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                Intent(context, ToolConfirmationReceiver::class.java)
+                    .setAction(action),
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE,
+            )
+        val allow = actionIntent(
+            ToolConfirmationReceiver.ACTION_ALLOW,
+            REQUEST_ALLOW,
+        )
+        val deny = actionIntent(
+            ToolConfirmationReceiver.ACTION_DENY,
+            REQUEST_DENY,
+        )
         val open = PendingIntent.getActivity(
             context,
             NOTIFICATION_ID,
@@ -103,17 +169,33 @@ object PhoneControlGate {
                 PendingIntent.FLAG_IMMUTABLE,
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_silver)
-            .setContentTitle("Phone control needs your OK")
-            .setContentText(description)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(description))
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Vibe Local needs your OK")
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
             .setContentIntent(open)
+            // Swiping the notification away is a Deny, so the
+            // tool loop is released instead of parking until
+            // the timeout.
+            .setDeleteIntent(deny)
+            .addAction(
+                0,
+                context.getString(R.string.chat_phone_control_allow),
+                allow,
+            )
+            .addAction(
+                0,
+                context.getString(R.string.chat_phone_control_deny),
+                deny,
+            )
             .build()
         runCatching { manager.notify(NOTIFICATION_ID, notification) }
     }
 
-    private fun cancelNotification(context: Context) {
+    internal fun cancelNotification(context: Context) {
         runCatching {
             context.getSystemService(NotificationManager::class.java)
                 ?.cancel(NOTIFICATION_ID)
@@ -121,17 +203,78 @@ object PhoneControlGate {
     }
 
     private const val CONFIRM_TIMEOUT_MS = 180_000L
-    private const val CHANNEL_ID = "vibe_phone_control"
+    private const val CHANNEL_ID = "vibe_tool_approval"
     private const val NOTIFICATION_ID = 0x5043
+    private const val REQUEST_ALLOW = 0x5044
+    private const val REQUEST_DENY = 0x5045
+}
+
+/**
+ * Allow/Deny taps on the approval notification. A broadcast,
+ * not an activity: approving must not foreground Vibe Local,
+ * or the action that follows would read/tap Vibe's own UI
+ * instead of the app the model opened.
+ */
+class ToolConfirmationReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val allowed = when (intent.action) {
+            ACTION_ALLOW -> true
+            ACTION_DENY -> false
+            else -> return
+        }
+        ToolConfirmationGate.resolve(allowed)
+        ToolConfirmationGate.cancelNotification(context)
+    }
+
+    companion object {
+        const val ACTION_ALLOW =
+            "com.vibelocal.app.TOOL_CONFIRM_ALLOW"
+        const val ACTION_DENY =
+            "com.vibelocal.app.TOOL_CONFIRM_DENY"
+    }
 }
 
 class PhoneControlService : AccessibilityService() {
+
+    /**
+     * The app phone control is operating on: the last
+     * launchable app seen in front (opened by the model or
+     * already open when it started), never Vibe itself or
+     * the system shade. The confirm text names it, and when
+     * approval foregrounds Vibe it is relaunched before the
+     * action runs.
+     */
+    @Volatile
+    private var targetPackage: String? = null
+
+    @Volatile
+    private var targetLabel: String? = null
 
     override fun onServiceConnected() {
         instance = this
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType !=
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+        ) {
+            return
+        }
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == SYSTEM_UI_PACKAGE ||
+            pkg == targetPackage
+        ) {
+            return
+        }
+        // Only launchable apps count as the target: keyboards,
+        // permission dialogs and other transient windows must
+        // not overwrite the app being operated on.
+        if (packageManager.getLaunchIntentForPackage(pkg) == null) {
+            return
+        }
+        targetPackage = pkg
+        targetLabel = labelFor(pkg)
+    }
 
     override fun onInterrupt() = Unit
 
@@ -139,6 +282,102 @@ class PhoneControlService : AccessibilityService() {
         if (instance === this) instance = null
         super.onDestroy()
     }
+
+    /** Package of the active window, or null when there is none. */
+    fun activePackage(): String? =
+        rootInActiveWindow?.packageName?.toString()
+
+    /**
+     * Name of the app an action will land on, for the confirm
+     * text: the external app in front, else the remembered
+     * target (approval is about to relaunch it), else Vibe
+     * itself when nothing else is open.
+     */
+    fun knownTargetLabel(): String? {
+        val active = activePackage()
+        return when {
+            active == null -> targetLabel
+            active == SYSTEM_UI_PACKAGE -> targetLabel
+            active == packageName -> targetLabel ?: labelFor(packageName)
+            else -> labelFor(active)
+        }
+    }
+
+    /** Forget the target (Home was pressed: the next read is
+     * the home screen, not a relaunch of the old app). */
+    fun clearTarget() {
+        targetPackage = null
+        targetLabel = null
+    }
+
+    enum class TargetState {
+        /** An external app is in front; the action may run. */
+        READY,
+
+        /** Vibe itself is in front and no target app is open. */
+        OWN_FOREGROUND,
+
+        /** A target was known but could not be brought back. */
+        UNAVAILABLE,
+    }
+
+    /**
+     * Make sure the action lands on the target app, not on
+     * Vibe. Approval in chat foregrounds Vibe (and the
+     * notification shade may still cover the target after a
+     * notification Allow), so when either is in front and a
+     * target app is known, relaunch it and let it settle
+     * before reading/tapping/typing/scrolling/back.
+     */
+    suspend fun ensureTargetForeground(): TargetState {
+        val active = activePackage()
+        if (active != null && active != packageName &&
+            active != SYSTEM_UI_PACKAGE
+        ) {
+            // An external app is already in front — that
+            // screen is the truth, even if it is not the
+            // remembered target (user switched, Back landed
+            // elsewhere).
+            if (active != targetPackage &&
+                packageManager.getLaunchIntentForPackage(active) != null
+            ) {
+                targetPackage = active
+                targetLabel = labelFor(active)
+            }
+            return TargetState.READY
+        }
+        val target = targetPackage
+            ?: return if (active == packageName) {
+                TargetState.OWN_FOREGROUND
+            } else {
+                TargetState.UNAVAILABLE
+            }
+        val intent = packageManager.getLaunchIntentForPackage(target)
+            ?: return TargetState.UNAVAILABLE
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { startActivity(intent) }
+            .onFailure { return TargetState.UNAVAILABLE }
+        // Settle: wait for an external window (the target, or
+        // whatever its splash hands off to), then a beat more
+        // for its content to draw before acting on it.
+        repeat(RELAUNCH_POLLS) {
+            delay(RELAUNCH_POLL_MS)
+            val now = activePackage()
+            if (now != null && now != packageName &&
+                now != SYSTEM_UI_PACKAGE
+            ) {
+                delay(SETTLE_MS)
+                return TargetState.READY
+            }
+        }
+        return TargetState.UNAVAILABLE
+    }
+
+    private fun labelFor(pkg: String): String = runCatching {
+        packageManager.getApplicationLabel(
+            packageManager.getApplicationInfo(pkg, 0),
+        ).toString()
+    }.getOrDefault(pkg)
 
     /** Visible screen as bounded text lines for the model. */
     fun readScreen(): String {
@@ -149,10 +388,16 @@ class PhoneControlService : AccessibilityService() {
         val seen = mutableSetOf<String>()
         collect(root, lines, seen, depth = 0)
         val app = root.packageName?.toString().orEmpty()
-        if (lines.isEmpty()) {
-            return "Screen ($app) has no readable text."
+        val name = if (app.isBlank()) app else labelFor(app)
+        val heading = if (name.isBlank() || name == app) {
+            app
+        } else {
+            "$name ($app)"
         }
-        return "Screen of $app:\n" + lines.joinToString("\n")
+        if (lines.isEmpty()) {
+            return "Screen ($heading) has no readable text."
+        }
+        return "Screen of $heading:\n" + lines.joinToString("\n")
     }
 
     private fun collect(
@@ -222,12 +467,30 @@ class PhoneControlService : AccessibilityService() {
         return "phone_tap needs the element text, or x and y (0–1000)."
     }
 
-    /** Type into the focused (or first) editable field. */
+    /**
+     * Type into the focused (or first) editable field. A
+     * password field is refused outright — focused included:
+     * typing the model's text into a credential field, or
+     * silently redirecting it to another field, are both
+     * wrong.
+     */
     fun type(text: String): String {
         val root = rootInActiveWindow
             ?: return "No active window to type into."
-        val field = findFocusedEditable(root) ?: findFirstEditable(root)
+        val focused = walk(root) {
+            it.isEditable && it.isFocused && it.isVisibleToUser
+        }
+        if (focused != null && focused.isPassword) {
+            return "Refused: the focused field is a password " +
+                "field. Phone control never types into " +
+                "password fields."
+        }
+        val field = focused ?: findFirstEditable(root)
             ?: return "No text field on screen. Tap a text field first."
+        if (field.isPassword) {
+            return "Refused: that is a password field. Phone " +
+                "control never types into password fields."
+        }
         field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val args = Bundle().apply {
             putCharSequence(
@@ -297,12 +560,14 @@ class PhoneControlService : AccessibilityService() {
                 .contains(name, ignoreCase = true)
         } ?: return "No app matching \"$name\" found."
         val label = match.loadLabel(packageManager).toString()
-        val intent = packageManager
-            .getLaunchIntentForPackage(match.activityInfo.packageName)
+        val pkg = match.activityInfo.packageName
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
             ?: return "Could not open $label."
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             startActivity(intent)
+            targetPackage = pkg
+            targetLabel = label
             "Opened $label."
         }.getOrElse { "Could not open $label." }
     }
@@ -315,27 +580,42 @@ class PhoneControlService : AccessibilityService() {
         return dispatchGesture(gesture, null, null)
     }
 
+    /**
+     * The element to tap for [text]: an exact text/description
+     * match always wins over a substring one ("Settings" must
+     * not land on "Settings app info" just because it came
+     * first in the tree); among substring matches the
+     * shortest label is the closest. Password fields are
+     * never matched.
+     */
     private fun findByText(text: String): AccessibilityNodeInfo? {
         val root = rootInActiveWindow ?: return null
-        val exact = root.findAccessibilityNodeInfosByText(text)
-            .firstOrNull { it.isVisibleToUser }
-        if (exact != null) return exact
-        // findAccessibilityNodeInfosByText is a substring match
-        // on text only; descriptions need the walk.
-        return walk(root) { node ->
-            node.isVisibleToUser && !node.isPassword && (
-                node.text?.toString()
-                    ?.contains(text, ignoreCase = true) == true ||
-                    node.contentDescription?.toString()
-                        ?.contains(text, ignoreCase = true) == true
-                )
+        val query = text.trim()
+        var exact: AccessibilityNodeInfo? = null
+        var substring: AccessibilityNodeInfo? = null
+        var substringLength = Int.MAX_VALUE
+        walkAll(root) { node ->
+            if (!node.isVisibleToUser || node.isPassword) {
+                return@walkAll
+            }
+            val labels = listOfNotNull(
+                node.text?.toString(),
+                node.contentDescription?.toString(),
+            )
+            for (label in labels) {
+                val trimmed = label.trim()
+                when {
+                    trimmed.equals(query, ignoreCase = true) ->
+                        if (exact == null) exact = node
+                    trimmed.contains(query, ignoreCase = true) &&
+                        trimmed.length < substringLength -> {
+                        substring = node
+                        substringLength = trimmed.length
+                    }
+                }
+            }
         }
-    }
-
-    private fun findFocusedEditable(
-        root: AccessibilityNodeInfo,
-    ): AccessibilityNodeInfo? = walk(root) {
-        it.isEditable && it.isFocused && it.isVisibleToUser
+        return exact ?: substring
     }
 
     private fun findFirstEditable(
@@ -364,6 +644,19 @@ class PhoneControlService : AccessibilityService() {
         return null
     }
 
+    private fun walkAll(
+        node: AccessibilityNodeInfo,
+        depth: Int = 0,
+        visit: (AccessibilityNodeInfo) -> Unit,
+    ) {
+        if (depth > MAX_DEPTH) return
+        visit(node)
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            walkAll(child, depth + 1, visit)
+        }
+    }
+
     private fun clean(value: String): String =
         value.replace(Regex("[\\p{Cc}\\p{Cf}]+"), " ")
             .replace(Regex("\\s+"), " ")
@@ -377,6 +670,10 @@ class PhoneControlService : AccessibilityService() {
 
         private const val MAX_LINES = 120
         private const val MAX_DEPTH = 40
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
+        private const val RELAUNCH_POLLS = 20
+        private const val RELAUNCH_POLL_MS = 100L
+        private const val SETTLE_MS = 350L
 
         /** True when the user switched the service on in
          * system Settings (instance may lag a beat behind). */
