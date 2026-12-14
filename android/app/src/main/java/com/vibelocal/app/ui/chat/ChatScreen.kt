@@ -2437,8 +2437,9 @@ private fun StreamingBubble(
                     // after another (1, 2, 3) and the steps fade
                     // in behind them, the bubble growing with
                     // animateContentSize. Tapping the steps runs
-                    // it backwards. Lines are clipped at the
-                    // container edge as they leave.
+                    // it backwards. Lines fade out through the
+                    // container's right edge as they leave —
+                    // no hard clip (user, 2026-12-14).
                     Box(
                         modifier = Modifier
                             .width(248.dp)

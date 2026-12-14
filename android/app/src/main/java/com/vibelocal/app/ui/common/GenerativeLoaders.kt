@@ -23,7 +23,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -179,10 +183,13 @@ private fun decodeFrame(label: String, elapsedMs: Long, tick: Int, cycle: Int): 
  *
  * [slideOut] (0 = in place, 1 = gone) slides the bars aside one
  * after another — first line first — fading as they leave, to
- * reveal the thinking steps underneath (user, 2026-12-14). It is
- * a lambda read only inside each bar's graphics layer, so the
- * slide never recomposes the bubble; running it backwards brings
- * the bars back in reverse order.
+ * reveal the thinking steps underneath (user, 2026-12-14). The
+ * right edge carries a fade mask while they leave, so a bar
+ * dissolves into the edge instead of being hard-clipped by it
+ * (user, 2026-12-14). It is a lambda read only inside each bar's
+ * graphics layer and the mask's draw phase, so the slide never
+ * recomposes the bubble; running it backwards brings the bars
+ * back in reverse order.
  */
 @Composable
 fun SkeletonLines(
@@ -212,7 +219,32 @@ fun SkeletonLines(
     }
     Column(
         modifier = modifier
-            .graphicsLayer { alpha = alphaState?.value ?: 0.55f }
+            .graphicsLayer {
+                alpha = alphaState?.value ?: 0.55f
+                // Offscreen so the edge fade mask below can
+                // erase with DstIn instead of painting over.
+                compositingStrategy = CompositingStrategy.Offscreen
+            }
+            .drawWithContent {
+                drawContent()
+                // Fade mask on the leaving edge: opaque at
+                // rest, dissolving to transparent at the right
+                // edge as the slide runs, so bars fade out
+                // through the edge rather than ending in a hard
+                // vertical cut (user, 2026-12-14). Read in the
+                // draw phase only.
+                val progress = slideOut().coerceIn(0f, 1f)
+                if (progress > 0f) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0f to Color.Black,
+                            0.55f to Color.Black,
+                            1f to Color.Black.copy(alpha = 1f - progress),
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
+                }
+            }
             .clearAndSetSemantics { },
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
