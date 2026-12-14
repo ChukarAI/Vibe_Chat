@@ -980,6 +980,27 @@ fun ChatScreen(
         }
     }
 
+    // Editing a message (user, 2026-12-14): the editor replaces
+    // the bubble in place, but nothing scrolled it into view —
+    // near the bottom it sat under the floating composer and
+    // the keyboard, and Save/Cancel were unreachable without a
+    // manual scroll. The composer hides while editing (below),
+    // the editor takes focus (MessageBubble), and this pins
+    // the editing item's bottom to the viewport bottom through
+    // the keyboard-opening animation, so the whole editor —
+    // field plus Save/Cancel — lands above the keyboard. A
+    // manual scroll during the pin is never fought.
+    LaunchedEffect(editingIndex) {
+        val index = editingIndex ?: return@LaunchedEffect
+        repeat(44) {
+            if (editingIndex != index) return@LaunchedEffect
+            if (!listState.isScrollInProgress) {
+                listState.scrollToItem(index, Int.MAX_VALUE)
+            }
+            delay(16)
+        }
+    }
+
     // The chat column sits in a Box so the picker sheet can overlay
     // it: the sheet descends from the top over the top bar, with its
     // halo expanding from the model pill. Chat animation stays
@@ -1155,7 +1176,13 @@ fun ChatScreen(
             val chatDensity = LocalDensity.current
             // Measured capsule height + its 22 dp bottom inset
             // (raised a bit off the bottom edge, user 2026-12-13).
-            val composerReservedHeight = if (composerOverlayHeightPx > 0) {
+            // While a message is being edited the composer hides
+            // (below) so it cannot cover the editor or its
+            // Save/Cancel row; its reserved height goes with it,
+            // letting the editor sit right above the keyboard.
+            val composerReservedHeight = if (editingIndex != null) {
+                0.dp
+            } else if (composerOverlayHeightPx > 0) {
                 with(chatDensity) { composerOverlayHeightPx.toDp() } + 22.dp
             } else {
                 102.dp
@@ -1411,6 +1438,7 @@ fun ChatScreen(
               }
             }
 
+            if (editingIndex == null) {
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1521,6 +1549,7 @@ fun ChatScreen(
                 backdropOriginWindow = { messageAreaOriginWindow },
                 backdropActive = backdropActive,
             )
+            }
             }
             }
         }
@@ -2589,11 +2618,21 @@ private fun MessageBubble(
     val isUser = message.role == ChatRoles.USER
     // Editing stays full-width: the bubble would cramp the editor.
     if (isEditing) {
+        // Take focus (and the keyboard) immediately: the chat
+        // pins this item above the keyboard while it opens, so
+        // the editor and Save/Cancel are reachable with no
+        // manual scroll (user, 2026-12-14).
+        val editFocus = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            runCatching { editFocus.requestFocus() }
+        }
         Column(modifier = modifier.fillMaxWidth()) {
             OutlinedTextField(
                 value = editingText,
                 onValueChange = onEditingTextChange,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(editFocus),
                 maxLines = 6,
             )
             Row {
