@@ -4354,9 +4354,15 @@ private fun MessageActionsMenu(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier
                 .widthIn(max = 260.dp)
+                // A one-line details string was a ~36 dp tall
+                // target; 48 dp is the tappable floor the rest
+                // of the menu rows already meet.
+                .heightIn(min = 48.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
+                    role = Role.Button,
+                    onClickLabel = stringResource(R.string.chat_details_copy),
                 ) {
                     detailsClipboard.setText(AnnotatedString(detailsLine))
                     Toast.makeText(

@@ -65,6 +65,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -1296,10 +1297,31 @@ private fun ThinkingLevelWheel(
         if (forwardSteps != 0) targetPosition += forwardSteps
     }
     val reducedMotion = rememberReducedMotion()
-    val animated by animateFloatAsState(
-        targetValue = targetPosition,
-        animationSpec = if (reducedMotion) snap() else tween(700, easing = EaseOutExpo),
-        label = "thinkingWheel",
+    // The animated position is keyed by the label set, like
+    // targetPosition: switching to a model with different
+    // levels (or the level inspection landing while the sheet
+    // is open) is a different wheel and starts at its selected
+    // level. animateFloatAsState remembered the old virtual
+    // position across that change and tweened BACKWARD through
+    // every level to reach the reset target — the one motion
+    // this wheel must never make.
+    val wheelAnim = remember(labels) {
+        Animatable(selectedIndex.toFloat())
+    }
+    LaunchedEffect(targetPosition, reducedMotion, wheelAnim) {
+        if (reducedMotion) {
+            wheelAnim.snapTo(targetPosition)
+        } else {
+            wheelAnim.animateTo(
+                targetPosition,
+                tween(700, easing = EaseOutExpo),
+            )
+        }
+    }
+    val animated = wheelAnim.value
+    val effortDescription = stringResource(
+        R.string.picker_thinking_effort_value,
+        labels[selectedIndex],
     )
     val budgets = listOf("2,048", "4,096", "8,192")
     // One row: label (with its budget line under it) on the
@@ -1315,7 +1337,21 @@ private fun ThinkingLevelWheel(
             // only moved by graphicsLayer, so per-label hit
             // areas stacked unpredictably and taps sometimes
             // landed on a disabled neighbour instead.
-            .clickable(interactionSource = null, indication = null) {
+            // One semantics node for the whole row, naming the
+            // current level: the wheel labels are decorative
+            // positions, and per-label descriptions made
+            // TalkBack walk every level with none marked chosen.
+            // Merging wraps the clickable so role, action and
+            // description land on the same node.
+            .semantics(mergeDescendants = true) {
+                contentDescription = effortDescription
+            }
+            .clickable(
+                interactionSource = null,
+                indication = null,
+                role = Role.Button,
+                onClickLabel = effortDescription,
+            ) {
                 onSelect((selectedIndex + 1) % labels.size)
             }
             .padding(vertical = 12.dp),
@@ -1413,8 +1449,7 @@ private fun ThinkingLevelWheel(
                             scaleX = s
                             scaleY = s
                         }
-                        .blur((2f * (1f - closeness)).dp)
-                        .semantics { contentDescription = label },
+                        .blur((2f * (1f - closeness)).dp),
                 ) {
                     Text(
                         text = label,

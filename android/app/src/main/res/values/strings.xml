@@ -391,6 +391,7 @@
     <string name="chat_details_thinking">think %1$d</string>
     <string name="chat_details_thinking_level">thinking %1$s</string>
     <string name="chat_details_prefill">prefill %1$s</string>
+    <string name="chat_details_copy">Copy message details</string>
     <string name="chat_details_sampling">sampling %1$s</string>
     <string name="chat_more_title">Chat options</string>
     <string name="chat_more_read_aloud">Read aloud</string>
@@ -477,6 +478,7 @@
     <string name="picker_no_models">No models downloaded yet.</string>
     <string name="picker_more_models">More models</string>
     <string name="picker_thinking_effort">Thinking effort</string>
+    <string name="picker_thinking_effort_value">Thinking effort: %1$s. Tap for the next level.</string>
     <string name="picker_thinking_standard">Standard</string>
     <string name="picker_thinking_harder">Harder</string>
     <string name="picker_think_harder_sub">Up to 4096 tokens per reply.</string>
