@@ -124,7 +124,7 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Loads a local model with the defaults from Settings. Same guards
-     * as Hub/Chat: memory guard, then the thermal governor.
+     * as Hub/Chat: the memory guard.
      */
     fun loadModel(path: String, onDone: (Boolean) -> Unit) {
         val model = _state.value.models.firstOrNull { it.path == path }
@@ -141,13 +141,6 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
                         model.sizeBytes / (1024L * 1024L),
                     ),
                 )
-            }
-            onDone(false)
-            return
-        }
-        if (container.thermalGovernor.state.value.inferencePaused) {
-            _state.update {
-                it.copy(message = container.appContext.getString(R.string.chat_paused_thermal))
             }
             onDone(false)
             return

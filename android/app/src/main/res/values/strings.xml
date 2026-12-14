@@ -11,8 +11,7 @@
     <!-- Global banners -->
     <string name="banner_native_missing_title">Native engine not loaded</string>
     <string name="banner_native_missing_detail">libvibe_local_jni.so could not be loaded (%1$s). Running in HTTP fallback mode against a remote Vibe-Link host. Configure the host in Settings.</string>
-    <string name="banner_thermal_throttle">Device is warm (%1$s). Native governor throttles at 42°C.</string>
-    <string name="banner_thermal_paused">Thermal protection: inference paused (%1$s). Model unloaded; chat is blocked until the device cools down.</string>
+    <string name="banner_thermal_throttle">Device is warm (%1$s).</string>
     <string name="banner_low_memory">Android reports low memory. Model loading is blocked until more RAM is free.</string>
 
     <!-- Common -->
@@ -173,7 +172,6 @@
     <string name="chat_load_failed">Load failed: %1$s</string>
     <string name="chat_unload_failed">Unload failed: %1$s</string>
     <string name="chat_pick_model">Pick a downloaded .gguf</string>
-    <string name="chat_paused_thermal">Inference is paused by the thermal governor. Let the device cool down.</string>
     <string name="chat_ctx">Context length</string>
     <string name="chat_ngl">GPU layers (ngl)</string>
     <string name="chat_backend_override">Backend override</string>
@@ -439,7 +437,7 @@
     <string name="chat_voice_permission">Microphone permission is needed for voice input.</string>
     <string name="chat_temp_warning_desc">Phone is warm — tap for details</string>
     <string name="chat_temp_warning_title">Phone is getting warm</string>
-    <string name="chat_temp_warning_body">Device temperature is %1$s. That is the chip (SoC) temperature, not the battery. Inference is throttled at 42 °C and paused at 45 °C — this warning comes first, while work still continues, and it never blocks you. Letting the phone cool down keeps replies fast.</string>
+    <string name="chat_temp_warning_body">Device temperature is %1$s. That is the chip (SoC) temperature, not the battery. This is only a warning — work continues and nothing is ever blocked or unloaded because of heat. Letting the phone cool down keeps replies fast.</string>
     <string name="chat_temp_warning_unknown">unknown</string>
     <string name="chat_temp_warning_turn_off">Turn off warning</string>
     <string name="chat_voice_nothing_to_read">No reply to read aloud yet.</string>

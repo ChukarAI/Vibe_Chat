@@ -910,11 +910,7 @@ private fun SafetyBanners(container: AppContainer) {
                     ),
             )
         }
-        if (thermal.inferencePaused) {
-            WarningBanner(
-                stringResource(R.string.banner_thermal_paused, thermalDescription(thermal, container.prefs.temperatureUnit)),
-            )
-        } else if (thermal.throttling) {
+        if (thermal.hot) {
             WarningBanner(
                 stringResource(R.string.banner_thermal_throttle, thermalDescription(thermal, container.prefs.temperatureUnit)),
             )
@@ -2098,7 +2094,8 @@ private fun StatusCell(
 private fun thermalDescription(state: ThermalGovernor.ThermalState, unit: TemperatureUnit): String {
     val celsius = state.effectiveCelsius
     if (celsius != null) return unit.format(celsius)
-    state.nativeState?.let { return it }
+    // Never the raw native state ("no_sensor" reached the
+    // banner, 2026-12-14): the OS status label says it plainly.
     return stringResource(thermalStatusRes(state.powerStatus))
 }
 

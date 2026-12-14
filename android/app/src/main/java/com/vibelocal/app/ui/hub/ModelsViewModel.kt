@@ -610,7 +610,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * Loads the model at [path] with the defaults from Settings. The
-     * memory and thermal guards apply to every load, including files
+     * memory guard applies to every load, including files
      * loaded directly from a USB drive or SD card. [sizeBytes] is the
      * file's size (the memory guard's input) — the caller reads it
      * from the file, since an external file is not in the models list.
@@ -625,15 +625,6 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                         sizeBytes / (1024L * 1024L),
                     ),
                 )
-            }
-            onDone(false)
-            return
-        }
-        // Guard #2, same as ChatViewModel.loadSelected: don't load while
-        // the thermal governor has inference paused.
-        if (container.thermalGovernor.state.value.inferencePaused) {
-            _state.update {
-                it.copy(message = container.appContext.getString(R.string.chat_paused_thermal))
             }
             onDone(false)
             return

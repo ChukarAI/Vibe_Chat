@@ -440,7 +440,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * Settings → General: load the last used model on startup when the
      * user opted in (off by default, so the app opens fast). The memory
-     * and thermal guards in [loadSelected] still apply, and a model
+     * guard in [loadSelected] still applies, and a model
      * that is no longer on disk is simply skipped.
      */
     private fun preloadLastModel() {
@@ -829,7 +829,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * the Zzz). No-op while a load is running or a model is
      * already loaded; a previous model that left the disk is an
      * honest load error, not a silent nothing. All the usual
-     * guards (memory, thermal) apply via [loadSelected].
+     * memory guard applies via [loadSelected].
      */
     fun wakePreviousModel() {
         val s = _state.value
@@ -950,11 +950,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }
         }.trim()
         if (withFiles.isEmpty()) return
-
-        if (container.thermalGovernor.state.value.inferencePaused) {
-            appendError(container.appContext.getString(R.string.chat_paused_thermal))
-            return
-        }
 
         // Image gate: a text-only model (no vision projector loaded)
         // rejects the whole turn with llama-server's raw mmproj
@@ -2098,10 +2093,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.update {
                 it.copy(loadError = container.appContext.getString(R.string.chat_load_blocked_memory, availMb, needMb))
             }
-            return
-        }
-        if (container.thermalGovernor.state.value.inferencePaused) {
-            _state.update { it.copy(loadError = container.appContext.getString(R.string.chat_paused_thermal)) }
             return
         }
         _state.update {

@@ -1706,26 +1706,16 @@ fn worker_loop(
                     thermal.poll();
                     let result = match loaded.as_mut() {
                         None => Err(anyhow::anyhow!("no model loaded; POST /api/load first")),
-                        Some(_) if !thermal.allows_inference() => Err(anyhow::anyhow!(
-                            "thermal pause: device at >=45°C; inference resumes below 43°C"
-                        )),
+                        // Heat never blocks (user, 2026-12-14):
+                        // no thermal gate, delay or token cut.
                         Some(model) => {
                             model.last_activity = Instant::now();
-                            let delay = thermal.throttle_delay_ms();
-                            if delay > 0 {
-                                std::thread::sleep(Duration::from_millis(delay));
-                            }
-                            let effective_max = if thermal.state() == ThermalState::Throttled {
-                                max_tokens / 2
-                            } else {
-                                max_tokens
-                            };
                             chat_with(
                                 model,
                                 &messages,
                                 &ChatTurn {
                                     strip,
-                                    max_tokens: effective_max.max(16),
+                                    max_tokens: max_tokens.max(16),
                                     sampling: &sampling,
                                     on_delta: on_delta.as_ref(),
                                 },
@@ -1751,9 +1741,6 @@ fn worker_loop(
                         None => Err(anyhow::anyhow!(
                             "no model loaded; load a GGUF before benchmarking"
                         )),
-                        Some(_) if !thermal.allows_inference() => Err(anyhow::anyhow!(
-                            "thermal pause: benchmark blocked at >=45°C"
-                        )),
                         Some(model) => {
                             model.last_activity = Instant::now();
                             run_vibebench(model, budget_secs, &micro, config.internal_port)
@@ -1768,9 +1755,6 @@ fn worker_loop(
                     thermal.poll();
                     let result = match loaded.as_mut() {
                         None => Err(anyhow::anyhow!("no model loaded; POST /api/load first")),
-                        Some(_) if !thermal.allows_inference() => Err(anyhow::anyhow!(
-                            "thermal pause: device at >=45°C; inference resumes below 43°C"
-                        )),
                         Some(model) => {
                             model.last_activity = Instant::now();
                             embed_with(model, &inputs, config.internal_port)

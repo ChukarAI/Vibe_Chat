@@ -1,6 +1,8 @@
-//! Thermal governor: real sensor reads where the OS exposes them, with
-//! 42°C throttle / 45°C pause thresholds and hysteresis. When no sensor is
-//! available the state is `NoSensor` — temperatures are never invented.
+//! Thermal governor: real sensor reads where the OS exposes them.
+//! Heat never unloads or blocks the model (user, 2026-12-14): the
+//! state only feeds the fire warning. When no sensor is available
+//! the state is `NoSensor` — temperatures are never invented, and
+//! a missing sensor is never treated as heat.
 //! Android can inject readings from the Kotlin ThermalGovernor via
 //! [`ThermalGovernor::set_override`].
 
@@ -208,17 +210,15 @@ impl ThermalGovernor {
     }
 
     /// Extra inter-token delay (ms) imposed by the governor.
+    /// Always zero: heat warns, it never slows or blocks work.
     pub fn throttle_delay_ms(&self) -> u64 {
-        match self.state() {
-            ThermalState::Throttled => 25,
-            ThermalState::Paused => 500,
-            _ => 0,
-        }
+        0
     }
 
-    /// Whether new inference requests may start.
+    /// Whether new inference requests may start. Always: heat
+    /// never blocks the model, sensor or no sensor.
     pub fn allows_inference(&self) -> bool {
-        !matches!(self.state(), ThermalState::Paused)
+        true
     }
 }
 
@@ -234,10 +234,13 @@ mod tests {
         assert!(g.allows_inference());
         g.set_override(43.0);
         assert_eq!(g.poll(), ThermalState::Throttled);
-        assert_eq!(g.throttle_delay_ms(), 25);
+        assert_eq!(g.throttle_delay_ms(), 0);
+        assert!(g.allows_inference());
         g.set_override(46.0);
         assert_eq!(g.poll(), ThermalState::Paused);
-        assert!(!g.allows_inference());
+        // Paused is a display state only: never blocks.
+        assert!(g.allows_inference());
+        assert_eq!(g.throttle_delay_ms(), 0);
         // Hysteresis: 44°C stays paused until below 43.
         g.set_override(44.0);
         assert_eq!(g.poll(), ThermalState::Paused);

@@ -23,12 +23,12 @@ import java.io.File
  *  1. PowerManager.addThermalStatusListener (API 29+) for the OS thermal status.
  *  2. Device temperature read from /sys/class/thermal (SoC/CPU zones only),
  *     forwarded into the native governor via setThermalReading().
- *  3. The native governor's own view, read back through serverStatus()
- *     (native thresholds: 42°C throttle, 45°C pause).
+ *  3. The native governor's own view, read back through serverStatus().
  *
- * At THERMAL_STATUS_SEVERE or above (or >= 45°C) inference is paused: the
- * model is unloaded and [ThermalState.inferencePaused] tells the chat UI to
- * block sends and show a warning banner.
+ * Heat never unloads or blocks the model (user, 2026-12-14): a hot
+ * reading only raises [ThermalState.hot] for the fire warning, and
+ * no sensor (sysfs restricted, native `no_sensor`) is never heat —
+ * see [ThermalPolicy].
  */
 class ThermalGovernor(
     private val context: Context,
@@ -42,8 +42,8 @@ class ThermalGovernor(
         val deviceCelsius: Double?,
         val nativeCelsius: Double?,
         val nativeState: String?,
-        val inferencePaused: Boolean,
-        val throttling: Boolean,
+        /** Real hot reading: fire warning only, never a block. */
+        val hot: Boolean,
     ) {
         /** Hottest trustworthy reading, native preferred when both exist. */
         val effectiveCelsius: Double?
@@ -59,8 +59,7 @@ class ThermalGovernor(
             deviceCelsius = null,
             nativeCelsius = null,
             nativeState = null,
-            inferencePaused = false,
-            throttling = false,
+            hot = false,
         ),
     )
     val state: StateFlow<ThermalState> = _state.asStateFlow()
@@ -135,18 +134,8 @@ class ThermalGovernor(
         powerStatus: Int,
     ) {
         val effective = listOfNotNull(deviceC, nativeC).maxOrNull()
-        val paused = powerStatus >= PowerManager.THERMAL_STATUS_SEVERE ||
-            (effective != null && effective >= PAUSE_CELSIUS)
-        val throttling = !paused && (
-            powerStatus >= PowerManager.THERMAL_STATUS_MODERATE ||
-                (effective != null && effective >= THROTTLE_CELSIUS)
-            )
-        val wasPaused = _state.value.inferencePaused
-        _state.value = ThermalState(powerStatus, deviceC, nativeC, nativeState, paused, throttling)
-        if (paused && !wasPaused) {
-            // Rising edge into the danger zone: drop the model right away.
-            scope.launch { repository.unloadModel() }
-        }
+        val hot = ThermalPolicy.isHot(powerStatus, effective)
+        _state.value = ThermalState(powerStatus, deviceC, nativeC, nativeState, hot)
     }
 
     /**
@@ -177,11 +166,8 @@ class ThermalGovernor(
     }
 
     companion object {
-        /** Native governor throttle threshold. */
-        const val THROTTLE_CELSIUS = 42.0
-
-        /** Native governor pause threshold. */
-        const val PAUSE_CELSIUS = 45.0
+        /** Hot threshold for the fire warning. */
+        const val HOT_CELSIUS = ThermalPolicy.HOT_CELSIUS
 
         private const val POLL_INTERVAL_MS = 5_000L
         private val SOCC_KEYWORDS = listOf(
