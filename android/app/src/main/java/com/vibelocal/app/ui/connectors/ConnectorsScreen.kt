@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -72,6 +73,7 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
@@ -91,7 +93,7 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
  *
  * Card grid (user, 2026-12-14): the tender-fireant-6 product
  * form the Models Catalog already uses — logo centred on a
- * neutral disc, status dot in the top corner (green only when
+ * neutral disc, status dot in the top-right corner (green only when
  * truly connected: on AND permission granted; grey otherwise,
  * Gmail included until OAuth exists), and a full-width Connect
  * pill where the component has Download. Tapping a card opens
@@ -578,7 +580,7 @@ fun ConnectorsScreen(
  * Models Catalog cards: soft flat surface, 12 dp radius, 15 dp
  * padding, logo centred on a neutral disc, name and one muted
  * status line under it, full-width pill action at the bottom.
- * The status dot sits in the top corner — green only when the
+ * The status dot sits in the top-right corner — green only when the
  * connector is truly connected, grey otherwise — in the app's
  * functional status green / muted grey, never a theme colour,
  * so it reads the same in every theme. Connect takes the exact
@@ -598,6 +600,17 @@ private fun ConnectorCard(
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Dark contrast: the soft card is #2A2A2A and the plain
+    // surface #232323, so a surface disc / Disconnect pill
+    // nearly vanished into the card (1.09:1). In dark the
+    // neutral pieces step up to surfaceVariant #3A3A3A
+    // (1.26:1 separation, hairline on top); light keeps the
+    // white disc on the #F7F7F7 card as before.
+    val neutral = if (LocalVibeDark.current) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = kimiSoftSurfaceColor(),
@@ -616,10 +629,7 @@ private fun ConnectorCard(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .size(64.dp)
-                        .background(
-                            MaterialTheme.colorScheme.surface,
-                            CircleShape,
-                        )
+                        .background(neutral, CircleShape)
                         .border(0.5.dp, hairlineColor(), CircleShape),
                 ) {
                     Icon(
@@ -660,13 +670,12 @@ private fun ConnectorCard(
                     color = if (actionFilled) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surface
+                        neutral
                     },
-                    border = if (actionFilled) {
-                        null
-                    } else {
-                        BorderStroke(0.5.dp, hairlineColor())
-                    },
+                    // Hairline always: in the black theme the
+                    // filled pill is #2C2C2E on the #2A2A2A
+                    // card (1.03:1) and its edge disappeared.
+                    border = BorderStroke(0.5.dp, hairlineColor()),
                     shadowElevation = 0.dp,
                     modifier = Modifier.fillMaxWidth().height(40.dp),
                 ) {
@@ -689,18 +698,29 @@ private fun ConnectorCard(
                     }
                 }
             }
-            // Status dot, top corner: functional green when
-            // connected, muted grey when not.
+            // Status dot, top-right corner: functional green
+            // when connected, muted grey when not. BiasAlignment
+            // is absolute, so the dot stays on the right even
+            // in RTL locales where TopEnd would flip it left.
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(BiasAlignment(1f, -1f))
                     .padding(12.dp)
                     .size(10.dp)
                     .background(
                         if (connected) {
                             Color(0xFF2EAB66)
                         } else {
-                            kimiMutedTextColor().copy(alpha = 0.45f)
+                            // 0.45 alpha grey was only ~2.3:1
+                            // on the dark card; 0.65 reads as
+                            // clearly off without looking on.
+                            kimiMutedTextColor().copy(
+                                alpha = if (LocalVibeDark.current) {
+                                    0.65f
+                                } else {
+                                    0.45f
+                                },
+                            )
                         },
                         CircleShape,
                     )
