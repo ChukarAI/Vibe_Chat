@@ -13,6 +13,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.cleanChatErrorDetail
+import com.vibelocal.app.core.isContextOverflowError
 import com.vibelocal.app.core.isLengthLimitError
 import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.core.ContextTurn
@@ -1473,10 +1474,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * plain "omitted" note — never a fake summary. With no model
      * loaded this is a no-op: the held turn re-enters sendInternal
      * after load, and compression runs on that send.
+     *
+     * The cap itself is not optional: with the toggle off the
+     * summarising is skipped, but the oldest turns are still
+     * trimmed to fit the loaded window — otherwise a
+     * small-context model (gpt2: 1024) rejects the whole send
+     * with a raw server error once history outgrows it
+     * (screenshot, 2026-12-14). The toggle chooses summary vs
+     * plain omission, never overflow.
      */
     private suspend fun maybeAutoCompress(history: List<ChatMessage>) {
         val s = _state.value
-        if (!s.autoCompress) return
         if (s.status?.loadedModel == null) return
         val limit = contextLimit()
         val turns = history.filter { !it.isError }.map {
@@ -1487,30 +1495,48 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // are rare and short-lived, so convert by counting the
         // non-error turns inside the covered prefix.
         val coveredTurns = history.take(s.compressedCount).count { !it.isError }
+        // Everything buildPayload puts in front of the turns
+        // counts against the same window: system prompt, profile
+        // context, the summary itself. Leaving the profile out
+        // under-counted small windows by its whole size.
+        val overheadTokens = estimateTokens(s.systemPrompt.orEmpty()) +
+            estimateTokens(s.userProfile.promptContext().orEmpty()) +
+            (if (s.aiReactionsEnabled) estimateTokens(AI_REACTION_INVITE) else 0L) +
+            (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
         val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
-            (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L) +
-            estimateTokens(s.systemPrompt.orEmpty())
+            overheadTokens
         if (liveEstimate <= limit * AUTO_COMPRESS_THRESHOLD) return
-        val plan = planCompression(turns, limit, alreadyCompressed = coveredTurns)
-            ?: return
-        val toSummarise = turns.subList(coveredTurns, plan.compressCount)
-        if (toSummarise.isEmpty()) return
+        // No plan (toggle off, or too few turns to summarise —
+        // one huge reply can overflow a 1024 window on its own)
+        // still caps: summary stays null and the trim below runs.
+        val plan = if (s.autoCompress) {
+            planCompression(turns, limit, alreadyCompressed = coveredTurns)
+        } else {
+            null
+        }
+        val toSummarise = plan?.let {
+            turns.subList(coveredTurns, it.compressCount)
+        }.orEmpty()
         _state.update { it.copy(compressing = true) }
         try {
-            val summary = summariseTurns(toSummarise, s.compressedSummary, limit)
-            // Convert the turn count back to a visible-message
-            // count: walk history until that many non-error turns
-            // are covered.
-            var seen = 0
-            var visibleCount = history.size
-            for ((i, m) in history.withIndex()) {
-                if (!m.isError) seen++
-                if (seen >= plan.compressCount) {
-                    visibleCount = i + 1
-                    break
-                }
+            val summary = if (toSummarise.isNotEmpty()) {
+                summariseTurns(toSummarise, s.compressedSummary, limit)
+            } else {
+                null
             }
-            if (summary != null) {
+            if (summary != null && plan != null) {
+                // Convert the turn count back to a visible-message
+                // count: walk history until that many non-error
+                // turns are covered.
+                var seen = 0
+                var visibleCount = history.size
+                for ((i, m) in history.withIndex()) {
+                    if (!m.isError) seen++
+                    if (seen >= plan.compressCount) {
+                        visibleCount = i + 1
+                        break
+                    }
+                }
                 _state.update {
                     it.copy(
                         compressedSummary = summary,
@@ -1518,12 +1544,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     )
                 }
             } else {
-                // Honest fallback: trim oldest from the payload.
+                // Honest fallback / toggle-off cap: trim oldest
+                // from the payload, overhead included in the fit.
                 val trimTurns = planTrim(
                     turns, limit,
                     alreadyCompressed = coveredTurns,
-                    summaryTokens = s.compressedSummary
-                        ?.let { estimateTokens(it) + 8L } ?: 0L,
+                    summaryTokens = overheadTokens,
                 )
                 var seenTrim = 0
                 var trimVisible = s.compressedCount
@@ -1563,6 +1589,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         previous: String?,
         limit: Int,
     ): String? {
+        // One turn that nearly fills the window cannot be
+        // summarised inside it (transcript + instructions +
+        // summary budget would overflow the summary call
+        // itself): skip straight to the trim fallback.
+        if (turns.any { estimateTurnTokens(it) > limit - 256L }) return null
         val chunkBudget = (limit / 2).toLong()
         val chunks = mutableListOf<List<ContextTurn>>()
         var current = mutableListOf<ContextTurn>()
@@ -1780,6 +1811,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // raw mmproj hint plus log tail.
         if (raw.contains("image input is not supported", ignoreCase = true)) {
             return container.appContext.getString(R.string.chat_error_image_unsupported)
+        }
+        // Prompt past the loaded window (small-context model,
+        // e.g. gpt2's 1024): one clean line with the remedy —
+        // never the server's token counts plus stderr tail
+        // (screenshot, 2026-12-14). History is capped before
+        // send (maybeAutoCompress), so this is the backstop for
+        // a single message that alone cannot fit.
+        if (isContextOverflowError(raw)) {
+            return container.appContext.getString(R.string.chat_error_context_full)
         }
         if (isLengthLimitError(raw)) {
             return container.appContext.getString(R.string.chat_error_length)

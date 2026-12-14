@@ -22,6 +22,21 @@ fun isLengthLimitError(raw: String): Boolean {
         l.contains("(length)")
 }
 
+/**
+ * True when [raw] is a context-overflow rejection: the prompt
+ * itself did not fit the loaded window (llama-server: "request
+ * (1055 tokens) exceeds the available context size (1024
+ * tokens), try increasing it", plus a stderr tail — user
+ * screenshot 2026-12-14, gpt2's 1024 window). The raw text and
+ * its log tail never belong in the chat.
+ */
+fun isContextOverflowError(raw: String): Boolean {
+    val l = raw.lowercase()
+    return (l.contains("context") && l.contains("exceed")) ||
+        l.contains("maximum context length") ||
+        l.contains("prompt is too long")
+}
+
 private val LOG_NOISE_MARKERS = listOf(
     "print_timing",
     "prompt eval time",
@@ -51,6 +66,9 @@ private fun isLogNoiseSegment(segment: String): Boolean {
  * collapses, and the result is capped.
  */
 fun cleanChatErrorDetail(raw: String): String {
+    if (isContextOverflowError(raw)) {
+        return "conversation too long for this model's context window"
+    }
     if (isLengthLimitError(raw)) {
         return "reply hit the length limit"
     }

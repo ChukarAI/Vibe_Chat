@@ -317,6 +317,18 @@ pub fn auto_context(
     pick.min(cap) as u32
 }
 
+/// Cap a requested context window at the model's trained length.
+/// llama-server silently serves only `n_ctx_train` tokens whatever
+/// `-c` says (gpt2: 1024, while the app-wide setting asks 4096), so
+/// an uncapped request makes status report a fictional window —
+/// the app then budgets history against 4096 and the real 1024
+/// window overflows with a raw server error (user screenshot
+/// 2026-12-14). Capping here keeps `-c`, status `context_tokens`
+/// and the app's budget on the same real number.
+pub fn cap_ctx_to_trained(ctx: u32, trained: u64) -> u32 {
+    ctx.min(trained.min(u64::from(u32::MAX)) as u32)
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ChatReply {
     pub text: String,
@@ -1983,6 +1995,12 @@ fn load_model(
             &vibe_local_core::hardware::HardwareProbe::scan(),
         );
         eprintln!("[vibe-engine] auto context window: {} tokens", req.ctx);
+    }
+    // An explicit ctx (the app-wide context-length setting) is
+    // capped at the trained length too, not just the auto pick:
+    // see cap_ctx_to_trained.
+    if let Some(trained) = info.context_length.filter(|c| *c > 0) {
+        req.ctx = cap_ctx_to_trained(req.ctx, trained);
     }
     if let Some(draft) = &req.draft_model_path {
         let draft_path = PathBuf::from(draft);
@@ -4575,6 +4593,15 @@ mod tests {
         let mut empty = synthetic_info();
         empty.ram.clear();
         assert_eq!(auto_context(&empty, &req_for(0, 0, "cpu"), &hw), 2048);
+    }
+
+    #[test]
+    fn explicit_ctx_capped_at_trained_length() {
+        // gpt2 shape: app asks 4096, model trained for 1024.
+        assert_eq!(cap_ctx_to_trained(4096, 1024), 1024);
+        // Roomy model: the request stands.
+        assert_eq!(cap_ctx_to_trained(4096, 131072), 4096);
+        assert_eq!(cap_ctx_to_trained(1024, 1024), 1024);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import com.vibelocal.app.core.cleanChatErrorDetail
+import com.vibelocal.app.core.isContextOverflowError
 import com.vibelocal.app.core.isLengthLimitError
 
 var passed = 0
@@ -49,6 +50,25 @@ fun main() {
     // Pure noise cleans to empty.
     val noise = "chat request failed: 7.21.492.824 I slot print_timing: id 0 | task 0"
     check("pure noise empty", cleanChatErrorDetail(noise).isEmpty(), cleanChatErrorDetail(noise))
+
+    // The exact 2026-12-14 screenshot shape: gpt2's 1024 window
+    // overflowed, raw server message + stderr tail in the chat.
+    val overflow = "chat request failed: request (1055 tokens) exceeds the " +
+        "available context size (1024 tokens), try increasing it: " +
+        "0.26.118.009 I slot release: id 0 stop processing: ntokens = 1023, " +
+        "truncated = 1 task -1 selected slot by LCP similarity, " +
+        "fsim_best = 0.374 (> 0.10)"
+    check("screenshot is overflow", isContextOverflowError(overflow))
+    check("overflow is not length", !isLengthLimitError(overflow))
+    val overflowClean = cleanChatErrorDetail(overflow)
+    check("no slot tail", !overflowClean.contains("slot"), overflowClean)
+    check("no token counts", !overflowClean.contains("1055"), overflowClean)
+    check(
+        "clean overflow detail",
+        overflowClean == "conversation too long for this model's context window",
+        overflowClean,
+    )
+    check("real cause not overflow", !isContextOverflowError(http))
 
     println("chat-error-check: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
