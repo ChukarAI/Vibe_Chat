@@ -10,7 +10,6 @@ import com.vibelocal.app.core.LmkdMemoryGuard
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.AgentWorkspace
 import com.vibelocal.app.data.AppPrefs
-import com.vibelocal.app.data.ChatBackgroundSettings
 import com.vibelocal.app.data.BenchmarkHistoryStore
 import com.vibelocal.app.data.ChatHistoryStore
 import com.vibelocal.app.data.ConnectorStore

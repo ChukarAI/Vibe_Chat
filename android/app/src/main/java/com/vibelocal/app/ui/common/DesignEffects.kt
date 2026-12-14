@@ -920,16 +920,24 @@ fun RisingParticles(
     // field that was actually away gets the entrance — the
     // empty home at app start is already there.
     var seenInactive by remember { mutableStateOf(false) }
-    LaunchedEffect(active) { if (!active) seenInactive = true }
-    val enterOffset by animateFloatAsState(
-        targetValue = if (active) 0f else 1f,
-        animationSpec = if (reduced || !seenInactive) {
-            snap()
+    // Entrance only: the offset snaps below and rises on return.
+    // Driving it to 1 while inactive also sank the field on the
+    // way out (first send dropped the shapes instead of fading
+    // them in place, the old behaviour).
+    val enterOffset = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (!active) {
+            seenInactive = true
+        } else if (seenInactive && !reduced) {
+            enterOffset.snapTo(1f)
+            enterOffset.animateTo(
+                0f,
+                tween(1100, delayMillis = enterDelayMs, easing = EaseOutQuint),
+            )
         } else {
-            tween(1100, delayMillis = enterDelayMs, easing = EaseOutQuint)
-        },
-        label = "particlesEnter",
-    )
+            enterOffset.snapTo(0f)
+        }
+    }
     val fade by animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = if (reduced) {
@@ -964,6 +972,9 @@ fun RisingParticles(
     if (fade <= 0.01f && !active) return
     val tint = MaterialTheme.colorScheme.primary
     val bubble = MaterialTheme.colorScheme.primaryContainer
+    // One reused path for hearts/stars: a fresh Path per particle
+    // per frame was ~880 allocations a second while always-on.
+    val shapePath = remember { Path() }
     Canvas(modifier = modifier.fillMaxSize()) {
         val t = if (reduced) 0f else timeState.floatValue
         PARTICLE_SEEDS.forEachIndexed { index, seed ->
@@ -971,7 +982,7 @@ fun RisingParticles(
             // particle leaving the top re-enters at the bottom.
             val rise = (seed.phase + seed.speed * t) % 1f
             val y = size.height * (1f - rise) +
-                enterOffset * size.height * 0.55f
+                enterOffset.value * size.height * 0.55f
             val x = size.width * seed.xFraction +
                 sin((t * 0.25f + seed.phase * 6.28f)) * seed.sway.dp.toPx() * 0.4f
             // Fade near the top/bottom edges so wrapping is invisible.
@@ -989,11 +1000,15 @@ fun RisingParticles(
                 // dots; same seeds, same slow rise, draw phase
                 // only — one small path per particle.
                 ParticleShape.HEART -> drawPath(
-                    path = heartPath(Offset(x, y), seed.radiusDp.dp.toPx() * 3.4f),
+                    path = heartPath(
+                        shapePath, Offset(x, y), seed.radiusDp.dp.toPx() * 3.4f,
+                    ),
                     color = colour,
                 )
                 ParticleShape.STAR -> drawPath(
-                    path = sparkPath(Offset(x, y), seed.radiusDp.dp.toPx() * 3.8f),
+                    path = sparkPath(
+                        shapePath, Offset(x, y), seed.radiusDp.dp.toPx() * 3.8f,
+                    ),
                     color = colour,
                 )
             }
@@ -1002,13 +1017,15 @@ fun RisingParticles(
 }
 
 
-/** Filled heart centred on [centre], [size] px wide. */
-private fun heartPath(centre: Offset, size: Float): Path {
+/** Filled heart centred on [centre], [size] px wide, built into
+ * the caller's reused [path] (rewound first). */
+private fun heartPath(path: Path, centre: Offset, size: Float): Path {
     val w = size
     val h = size * 0.92f
     val left = centre.x - w / 2f
     val top = centre.y - h / 2f
-    return Path().apply {
+    path.rewind()
+    return path.apply {
         moveTo(centre.x, top + h * 0.32f)
         cubicTo(
             left + w * 0.06f, top - h * 0.04f,
@@ -1024,11 +1041,13 @@ private fun heartPath(centre: Offset, size: Float): Path {
     }
 }
 
-/** Four-point star (the spark in the middle of the VL logo). */
-private fun sparkPath(centre: Offset, size: Float): Path {
+/** Four-point star (the spark in the middle of the VL logo),
+ * built into the caller's reused [path] (rewound first). */
+private fun sparkPath(path: Path, centre: Offset, size: Float): Path {
     val r = size / 2f
     val waist = r * 0.22f
-    return Path().apply {
+    path.rewind()
+    return path.apply {
         moveTo(centre.x, centre.y - r)
         quadraticBezierTo(centre.x + waist, centre.y - waist, centre.x + r, centre.y)
         quadraticBezierTo(centre.x + waist, centre.y + waist, centre.x, centre.y + r)
@@ -1058,9 +1077,14 @@ fun ChatBackgroundPattern(
     if (settings.pattern == BackgroundPattern.NONE) return
     val dark = LocalVibeDark.current
     val accent = settings.patternColor ?: LocalVibeAccent.current
-    val colour = accent.bubbleFor(dark)
-        .copy(alpha = if (dark) 0.14f else 0.20f)
-    val lineColour = accent.ring.copy(alpha = if (dark) 0.16f else 0.22f)
+    // The readable primary shade, not the bubble pastel: at low
+    // alpha the pastel vanished in Silver-light (20% of #D9DDE2
+    // on white) and Black-dark (14% of #2C2C2E on #191919), so
+    // filled motifs effectively did not exist in those themes.
+    val base = if (dark) accent.primaryDark else accent.primaryLight
+    val colour = base.copy(alpha = 0.14f)
+    val lineColour = base.copy(alpha = if (dark) 0.16f else 0.20f)
+    val spark = remember { Path() }
     Canvas(modifier = modifier.fillMaxSize()) {
         val tile = tileDp.dp.toPx()
         val cols = (size.width / tile).toInt() + 2
@@ -1106,7 +1130,7 @@ fun ChatBackgroundPattern(
                     }
                     BackgroundPattern.SPARKS -> {
                         drawPath(
-                            path = sparkPath(Offset(cx, cy), tile * 0.52f),
+                            path = sparkPath(spark, Offset(cx, cy), tile * 0.52f),
                             color = colour,
                         )
                     }

@@ -1309,7 +1309,10 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
         Spacer(Modifier.height(12.dp))
         Text(text = stringResource(R.string.settings_background_shape))
         Spacer(Modifier.height(8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             BackgroundChoiceChip(
                 label = stringResource(R.string.settings_background_shape_circle),
                 selected = background.particleShape == ParticleShape.CIRCLE,
@@ -1342,6 +1345,7 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
         Text(text = stringResource(R.string.settings_background_pattern))
         Spacer(Modifier.height(8.dp))
         FlowRow(
+            modifier = Modifier.selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -1406,7 +1410,9 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
             }
             Spacer(Modifier.height(8.dp))
             AccentColorRow(
-                selected = background.patternColor ?: state.accentColor,
+                // Null in Theme mode: ringing the current accent
+                // too showed two selections at once.
+                selected = background.patternColor,
                 onSelect = {
                     viewModel.setChatBackground(background.copy(patternColor = it))
                 },
@@ -1433,7 +1439,15 @@ private fun BackgroundChoiceChip(
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
             )
-            .clickable(interactionSource = null, indication = null) { onSelect() }
+            // Radio semantics: selected must reach TalkBack, not
+            // only the colours.
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                indication = null,
+                interactionSource = remember { MutableInteractionSource() },
+                onClick = onSelect,
+            )
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
@@ -1950,7 +1964,10 @@ private fun AppearancePreview(
                     tileDp = 36f,
                 )
                 RisingParticles(
-                    active = true,
+                    // The preview is a mid-chat: shapes show only
+                    // when always-on is on, exactly like the chat.
+                    // Hard-coded true also ran the clock while off.
+                    active = state.chatBackground.particlesAlwaysOn,
                     paused = false,
                     modifier = Modifier.fillMaxSize(),
                     shape = state.chatBackground.particleShape,
@@ -2499,7 +2516,9 @@ private fun ThemeOption(
  */
 @Composable
 private fun AccentColorRow(
-    selected: AccentColor,
+    // Nullable: the pattern-colour row has a Theme mode where
+    // no swatch is the selection.
+    selected: AccentColor?,
     onSelect: (AccentColor) -> Unit,
 ) {
     Row(
