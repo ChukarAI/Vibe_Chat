@@ -979,6 +979,7 @@ fun RisingParticles(
     val shapePath = remember { Path() }
     Canvas(modifier = modifier.fillMaxSize()) {
         val t = if (reduced) 0f else timeState.floatValue
+        val sideFadePx = 12.dp.toPx()
         PARTICLE_SEEDS.forEachIndexed { index, seed ->
             // Rise: phase + speed*t wrapped over the height, so a
             // particle leaving the top re-enters at the bottom.
@@ -988,8 +989,17 @@ fun RisingParticles(
             val x = size.width * seed.xFraction +
                 sin((t * 0.25f + seed.phase * 6.28f)) * seed.sway.dp.toPx() * 0.4f
             // Fade near the top/bottom edges so wrapping is invisible.
+            // The side edges need the same treatment: seeds sit
+            // at fixed x fractions, so one seeded within a
+            // shape's half-width (~4.6 dp for a star) of the
+            // edge rose its whole life as a half-shape sliced
+            // by the screen edge — or, in the Customization
+            // preview, flat against the frame line (six of the
+            // 64 seeds land within 5 dp of it at preview width).
             val edgeFade = (rise * 6f).coerceAtMost(1f) *
-                ((1f - rise) * 6f).coerceAtMost(1f)
+                ((1f - rise) * 6f).coerceAtMost(1f) *
+                (x / sideFadePx).coerceIn(0f, 1f) *
+                ((size.width - x) / sideFadePx).coerceIn(0f, 1f)
             val colour = (if (index % 3 == 0) bubble else tint)
                 .copy(alpha = seed.alpha * edgeFade * fade)
             when (shape) {
@@ -1272,6 +1282,7 @@ fun WakeZParticles(
         // falling (the Animatable spans 1.4 s over the full page).
         val fallT = fall.value * 1.4f
         val floorY = size.height - 6.dp.toPx()
+        val sideFadePx = 12.dp.toPx()
         val gravity = 1500.dp.toPx() // px/s^2 over a full page
         val holdDim = if (loading && reduced) 0.45f else 1f
         WAKE_Z_SEEDS.forEachIndexed { index, seed ->
@@ -1309,8 +1320,13 @@ fun WakeZParticles(
                 fallFade = (1f - (fall.value - 0.45f) / 0.55f)
                     .coerceIn(0f, 1f)
             }
+            // Side fade like the shape field: a z seeded at
+            // the edge otherwise rises as a half letter
+            // sliced by the screen edge.
             val edgeFade = (rise * 6f).coerceAtMost(1f) *
-                ((1f - rise) * 6f).coerceAtMost(1f)
+                ((1f - rise) * 6f).coerceAtMost(1f) *
+                (x / sideFadePx).coerceIn(0f, 1f) *
+                ((size.width - x) / sideFadePx).coerceIn(0f, 1f)
             zPaint.textSize = seed.radiusDp.sp.toPx()
             zPaint.color = zTint
                 .copy(
