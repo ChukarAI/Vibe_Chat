@@ -510,10 +510,12 @@ data class ChatMessage(
     val reaction: String? = null,
     /**
      * The AI's reaction to THIS message (user messages only). Set
-     * only by parsing a well-formed trailing `[react:<emoji>]`
-     * marker off the model's reply (see [parseAiReactionMarker]);
-     * a missing or malformed marker leaves this null — never a
-     * guessed reaction. Persisted as `ai_reaction`. The marker
+     * only by parsing a trailing reaction marker (canonical
+     * `[react:<emoji>]` or an accepted variant) off the model's
+     * reply (see [parseAiReactionMarker]); a missing or malformed
+     * marker leaves this null — never a guessed reaction. The
+     * emoji may be outside the quick seven (e.g. 😊). Persisted as
+     * `ai_reaction`. The marker
      * itself is never stored, exported, copied, or sent back to
      * the model as content.
      */

@@ -12,6 +12,7 @@ import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.parseReactionEmoji
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.reactionNote
@@ -165,14 +166,84 @@ fun main() {
     check(
         "marker last of two",
         parseAiReactionMarker("Hi [react:👍] [react:❤️]"),
-        "Hi [react:👍]" to "❤️",
+        "Hi" to "❤️",
+    )
+    // On-device LFM3 spelling (2026-12-14): emoji outside the
+    // quick seven and a space before the closing bracket.
+    check(
+        "marker screenshot variant",
+        parseAiReactionMarker("How are things going with you? 😊\n[react:😊 ]"),
+        "How are things going with you? 😊" to "😊",
+    )
+    check(
+        "marker spacing and case",
+        parseAiReactionMarker("Nice [ React : 🔥 ]"),
+        "Nice" to "🔥",
+    )
+    check(
+        "marker reaction equals",
+        parseAiReactionMarker("Nice [reaction=👍]"),
+        "Nice" to "👍",
+    )
+    check(
+        "marker no separator",
+        parseAiReactionMarker("Nice [react 😂]"),
+        "Nice" to "😂",
+    )
+    check(
+        "marker parentheses",
+        parseAiReactionMarker("Nice (react:🙏)"),
+        "Nice" to "🙏",
+    )
+    check(
+        "marker double brackets",
+        parseAiReactionMarker("Nice [[react:😮]]"),
+        "Nice" to "😮",
+    )
+    check(
+        "marker markdown wrapper",
+        parseAiReactionMarker("Nice **[react:🔥]**"),
+        "Nice" to "🔥",
+    )
+    check(
+        "marker code wrapper",
+        parseAiReactionMarker("Nice `[react:🔥]`"),
+        "Nice" to "🔥",
+    )
+    check(
+        "marker unbracketed",
+        parseAiReactionMarker("Nice\nreact:😊"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker full width",
+        parseAiReactionMarker("Nice 【react：😊】"),
+        "Nice" to "😊",
+    )
+    check(
+        "marker punctuation after",
+        parseAiReactionMarker("Nice [react:🔥]."),
+        "Nice" to "🔥",
+    )
+    check(
+        "marker tone variant normalised",
+        parseAiReactionMarker("Nice [react:👍🏽 ]"),
+        "Nice" to "👍",
+    )
+    check(
+        "marker heart colour normalised",
+        parseAiReactionMarker("Nice [react:💛]"),
+        "Nice" to "❤️",
+    )
+    check(
+        "marker other emoji applied",
+        parseAiReactionMarker("Nice [react:💩]"),
+        "Nice" to "💩",
     )
 
     // --- 5. Marker parser: fail-closed ---
     val mid = "Hello [react:❤️] world"
     check("marker mid-text untouched", parseAiReactionMarker(mid), mid to null)
-    val wrong = "Nice [react:💩]"
-    check("marker wrong emoji untouched", parseAiReactionMarker(wrong), wrong to null)
     val empty = "Hi [react:]"
     check("marker empty untouched", parseAiReactionMarker(empty), empty to null)
     val word = "Hi [react:love]"
@@ -194,6 +265,12 @@ fun main() {
     check("heart bare", normalizeReaction("❤"), "❤️")
     check("heart vs16", normalizeReaction("❤️"), "❤️")
     check("extra unknown", normalizeReaction("😀"), null)
+    // Stored badge values: extra/AI emoji survive reload, variants
+    // normalise, words are dropped.
+    check("stored ai emoji kept", parseReactionEmoji("😊"), "😊")
+    check("stored extra kept", parseReactionEmoji("😀"), "😀")
+    check("stored tone normalised", parseReactionEmoji("👍🏽"), "👍")
+    check("stored word dropped", parseReactionEmoji("love"), null)
     check("empty unknown", normalizeReaction(""), null)
     check("word unknown", normalizeReaction("love"), null)
 

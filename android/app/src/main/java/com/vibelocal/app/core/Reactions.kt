@@ -232,7 +232,8 @@ fun assembleReactionTurns(turns: List<ReactionTurn>): List<Pair<String, String>>
  * the real on-device model (e.g. LFM3-1.7B) shows the marker
  * arriving well-formed in at least 8 of 10 probe replies, the
  * invite stays off and the model is never asked. The parser below
- * is fail-closed either way, so a wrong reaction can never be shown.
+ * is fail-closed for words and malformed markers, while accepting
+ * the harmless format and emoji variants small models actually emit.
  */
 const val AI_REACTION_INVITE: String =
     "Reaction instruction: react only rarely. Most of your replies should have no reaction " +
@@ -247,35 +248,110 @@ const val AI_REACTION_INVITE: String =
         "refer to it only very lightly, now and then."
 
 /**
- * Parses a trailing AI-reaction marker out of a model reply.
+ * Trailing marker spellings small models actually emit. The
+ * canonical invite asks for `[react:<emoji>]`, but on-device
+ * LFM3 produced `[react:😊 ]` — an emoji outside the quick seven
+ * and a space before the closing bracket (user, 2026-12-14) — and
+ * the exact-match parser left the machinery visible in the bubble.
+ * Accept the harmless variants: case, `reaction`, spacing, `=` /
+ * `-` / no separator, bracket pairs, full-width brackets/colon,
+ * markdown or quote wrappers, a final sentence punctuation, and an
+ * unbracketed trailing `react:<emoji>`. The marker still has to be
+ * the last thing in the reply.
+ */
+private val AI_REACTION_TRAILING_MARKER = Regex(
+    """(?is)(?:\*\*|__|`|'|")?\s*(?:[\[({<【]{1,2}\s*(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)?([^\s\]\)}>】]+)\s*[\]\)}>】]{1,2}|(?:react|reaction)\b\s*(?:[:=：\-–—]\s*)([^\s]+))(?:\*\*|__|`|'|")?[.!?。！？]?\s*$""",
+)
+
+/**
+ * Parses trailing AI-reaction marker(s) out of a model reply.
  *
- * Returns (visible text, reaction) where reaction is one of the 7
- * fixed base emoji, or null. Rules (hard, fail-closed):
- * - Only a marker that is the LAST non-whitespace token counts:
- *   the reply must end with `[react:<emoji>]` (trailing whitespace
- *   allowed). A marker in the middle, or with text after it, is not
- *   a reaction — the text is returned as-is.
- * - The emoji inside must normalise to one of the 7 fixed emoji.
- *   Anything else (💩, a word, an empty marker, a second marker) is
- *   not a reaction — the text is returned as-is.
- * - A reply that is ONLY the marker yields no reaction and the text
+ * Returns (visible text, reaction). Rules:
+ * - Only marker(s) at the very end count. A marker in the middle,
+ *   or with text after it, is not a reaction — the text is
+ *   returned as-is.
+ * - Format variants above are accepted and always stripped, so
+ *   the internal marker never stays visible in the bubble.
+ * - The emoji may be one of the 7 fixed emoji (variants normalised
+ *   to the base) or another single emoji the model chose, such as
+ *   😊; that emoji is applied to the badge as-is. A word or an
+ *   empty marker is not a reaction — the text is returned as-is.
+ * - Consecutive trailing markers are all stripped; the last one
+ *   is the reaction.
+ * - A reply that is ONLY marker(s) yields no reaction and the text
  *   is returned as-is (stripping it would leave an empty reply).
  * - The marker is never part of the stored message text, never
  *   exported, never copied, and never sent back to the model.
  */
 fun parseAiReactionMarker(content: String): Pair<String, String?> {
-    val trimmedEnd = content.trimEnd()
-    if (!trimmedEnd.endsWith("]")) return content to null
-    val open = trimmedEnd.lastIndexOf('[')
-    if (open < 0) return content to null
-    val marker = trimmedEnd.substring(open)
-    if (!marker.startsWith("[react:")) return content to null
-    val inner = marker.removePrefix("[react:").removeSuffix("]")
-    val emoji = normalizeReaction(inner) ?: return content to null
-    if (emoji !in QUICK_REACTIONS) return content to null
-    val clean = trimmedEnd.substring(0, open).trimEnd()
-    if (clean.isBlank()) return content to null
-    return clean to emoji
+    var remaining = content.trimEnd()
+    var reaction: String? = null
+    while (true) {
+        val match = AI_REACTION_TRAILING_MARKER.find(remaining) ?: break
+        val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }
+        val emoji = parseReactionEmoji(raw) ?: break
+        if (reaction == null) reaction = emoji
+        remaining = remaining.substring(0, match.range.first).trimEnd()
+        if (remaining.isBlank()) return content to null
+    }
+    return if (reaction == null) content to null else remaining to reaction
+}
+
+/**
+ * The badge emoji for a marker token or a stored reaction value,
+ * or null when it is not an emoji. Quick/toneable/heart variants
+ * normalise to their base; known picker emoji keep their
+ * canonical form; any other single emoji grapheme is kept as
+ * written, so an AI badge such as 😊 survives a reload instead
+ * of being dropped by [normalizeReaction].
+ */
+fun parseReactionEmoji(raw: String): String? {
+    val token = raw.trim()
+        .trim('"', '\'', '`')
+        .trimEnd('.', '!', '?', ',', ';', '。', '！', '？')
+    if (token.isEmpty()) return null
+    normalizeReaction(token)?.let { return it }
+    EXTRA_REACTIONS.firstOrNull { it == token }?.let { return it }
+    val withoutVs16 = token.filter { it != VS16 }
+    EXTRA_REACTIONS.firstOrNull { it.filter { c -> c != VS16 } == withoutVs16 }
+        ?.let { return it }
+    // One grapheme only for an unknown emoji: a token like 😊👍
+    // applies its first emoji and the whole marker is stripped.
+    val iterator = java.text.BreakIterator.getCharacterInstance()
+    iterator.setText(token)
+    val end = iterator.next()
+    if (end <= 0) return null
+    val candidate = token.substring(0, end)
+    val rest = token.substring(end)
+    if (rest.any { it.isLetterOrDigit() }) return null
+    return candidate.takeIf { isSingleEmoji(it) }
+}
+
+/** True when [s] is one emoji grapheme (pictograph + modifiers). */
+private fun isSingleEmoji(s: String): Boolean {
+    var hasPictograph = false
+    var hasKeycap = false
+    var i = 0
+    while (i < s.length) {
+        val cp = Character.codePointAt(s, i)
+        i += Character.charCount(cp)
+        when {
+            cp == 0x20E3 -> hasKeycap = true
+            cp == 0xFE0F || cp == 0x200D || cp in 0x1F3FB..0x1F3FF -> Unit
+            cp in 0x1F000..0x1FAFF || cp in 0x2600..0x27BF ||
+                cp in 0x2300..0x23FF || cp in 0x2B00..0x2BFF ||
+                cp in intArrayOf(
+                    0x00A9, 0x00AE, 0x203C, 0x2049, 0x2122, 0x2139,
+                    0x2194, 0x2195, 0x2196, 0x2197, 0x2198, 0x2199,
+                    0x21A9, 0x21AA, 0x2934, 0x2935, 0x3030, 0x303D,
+                    0x3297, 0x3299,
+                ) -> hasPictograph = true
+            // Keycap bases (#, *, digits) only count with U+20E3.
+            cp == '#'.code || cp == '*'.code || cp in '0'.code..'9'.code -> Unit
+            else -> return false
+        }
+    }
+    return hasPictograph || hasKeycap
 }
 
 /** Variation selector U+FE0F — ❤️ is "❤" + VS16; models may emit either. */

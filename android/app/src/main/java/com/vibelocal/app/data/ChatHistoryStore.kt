@@ -3,7 +3,8 @@ package com.vibelocal.app.data
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.core.ReplyReference
-import com.vibelocal.app.core.normalizeReaction
+import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.parseReactionEmoji
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -20,7 +21,7 @@ import java.util.UUID
  * stored as `{role, content}` objects plus optional per-message details
  * (timestamp, model, token counts, speed, duration, thinking tokens,
  * sampling settings — see [ChatMessage]) and reactions (`reaction` /
- * `ai_reaction`, base emoji only); error bubbles are never
+ * `ai_reaction`); error bubbles are never
  * persisted. Attached images are not persisted either — a reloaded session
  * keeps the text of an image turn, not the image bytes.
  *
@@ -140,7 +141,7 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                 val role = m.optString("role")
                 val content = m.optString("content")
                 if (role.isNotBlank() && content.isNotBlank()) {
-                    messages += ChatMessage(
+                    var message = ChatMessage(
                         role = role,
                         content = content,
                         createdAtMs = if (m.isNull("created_at_ms")) null else m.optLong("created_at_ms"),
@@ -169,15 +170,34 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                                 null
                             }
                         },
-                        // Reactions are base emoji only (see ChatMessage):
-                        // an unknown or variant value in an old save is
-                        // normalised, and anything unrecognised is dropped
-                        // rather than shown as a wrong reaction.
+                        // Stored reactions keep their emoji: quick,
+                        // toneable and heart variants normalise to
+                        // the base, while an extra/AI emoji such as
+                        // 😊 is preserved. Words are dropped rather
+                        // than shown as a wrong reaction.
                         reaction = m.optString("reaction").takeIf { it.isNotBlank() }
-                            ?.let { normalizeReaction(it) },
+                            ?.let { parseReactionEmoji(it) },
                         aiReaction = m.optString("ai_reaction").takeIf { it.isNotBlank() }
-                            ?.let { normalizeReaction(it) },
+                            ?.let { parseReactionEmoji(it) },
                     )
+                    // Repair replies saved before the marker parser
+                    // accepted model variants (e.g. `[react:😊 ]`):
+                    // strip the visible machinery and put its emoji
+                    // on the preceding user message as the badge.
+                    if (role == ChatRoles.ASSISTANT) {
+                        val (clean, aiReaction) = parseAiReactionMarker(content)
+                        if (aiReaction != null) {
+                            message = message.copy(content = clean)
+                            val lastUser = messages.indexOfLast {
+                                it.role == ChatRoles.USER && !it.isError
+                            }
+                            if (lastUser >= 0 && messages[lastUser].aiReaction == null) {
+                                messages[lastUser] =
+                                    messages[lastUser].copy(aiReaction = aiReaction)
+                            }
+                        }
+                    }
+                    messages += message
                 }
             }
             ChatSession(
