@@ -342,6 +342,8 @@
     <string name="picker_unloading">Unloading…</string>
     <string name="chat_thinking">Thinking...</string>
     <string name="chat_reading">Reading...</string>
+    <string name="chat_table_see_more">See more</string>
+    <string name="chat_table_title">Table</string>
     <string name="chat_streaming_elapsed">%1$ds</string>
     <string name="chat_streaming_speed">\u2248%1$.1f tok/s</string>
     <string name="chat_status_line">Model: %1$s · Backend: %2$s · Engine: %3$s</string>

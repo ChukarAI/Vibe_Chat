@@ -66,12 +66,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -179,6 +182,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -196,6 +200,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -253,6 +259,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.vibelocal.app.core.Maker
+import com.vibelocal.app.core.MarkdownTableData
+import com.vibelocal.app.core.TableAlignment
+import com.vibelocal.app.core.parseMarkdownTable
 import com.vibelocal.app.core.makerForModel
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.FallbackMakerIcon
@@ -513,10 +522,10 @@ fun ChatScreen(
         }
     }
 
-    // Temperature warning: shown at >= 40 °C, cleared below 39 °C
-    // (hysteresis, so it does not flicker at the threshold) — before
-    // the native governor throttles at 42 °C and pauses at 45 °C.
-    // It warns only; it never blocks sending.
+    // Temperature warning (fire disc): shown at >= 40 °C, cleared
+    // below 39 °C (hysteresis, so it does not flicker at the
+    // threshold). Heat warns only — it never unloads or blocks
+    // the model (user, 2026-12-14).
     var tempWarnVisible by remember { mutableStateOf(false) }
     LaunchedEffect(thermal.effectiveCelsius) {
         val temp = thermal.effectiveCelsius
@@ -2528,6 +2537,8 @@ private fun StreamingBubble(
                             text = text,
                             fontScale = fontScale,
                             onShareText = onShareText,
+                            tableFadeColor =
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
                         )
                     }
                 }
@@ -3009,6 +3020,7 @@ private fun MessageBubble(
                                                 onShareText = onShareText,
                                                 revealKey = revealKey,
                                                 onRevealFinished = onRevealFinished,
+                                                tableFadeColor = bubbleColor,
                                             )
                                         }
                                     }
@@ -4240,7 +4252,9 @@ private fun AssistantAvatar(size: Dp, modifier: Modifier = Modifier) {
 /** Renders plain text with ``` fenced code blocks kept as monospace blocks. */
 /**
  * Renders a Markdown subset, hand-rolled (no library): fenced code
- * blocks, headers (#/##/###), bullet and numbered lists, and inline
+ * blocks, headers (#/##/###), bullet and numbered lists, tables
+ * (sideways-scrolling grid, long ones behind See more opening a
+ * full-screen view), and inline
  * bold (**x**), italic (*x* / _x_) and inline code (`x`). Links are
  * deliberately NOT rendered as clickable in v1 — a URL stays plain
  * text (copyable via long-press) until click handling is added.
@@ -4252,6 +4266,9 @@ private fun MessageContent(
     onShareText: (String) -> Unit,
     revealKey: String? = null,
     onRevealFinished: () -> Unit = {},
+    // The bubble colour behind a table, for its right-edge
+    // scroll fade. Transparent = no fade.
+    tableFadeColor: Color = Color.Transparent,
 ) {
     val parsed = remember(text) { MarkdownCache.parse(text) }
     val segments = parsed.first
@@ -4318,6 +4335,16 @@ private fun MessageContent(
                                 }
                             }
                         }
+                        is MarkdownBlock.Table -> {
+                            CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                                MarkdownTableView(
+                                    table = block.table,
+                                    fontScale = fontScale,
+                                    bodyStyle = bodyStyle,
+                                    fadeColor = tableFadeColor,
+                                )
+                            }
+                        }
                         is MarkdownBlock.Paragraph -> {
                             CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 Text(text = remember(block.text) { MarkdownCache.annotated(block.text) }, style = bodyStyle)
@@ -4327,6 +4354,360 @@ private fun MessageContent(
                 }
             }
         }
+    }
+}
+
+/**
+ * A markdown table as a sideways-scrolling grid inside the
+ * bubble at its normal width (user, 2026-12-14, ChatGPT
+ * reference): header row, hairline row dividers, cells never
+ * wrap, the right edge fades while more columns sit off-screen.
+ * A long table collapses to its first rows behind a See more
+ * pill; the pill opens the full-screen table view (X to close,
+ * both scroll directions, header pinned).
+ */
+private const val TABLE_COLLAPSED_ROWS = 8
+private const val TABLE_LONG_ROWS = 10
+
+@Composable
+private fun MarkdownTableView(
+    table: MarkdownTableData,
+    fontScale: Float,
+    bodyStyle: TextStyle,
+    fadeColor: Color,
+) {
+    val contentColor = LocalContentColor.current
+    val columnWidths = remember(table, fontScale) {
+        tableColumnWidths(table, fontScale)
+    }
+    val totalWidth = columnWidths.fold(0.dp) { acc, w -> acc + w }
+    val long = table.rows.size > TABLE_LONG_ROWS
+    var fullScreen by remember { mutableStateOf(false) }
+    if (fullScreen) {
+        FullScreenTable(
+            table = table,
+            fontScale = fontScale,
+            bodyStyle = bodyStyle,
+            columnWidths = columnWidths,
+            totalWidth = totalWidth,
+            onClose = { fullScreen = false },
+        )
+    }
+    BoxWithConstraints {
+        val viewportWidth = minOf(totalWidth, maxWidth)
+        Column(
+            modifier = Modifier
+                .width(viewportWidth)
+                .clip(RoundedCornerShape(12.dp))
+                .background(contentColor.copy(alpha = 0.04f)),
+        ) {
+            val scrollState = rememberScrollState()
+            Box {
+                Column(
+                    modifier = Modifier
+                        .width(viewportWidth)
+                        .horizontalScroll(scrollState),
+                ) {
+                    Column(modifier = Modifier.width(totalWidth)) {
+                        TableRow(
+                            cells = table.headers,
+                            alignments = table.alignments,
+                            columnWidths = columnWidths,
+                            style = bodyStyle.copy(fontWeight = FontWeight.Medium),
+                            header = true,
+                        )
+                        val visibleRows = if (long) {
+                            table.rows.take(TABLE_COLLAPSED_ROWS)
+                        } else {
+                            table.rows
+                        }
+                        for (row in visibleRows) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(0.5.dp)
+                                    .background(contentColor.copy(alpha = 0.14f)),
+                            )
+                            TableRow(
+                                cells = row,
+                                alignments = table.alignments,
+                                columnWidths = columnWidths,
+                                style = bodyStyle,
+                                header = false,
+                            )
+                        }
+                    }
+                }
+                // Off-screen columns hint: fade the right edge
+                // into the bubble while the table can scroll on.
+                if (scrollState.canScrollForward &&
+                    fadeColor != Color.Transparent
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(28.dp)
+                            .heightIn(min = 44.dp)
+                            .fillMaxHeight()
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(
+                                        fadeColor.copy(alpha = 0f),
+                                        fadeColor,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+            }
+            if (long) {
+                Box(modifier = Modifier.padding(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                BorderStroke(
+                                    0.5.dp,
+                                    contentColor.copy(alpha = 0.16f),
+                                ),
+                                RoundedCornerShape(50),
+                            )
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null,
+                            ) { fullScreen = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_table_see_more),
+                            style = bodyStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One grid row: fixed column widths, cells never wrap. */
+@Composable
+private fun TableRow(
+    cells: List<String>,
+    alignments: List<TableAlignment>,
+    columnWidths: List<Dp>,
+    style: TextStyle,
+    header: Boolean,
+) {
+    val contentColor = LocalContentColor.current
+    Row(
+        modifier = if (header) {
+            Modifier.background(contentColor.copy(alpha = 0.06f))
+        } else {
+            Modifier
+        },
+    ) {
+        for ((col, cell) in cells.withIndex()) {
+            Text(
+                text = remember(cell) { MarkdownCache.annotated(cell) },
+                style = style,
+                textAlign = when (alignments.getOrElse(col) {
+                    TableAlignment.LEFT
+                }) {
+                    TableAlignment.LEFT -> TextAlign.Start
+                    TableAlignment.CENTER -> TextAlign.Center
+                    TableAlignment.RIGHT -> TextAlign.End
+                },
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .width(columnWidths[col])
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            )
+        }
+    }
+}
+
+/**
+ * The full-screen table (user screenshot, 2026-12-14): X disc
+ * and "Table" title, header row pinned, the grid scrolls both
+ * ways. Page colours, not bubble colours.
+ */
+@Composable
+private fun FullScreenTable(
+    table: MarkdownTableData,
+    fontScale: Float,
+    bodyStyle: TextStyle,
+    columnWidths: List<Dp>,
+    totalWidth: Dp,
+    onClose: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(
+                        start = 12.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 8.dp,
+                    ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .border(
+                                BorderStroke(
+                                    0.5.dp,
+                                    MaterialTheme.colorScheme.onBackground
+                                        .copy(alpha = 0.2f),
+                                ),
+                                CircleShape,
+                            )
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null,
+                                onClickLabel = stringResource(
+                                    R.string.common_close,
+                                ),
+                            ) { onClose() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_x),
+                            contentDescription = stringResource(
+                                R.string.common_close,
+                            ),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        text = stringResource(R.string.chat_table_title),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Medium,
+                            fontSize = MaterialTheme.typography.titleLarge
+                                .fontSize * fontScale,
+                        ),
+                    )
+                }
+                val horizontal = rememberScrollState()
+                val vertical = rememberScrollState()
+                val dividerColor = MaterialTheme.colorScheme.onBackground
+                    .copy(alpha = 0.14f)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .horizontalScroll(horizontal),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .width(totalWidth)
+                            .fillMaxHeight(),
+                    ) {
+                        TableRow(
+                            cells = table.headers,
+                            alignments = table.alignments,
+                            columnWidths = columnWidths,
+                            style = bodyStyle.copy(
+                                fontWeight = FontWeight.Medium,
+                            ),
+                            header = true,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(dividerColor),
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verticalScroll(vertical),
+                        ) {
+                            for ((rowIndex, row) in table.rows.withIndex()) {
+                                if (rowIndex > 0) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(0.5.dp)
+                                            .background(dividerColor),
+                                    )
+                                }
+                                TableRow(
+                                    cells = row,
+                                    alignments = table.alignments,
+                                    columnWidths = columnWidths,
+                                    style = bodyStyle,
+                                    header = false,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Column widths from the widest cell, estimated per character
+ * class at the 14.5 sp body size (Poppins Light) and scaled by
+ * the font-size setting — measuring every cell of a 25x15
+ * table on each streamed token would cost more than the grid
+ * is worth, and the estimate only ever grows as rows land.
+ * Inline markers (** `) do not count toward the width.
+ */
+private fun tableColumnWidths(
+    table: MarkdownTableData,
+    fontScale: Float,
+): List<Dp> {
+    fun plain(cell: String): String =
+        cell.replace("**", "").replace("`", "").trim()
+    fun estimate(text: String, header: Boolean): Float {
+        var width = 0f
+        for (ch in text) {
+            width += when {
+                ch.isDigit() -> 8.4f
+                ch.isUpperCase() -> 9.6f
+                ch == ' ' -> 3.8f
+                ch in ".,:;'" -> 3.8f
+                ch in "-_/()|+" -> 5.0f
+                ch == '%' -> 12.0f
+                else -> 7.4f
+            }
+        }
+        return width * if (header) 1.05f else 1f
+    }
+    return table.headers.indices.map { col ->
+        var widest = estimate(plain(table.headers[col]), header = true)
+        for (row in table.rows) {
+            widest = maxOf(widest, estimate(plain(row[col]), header = false))
+        }
+        (widest * fontScale + 24f).dp.coerceIn(60.dp, 260.dp)
     }
 }
 
@@ -4427,6 +4808,7 @@ private sealed interface MarkdownBlock {
     data class Header(val level: Int, val text: String) : MarkdownBlock
     data class List(val items: kotlin.collections.List<ListItem>) : MarkdownBlock
     data class Paragraph(val text: String) : MarkdownBlock
+    data class Table(val table: MarkdownTableData) : MarkdownBlock
 }
 
 private data class ListItem(val marker: String, val text: String)
@@ -4448,8 +4830,13 @@ private fun splitMarkdownBlocks(text: String): List<MarkdownBlock> {
         listItems = null
     }
 
-    for (rawLine in text.split('\n')) {
+    val lines = text.split('\n')
+    var index = 0
+    while (index < lines.size) {
+        val rawLine = lines[index]
+        index++
         val line = rawLine.trimStart()
+        val table = parseMarkdownTable(lines, index - 1)
         val headerLevel = when {
             line.startsWith("# ") -> 1
             line.startsWith("## ") -> 2
@@ -4457,6 +4844,12 @@ private fun splitMarkdownBlocks(text: String): List<MarkdownBlock> {
             else -> 0
         }
         when {
+            table != null -> {
+                flushParagraph()
+                flushList()
+                blocks += MarkdownBlock.Table(table.first)
+                index = table.second
+            }
             headerLevel > 0 -> {
                 flushParagraph()
                 flushList()
@@ -4535,7 +4928,16 @@ private fun inlineAnnotated(text: String): AnnotatedString {
             }
             text[i] == '*' || text[i] == '_' -> {
                 val marker = text[i].toString()
-                if (italic && canClose(text, i)) {
+                // An underscore inside a word is literal, never
+                // emphasis — model names like Q4_K_M and
+                // non_reasoning must not italicise their middle
+                // (visible in the table screenshot, 2026-12-14).
+                val intraword = text[i] == '_' &&
+                    i > 0 && text[i - 1].isLetterOrDigit() &&
+                    i + 1 < text.length && text[i + 1].isLetterOrDigit()
+                if (intraword) {
+                    appendRun(marker); i++
+                } else if (italic && canClose(text, i)) {
                     italic = false; i++
                 } else if (!italic && canOpen(text, i, 1) && hasPartner(text, i + 1, marker)) {
                     italic = true; i++
@@ -4792,8 +5194,8 @@ private fun Composer(
         val sent = justSentText ?: return@LaunchedEffect
         delay(350)
         if (currentInput == sent) {
-            // The send was blocked (video attached, thermal
-            // pause, image gate) and the draft was kept on
+            // The send was blocked (video attached,
+            // image gate) and the draft was kept on
             // purpose: put it back in the box instead of
             // leaving an empty capsule over a kept draft.
             fieldValue = TextFieldValue(sent, TextRange(sent.length))
