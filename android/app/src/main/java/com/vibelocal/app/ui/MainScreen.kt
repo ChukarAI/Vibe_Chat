@@ -683,10 +683,13 @@ fun MainScreen() {
 
         // The page, above the drawer: translated right, corners
         // rounded and shadow lifted in proportion to progress.
-        // While the drawer covers it, its decorative animation
-        // sleeps (the drawer itself stays animated).
+        // Its decorative animation stays live in the peek the
+        // drawer leaves visible (user, 2026-12-14: beauty over
+        // optimisation — frozen glass/Zzz in the peek read as
+        // broken). Clocks are throttled and still sleep in the
+        // background / under reduced motion.
         CompositionLocalProvider(
-            LocalVibeAnimationsVisible provides !drawerOpenTarget,
+            LocalVibeAnimationsVisible provides true,
         ) {
         Box(
             modifier = Modifier

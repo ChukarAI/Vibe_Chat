@@ -78,11 +78,14 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  */
 
 /**
- * Whether decorative animation may run here: false while the
- * surface is covered (drawer open over the page, picker over
- * the chat) so unseen motion never eats the model's CPU
- * (user, 2026-12-13). Default true; covering surfaces provide
- * false for what they cover and true for themselves.
+ * Whether decorative animation may run here. The drawer peek
+ * and the picker both leave part of the chat visible, and
+ * freezing that visible part read as broken (user,
+ * 2026-12-14: optimisation matters, beauty matters more), so
+ * providers now keep this true; consumers still sleep in the
+ * background and under reduced motion, and their clocks are
+ * throttled. Kept as a gate for any surface that one day
+ * covers the page completely.
  */
 val LocalVibeAnimationsVisible = compositionLocalOf { true }
 

@@ -900,11 +900,16 @@ fun ChatScreen(
 
     // The chat column sits in a Box so the picker sheet can overlay
     // it: the sheet descends from the top over the top bar, with its
-    // halo expanding from the model pill. Covered by drawer or
-    // picker, chat animation sleeps; the picker re-enables it
-    // for itself below.
+    // halo expanding from the model pill. Chat animation stays
+    // live under the drawer and the picker (user, 2026-12-14:
+    // optimisation matters, beauty matters more): the drawer
+    // leaves a peek of the page visible and the picker leaves
+    // the composer visible, and freezing what the user can see
+    // (glass, Zzz, metal ring, breathing) reads as broken.
+    // Background and reduced-motion still sleep every clock
+    // inside the consumers.
     CompositionLocalProvider(
-        LocalVibeAnimationsVisible provides (!drawerOpen && !pickerSheet),
+        LocalVibeAnimationsVisible provides true,
         // Glass re-records only while content actually moves
         // (scroll / streaming); a static page reuses the last
         // recorded backdrop and pays nothing. Read in the draw
@@ -955,12 +960,13 @@ fun ChatScreen(
     ) {
         // Empty-home rising silver particles (Figma frame 10):
         // behind everything, only before the chat starts; they
-        // fade out on the first message and pause while the
-        // drawer or picker covers the chat. Pointer-transparent
-        // (a Canvas takes no clicks).
+        // fade out on the first message. They keep rising in
+        // the drawer peek / under the picker — visible beauty
+        // wins over the saving (user, 2026-12-14).
+        // Pointer-transparent (a Canvas takes no clicks).
         RisingParticles(
             active = state.messages.isEmpty() && !state.sending,
-            paused = drawerOpen || pickerSheet,
+            paused = false,
             modifier = Modifier.fillMaxSize(),
         )
         // Wake/asleep: small z letters rising across the WHOLE
@@ -972,10 +978,11 @@ fun ChatScreen(
         if (wakeActive) {
             WakeZParticles(
                 loading = state.loadingModel,
-                // Picker descends over the top bar only; the
-                // field and capsule stay visible under it, so
-                // they keep animating (user, 2026-12-14).
-                paused = drawerOpen,
+                // Picker descends over the top bar only and the
+                // drawer leaves a peek: the field and capsule
+                // stay visible under both, so they keep
+                // animating (user, 2026-12-14).
+                paused = false,
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -993,19 +1000,22 @@ fun ChatScreen(
         // composer and messages 12 dp.
         // FROSTED effect: no backdrop recording at all — the
         // frosted body carries the surfaces, CPU stays free.
-        // The picker sheet does NOT gate the glass: it descends
-        // over the top bar but leaves the composer visible, and
-        // gating on it faded the capsule's blur/prism out as
-        // the sheet came down (user, 2026-12-14). Keeping it
-        // live is ~free while the page is still — the recorded
+        // Neither the picker sheet nor the drawer gates the
+        // glass: the picker descends over the top bar but
+        // leaves the composer visible, and the drawer leaves
+        // a peek of the page visible — gating on either faded
+        // the blur/prism out of what the user can still see
+        // (user, 2026-12-14, twice: picker, then drawer peek;
+        // beauty over optimisation). Keeping it live is
+        // ~free while the page is still — the recorded
         // backdrop is reused as-is and only re-records while
-        // content actually moves. The drawer still gates: the
-        // page translates/scales under it, so geometry shifts
-        // every frame.
+        // content actually moves; the page's drawer
+        // translate/scale is corrected for in Glass.kt, so
+        // the band stays aligned in the peek.
         val glassEffect = LocalVibeSurfaceEffect.current == SurfaceEffect.GLASS
         val topBackdropActive = glassEffect &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-            listState.canScrollBackward && !drawerOpen
+            listState.canScrollBackward
         Column(
             modifier = Modifier.fillMaxSize().imePadding(),
         ) {
@@ -1066,11 +1076,11 @@ fun ChatScreen(
             } else {
                 0.dp
             }
-            // Picker open keeps the capsule glass (see
+            // Picker/drawer open keeps the capsule glass (see
             // topBackdropActive above).
             val backdropActive = glassEffect &&
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                listState.canScrollForward && !drawerOpen
+                listState.canScrollForward
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -1089,8 +1099,8 @@ fun ChatScreen(
                         // Glass live: draw the list once into
                         // the shared backdrop layer and show
                         // that layer; glass surfaces sample it.
-                        // Glass off / covered / nothing under
-                        // the glass: plain draw, no layer.
+                        // Glass off / nothing under the glass:
+                        // plain draw, no layer.
                         if (topBackdropActive || backdropActive) {
                             chatBackdrop.record(
                                 size = IntSize(
@@ -1616,7 +1626,9 @@ fun ChatScreen(
                     )
                 }
                 CompositionLocalProvider(
-                    LocalVibeAnimationsVisible provides !drawerOpen,
+                    // The capsule Zzz sits in the drawer peek:
+                    // it keeps bobbing there (user, 2026-12-14).
+                    LocalVibeAnimationsVisible provides true,
                 ) {
                 WakeZzz(
                     // Linger counts as loading so the fall is not
@@ -3417,8 +3429,8 @@ private fun TempWarningButton(
     val resumed = rememberLifecycleResumed()
     val animationsVisible = LocalVibeAnimationsVisible.current
     // Infinite transition only while the flame can be seen;
-    // covered/backgrounded/reduced = still flames, warning
-    // still reads from the red thermometer.
+    // backgrounded/reduced = still flames, warning still
+    // reads from the red thermometer.
     val t = if (reducedMotion || !resumed || !animationsVisible) {
         0.18f
     } else {

@@ -234,7 +234,32 @@ fun Modifier.vibeGlassBackdrop(
             if (strength.value > 0.003f && backdrop != null && b != null &&
                 size.width > 0f && size.height > 0f
             ) {
-                val offset = backdropOriginWindow() - b.topLeft
+                // Window offset -> this surface's local offset.
+                // An ancestor transform (the page sliding/scaling
+                // over the drawer, scaleY ~0.958 in the peek)
+                // scales window distances but not the recorded
+                // band: uncorrected, the capsule would sample
+                // bubbles ~29 dp away from the ones under it.
+                // The bounds/size ratio is that ancestor scale,
+                // per axis, so the band stays aligned under any
+                // transform — and the corrected offset is
+                // constant through the drawer slide, so the
+                // static-reuse path below still hits.
+                val windowOffset = backdropOriginWindow() - b.topLeft
+                val scaleX = if (size.width > 0f) {
+                    (b.width / size.width).takeIf { it > 0.01f } ?: 1f
+                } else {
+                    1f
+                }
+                val scaleY = if (size.height > 0f) {
+                    (b.height / size.height).takeIf { it > 0.01f } ?: 1f
+                } else {
+                    1f
+                }
+                val offset = Offset(
+                    windowOffset.x / scaleX,
+                    windowOffset.y / scaleY,
+                )
                 val layerSize = IntSize(
                     size.width.roundToInt(),
                     size.height.roundToInt(),
