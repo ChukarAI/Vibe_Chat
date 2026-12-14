@@ -125,6 +125,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -862,37 +863,117 @@ fun ChatScreen(
     val fontScale = state.chatFontSizeSp / ChatFontSize.MEDIUM.bodySp
 
     val listState = rememberLazyListState()
+    // Live-bubble follow (user, 2026-12-14): while the model
+    // thinks / answers, the growing bubble stays pinned to the
+    // bottom so the newest lines are readable with no manual
+    // scrolling — but only while the user is at (or near) the
+    // bottom. Scrolling up to read earlier thinking or history
+    // disengages the follow until they scroll back down. The
+    // old check ("last visible index is the live item") could
+    // not tell those apart once the bubble grew taller than
+    // the screen: the item stays "visible" while its bottom
+    // is far below the fold. Distance-to-bottom can.
+    val followThresholdPx = with(LocalDensity.current) { 96.dp.roundToPx() }
+    var followLiveBubble by remember { mutableStateOf(true) }
+    // Hoisted so the follow loop below can pin the list while
+    // the skeleton lines slide aside and the thinking steps
+    // expand the bubble (620 ms of growth with no new tokens).
+    var thinkingExpanded by remember(state.streamingStartedAtMs) {
+        mutableStateOf(false)
+    }
+
+    fun distanceToBottomPx(): Int? {
+        val info = listState.layoutInfo
+        val last = info.visibleItemsInfo.lastOrNull() ?: return null
+        if (last.index != info.totalItemsCount - 1) return null
+        return (last.offset + last.size + info.afterContentPadding -
+            info.viewportEndOffset).coerceAtLeast(0)
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            listState.isScrollInProgress to distanceToBottomPx()
+        }.collect { (scrolling, distance) ->
+            when {
+                // At the bottom: follow (re-)engages, however
+                // we got here — user scroll, opening a chat,
+                // or our own pin landing.
+                distance != null && distance <= followThresholdPx ->
+                    followLiveBubble = true
+                // The user scrolled away from the bottom:
+                // respect it until they come back. Layout
+                // growth alone (not scrolling) never
+                // disengages — that growth is what we follow.
+                scrolling -> followLiveBubble = false
+            }
+        }
+    }
     // Opening a chat lands at its newest message (bottom), not the
     // top of its history.
     LaunchedEffect(state.currentSessionId) {
+        followLiveBubble = true
         if (state.messages.isNotEmpty()) {
-            listState.scrollToItem(state.messages.lastIndex)
+            listState.scrollToItem(state.messages.lastIndex, Int.MAX_VALUE)
         }
     }
     LaunchedEffect(state.messages.size, state.sending) {
-        if (state.messages.isNotEmpty()) {
-            // Follow new messages (and the Thinking indicator) only
-            // when the user is already near the bottom; scrolling up
-            // to read history must not yank them down.
+        if (state.messages.isNotEmpty() && followLiveBubble &&
+            !listState.isScrollInProgress
+        ) {
+            // Follow new messages (and the Thinking indicator)
+            // only while pinned near the bottom; scrolling up
+            // to read history must not yank the user down.
+            // A finished reply keeps the bottom pinned (it
+            // replaces the live bubble at the same height);
+            // scrolling to its top would lose the last lines.
             val target = state.messages.lastIndex + if (state.sending) 1 else 0
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            val atBottom = lastVisible == null || lastVisible >= target - 1
-            if (atBottom) {
+            if (state.sending) {
                 listState.animateScrollToItem(target)
+            } else {
+                listState.scrollToItem(target, Int.MAX_VALUE)
             }
         }
     }
 
-    LaunchedEffect(state.streamingText.length) {
-        // Follow the live bubble as it grows, only when the user
-        // is already near the bottom (same rule as new messages):
-        // scrolling up to read history must not yank them down.
-        if (state.sending && state.messages.isNotEmpty()) {
-            val target = state.messages.lastIndex + 1
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index
-            if (lastVisible == null || lastVisible >= target - 1) {
-                listState.scrollToItem(target, Int.MAX_VALUE)
+    LaunchedEffect(state.streamingText.length, state.streamingThinking.length) {
+        // Follow the live bubble as it grows — visible answer
+        // AND revealed thinking (user, 2026-12-14: the thinking
+        // text grew past the composer and needed manual
+        // scrolling; only the answer length used to trigger
+        // this). Same pin rule as new messages, and never
+        // fight a scroll the user is making right now: the
+        // next token re-checks once they settle, and if they
+        // settled away from the bottom the follow is off.
+        if (state.sending && state.messages.isNotEmpty() &&
+            followLiveBubble && !listState.isScrollInProgress
+        ) {
+            listState.scrollToItem(state.messages.lastIndex + 1, Int.MAX_VALUE)
+        }
+    }
+
+    // Revealing / hiding the thinking steps grows / shrinks
+    // the bubble over the 620 ms slide with no token arriving
+    // to trigger the follow above, so pin the bottom through
+    // the animation itself. Pro mode toggling collapses the
+    // steps the same way. Only on an actual change, only
+    // while pinned, and a user scroll away breaks it.
+    var lastThinkingShape by remember(state.streamingStartedAtMs) {
+        mutableStateOf(thinkingExpanded to state.proMode)
+    }
+    LaunchedEffect(thinkingExpanded, state.proMode) {
+        val shape = thinkingExpanded to state.proMode
+        if (shape == lastThinkingShape) return@LaunchedEffect
+        lastThinkingShape = shape
+        if (!state.sending || state.messages.isEmpty()) return@LaunchedEffect
+        repeat(44) {
+            if (!followLiveBubble) return@LaunchedEffect
+            if (!listState.isScrollInProgress) {
+                listState.scrollToItem(
+                    state.messages.lastIndex + 1,
+                    Int.MAX_VALUE,
+                )
             }
+            delay(16)
         }
     }
 
@@ -1267,6 +1348,8 @@ fun ChatScreen(
                             startedAtMs = state.streamingStartedAtMs,
                             chunks = state.streamingChunks,
                             proMode = state.proMode,
+                            thinkingExpanded = thinkingExpanded,
+                            onThinkingExpandedChange = { thinkingExpanded = it },
                             fontScale = fontScale,
                             onShareText = onShareText,
                         )
@@ -2183,6 +2266,11 @@ private fun StreamingBubble(
     startedAtMs: Long,
     chunks: Int,
     proMode: Boolean,
+    // Hoisted to the chat screen: expanding the steps grows
+    // the bubble, and the list follow loop up there pins the
+    // bottom through that growth.
+    thinkingExpanded: Boolean,
+    onThinkingExpandedChange: (Boolean) -> Unit,
     fontScale: Float,
     onShareText: (String) -> Unit,
 ) {
@@ -2206,7 +2294,6 @@ private fun StreamingBubble(
     // Speed/elapsed sits top-right of the Thinking header
     // (user, 2026-12-13): "113s 16t/s" with the units set
     // smaller than the numbers.
-    var thinkingExpanded by remember(startedAtMs) { mutableStateOf(false) }
     // 0 = skeleton lines in place, 1 = lines slid aside and the
     // thinking steps revealed. Tapping the lines runs it forward
     // (line 1, then 2, then 3 leave), tapping the steps runs it
@@ -2358,7 +2445,7 @@ private fun StreamingBubble(
                                         },
                                         indication = null,
                                         enabled = thinkingExpanded,
-                                    ) { thinkingExpanded = false },
+                                    ) { onThinkingExpandedChange(false) },
                             )
                         }
                         if (showSkeletonLines) {
@@ -2395,7 +2482,7 @@ private fun StreamingBubble(
                                         enabled = proMode &&
                                             !thinkingExpanded &&
                                             !prefill,
-                                    ) { thinkingExpanded = true },
+                                    ) { onThinkingExpandedChange(true) },
                                 slideOut = { thinkingReveal.value },
                             )
                         }
