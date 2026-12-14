@@ -1375,6 +1375,16 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                         Text(
                             text = stringResource(R.string.settings_reactions_heart_theme),
                             style = MaterialTheme.typography.labelLarge,
+                            // Selected pill fill is primaryContainer, so
+                            // its label takes the matching on-colour:
+                            // near-white only for BLACK, near-black on
+                            // every pastel accent. Unselected sits on
+                            // surfaceContainerHigh and keeps onSurface.
+                            color = if (state.reactionHeartColour == HEART_COLOUR_THEME) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
                         )
                     }
                     for (heart in HEART_COLOURS.take(4)) {
