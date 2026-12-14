@@ -57,6 +57,17 @@ fun main() {
     )
     check("stops at blank line", lines[next].isBlank())
 
+    // Matrix table with a blank corner header cell.
+    val matrix = parseMarkdownTable(
+        listOf("| | A | B |", "| --- | --- | --- |", "| x | 1 | 2 |"),
+        0,
+    )
+    check(
+        "empty corner header parses",
+        matrix?.first?.headers == listOf("", "A", "B") &&
+            matrix.first.rows == listOf(listOf("x", "1", "2")),
+    )
+
     // No leading/trailing pipes, centre alignment.
     val bare = listOf("A | B", ":--: | --:", "1 | 2", "3 | 4")
     val bareParsed = parseMarkdownTable(bare, 0)

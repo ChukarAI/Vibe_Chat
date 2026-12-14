@@ -37,7 +37,9 @@ fun parseMarkdownTable(
     val headerLine = lines[start].trim()
     if (!headerLine.contains('|')) return null
     val headers = splitTableRow(headerLine)
-    if (headers.size < 2 || headers.any { it.isEmpty() }) return null
+    // Empty header cells are legal (matrix corner cell); the
+    // separator row below is what proves this is a table.
+    if (headers.size < 2 || headers.all { it.isEmpty() }) return null
     val separator = splitTableRow(lines[start + 1].trim())
     if (separator.size != headers.size) return null
     val alignments = separator.map { cell ->

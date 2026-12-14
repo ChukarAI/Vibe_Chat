@@ -82,9 +82,16 @@ fun ProfilePage() {
         mutableStateOf(container.profile.cached() ?: UserProfile())
     }
     var photoVersion by remember { mutableIntStateOf(0) }
+    // The form fields are keyed on this, NOT on the profile
+    // object: replacing `profile` (photo import/remove, Save)
+    // must never reset the form and wipe unsaved edits — the
+    // same bug the share-photo toggle fix removed. Only the
+    // initial load refills the fields.
+    var formGeneration by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(Unit) {
         profile = container.profile.load()
+        formGeneration++
     }
 
     fun importPhoto(uri: Uri) {
@@ -92,7 +99,7 @@ fun ProfilePage() {
             val ok = container.profile.importPhoto(uri)
             if (ok) {
                 photoVersion++
-                profile = container.profile.load()
+                profile = profile.copy(hasPhoto = true)
             } else {
                 Toast.makeText(
                     context,
@@ -182,7 +189,9 @@ fun ProfilePage() {
                                         scope.launch {
                                             container.profile.removePhoto()
                                             photoVersion++
-                                            profile = container.profile.load()
+                                            profile = profile.copy(
+                                                hasPhoto = false,
+                                            )
                                         }
                                     },
                                 ) {
@@ -197,7 +206,7 @@ fun ProfilePage() {
                 }
             }
             item {
-              key(current) {
+              key(formGeneration) {
                 ProfileFields(
                     initial = current,
                     onSharePhotoChange = { enabled ->

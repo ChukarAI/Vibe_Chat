@@ -62,14 +62,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
@@ -922,10 +923,30 @@ fun ChatScreen(
     }
     // Opening a chat lands at its newest message (bottom), not the
     // top of its history.
+    var lastSessionId by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(state.currentSessionId) {
+        // Editing/reply state belongs to one chat: carrying it
+        // into another hid the composer there (no editor exists
+        // for that index) or quoted a message from the old chat.
+        // First composition (incl. saveable restore) is exempt.
+        if (lastSessionId != null &&
+            lastSessionId != state.currentSessionId
+        ) {
+            editingIndex = null
+            editingText = ""
+            replyTarget = null
+        }
+        lastSessionId = state.currentSessionId
         followLiveBubble = true
         if (state.messages.isNotEmpty()) {
             listState.scrollToItem(state.messages.lastIndex, Int.MAX_VALUE)
+        }
+    }
+    LaunchedEffect(state.messages.size) {
+        val editing = editingIndex
+        if (editing != null && editing !in state.messages.indices) {
+            editingIndex = null
+            editingText = ""
         }
     }
     LaunchedEffect(state.messages.size, state.sending) {
@@ -1333,15 +1354,31 @@ fun ChatScreen(
                         modifier = Modifier.padding(bottom = if (nextSame) 0.dp else 9.dp),
                         onEditingTextChange = { editingText = it },
                         onEditSave = {
-                            viewModel.editMessage(index, editingText)
-                            editingIndex = null
+                            // editMessage refuses while sending or
+                            // blank: keep the editor (and the
+                            // typed text) instead of discarding.
+                            if (!state.sending &&
+                                editingText.isNotBlank()
+                            ) {
+                                followLiveBubble = true
+                                viewModel.editMessage(index, editingText)
+                                editingIndex = null
+                            }
                         },
                         onEditCancel = { editingIndex = null },
                         onCopy = { clipboard.setText(AnnotatedString(message.content)) },
-                        onRegenerate = { viewModel.regenerateFrom(index) },
+                        onRegenerate = {
+                            followLiveBubble = true
+                            viewModel.regenerateFrom(index)
+                        },
                         onEdit = {
-                            editingIndex = index
-                            editingText = message.content
+                            // While generating, the composer (with
+                            // Stop) hides for the editor and Save
+                            // would be refused: don't open it.
+                            if (!state.sending) {
+                                editingIndex = index
+                                editingText = message.content
+                            }
                         },
                         onReply = {
                             replyTarget = ReplyReference(
@@ -1500,6 +1537,9 @@ fun ChatScreen(
                             target.text.trim().replace("\n", "\n> ") +
                             "\n\n" + state.composerDraft
                     } ?: state.composerDraft
+                    // An explicit send pins to the bottom again,
+                    // even after scrolling up to read history.
+                    followLiveBubble = true
                     // send() clears the draft (state + stored).
                     viewModel.send(text, replyTo = replyTarget)
                     replyTarget = null
@@ -4402,7 +4442,11 @@ private fun MarkdownTableView(
                 .background(contentColor.copy(alpha = 0.04f)),
         ) {
             val scrollState = rememberScrollState()
-            Box {
+            // IntrinsicSize.Min bounds the Box height to the
+            // table's, so the fade's fillMaxHeight spans every
+            // row (inside a LazyColumn item it otherwise
+            // collapses to its 44 dp minimum).
+            Box(modifier = Modifier.height(IntrinsicSize.Min)) {
                 Column(
                     modifier = Modifier
                         .width(viewportWidth)

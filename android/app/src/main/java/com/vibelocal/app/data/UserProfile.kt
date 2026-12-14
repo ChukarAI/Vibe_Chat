@@ -78,7 +78,11 @@ class UserProfileStore(
     // behind generation/status work while the model is thinking
     // (user, 2026-12-13 — My Profile stayed blank during generation).
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val io = Dispatchers.IO.limitedParallelism(2)
+    // One thread: writes launched in order (rapid share-photo
+    // toggles) must also land in order — on a 2-thread slice
+    // the earlier value could acquire the mutex last and
+    // resurrect itself.
+    private val io = Dispatchers.IO.limitedParallelism(1)
 
     @Volatile
     private var cachedProfile: UserProfile? = null
