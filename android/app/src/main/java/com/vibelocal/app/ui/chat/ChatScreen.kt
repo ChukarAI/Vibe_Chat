@@ -117,7 +117,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -126,7 +125,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -905,7 +903,7 @@ fun ChatScreen(
     // optimisation matters, beauty matters more): the drawer
     // leaves a peek of the page visible and the picker leaves
     // the composer visible, and freezing what the user can see
-    // (glass, Zzz, metal ring, breathing) reads as broken.
+    // (glass, Zzz, metal ring) reads as broken.
     // Background and reduced-motion still sleep every clock
     // inside the consumers.
     CompositionLocalProvider(
@@ -5349,61 +5347,6 @@ private fun ComposerTrailing(
     val sendDescription = stringResource(R.string.chat_send)
     val wakeDescription = stringResource(R.string.chat_wake_model)
 
-    // One breathing motion for the single action disc
-    // (user, 2026-12-13): a gentle scale/float loop at idle,
-    // the same motion at a quicker tempo while the model is
-    // responding. Phase is integrated from a frequency that
-    // ramps smoothly between the two tempos, so sending or
-    // finishing never makes the disc jump or restart its
-    // breath. Progress is read only inside graphicsLayer,
-    // keeping frames out of recomposition and layout.
-    val reducedMotion = rememberReducedMotion()
-    val resumed = rememberLifecycleResumed()
-    val animationsVisible = LocalVibeAnimationsVisible.current
-    val sendingState = rememberUpdatedState(sending)
-    val breathPhase = remember { mutableFloatStateOf(0f) }
-    val breathFrequency = remember { mutableFloatStateOf(1f / 3f) }
-    val breathProgress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reducedMotion, resumed, animationsVisible) {
-        if (reducedMotion) {
-            breathPhase.floatValue = 0f
-            breathFrequency.floatValue = 1f / 3f
-            breathProgress.floatValue = 0f
-            return@LaunchedEffect
-        }
-        if (!resumed || !animationsVisible) return@LaunchedEffect
-        var lastFrameMs = -1L
-        while (true) {
-            withFrameMillis { frameMs ->
-                // ~30 fps is plenty for this slow breath and
-                // keeps it from competing with generation.
-                if (lastFrameMs >= 0L && frameMs - lastFrameMs < 33L) {
-                    return@withFrameMillis
-                }
-                if (lastFrameMs >= 0L) {
-                    // Cap long frame gaps so a hitch or return
-                    // from background cannot leap the phase.
-                    val dtSeconds = ((frameMs - lastFrameMs) / 1000f)
-                        .coerceIn(0f, 0.05f)
-                    val targetFrequency = if (sendingState.value) {
-                        1f / 1.2f
-                    } else {
-                        1f / 3f
-                    }
-                    val ramp = 1f - exp(-dtSeconds / 0.35f)
-                    breathFrequency.floatValue +=
-                        (targetFrequency - breathFrequency.floatValue) * ramp
-                    breathPhase.floatValue =
-                        (breathPhase.floatValue +
-                            breathFrequency.floatValue * dtSeconds) % 1f
-                    breathProgress.floatValue =
-                        (1f - cos(breathPhase.floatValue * 2f * Math.PI.toFloat())) / 2f
-                }
-                lastFrameMs = frameMs
-            }
-        }
-    }
-
     val actionDescription = when {
         !sending && wakeIdle -> wakeDescription
         sending && !followUpStarted -> stopDescription
@@ -5432,8 +5375,7 @@ private fun ComposerTrailing(
             Spacer(Modifier.width(3.dp))
         }
         // The fixed 40 dp outer box owns the tap target and
-        // semantics; only the visual disc inside breathes, so
-        // motion never shifts layout or the touch area.
+        // semantics for the visual disc inside.
         Box(
             modifier = Modifier
                 .size(40.dp)
@@ -5450,15 +5392,7 @@ private fun ComposerTrailing(
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .graphicsLayer {
-                        val progress = breathProgress.floatValue
-                        val scale = 1f + 0.03f * progress
-                        scaleX = scale
-                        scaleY = scale
-                        translationY = -1.dp.toPx() * progress
-                    },
+                modifier = Modifier.size(40.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -5520,8 +5454,7 @@ private fun ComposerPlainIcon(
 /** The Gemini send disc: 40 dp circle. Disabled is the measured
  * #E0E0E0 with a #8E8E8E arrow; active is the theme accent fill
  * (PEACH by default) with its on-colour arrow. Visual only —
- * ComposerTrailing owns the fixed tap target and semantics so
- * the breathing transform cannot move either. */
+ * ComposerTrailing owns the fixed tap target and semantics. */
 @Composable
 private fun ComposerSendDisc(
     @DrawableRes iconRes: Int,
