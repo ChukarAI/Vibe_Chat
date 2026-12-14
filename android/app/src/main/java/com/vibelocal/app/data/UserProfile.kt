@@ -9,6 +9,8 @@ import android.util.Base64
 import android.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -81,6 +83,13 @@ class UserProfileStore(
     @Volatile
     private var cachedProfile: UserProfile? = null
 
+    // Serialises profile.json read-modify-write: the share-photo
+    // switch now writes immediately, so a toggle racing a Save
+    // (or a second toggle) on the 2-thread slice above could
+    // otherwise land out of order and resurrect the old value
+    // or clobber the form's fields.
+    private val fileMutex = Mutex()
+
     /** Last loaded/saved profile, for instant display; null before
      *  the first load of this process. */
     fun cached(): UserProfile? = cachedProfile
@@ -92,6 +101,7 @@ class UserProfileStore(
     fun photoPath(): String? = photoFile().takeIf { it.isFile && it.length() > 0 }?.absolutePath
 
     suspend fun load(): UserProfile = withContext(io) {
+        fileMutex.withLock {
         val stored = runCatching {
             val f = file()
             if (!f.isFile) null else JSONObject(f.readText())
@@ -105,9 +115,11 @@ class UserProfileStore(
             sharePhotoWithModel = stored?.optBoolean("share_photo", false) ?: false,
             hasPhoto = photoPath() != null,
         ).also { cachedProfile = it }
+        }
     }
 
     suspend fun save(profile: UserProfile): UserProfile = withContext(io) {
+        fileMutex.withLock {
         val json = JSONObject()
             .put("name", profile.name.trim())
             .put("call_name", profile.callName.trim())
@@ -118,6 +130,7 @@ class UserProfileStore(
         runCatching { file().writeText(json.toString()) }
         profile.copy(hasPhoto = photoPath() != null)
             .also { cachedProfile = it }
+        }
     }
 
     /**
@@ -129,6 +142,7 @@ class UserProfileStore(
      * Other stored fields are read back from disk and kept.
      */
     suspend fun setSharePhoto(enabled: Boolean): UserProfile = withContext(io) {
+        fileMutex.withLock {
         // Direct read-modify-write: calling load()/save() here
         // would nest dispatches on the 2-thread slice above.
         val stored = runCatching {
@@ -146,6 +160,7 @@ class UserProfileStore(
             sharePhotoWithModel = enabled,
             hasPhoto = photoPath() != null,
         ).also { cachedProfile = it }
+        }
     }
 
     /**

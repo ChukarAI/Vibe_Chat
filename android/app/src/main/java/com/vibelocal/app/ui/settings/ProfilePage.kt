@@ -202,9 +202,16 @@ fun ProfilePage() {
                     initial = current,
                     onSharePhotoChange = { enabled ->
                         // Immediate, like Pro mode below: the
-                        // switch must not wait for Save.
+                        // switch must not wait for Save. The
+                        // result is deliberately NOT assigned to
+                        // `profile`: the fields below are keyed
+                        // on it, so a fresh profile object would
+                        // reset the form and wipe any unsaved
+                        // edits. The switch's own state already
+                        // shows the new value, and Save carries
+                        // it too.
                         scope.launch {
-                            profile = container.profile.setSharePhoto(enabled)
+                            container.profile.setSharePhoto(enabled)
                         }
                     },
                     onSave = { edited ->
