@@ -1,61 +1,162 @@
 package com.vibelocal.app.data
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.content.ContentUris
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Geocoder
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
+import android.os.Environment
 import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
+import com.vibelocal.app.core.htmlToText
+import com.vibelocal.app.core.isPrivateHost
+import com.vibelocal.app.core.parseSearchResults
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.coroutines.resume
 
 /**
- * Built-in on-device connector tools (user, 2026-12-14):
- * gallery first, then calendar and contacts. Each tool is off
- * by default, needs its Android permission, and runs entirely
- * on the phone — results go to the local model and nowhere
- * else. Gmail and browser are a later phase; nothing here
- * pretends they exist.
+ * Built-in connector tools (user, 2026-12-14): gallery,
+ * calendar, contacts, browser/search, files, reminders,
+ * location/maps and Gmail. Each is off by default and needs
+ * its permission. On-device data goes to the local model
+ * only; the browser tool is the one exception — turning it
+ * on lets the model search and read public web pages, and
+ * the card says so. Gmail has no OAuth account connected
+ * yet, so its tool is never advertised: the toggle is
+ * stored and the card states the gap, nothing is faked.
  *
  * A tool is only advertised to the model when its toggle is
  * on AND its permission is granted, so the model can never
  * call into a permission wall. Execution re-checks both.
  */
-enum class DeviceTool(val spec: ToolSpec) {
+enum class DeviceTool(val specs: List<ToolSpec>) {
     GALLERY(
-        ToolSpec(
+        listOf(ToolSpec(
             name = "gallery_search",
             description = "Search the user's photo gallery by file " +
                 "or album name. Returns matching photos with album " +
                 "and date, newest first. Empty query lists the " +
                 "most recent photos.",
             argumentsHint = "{\"query\":\"beach\",\"limit\":10}",
-        ),
+        )),
     ),
     CALENDAR(
-        ToolSpec(
+        listOf(ToolSpec(
             name = "calendar_upcoming",
             description = "List the user's upcoming calendar " +
                 "events. Optional query filters by title.",
             argumentsHint = "{\"days\":7,\"query\":\"dentist\"}",
-        ),
+        )),
     ),
     CONTACTS(
-        ToolSpec(
+        listOf(ToolSpec(
             name = "contacts_search",
             description = "Search the user's contacts by name. " +
                 "Returns names with phone numbers.",
             argumentsHint = "{\"query\":\"Sara\"}",
+        )),
+    ),
+    WEB(
+        listOf(
+            ToolSpec(
+                name = "web_search",
+                description = "Search the public web. Returns " +
+                    "titles, URLs and snippets.",
+                argumentsHint = "{\"query\":\"weather Tehran\",\"limit\":5}",
+            ),
+            ToolSpec(
+                name = "web_fetch",
+                description = "Read one public web page by URL " +
+                    "and return its text.",
+                argumentsHint = "{\"url\":\"https://example.com\"}",
+            ),
         ),
     ),
+    FILES(
+        listOf(
+            ToolSpec(
+                name = "files_search",
+                description = "Search files in shared storage " +
+                    "(Download, Documents) by name. Empty query " +
+                    "lists recent files.",
+                argumentsHint = "{\"query\":\"invoice\",\"limit\":10}",
+            ),
+            ToolSpec(
+                name = "files_read",
+                description = "Read a small text file (.txt, " +
+                    ".md, .csv, .json) from Download or " +
+                    "Documents by its path from files_search.",
+                argumentsHint = "{\"path\":\"Download/notes.txt\"}",
+            ),
+        ),
+    ),
+    REMINDERS(
+        listOf(
+            ToolSpec(
+                name = "reminder_set",
+                description = "Set a reminder notification. " +
+                    "Give minutes_from_now (1 to 10080).",
+                argumentsHint =
+                    "{\"title\":\"Call Sara\",\"minutes_from_now\":30}",
+            ),
+            ToolSpec(
+                name = "reminder_list",
+                description = "List pending reminders.",
+                argumentsHint = "{}",
+            ),
+        ),
+    ),
+    LOCATION(
+        listOf(
+            ToolSpec(
+                name = "location_current",
+                description = "Get the phone's current location " +
+                    "with the nearest place name.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "maps_search",
+                description = "Find a place by name and return " +
+                    "its address and coordinates.",
+                argumentsHint = "{\"query\":\"Azadi Tower Tehran\"}",
+            ),
+        ),
+    ),
+    GMAIL(
+        listOf(
+            ToolSpec(
+                name = "gmail_search",
+                description = "Search the user's Gmail. Needs a " +
+                    "connected Google account.",
+                argumentsHint = "{\"query\":\"invoice\"}",
+            ),
+        ),
+    ),
+    ;
+
+    val spec: ToolSpec get() = specs.first()
 }
 
 class DeviceTools(
@@ -66,6 +167,11 @@ class DeviceTools(
         DeviceTool.GALLERY -> prefs.connectorGalleryEnabled
         DeviceTool.CALENDAR -> prefs.connectorCalendarEnabled
         DeviceTool.CONTACTS -> prefs.connectorContactsEnabled
+        DeviceTool.WEB -> prefs.connectorWebEnabled
+        DeviceTool.FILES -> prefs.connectorFilesEnabled
+        DeviceTool.REMINDERS -> prefs.connectorRemindersEnabled
+        DeviceTool.LOCATION -> prefs.connectorLocationEnabled
+        DeviceTool.GMAIL -> prefs.connectorGmailEnabled
     }
 
     fun setEnabled(tool: DeviceTool, enabled: Boolean) {
@@ -73,10 +179,18 @@ class DeviceTools(
             DeviceTool.GALLERY -> prefs.connectorGalleryEnabled = enabled
             DeviceTool.CALENDAR -> prefs.connectorCalendarEnabled = enabled
             DeviceTool.CONTACTS -> prefs.connectorContactsEnabled = enabled
+            DeviceTool.WEB -> prefs.connectorWebEnabled = enabled
+            DeviceTool.FILES -> prefs.connectorFilesEnabled = enabled
+            DeviceTool.REMINDERS -> prefs.connectorRemindersEnabled = enabled
+            DeviceTool.LOCATION -> prefs.connectorLocationEnabled = enabled
+            DeviceTool.GMAIL -> prefs.connectorGmailEnabled = enabled
         }
     }
 
-    fun permissionFor(tool: DeviceTool): String = when (tool) {
+    /** Runtime permission to request, or null when access is
+     * granted another way (web: none; files: all-files access
+     * in system Settings; Gmail: Google sign-in, not wired). */
+    fun permissionFor(tool: DeviceTool): String? = when (tool) {
         DeviceTool.GALLERY -> if (Build.VERSION.SDK_INT >= 33) {
             Manifest.permission.READ_MEDIA_IMAGES
         } else {
@@ -84,34 +198,73 @@ class DeviceTools(
         }
         DeviceTool.CALENDAR -> Manifest.permission.READ_CALENDAR
         DeviceTool.CONTACTS -> Manifest.permission.READ_CONTACTS
+        DeviceTool.WEB -> null
+        DeviceTool.FILES -> null
+        DeviceTool.REMINDERS -> if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.POST_NOTIFICATIONS
+        } else {
+            null
+        }
+        DeviceTool.LOCATION -> Manifest.permission.ACCESS_FINE_LOCATION
+        DeviceTool.GMAIL -> null
     }
 
-    fun hasPermission(tool: DeviceTool): Boolean =
-        ContextCompat.checkSelfPermission(
-            context,
-            permissionFor(tool),
-        ) == PackageManager.PERMISSION_GRANTED
+    fun hasPermission(tool: DeviceTool): Boolean = when (tool) {
+        // No OAuth account is connected yet: never ready, so
+        // gmail_search is never advertised to the model.
+        DeviceTool.GMAIL -> false
+        DeviceTool.WEB -> true
+        DeviceTool.FILES -> Build.VERSION.SDK_INT < 30 ||
+            Environment.isExternalStorageManager()
+        DeviceTool.LOCATION -> listOf(
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ).any {
+            ContextCompat.checkSelfPermission(context, it) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        else -> permissionFor(tool)?.let {
+            ContextCompat.checkSelfPermission(context, it) ==
+                PackageManager.PERMISSION_GRANTED
+        } ?: true
+    }
 
     /** Tools the model may call right now: toggle on + granted. */
     fun availableTools(): List<DeviceTool> =
         DeviceTool.entries.filter { isEnabled(it) && hasPermission(it) }
 
     suspend fun execute(call: ToolCall): String = withContext(Dispatchers.IO) {
-        val tool = DeviceTool.entries.firstOrNull { it.spec.name == call.tool }
-            ?: return@withContext "Unknown tool: ${call.tool}"
+        val tool = DeviceTool.entries.firstOrNull { entry ->
+            entry.specs.any { it.name == call.tool }
+        } ?: return@withContext "Unknown tool: ${call.tool}"
         if (!isEnabled(tool)) {
             return@withContext "The ${tool.spec.name} connector is " +
                 "turned off in Connectors."
         }
         if (!hasPermission(tool)) {
-            return@withContext "Permission for ${tool.spec.name} is " +
-                "not granted. The user can grant it in Connectors."
+            return@withContext if (tool == DeviceTool.GMAIL) {
+                "Gmail is not connected yet. It needs Google " +
+                    "sign-in (OAuth), which is not set up in " +
+                    "this build."
+            } else {
+                "Permission for ${call.tool} is not granted. " +
+                    "The user can grant it in Connectors."
+            }
         }
         runCatching {
-            when (tool) {
-                DeviceTool.GALLERY -> gallerySearch(call)
-                DeviceTool.CALENDAR -> calendarUpcoming(call)
-                DeviceTool.CONTACTS -> contactsSearch(call)
+            when (call.tool) {
+                "gallery_search" -> gallerySearch(call)
+                "calendar_upcoming" -> calendarUpcoming(call)
+                "contacts_search" -> contactsSearch(call)
+                "web_search" -> webSearch(call)
+                "web_fetch" -> webFetch(call)
+                "files_search" -> filesSearch(call)
+                "files_read" -> filesRead(call)
+                "reminder_set" -> reminderSet(call)
+                "reminder_list" -> reminderList()
+                "location_current" -> locationCurrent()
+                "maps_search" -> mapsSearch(call)
+                else -> "Unknown tool: ${call.tool}"
             }
         }.getOrElse { e ->
             "Tool ${tool.spec.name} failed: ${e.message ?: "unknown error"}"
@@ -270,6 +423,327 @@ class DeviceTools(
         return "Contacts matching \"$query\":\n" + lines.joinToString("\n")
     }
 
+    // ---- Browser / search ------------------------------------
+    // The one connector that leaves the device: only public
+    // pages, private/LAN hosts refused (core/WebText.kt).
+
+    private fun webSearch(call: ToolCall): String {
+        val query = call.stringArg("query")
+            ?: return "web_search needs a query."
+        val limit = call.intArg("limit", default = 5, range = 1..10)
+        val url = "https://html.duckduckgo.com/html/?q=" +
+            URLEncoder.encode(query, "UTF-8")
+        val hits = parseSearchResults(fetchUrl(url), limit)
+        if (hits.isEmpty()) return "No web results for \"$query\"."
+        return "Web results for \"$query\":\n" + hits.joinToString("\n") {
+            "- ${it.title}\n  ${it.url}" +
+                if (it.snippet.isNotBlank()) "\n  ${it.snippet}" else ""
+        }
+    }
+
+    private fun webFetch(call: ToolCall): String {
+        val raw = call.stringArg("url")
+            ?: return "web_fetch needs a url."
+        val url = if (raw.startsWith("http://") ||
+            raw.startsWith("https://")
+        ) {
+            raw
+        } else {
+            "https://$raw"
+        }
+        val host = runCatching { URL(url).host }.getOrNull()
+            ?: return "That URL is not valid."
+        if (isPrivateHost(host)) {
+            return "Refused: $host is a private/local address. " +
+                "The browser tool only reads public web pages."
+        }
+        val text = htmlToText(fetchUrl(url))
+        if (text.isBlank()) return "No readable text at $url."
+        return "Page $url:\n" + text.take(MAX_PAGE_CHARS)
+    }
+
+    private fun fetchUrl(url: String): String {
+        var current = url
+        repeat(4) {
+            val conn = URL(current).openConnection() as HttpURLConnection
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Android) VibeLocal/1.0",
+            )
+            try {
+                val code = conn.responseCode
+                if (code in 301..308) {
+                    val next = conn.getHeaderField("Location")
+                        ?: return ""
+                    val resolved = URL(URL(current), next)
+                    if (isPrivateHost(resolved.host)) return ""
+                    current = resolved.toString()
+                } else {
+                    if (code !in 200..299) {
+                        return "The page answered HTTP $code."
+                    }
+                    val bytes = conn.inputStream.use { input ->
+                        val buffer = ByteArray(MAX_FETCH_BYTES)
+                        var read = 0
+                        while (read < buffer.size) {
+                            val n = input.read(
+                                buffer,
+                                read,
+                                buffer.size - read,
+                            )
+                            if (n < 0) break
+                            read += n
+                        }
+                        buffer.copyOf(read)
+                    }
+                    val charset = conn.contentEncoding ?: "UTF-8"
+                    return runCatching {
+                        String(bytes, charset(charset))
+                    }.getOrElse { String(bytes, Charsets.UTF_8) }
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return "Too many redirects."
+    }
+
+    // ---- Files ------------------------------------------------
+    // Shared storage only (Download/Documents and friends),
+    // behind all-files access. Names/sizes for search; reading
+    // is small text files under Download/Documents only.
+
+    private fun sharedRoots(): List<File> {
+        val base = Environment.getExternalStorageDirectory()
+        return listOf("Download", "Documents", "DCIM", "Pictures")
+            .map { File(base, it) }
+            .filter { it.isDirectory }
+    }
+
+    private fun filesSearch(call: ToolCall): String {
+        val query = call.stringArg("query").orEmpty().lowercase()
+        val limit = call.intArg("limit", default = 10, range = 1..30)
+        val base = Environment.getExternalStorageDirectory()
+        val found = mutableListOf<File>()
+        var scanned = 0
+        val queue = ArrayDeque(sharedRoots().map { it to 0 })
+        while (queue.isNotEmpty() && scanned < MAX_SCAN) {
+            val (dir, depth) = queue.removeFirst()
+            val children = dir.listFiles() ?: continue
+            for (child in children) {
+                scanned++
+                if (child.isDirectory && depth < 2) {
+                    queue.addLast(child to depth + 1)
+                } else if (child.isFile &&
+                    (query.isBlank() ||
+                        query in child.name.lowercase())
+                ) {
+                    found += child
+                }
+            }
+        }
+        if (found.isEmpty()) {
+            return if (query.isBlank()) {
+                "No files found in Download/Documents."
+            } else {
+                "No files match \"$query\"."
+            }
+        }
+        val sorted = found.sortedByDescending { it.lastModified() }
+        return "${found.size} files" +
+            (if (query.isBlank()) "" else " matching \"$query\"") +
+            ", newest first (showing ${minOf(limit, sorted.size)}):\n" +
+            sorted.take(limit).joinToString("\n") { file ->
+                val rel = file.relativeTo(base).path
+                "- $rel · ${file.length() / 1024} KB · " +
+                    formatDate(file.lastModified())
+            }
+    }
+
+    private fun filesRead(call: ToolCall): String {
+        val path = call.stringArg("path")
+            ?: return "files_read needs a path from files_search."
+        val base = Environment.getExternalStorageDirectory()
+        val file = File(base, path).canonicalFile
+        val allowed = listOf("Download", "Documents").any { dir ->
+            file.path.startsWith(
+                File(base, dir).canonicalPath + File.separator,
+            )
+        }
+        if (!allowed) {
+            return "Refused: only files under Download or " +
+                "Documents can be read."
+        }
+        if (!file.isFile) return "No file at $path."
+        val ext = file.extension.lowercase()
+        if (ext !in setOf("txt", "md", "csv", "json", "log")) {
+            return "Refused: .$ext is not a text file the " +
+                "model can read."
+        }
+        if (file.length() > MAX_READ_BYTES) {
+            return "Refused: the file is larger than " +
+                "${MAX_READ_BYTES / 1024} KB."
+        }
+        return "File $path:\n" + file.readText().take(MAX_PAGE_CHARS)
+    }
+
+    // ---- Reminders ---------------------------------------------
+    // Inexact alarms + a notification; no exact-alarm
+    // permission, so deep doze can delay them a few minutes.
+
+    private fun reminderSet(call: ToolCall): String {
+        val title = call.stringArg("title")
+            ?: return "reminder_set needs a title."
+        val minutes = call.intArg(
+            "minutes_from_now",
+            default = 0,
+            range = 0..10_080,
+        )
+        if (minutes <= 0) {
+            return "reminder_set needs minutes_from_now " +
+                "between 1 and 10080."
+        }
+        val fireAt = System.currentTimeMillis() + minutes * 60_000L
+        val id = (fireAt % Int.MAX_VALUE).toInt()
+        val lines = prefs.connectorReminders.lines()
+            .filter { it.isNotBlank() }.toMutableList()
+        lines += "$id|$fireAt|${title.replace('|', ' ')}"
+        prefs.connectorReminders = lines.joinToString("\n")
+        armReminder(context, id, fireAt, title)
+        return "Reminder set: \"$title\" at " +
+            "${formatDateTime(fireAt)} (in $minutes minutes)."
+    }
+
+    private fun reminderList(): String {
+        val now = System.currentTimeMillis()
+        val pending = parseReminders(prefs.connectorReminders)
+            .filter { it.second > now }
+            .sortedBy { it.second }
+        if (pending.isEmpty()) return "No pending reminders."
+        return "Pending reminders:\n" + pending.joinToString("\n") {
+            "- ${it.third} · ${formatDateTime(it.second)}"
+        }
+    }
+
+    // ---- Location / maps ---------------------------------------
+    // Last known fix first; one fresh update only if stale.
+    // Place names via the system geocoder (may be absent).
+
+    private suspend fun locationCurrent(): String {
+        val manager = context.getSystemService(LocationManager::class.java)
+            ?: return "Location is not available on this phone."
+        val providers = listOf(
+            LocationManager.GPS_PROVIDER,
+            LocationManager.NETWORK_PROVIDER,
+            LocationManager.PASSIVE_PROVIDER,
+        ).filter { runCatching { manager.isProviderEnabled(it) }
+            .getOrDefault(false) }
+        if (providers.isEmpty()) {
+            return "Location is turned off on this phone."
+        }
+        var best: Location? = null
+        for (provider in providers) {
+            val loc = runCatching {
+                @Suppress("MissingPermission")
+                manager.getLastKnownLocation(provider)
+            }.getOrNull() ?: continue
+            if (best == null || loc.time > best.time) best = loc
+        }
+        val stale = best == null ||
+            System.currentTimeMillis() - best.time > 10 * 60_000L
+        if (stale) {
+            val fresh = withTimeoutOrNull(8_000) {
+                suspendCancellableCoroutine<Location?> { cont ->
+                    val listener = object : LocationListener {
+                        override fun onLocationChanged(loc: Location) {
+                            manager.removeUpdates(this)
+                            if (cont.isActive) cont.resume(loc)
+                        }
+
+                        @Deprecated("deprecated in API 29")
+                        override fun onStatusChanged(
+                            provider: String?,
+                            status: Int,
+                            extras: Bundle?,
+                        ) = Unit
+
+                        override fun onProviderEnabled(p: String) = Unit
+                        override fun onProviderDisabled(p: String) = Unit
+                    }
+                    cont.invokeOnCancellation {
+                        manager.removeUpdates(listener)
+                    }
+                    runCatching {
+                        @Suppress("MissingPermission")
+                        manager.requestLocationUpdates(
+                            providers.first(),
+                            0L,
+                            0f,
+                            listener,
+                        )
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+            if (fresh != null) best = fresh
+        }
+        val loc = best ?: return "No location fix yet. " +
+            "Try again outdoors or with location on."
+        val place = reverseGeocode(loc.latitude, loc.longitude)
+        return buildString {
+            append("Current location: ")
+            append("%.5f, %.5f".format(Locale.US, loc.latitude, loc.longitude))
+            if (place != null) append(" · $place")
+            append(" · accuracy ±${loc.accuracy.toInt()} m")
+            append(" · ${formatDateTime(loc.time)}")
+        }
+    }
+
+    private fun mapsSearch(call: ToolCall): String {
+        val query = call.stringArg("query")
+            ?: return "maps_search needs a place query."
+        if (!Geocoder.isPresent()) {
+            return "Place search is not available on this phone " +
+                "(no geocoder service)."
+        }
+        val results = runCatching {
+            @Suppress("DEPRECATION")
+            Geocoder(context, Locale.getDefault())
+                .getFromLocationName(query, 5)
+        }.getOrNull().orEmpty()
+        if (results.isEmpty()) return "No place found for \"$query\"."
+        return "Places matching \"$query\":\n" +
+            results.joinToString("\n") { addr ->
+                val name = (0..addr.maxAddressLineIndex)
+                    .mapNotNull { addr.getAddressLine(it) }
+                    .joinToString(", ")
+                    .ifBlank { query }
+                "- $name · " + "%.5f, %.5f".format(
+                    Locale.US,
+                    addr.latitude,
+                    addr.longitude,
+                )
+            }
+    }
+
+    private fun reverseGeocode(lat: Double, lon: Double): String? {
+        if (!Geocoder.isPresent()) return null
+        val addr = runCatching {
+            @Suppress("DEPRECATION")
+            Geocoder(context, Locale.getDefault())
+                .getFromLocation(lat, lon, 1)
+        }.getOrNull()?.firstOrNull() ?: return null
+        return listOfNotNull(
+            addr.locality,
+            addr.adminArea,
+            addr.countryName,
+        ).distinct().joinToString(", ").ifBlank { null }
+    }
+
     private fun formatDate(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(ms))
 
@@ -282,5 +756,73 @@ class DeviceTools(
     companion object {
         private const val MAX_RESULT_CHARS = 4000
         private const val MAX_SCAN = 5000
+        private const val MAX_FETCH_BYTES = 256 * 1024
+        private const val MAX_PAGE_CHARS = 3500
+        private const val MAX_READ_BYTES = 64 * 1024
+
+        internal fun parseReminders(
+            stored: String,
+        ): List<Triple<Int, Long, String>> =
+            stored.lines().filter { it.isNotBlank() }
+                .mapNotNull { line ->
+                    val parts = line.split("|", limit = 3)
+                    if (parts.size < 3) return@mapNotNull null
+                    val id = parts[0].toIntOrNull()
+                        ?: return@mapNotNull null
+                    val at = parts[1].toLongOrNull()
+                        ?: return@mapNotNull null
+                    Triple(id, at, parts[2])
+                }
+
+        internal fun armReminder(
+            context: Context,
+            id: Int,
+            fireAt: Long,
+            title: String,
+        ) {
+            val alarms = context.getSystemService(AlarmManager::class.java)
+                ?: return
+            val intent = Intent(context, ReminderReceiver::class.java)
+                .putExtra(ReminderReceiver.EXTRA_ID, id)
+                .putExtra(ReminderReceiver.EXTRA_TITLE, title)
+            val pending = PendingIntent.getBroadcast(
+                context,
+                id,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or
+                    PendingIntent.FLAG_IMMUTABLE,
+            )
+            runCatching {
+                alarms.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP,
+                    fireAt,
+                    pending,
+                )
+            }
+        }
+
+        /** After reboot: re-arm everything still in the future. */
+        fun rescheduleReminders(context: Context) {
+            val prefs = AppPrefs(context)
+            val now = System.currentTimeMillis()
+            val pending = parseReminders(prefs.connectorReminders)
+                .filter { it.second > now }
+            prefs.connectorReminders = pending.joinToString("\n") {
+                "${it.first}|${it.second}|${it.third}"
+            }
+            pending.forEach {
+                armReminder(context, it.first, it.second, it.third)
+            }
+        }
+
+        fun forgetReminder(context: Context, id: Int) {
+            val prefs = AppPrefs(context)
+            prefs.connectorReminders =
+                parseReminders(prefs.connectorReminders)
+                    .filter { it.first != id }
+                    .joinToString("\n") {
+                        "${it.first}|${it.second}|${it.third}"
+                    }
+        }
     }
 }

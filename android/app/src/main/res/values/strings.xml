@@ -653,7 +653,7 @@
     <string name="connectors_no_runtime">MCP servers cannot start on this phone yet — there is no MCP runtime here. Configurations are stored so they can move to a machine with one.</string>
     <string name="connectors_delete_title">Delete connector</string>
     <string name="connectors_delete_body">Delete %1$s?</string>
-    <string name="connectors_device_body">Tools the model can use on this phone. Each one is off until you turn it on and grant its permission. Results go to the local model only — nothing leaves the device.</string>
+    <string name="connectors_device_body">Tools the model can use on this phone. Each one is off until you turn it on and grant its permission. On-device results go to the local model only. Browser &amp; search is the exception: it reads the public web.</string>
     <string name="connectors_gallery_title">Gallery</string>
     <string name="connectors_gallery_body">Search your photos by name or album, and list recent photos.</string>
     <string name="connectors_calendar_title">Calendar</string>
@@ -664,7 +664,18 @@
     <string name="connectors_tool_needs_permission">On, but permission is not granted yet</string>
     <string name="connectors_tool_off">Off</string>
     <string name="connectors_grant_permission">Grant permission</string>
-    <string name="connectors_later_phase">Coming in a later phase: Gmail and browser. They are not connected yet.</string>
+    <string name="connectors_web_title">Browser &amp; search</string>
+    <string name="connectors_web_body">Search the web and read public pages. This is the one connector that leaves the device: your searches and the pages the model opens go to the web. Private and local addresses are refused.</string>
+    <string name="connectors_files_title">Files</string>
+    <string name="connectors_files_body">Search Download and Documents by name, and read small text files there. Needs all-files access in system Settings.</string>
+    <string name="connectors_reminders_title">Reminders</string>
+    <string name="connectors_reminders_body">Set reminder notifications by voice or chat. Timing is inexact — deep sleep can delay a reminder by a few minutes.</string>
+    <string name="connectors_location_title">Location &amp; maps</string>
+    <string name="connectors_location_body">Current location and place search. Your location goes to the local model only.</string>
+    <string name="connectors_gmail_title">Gmail</string>
+    <string name="connectors_gmail_body">Search your mail. Not connected yet: Gmail needs Google sign-in (OAuth), which is not set up in this build. Turning this on stores your choice only — the model gets no mail access.</string>
+    <string name="connectors_tool_not_connected">Not connected yet — no access</string>
+    <string name="connectors_open_settings">Open system Settings</string>
     <string name="chat_tool_loop_limit">I kept calling tools without finishing. Please try asking again, more specifically.</string>
 
     <!-- Skills (§2.10) -->

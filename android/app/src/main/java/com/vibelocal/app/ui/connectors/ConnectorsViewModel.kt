@@ -59,7 +59,7 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
         refresh()
     }
 
-    fun permissionFor(tool: DeviceTool): String =
+    fun permissionFor(tool: DeviceTool): String? =
         container.deviceTools.permissionFor(tool)
 
     fun saveServer(server: ConnectorServer) {

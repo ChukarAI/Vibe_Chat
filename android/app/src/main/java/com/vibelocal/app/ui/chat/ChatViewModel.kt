@@ -1111,7 +1111,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 var chunks = 0
                 var lastPublishMs = 0L
                 val toolNames = container.deviceTools.availableTools()
-                    .map { it.spec.name }.toSet()
+                    .flatMap { it.specs }.map { it.name }.toSet()
                 val onDelta: (String, Boolean) -> Boolean = { text, isThinking ->
                     if (cancel.get()) {
                         false
@@ -1916,7 +1916,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val tools = container.deviceTools.availableTools()
             if (tools.isNotEmpty()) {
                 if (isNotEmpty()) append("\n\n")
-                append(toolPrompt(tools.map { it.spec }))
+                append(toolPrompt(tools.flatMap { it.specs }))
             }
         }
         if (systemContent.isNotBlank()) {

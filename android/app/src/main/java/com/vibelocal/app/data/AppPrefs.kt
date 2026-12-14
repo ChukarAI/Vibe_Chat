@@ -469,6 +469,34 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_CONNECTOR_CONTACTS, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CONTACTS, value).apply()
 
+    var connectorWebEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_WEB, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_WEB, value).apply()
+
+    var connectorFilesEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_FILES, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_FILES, value).apply()
+
+    var connectorRemindersEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_REMINDERS, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_REMINDERS, value).apply()
+
+    var connectorLocationEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_LOCATION, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_LOCATION, value).apply()
+
+    /** Gmail toggle: stored, but no OAuth account is connected
+     * yet, so the tool is never advertised (see DeviceTools). */
+    var connectorGmailEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_GMAIL, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_GMAIL, value).apply()
+
+    /** Pending model reminders, one `id|fireAtMs|title` per line. */
+    var connectorReminders: String
+        get() = sp.getString(KEY_CONNECTOR_REMINDER_LIST, "") ?: ""
+        set(value) = sp.edit()
+            .putString(KEY_CONNECTOR_REMINDER_LIST, value).apply()
+
     /** HTTPS proxy URL (Settings → HTTPS proxy). Stored only: the
      * download and Hub clients connect directly today, so the stored
      * value is not used yet — the screen says so instead of pretending
@@ -643,6 +671,12 @@ class AppPrefs(context: Context) {
         private const val KEY_CONNECTOR_GALLERY = "connector_gallery_enabled"
         private const val KEY_CONNECTOR_CALENDAR = "connector_calendar_enabled"
         private const val KEY_CONNECTOR_CONTACTS = "connector_contacts_enabled"
+        private const val KEY_CONNECTOR_WEB = "connector_web_enabled"
+        private const val KEY_CONNECTOR_FILES = "connector_files_enabled"
+        private const val KEY_CONNECTOR_REMINDERS = "connector_reminders_enabled"
+        private const val KEY_CONNECTOR_LOCATION = "connector_location_enabled"
+        private const val KEY_CONNECTOR_GMAIL = "connector_gmail_enabled"
+        private const val KEY_CONNECTOR_REMINDER_LIST = "connector_reminder_list"
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"
         private const val KEY_LAST_LOADED_MODEL = "last_loaded_model"

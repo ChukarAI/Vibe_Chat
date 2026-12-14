@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,12 +27,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ConnectorServer
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
@@ -43,11 +51,13 @@ import com.vibelocal.app.ui.common.VibePrimaryButton
 /**
  * Connectors (parity spec §2.10, route `/connectors`).
  *
- * Built-in on-device tools first (user, 2026-12-14): gallery,
- * calendar and contacts the local model can call in chat, each
- * behind its own toggle (default off) and Android permission.
- * Gmail and browser are a later phase and are labelled as such,
- * never shown as connected. MCP servers below remain
+ * Built-in tools (user, 2026-12-14): gallery, calendar,
+ * contacts, browser/search, files, reminders, location/maps
+ * and Gmail, each behind its own toggle (default off) and
+ * permission. Browser is the one that leaves the device and
+ * its card says so. Gmail has no OAuth account connected
+ * yet and is labelled as such, never shown as connected.
+ * MCP servers below remain
  * configuration only — no MCP runtime on the phone, always Off
  * with 0 tools, nothing faked.
  */
@@ -65,6 +75,35 @@ fun ConnectorsScreen(
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { viewModel.refresh() }
+
+    // All-files access is granted in system Settings; refresh
+    // the rows when the user comes back from there.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.refresh()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val context = LocalContext.current
+    val requestAccess: (DeviceTool) -> Unit = { tool ->
+        when (tool) {
+            DeviceTool.FILES -> runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings
+                            .ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + context.packageName),
+                    ),
+                )
+            }
+            DeviceTool.GMAIL -> Unit
+            else -> viewModel.permissionFor(tool)?.let {
+                permissionLauncher.launch(it)
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize().padding(12.dp)) {
         BackTopBar(
@@ -92,6 +131,16 @@ fun ConnectorsScreen(
                                 R.string.connectors_calendar_title
                             DeviceTool.CONTACTS ->
                                 R.string.connectors_contacts_title
+                            DeviceTool.WEB ->
+                                R.string.connectors_web_title
+                            DeviceTool.FILES ->
+                                R.string.connectors_files_title
+                            DeviceTool.REMINDERS ->
+                                R.string.connectors_reminders_title
+                            DeviceTool.LOCATION ->
+                                R.string.connectors_location_title
+                            DeviceTool.GMAIL ->
+                                R.string.connectors_gmail_title
                         },
                     ),
                 ) {
@@ -104,6 +153,16 @@ fun ConnectorsScreen(
                                     R.string.connectors_calendar_body
                                 DeviceTool.CONTACTS ->
                                     R.string.connectors_contacts_body
+                                DeviceTool.WEB ->
+                                    R.string.connectors_web_body
+                                DeviceTool.FILES ->
+                                    R.string.connectors_files_body
+                                DeviceTool.REMINDERS ->
+                                    R.string.connectors_reminders_body
+                                DeviceTool.LOCATION ->
+                                    R.string.connectors_location_body
+                                DeviceTool.GMAIL ->
+                                    R.string.connectors_gmail_body
                             },
                         ),
                         style = MaterialTheme.typography.bodySmall,
@@ -115,7 +174,11 @@ fun ConnectorsScreen(
                     ) {
                         Text(
                             text = stringResource(
-                                if (row.enabled && row.permissionGranted) {
+                                if (row.tool == DeviceTool.GMAIL) {
+                                    R.string.connectors_tool_not_connected
+                                } else if (row.enabled &&
+                                    row.permissionGranted
+                                ) {
                                     R.string.connectors_tool_ready
                                 } else if (row.enabled) {
                                     R.string.connectors_tool_needs_permission
@@ -136,34 +199,31 @@ fun ConnectorsScreen(
                                     enabled,
                                 )
                                 if (enabled && !row.permissionGranted) {
-                                    permissionLauncher.launch(
-                                        viewModel.permissionFor(row.tool),
-                                    )
+                                    requestAccess(row.tool)
                                 }
                             },
                         )
                     }
-                    if (row.enabled && !row.permissionGranted) {
+                    if (row.enabled && !row.permissionGranted &&
+                        row.tool != DeviceTool.GMAIL
+                    ) {
                         TextButton(
-                            onClick = {
-                                permissionLauncher.launch(
-                                    viewModel.permissionFor(row.tool),
-                                )
-                            },
+                            onClick = { requestAccess(row.tool) },
                         ) {
                             Text(
                                 stringResource(
-                                    R.string.connectors_grant_permission,
+                                    if (row.tool == DeviceTool.FILES) {
+                                        R.string
+                                            .connectors_open_settings
+                                    } else {
+                                        R.string
+                                            .connectors_grant_permission
+                                    },
                                 ),
                             )
                         }
                     }
                 }
-            }
-            item {
-                InfoBanner(
-                    text = stringResource(R.string.connectors_later_phase),
-                )
             }
             item {
                 Spacer(Modifier.height(8.dp))
