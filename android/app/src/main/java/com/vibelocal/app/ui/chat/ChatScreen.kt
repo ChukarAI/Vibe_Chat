@@ -89,7 +89,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.TextSelectionColors
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.foundation.text.KeyboardOptions
@@ -153,6 +155,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -2611,6 +2614,28 @@ private fun MessageBubble(
         isUser -> MaterialTheme.colorScheme.onPrimaryContainer
         else -> MaterialTheme.colorScheme.onSurface
     }
+    // Selection colours (user, 2026-12-14): Material's default
+    // handle/highlight derive from `primary`, which IS the bubble
+    // colour (black theme in light, every pastel in dark), so on
+    // the user's own bubble the handles and highlight vanished
+    // into it — he could not see what he was copying. Derive
+    // from the bubble's own content colour instead: highlight =
+    // content at 28% (1.8–2.5:1 against every bubble, selected
+    // text still ≥ 5.5:1 on it), handle = content colour
+    // (11–16:1 on the bubble). The handle straddles the bubble
+    // edge, so when bubble and page sit on opposite sides
+    // (black bubble on the light page, pastel bubble on the
+    // dark page) neither black nor white reads on both — a mid
+    // grey does (≥ 2.5:1 on every bubble, ≥ 4.1:1 on the page).
+    val darkTheme = LocalVibeDark.current
+    val selectionColors = TextSelectionColors(
+        handleColor = if ((bubbleColor.luminance() < 0.2f) != darkTheme) {
+            Color(0xFF767676)
+        } else {
+            contentColor
+        },
+        backgroundColor = contentColor.copy(alpha = 0.28f),
+    )
     // The reply's display text: a reply's stored content starts with
     // the `> quote` block the send path prepends. The bubble shows the
     // quote once, as the nested card, so the block is stripped here
@@ -2934,6 +2959,7 @@ private fun MessageBubble(
                                 }
                                 CompositionLocalProvider(
                                     LocalTextToolbar provides selectionToolbar,
+                                    LocalTextSelectionColors provides selectionColors,
                                 ) {
                                     key(selectionResetKey) {
                                         SelectionContainer {
