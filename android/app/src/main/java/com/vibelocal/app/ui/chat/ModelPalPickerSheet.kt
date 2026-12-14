@@ -48,8 +48,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -1237,8 +1241,8 @@ private fun modelDetailLine(
  * pivot is far to the left (mirrored), so switching rotates
  * them through the centre slot — the chosen level lands sharp
  * and full-size beside the accent dot, its neighbours tilt
- * away, shrink and fade. Tap a level to choose it; tap the
- * wheel itself to spin to the next. One animated float drives
+ * away, shrink and fade. Tapping anywhere in the row spins
+ * to the next level. One animated float drives
  * every label, so the cost is a single 700 ms tween on tap and
  * nothing at rest. Levels are real per-reply token budgets
  * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
@@ -1285,7 +1289,19 @@ private fun ThinkingLevelWheel(
     // left, the wheel beside it on the right — not below it.
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            // The whole section is one tap target (user,
+            // 2026-12-14): every tap advances to the next
+            // level. The labels themselves take no taps —
+            // they all share the centre layout slot and are
+            // only moved by graphicsLayer, so per-label hit
+            // areas stacked unpredictably and taps sometimes
+            // landed on a disabled neighbour instead.
+            .clickable(interactionSource = null, indication = null) {
+                onSelect((selectedIndex + 1) % labels.size)
+            }
+            .padding(vertical = 12.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -1325,8 +1341,26 @@ private fun ThinkingLevelWheel(
                 // the model rows. The picker itself stays
                 // unclipped; only this box masks the wheel.
                 .clipToBounds()
-                .clickable(interactionSource = null, indication = null) {
-                    onSelect((selectedIndex + 1) % labels.size)
+                // Fade, don't cut (user, 2026-12-14): labels
+                // leaving the top/bottom dissolve through a
+                // vertical mask instead of ending in a hard
+                // horizontal slice at the box edge. Offscreen
+                // so DstIn erases rather than paints over; the
+                // box is small and only exists in the picker.
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.18f to Color.Black,
+                            0.82f to Color.Black,
+                            1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
                 },
         ) {
             // Accent dot marking the centre slot, mirrored to
@@ -1358,16 +1392,6 @@ private fun ThinkingLevelWheel(
                             scaleY = s
                         }
                         .blur((2f * (1f - closeness)).dp)
-                        // Only labels inside the wheel bounds
-                        // take taps: clipToBounds masks the
-                        // drawing, but a translated label's
-                        // hit area would otherwise still sit
-                        // over the rows above/below the wheel.
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            enabled = kotlin.math.abs(distance) < 1.5f,
-                        ) { onSelect(index) }
                         .semantics { contentDescription = label },
                 ) {
                     Text(
