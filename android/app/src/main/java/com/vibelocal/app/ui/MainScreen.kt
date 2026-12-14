@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,9 +46,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -1011,6 +1014,17 @@ private fun DrawerContent(
     // tappable to expand/collapse.
     var projectsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatHistoryExpanded by rememberSaveable { mutableStateOf(false) }
+    // Entrance window per section: rows composed right after an
+    // expand cascade down; rows scrolled into view later appear
+    // plainly instead of replaying the entrance.
+    var projectsEntrance by remember { mutableStateOf(false) }
+    var chatEntrance by remember { mutableStateOf(false) }
+    LaunchedEffect(projectsExpanded) {
+        if (projectsExpanded) { projectsEntrance = true; delay(700); projectsEntrance = false }
+    }
+    LaunchedEffect(chatHistoryExpanded) {
+        if (chatHistoryExpanded) { chatEntrance = true; delay(700); chatEntrance = false }
+    }
     var showCreateProject by remember { mutableStateOf(false) }
     var renameTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     // Delete-chat confirm (micro-interactions round): the long-press
@@ -1203,7 +1217,7 @@ private fun DrawerContent(
                     Text(
                         text = stringResource(R.string.drawer_workspace),
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.5.sp),
-                        color = kimiDrawerMutedTextColor(),
+                        color = sectionHeaderColor(projectsExpanded),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1213,13 +1227,14 @@ private fun DrawerContent(
                     // instead of swapping drawables.
                     MorphChevron(
                         expanded = projectsExpanded,
-                        tint = kimiDrawerMutedTextColor(),
+                        tint = sectionHeaderColor(projectsExpanded),
                         modifier = Modifier.size(17.dp),
                     )
                 }
             }
             if (projectsExpanded) {
                 item(key = "new_project") {
+                    SectionEntrance(0, projectsEntrance) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1243,22 +1258,27 @@ private fun DrawerContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                    }
                 }
                 if (projects.isEmpty()) {
                     item(key = "projects_empty") {
+                        SectionEntrance(1, projectsEntrance) {
                         Text(
                             text = stringResource(R.string.projects_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = kimiDrawerMutedTextColor(),
                             modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
                         )
+                        }
                     }
                 } else {
-                    items(projects, key = { it.id }, contentType = { "drawer_project" }) { project ->
-                        ProjectRow(
-                            project = project,
-                            onOpen = { onOpenProject(project.id) },
-                        )
+                    itemsIndexed(projects, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_project" }) { index, project ->
+                        SectionEntrance(index + 1, projectsEntrance) {
+                            ProjectRow(
+                                project = project,
+                                onOpen = { onOpenProject(project.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -1283,7 +1303,7 @@ private fun DrawerContent(
                     Text(
                         text = stringResource(R.string.drawer_chat_history),
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 13.5.sp),
-                        color = kimiDrawerMutedTextColor(),
+                        color = sectionHeaderColor(chatHistoryExpanded),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -1345,12 +1365,12 @@ private fun DrawerContent(
                                 modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                             )
                         }
-                        items(pinnedSessions, key = { it.id }, contentType = { "drawer_chat" }) { session ->
-                            threadRow(session)
+                        itemsIndexed(pinnedSessions, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_chat" }) { index, session ->
+                            SectionEntrance(index, chatEntrance) { threadRow(session) }
                         }
                     }
-                    items(unpinnedSessions, key = { it.id }, contentType = { "drawer_chat" }) { session ->
-                        threadRow(session)
+                    itemsIndexed(unpinnedSessions, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_chat" }) { index, session ->
+                        SectionEntrance(index + pinnedSessions.size, chatEntrance) { threadRow(session) }
                     }
                     item(key = "chat_history_bottom") { Spacer(Modifier.height(16.dp)) }
                 }
@@ -2113,3 +2133,50 @@ internal fun shouldClaimEdgeSwipe(
     startXPx <= edgeWidthPx &&
         totalDxPx > touchSlopPx &&
         totalDxPx > kotlin.math.abs(totalDyPx)
+
+/**
+ * Drawer section header colour: brighter (full sidebar foreground)
+ * while the section is open, muted at lower opacity while closed,
+ * cross-fading simply between the two (user, 2026-12-14).
+ */
+@Composable
+private fun sectionHeaderColor(expanded: Boolean): Color {
+    val reduced = rememberReducedMotion()
+    val target = if (expanded) {
+        sidebarForeground()
+    } else {
+        kimiDrawerMutedTextColor().copy(alpha = 0.55f)
+    }
+    val color by animateColorAsState(
+        targetValue = target,
+        animationSpec = tween(if (reduced) 0 else 250),
+        label = "sectionHeaderColor",
+    )
+    return color
+}
+
+/**
+ * One expanding-section row cascading down into place: starts a
+ * little above its slot, transparent, and settles down with a
+ * small per-row stagger. Only rows composed inside the section's
+ * entrance window animate; later rows (scrolled into view) and
+ * reduced-motion users get the row plainly.
+ */
+@Composable
+private fun SectionEntrance(index: Int, animate: Boolean, content: @Composable () -> Unit) {
+    val reduced = rememberReducedMotion()
+    val progress = remember { Animatable(if (animate && !reduced) 0f else 1f) }
+    LaunchedEffect(Unit) {
+        if (animate && !reduced) {
+            delay(minOf(index, 8) * 35L)
+            progress.animateTo(1f, tween(280))
+        }
+    }
+    val density = LocalDensity.current
+    Box(
+        Modifier.graphicsLayer {
+            alpha = progress.value
+            translationY = -(1f - progress.value) * with(density) { 14.dp.toPx() }
+        },
+    ) { content() }
+}
