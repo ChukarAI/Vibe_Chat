@@ -37,6 +37,10 @@ import com.vibelocal.app.core.autotuneThreadCandidates
 import com.vibelocal.app.core.coolestAutotuneSetup
 import com.vibelocal.app.core.fastestAutotuneSetup
 import com.vibelocal.app.core.HYBRID_GPU_FRACTIONS
+import com.vibelocal.app.core.DraftBackend
+import com.vibelocal.app.core.SPECULATIVE_DRAFT_LENGTHS
+import com.vibelocal.app.core.SpeculativePoint
+import com.vibelocal.app.core.bestSpeculativePoint
 import com.vibelocal.app.core.autotuneBackendFor
 import com.vibelocal.app.core.defaultBenchmarkBackend
 import com.vibelocal.app.core.detectNpuLabel
@@ -87,6 +91,18 @@ data class AutotunePointUi(
             tempRiseC = tempRiseC,
             thermalRank = thermalRank,
         )
+    }
+}
+
+/** One speculative sweep point as shown on screen. */
+data class SpeculativePointUi(
+    val draftMax: Int,
+    val result: VibeBenchResult?,
+    val error: String? = null,
+    val stage: String = "probe",
+) {
+    fun toPoint(): SpeculativePoint? = result?.let {
+        SpeculativePoint(draftMax, it.prefillTps, it.decodeTps, it.complete)
     }
 }
 
@@ -144,7 +160,18 @@ data class VibeBenchUiState(
     val autotuneCoolest: AutotunePointUi? = null,
     /** Which card was applied to defaults: fastest / coolest. */
     val autotuneApplied: String? = null,
-    /** run_type of the result on screen (speed_test/autotune). */
+    /** Pro speculative decoding for the next run. */
+    val speculativeEnabled: Boolean = false,
+    val draftPath: String? = null,
+    val draftLength: Int = 4,
+    val draftBackend: DraftBackend = DraftBackend.CPU,
+    /** Sweep draft lengths 2/4/6/8 instead of one length. */
+    val speculativeSweep: Boolean = false,
+    val speculativePoints: List<SpeculativePointUi> = emptyList(),
+    val speculativeBestLength: Int? = null,
+    val speculativeStage: String? = null,
+    val speculativeNote: String? = null,
+    /** run_type of the result on screen (speed_test/autotune/speculative). */
     val resultRunType: String = "speed_test",
     /** Exact payload v2 JSON shown to the user before submission. */
     val payloadPreview: String? = null,
@@ -317,6 +344,39 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setSpeculativeEnabled(enabled: Boolean) {
+        if (_state.value.proMode) {
+            _state.update { it.copy(speculativeEnabled = enabled) }
+        }
+    }
+
+    fun setDraftPath(path: String?) {
+        if (_state.value.proMode) {
+            _state.update { it.copy(draftPath = path) }
+            path?.let { container.prefs.draftModelPath = it }
+        }
+    }
+
+    fun setDraftLength(length: Int) {
+        if (_state.value.proMode && length in SPECULATIVE_DRAFT_LENGTHS) {
+            _state.update { it.copy(draftLength = length) }
+            container.prefs.draftLength = length
+        }
+    }
+
+    fun setDraftBackend(backend: DraftBackend) {
+        if (_state.value.proMode) {
+            _state.update { it.copy(draftBackend = backend) }
+            container.prefs.draftBackend = backend.wire
+        }
+    }
+
+    fun setSpeculativeSweep(sweep: Boolean) {
+        if (_state.value.proMode) {
+            _state.update { it.copy(speculativeSweep = sweep) }
+        }
+    }
+
     fun setBackend(backend: BenchmarkBackend) {
         _state.update { state ->
             val option = state.backendOptions.firstOrNull { it.backend == backend }
@@ -354,6 +414,26 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 options.firstOrNull { it.backend == current.backend }?.available == true
             current.copy(
                 proMode = container.prefs.proMode,
+                speculativeEnabled = if (initial) {
+                    container.prefs.proMode && container.prefs.speculativeEnabled
+                } else {
+                    current.speculativeEnabled && container.prefs.proMode
+                },
+                draftPath = if (initial) {
+                    container.prefs.draftModelPath
+                } else {
+                    current.draftPath
+                },
+                draftLength = if (initial) {
+                    container.prefs.draftLength
+                } else {
+                    current.draftLength
+                },
+                draftBackend = if (initial) {
+                    DraftBackend.fromWire(container.prefs.draftBackend)
+                } else {
+                    current.draftBackend
+                },
                 manualHybrid = current.manualHybrid && container.prefs.proMode,
                 backendOptions = options,
                 backend = if (keep) {
@@ -591,6 +671,12 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                         ?: result.gpuLayersOffloaded,
                     gpuLayersTotal = gpuLayersTotalOverride
                         ?: result.gpuLayersTotal,
+                    speculative = result.speculative,
+                    draftModel = result.draftModel,
+                    draftMax = result.draftMax,
+                    draftBackend = result.draftBackend,
+                    draftTokens = result.draftTokens,
+                    draftAccepted = result.draftAccepted,
                 ),
                 model = BenchmarkModelIdentity(
                     modelId = entryString("model_id"),
@@ -626,6 +712,39 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         if (s.running) return
         val autotune = s.backend == BenchmarkBackend.HYBRID &&
             !(s.proMode && s.manualHybrid)
+        val speculative = s.proMode && s.speculativeEnabled
+        if (speculative) {
+            val draft = s.draftPath
+            if (draft.isNullOrBlank() || draft == path ||
+                s.models.none { it.path == draft }
+            ) {
+                _state.update {
+                    it.copy(
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_pick_draft),
+                    )
+                }
+                return
+            }
+            if (autotune) {
+                _state.update {
+                    it.copy(
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_hybrid),
+                    )
+                }
+                return
+            }
+            if (s.backend == BenchmarkBackend.NPU) {
+                _state.update {
+                    it.copy(
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_npu),
+                    )
+                }
+                return
+            }
+        }
         _state.update {
             it.copy(
                 running = true, result = null, error = null,
@@ -639,12 +758,24 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 autotuneFastest = null,
                 autotuneCoolest = null,
                 autotuneApplied = null,
-                resultRunType = if (autotune) "autotune" else "speed_test",
+                speculativePoints = emptyList(),
+                speculativeBestLength = null,
+                speculativeStage = null,
+                speculativeNote = null,
+                resultRunType = when {
+                    autotune -> "autotune"
+                    speculative -> "speculative"
+                    else -> "speed_test"
+                },
             )
         }
         val conditionsStart = sampleConditions()
         if (autotune) {
             runAutotune(s, path, conditionsStart)
+            return
+        }
+        if (speculative && s.speculativeSweep) {
+            runSpeculativeSweep(s, path, conditionsStart)
             return
         }
         viewModelScope.launch {
@@ -672,6 +803,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 } else {
                     null
                 },
+                draftPath = if (speculative) s.draftPath else null,
+                draftMax = if (speculative) s.draftLength else null,
+                draftBackend = if (speculative) s.draftBackend.wire else null,
             )
             ticker.cancel()
             result.fold(
@@ -688,6 +822,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             conditionsStart,
                             runModel = s.models.firstOrNull { it.path == path },
                             runTier = s.tier,
+                            runType = if (speculative) {
+                                "speculative"
+                            } else {
+                                "speed_test"
+                            },
                         )
                         _state.update {
                             if (it.result === outcome.result) {
@@ -997,6 +1136,225 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+
+    /**
+     * Speculative draft-length sweep (Pro): 15 s probes at
+     * lengths 2/4/6/8 (interleaved 4/8/2/6 against thermal
+     * drift), then the winner re-runs sustained for 60 s and
+     * those numbers are the result. run_type "speculative",
+     * Run Score only — a draft config is never the Device
+     * Score reference. Failed points are skipped honestly;
+     * a failed sustained run falls back to the winner probe
+     * with a note. Thermal gate before every point.
+     */
+    private fun runSpeculativeSweep(
+        s: VibeBenchUiState,
+        path: String,
+        conditionsStart: RunConditions,
+    ) {
+        viewModelScope.launch {
+            _progress.value = 0f
+            val totalBudgetSecs =
+                SPECULATIVE_DRAFT_LENGTHS.size * AUTOTUNE_PROBE_SECS +
+                    AUTOTUNE_SUSTAINED_SECS
+            val ticker: Job = launch {
+                var elapsedSecs = 0
+                while (isActive) {
+                    delay(2_000)
+                    elapsedSecs += 2
+                    _progress.value = (elapsedSecs.toFloat() / totalBudgetSecs)
+                        .coerceIn(0f, 0.99f)
+                }
+            }
+            container.idleTimer.touch()
+            val outcomes = mutableMapOf<Int, VibeRepositoryOutcome>()
+            val pointsUi = mutableListOf<SpeculativePointUi>()
+            var thermalStopped = false
+
+            suspend fun runPoint(
+                draftMax: Int,
+                budgetSecs: Int,
+                stage: String,
+            ): SpeculativePointUi? {
+                var waitedSecs = 0
+                while (thermalState() in setOf("serious", "critical") &&
+                    waitedSecs < AUTOTUNE_THERMAL_WAIT_SECS
+                ) {
+                    delay(5_000)
+                    waitedSecs += 5
+                }
+                if (thermalState() in setOf("serious", "critical")) {
+                    thermalStopped = true
+                    return null
+                }
+                _state.update {
+                    it.copy(
+                        speculativeStage = container.appContext.getString(
+                            if (stage == "sustained") {
+                                R.string.vb_speculative_stage_sustained
+                            } else {
+                                R.string.vb_speculative_stage_probe
+                            },
+                            draftMax,
+                        ),
+                    )
+                }
+                val outcome = container.repository.runVibeBench(
+                    path,
+                    budgetSecs,
+                    s.backend,
+                    gpuOffloadFraction =
+                        if (s.backend == BenchmarkBackend.HYBRID) {
+                            s.hybridFraction
+                        } else {
+                            null
+                        },
+                    draftPath = s.draftPath,
+                    draftMax = draftMax,
+                    draftBackend = s.draftBackend.wire,
+                )
+                container.repository.unloadModel()
+                val point = outcome.fold(
+                    onSuccess = { o ->
+                        outcomes[draftMax] =
+                            VibeRepositoryOutcome(o.result, o.entryJson)
+                        SpeculativePointUi(draftMax, o.result, stage = stage)
+                    },
+                    onFailure = { e ->
+                        SpeculativePointUi(
+                            draftMax,
+                            null,
+                            e.message ?: container.appContext
+                                .getString(R.string.common_unknown_error),
+                            stage = stage,
+                        )
+                    },
+                )
+                pointsUi += point
+                _state.update {
+                    it.copy(
+                        speculativePoints =
+                            pointsUi.sortedBy { p -> p.draftMax },
+                    )
+                }
+                return point
+            }
+
+            for (draftMax in listOf(4, 8, 2, 6)) {
+                runPoint(draftMax, AUTOTUNE_PROBE_SECS, "probe")
+                if (thermalStopped) break
+            }
+            val winner = bestSpeculativePoint(
+                pointsUi.mapNotNull { it.toPoint() },
+            )
+            if (winner == null) {
+                ticker.cancel()
+                _state.update {
+                    it.copy(
+                        running = false,
+                        speculativeStage = null,
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_failed),
+                        speculativeNote = if (thermalStopped) {
+                            container.appContext
+                                .getString(R.string.vb_autotune_thermal_stop)
+                        } else {
+                            null
+                        },
+                    )
+                }
+                return@launch
+            }
+            val probeOutcome = outcomes[winner.draftMax]
+            val sustainedPoint = if (thermalStopped) {
+                null
+            } else {
+                runPoint(
+                    winner.draftMax,
+                    AUTOTUNE_SUSTAINED_SECS,
+                    "sustained",
+                )
+            }
+            ticker.cancel()
+            val sustainedOutcome = sustainedPoint
+                ?.takeIf { it.result?.complete == true }
+                ?.let { outcomes[winner.draftMax] }
+            val bestOutcome = sustainedOutcome ?: probeOutcome
+            if (bestOutcome == null) {
+                _state.update {
+                    it.copy(
+                        running = false,
+                        speculativeStage = null,
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_failed),
+                    )
+                }
+                return@launch
+            }
+            val result = bestOutcome.result
+            val skipped = pointsUi.count {
+                it.result == null && it.stage != "sustained"
+            }
+            _state.update {
+                it.copy(
+                    running = false,
+                    speculativeStage = null,
+                    result = result,
+                    entryJson = bestOutcome.entryJson,
+                    speculativeBestLength = winner.draftMax,
+                    speculativeNote = when {
+                        thermalStopped -> container.appContext
+                            .getString(R.string.vb_autotune_thermal_stop)
+                        sustainedOutcome == null ->
+                            container.appContext.getString(
+                                R.string.vb_speculative_sustained_failed,
+                            )
+                        skipped > 0 -> container.appContext.getString(
+                            R.string.vb_autotune_skipped, skipped,
+                        )
+                        else -> null
+                    },
+                )
+            }
+            // Applying the winner as the chat draft length is
+            // the user's explicit choice in Pro settings; the
+            // sweep itself changes no defaults.
+            viewModelScope.launch {
+                val (preview, blockReason) = buildPayload(
+                    result,
+                    bestOutcome.entryJson,
+                    conditionsStart,
+                    runModel = s.models.firstOrNull { it.path == path },
+                    runTier = BenchmarkTier.AUTOTUNE,
+                    runType = "speculative",
+                )
+                _state.update {
+                    if (it.result === result) {
+                        it.copy(
+                            payloadPreview = preview,
+                            payloadBlockReason = blockReason,
+                        )
+                    } else {
+                        it
+                    }
+                }
+            }
+            viewModelScope.launch {
+                _state.update {
+                    it.copy(
+                        queuedCount =
+                            container.deviceBenchmark.queued().size,
+                    )
+                }
+            }
+            container.idleTimer.arm()
+            viewModelScope.launch {
+                container.benchmarkHistory.add(result)
+                refreshHistory()
+            }
+        }
+    }
+
     private data class VibeRepositoryOutcome(
         val result: VibeBenchResult,
         val entryJson: String?,
@@ -1046,6 +1404,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     deviceScore = if (outcome.isSuccess) {
                         outcome.getOrNull()?.let { score ->
                             if (s.resultRunType == "autotune" ||
+                                s.resultRunType == "speculative" ||
+                                s.result?.speculative == true ||
                                 s.result?.backend == "hybrid"
                             ) {
                                 score.copy(kind = "run")

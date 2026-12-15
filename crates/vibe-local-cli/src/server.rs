@@ -21,7 +21,7 @@ use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{hf_crawler, recommender, util};
 use vibe_local_engine::{
     BENCHMARK_CTX_SIZE, ChatMessage, Engine, LoadRequest, SamplingParams,
-    validate_benchmark_hybrid_fraction,
+    validate_benchmark_hybrid_fraction, validate_speculative_draft_length,
 };
 
 pub const DEFAULT_PORT: u16 = 20129;
@@ -1042,15 +1042,18 @@ fn benchmark_load_request(
     use_npu: Option<bool>,
     gpu_offload_fraction: Option<f64>,
     n_threads: Option<u32>,
+    speculative: Option<(&str, u32, Option<&str>)>,
 ) -> LoadRequest {
     LoadRequest {
         path: path.to_string(),
         backend: backend.to_string(),
         ngl,
         ctx: BENCHMARK_CTX_SIZE,
-        draft_model_path: None,
+        draft_model_path: speculative.map(|(d, _, _)| d.to_string()),
         draft_ngl: None,
-        draft_max: None,
+        draft_max: speculative.map(|(_, n, _)| n),
+        draft_backend: speculative.and_then(|(_, _, b)| b.map(|b| b.to_string())),
+        draft_required: speculative.is_some(),
         mmproj_path: None,
         embedding: false,
         pooling: None,
@@ -1123,6 +1126,33 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             None => return Ok(err_json(400, "n_threads must be 1..=256")),
         },
     };
+    // Pro speculative: draft_path + draft_max (2/4/6/8) +
+    // optional draft_backend, all validated before the engine
+    // is touched; partial speculative fields are a 400.
+    let draft_path = value.get("draft_path").and_then(|v| v.as_str());
+    let draft_max_raw = value.get("draft_max").and_then(|v| v.as_u64());
+    let draft_backend = value.get("draft_backend").and_then(|v| v.as_str());
+    let speculative: Option<(String, u32, Option<String>)> = match (draft_path, draft_max_raw) {
+        (Some(d), Some(n)) => {
+            if choice.as_deref() == Some("npu") {
+                return Ok(err_json(
+                    400,
+                    "speculative decoding is unavailable on the NPU backend",
+                ));
+            }
+            match validate_speculative_draft_length(n as u32) {
+                Ok(n) => Some((d.to_string(), n, draft_backend.map(|b| b.to_string()))),
+                Err(e) => return Ok(err_json(400, &e.to_string())),
+            }
+        }
+        (None, None) => None,
+        _ => {
+            return Ok(err_json(
+                400,
+                "speculative benchmark needs both draft_path and draft_max",
+            ));
+        }
+    };
     let status = state.config.engine.status()?;
     let target = value["path"]
         .as_str()
@@ -1175,7 +1205,15 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             _ => ("cpu", 0, Some(false), None),
         };
     state.config.engine.load(benchmark_load_request(
-        &path, backend, ngl, use_npu, fraction, n_threads,
+        &path,
+        backend,
+        ngl,
+        use_npu,
+        fraction,
+        n_threads,
+        speculative
+            .as_ref()
+            .map(|(d, n, b)| (d.as_str(), *n, b.as_deref())),
     ))?;
     // Actual loaded device decides the reported backend; an
     // explicit choice that fell back to CPU is a 400 (and unloads,
@@ -1256,6 +1294,20 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             ),
         ));
     }
+    if speculative.is_some() && !loaded.speculative {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "speculative benchmark unavailable: draft did not engage{}",
+                loaded
+                    .device_note
+                    .as_deref()
+                    .map(|n| format!(" ({n})"))
+                    .unwrap_or_default()
+            ),
+        ));
+    }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
     let mut result = match state.config.engine.vibebench(budget) {
         Ok(result) => result,
@@ -1287,6 +1339,12 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         _ => {}
     }
     result.n_threads = n_threads;
+    if speculative.is_some() {
+        result.speculative = true;
+        result.draft_model = loaded.draft_model.clone();
+        result.draft_max = loaded.draft_max;
+        result.draft_backend = loaded.draft_backend.clone();
+    }
     result.ctx_size = loaded.context_tokens.filter(|ctx| *ctx > 0);
     let db = state.config.db.lock().unwrap();
     db.insert_vibebench(
@@ -1532,7 +1590,7 @@ mod tests {
         // The only request a bench run may load with: locked ctx,
         // explicit backend/ngl/use_npu, everything else clean —
         // no caller draft/threads/batch/etc. can ride along.
-        let req = benchmark_load_request("m.gguf", "vulkan", 99, Some(false), None, None);
+        let req = benchmark_load_request("m.gguf", "vulkan", 99, Some(false), None, None, None);
         assert_eq!(req.ctx, BENCHMARK_CTX_SIZE);
         assert_eq!(req.ctx, 8192);
         assert_eq!(req.backend, "vulkan");

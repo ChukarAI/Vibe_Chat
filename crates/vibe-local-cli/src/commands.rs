@@ -10,6 +10,7 @@ use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{gguf, hf_crawler, recommender, util};
 use vibe_local_engine::{
     BENCHMARK_CTX_SIZE, Engine, EngineConfig, LoadRequest, validate_benchmark_hybrid_fraction,
+    validate_speculative_draft_length,
 };
 
 pub fn scan(db: &SharedDb) -> anyhow::Result<serde_json::Value> {
@@ -89,6 +90,12 @@ pub struct BenchBackendChoice<'a> {
     /// Explicit CPU decode threads (Auto-tune thread stage);
     /// None keeps the engine default (half the cores, capped).
     pub n_threads: Option<u32>,
+    /// Pro speculative decoding: draft GGUF + length (2/4/6/8)
+    /// + draft backend (cpu|vulkan|hybrid). All together
+    ///   or none; a draft that cannot load fails the run.
+    pub draft_path: Option<&'a str>,
+    pub draft_max: Option<u32>,
+    pub draft_backend: Option<&'a str>,
 }
 
 pub fn bench(
@@ -132,6 +139,22 @@ pub fn bench(
         Some(validate_benchmark_hybrid_fraction(gpu_offload_fraction)?)
     } else {
         None
+    };
+    let speculative = match (backend.draft_path, backend.draft_max) {
+        (Some(draft), Some(n)) => {
+            validate_speculative_draft_length(n)?;
+            anyhow::ensure!(
+                choice.as_deref() != Some("npu"),
+                "speculative decoding is unavailable on the NPU backend; draft runs on CPU/GPU/Hybrid"
+            );
+            Some((
+                draft.to_string(),
+                n,
+                backend.draft_backend.map(|b| b.to_string()),
+            ))
+        }
+        (None, None) => None,
+        _ => anyhow::bail!("speculative benchmark needs both a draft model and a draft length"),
     };
     let (backend, ngl, use_npu) = match choice.as_deref() {
         Some("cpu") => ("cpu".to_string(), 0, Some(false)),
@@ -180,9 +203,11 @@ pub fn bench(
         // user's model/chat context setting and never the RAM-based
         // auto pick, either of which makes runs incomparable.
         ctx: BENCHMARK_CTX_SIZE,
-        draft_model_path: None,
+        draft_model_path: speculative.as_ref().map(|(d, _, _)| d.clone()),
         draft_ngl: None,
-        draft_max: None,
+        draft_max: speculative.as_ref().map(|(_, n, _)| *n),
+        draft_backend: speculative.as_ref().and_then(|(_, _, b)| b.clone()),
+        draft_required: speculative.is_some(),
         mmproj_path: None,
         embedding: false,
         pooling: None,
@@ -258,6 +283,16 @@ pub fn bench(
             device_note.unwrap_or_else(|| "Hexagon NPU did not engage".into())
         );
     }
+    if speculative.is_some() && !loaded_status.as_ref().is_some_and(|s| s.speculative) {
+        engine.unload();
+        anyhow::bail!(
+            "speculative benchmark unavailable: draft did not engage{}",
+            device_note
+                .as_deref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
+        );
+    }
     let mut result = match engine.vibebench(budget_secs) {
         Ok(result) => result,
         Err(e) => {
@@ -297,6 +332,12 @@ pub fn bench(
     // after unload status reports none, and reporting the locked
     // constant for a shorter-trained model would be fabrication.
     result.n_threads = bench_threads;
+    if speculative.is_some() {
+        result.speculative = true;
+        result.draft_model = loaded_status.as_ref().and_then(|s| s.draft_model.clone());
+        result.draft_max = loaded_status.as_ref().and_then(|s| s.draft_max);
+        result.draft_backend = loaded_status.as_ref().and_then(|s| s.draft_backend.clone());
+    }
     result.ctx_size = engine
         .status()
         .ok()
@@ -812,6 +853,12 @@ mod tests {
             gpu_layers_offloaded: None,
             gpu_layers_total: None,
             n_threads: None,
+            speculative: false,
+            draft_model: None,
+            draft_max: None,
+            draft_backend: None,
+            draft_tokens: None,
+            draft_accepted: None,
         };
         let mut hw = HardwareProbe::scan();
         hw.preferred_backend = "vulkan".into();

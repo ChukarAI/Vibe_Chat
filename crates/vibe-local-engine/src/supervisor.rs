@@ -98,7 +98,7 @@ fn kill_pid(_pid: u32) {}
 pub const DEFAULT_INTERNAL_PORT: u16 = 20130;
 const COMMAND_CHANNEL_CAPACITY: usize = 16;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LoadRequest {
     pub path: String,
     /// Requested backend: "" (omitted) = auto, else one of
@@ -120,6 +120,21 @@ pub struct LoadRequest {
     pub draft_ngl: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_max: Option<u32>,
+    /// Draft compute backend (Pro speculative decoding):
+    /// "cpu" | "vulkan" (GPU) | "hybrid" (half the draft layers
+    /// on GPU). None = CPU draft, the historical behaviour.
+    /// A GPU/hybrid draft only engages when the main model runs
+    /// on a GPU backend — the CPU binary has no GPU device to
+    /// put draft layers on, so normalization honestly rewrites
+    /// it to "cpu" there instead of labelling a CPU draft GPU.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_backend: Option<String>,
+    /// Benchmark speculative runs set this: a draft that cannot
+    /// load is an error, never a silent non-speculative run
+    /// under a speculative label. Chat loads leave it false and
+    /// fall back to the main model alone with a device_note.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub draft_required: bool,
     /// Multimodal projector GGUF for vision models (`--mmproj`). Validated
     /// like the draft model: the file must exist and carry a GGUF header.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -236,6 +251,18 @@ impl LoadRequest {
     /// Vibe Bench) gets the same check. Absent fields are always valid.
     pub fn validate(&self) -> anyhow::Result<()> {
         normalize_backend(&self.backend)?;
+        if let Some(n) = self.draft_max {
+            anyhow::ensure!((1..=32).contains(&n), "draft_max must be 1..=32, got {n}");
+        }
+        if let Some(b) = &self.draft_backend {
+            anyhow::ensure!(
+                matches!(
+                    b.trim().to_ascii_lowercase().as_str(),
+                    "cpu" | "vulkan" | "gpu" | "hybrid"
+                ),
+                "draft_backend must be one of cpu|vulkan|hybrid, got {b}"
+            );
+        }
         if let Some(fraction) = self.gpu_offload_fraction {
             anyhow::ensure!(
                 fraction.is_finite() && fraction > 0.0 && fraction < 1.0,
@@ -321,6 +348,34 @@ impl LoadRequest {
                 req.use_npu = Some(false);
             }
         }
+        // Draft backend resolution. Explicit CPU main model
+        // already forced draft_ngl 0 above; a GPU/hybrid draft
+        // additionally needs a GPU main backend (the spawned
+        // binary/device decides what exists). Hybrid draft ngl
+        // is computed at load from the draft GGUF block count;
+        // until then draft_ngl stays unset.
+        if req.draft_model_path.is_some() {
+            let wanted = req
+                .draft_backend
+                .as_deref()
+                .map(|b| b.trim().to_ascii_lowercase())
+                .map(|b| if b == "gpu" { "vulkan".to_string() } else { b });
+            let gpu_main = matches!(req.backend.as_str(), "vulkan" | "hybrid" | "cuda" | "metal");
+            match wanted.as_deref() {
+                Some("vulkan") if gpu_main => {
+                    req.draft_backend = Some("vulkan".into());
+                    req.draft_ngl = Some(99);
+                }
+                Some("hybrid") if gpu_main => {
+                    req.draft_backend = Some("hybrid".into());
+                    req.draft_ngl = None;
+                }
+                _ => {
+                    req.draft_backend = Some("cpu".into());
+                    req.draft_ngl = Some(0);
+                }
+            }
+        }
         Ok(req)
     }
 
@@ -334,6 +389,7 @@ impl LoadRequest {
         req.ngl = 0;
         if req.draft_model_path.is_some() {
             req.draft_ngl = Some(0);
+            req.draft_backend = Some("cpu".into());
         }
         req.use_npu = Some(false);
         req.gpu_offload_fraction = None;
@@ -355,6 +411,8 @@ impl LoadRequest {
             draft_model_path: value["draft_model_path"].as_str().map(String::from),
             draft_ngl: value["draft_ngl"].as_i64().map(|v| v as i32),
             draft_max: value["draft_max"].as_u64().map(|v| v as u32),
+            draft_backend: value["draft_backend"].as_str().map(String::from),
+            draft_required: value["draft_required"].as_bool().unwrap_or(false),
             mmproj_path: value["mmproj_path"].as_str().map(String::from),
             embedding: value["embedding"].as_bool().unwrap_or(false),
             pooling: value["pooling"].as_str().map(String::from),
@@ -497,6 +555,35 @@ pub struct ChatReply {
     /// the first visible token. Never set on the non-streaming path.
     #[serde(default)]
     pub cancelled: bool,
+    /// Speculative decoding stats from llama-server timings
+    /// (`draft_n` proposed / `draft_n_accepted` accepted).
+    /// None when the server reported none — never invented.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_accepted: Option<u64>,
+}
+
+/// Draft proposal/acceptance counts out of a llama-server
+/// `timings` object. Field names have moved across llama.cpp
+/// versions, so the known spellings are all read; absent or
+/// inconsistent (accepted > proposed) means unknown.
+pub fn parse_draft_stats(timings: &serde_json::Value) -> (Option<u64>, Option<u64>) {
+    let proposed = ["draft_n", "n_draft", "draft_tokens", "speculative_n"]
+        .iter()
+        .find_map(|k| timings[k].as_u64());
+    let accepted = [
+        "draft_n_accepted",
+        "n_draft_accepted",
+        "draft_accepted",
+        "speculative_n_accepted",
+    ]
+    .iter()
+    .find_map(|k| timings[k].as_u64());
+    match (proposed, accepted) {
+        (Some(p), Some(a)) if p > 0 && a <= p => (Some(p), Some(a)),
+        _ => (None, None),
+    }
 }
 
 /// Streaming delta sink for [`Engine::chat_messages_streaming`]:
@@ -1248,6 +1335,21 @@ pub struct EngineStatus {
     pub gpu_layers_offloaded: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gpu_layers_total: Option<u32>,
+    /// Speculative decoding actually loaded: draft filename,
+    /// draft length and the draft backend that ran (after any
+    /// honest downgrade/fallback). All None/false when no draft
+    /// is resident — the UI never claims speculative from the
+    /// request alone.
+    #[serde(default)]
+    pub speculative: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_max: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_backend: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_ngl: Option<i32>,
 }
 
 /// Result of an embeddings request: one vector per input, in input order.
@@ -2261,6 +2363,35 @@ fn status_of(
         gpu_offload_fraction: loaded.as_ref().and_then(|m| m.gpu_offload_fraction),
         gpu_layers_offloaded: loaded.as_ref().and_then(|m| m.gpu_layers_offloaded),
         gpu_layers_total: loaded.as_ref().and_then(|m| m.gpu_layers_total),
+        speculative: loaded
+            .as_ref()
+            .is_some_and(|m| m.req.draft_model_path.is_some() && m.engine == "llama-server"),
+        draft_model: loaded.as_ref().and_then(|m| {
+            m.req.draft_model_path.as_ref().map(|p| {
+                std::path::Path::new(p)
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| p.clone())
+            })
+        }),
+        draft_max: loaded.as_ref().and_then(|m| {
+            m.req
+                .draft_model_path
+                .as_ref()
+                .map(|_| m.req.draft_max.unwrap_or(DEFAULT_DRAFT_MAX))
+        }),
+        draft_backend: loaded.as_ref().and_then(|m| {
+            m.req
+                .draft_model_path
+                .as_ref()
+                .map(|_| m.req.draft_backend.clone().unwrap_or_else(|| "cpu".into()))
+        }),
+        draft_ngl: loaded.as_ref().and_then(|m| {
+            m.req
+                .draft_model_path
+                .as_ref()
+                .map(|_| m.req.draft_ngl.unwrap_or(0))
+        }),
     }
 }
 
@@ -2425,7 +2556,45 @@ fn hybrid_ngl(block_count: Option<u64>, fraction: f64) -> Option<u32> {
     Some(wanted.clamp(1, blocks_u32.saturating_sub(1).max(1)))
 }
 
+/// Load with speculative-decoding fallback: a chat load whose
+/// draft cannot load (missing/incompatible file, server exit)
+/// retries once without the draft and says so in device_note —
+/// chat keeps working, never silently speculative. Benchmark
+/// loads set draft_required and get the error instead, so a
+/// speculative run can never be a plain run in disguise.
+/// Cancellation never falls back.
 fn load_model(
+    req: &LoadRequest,
+    config: &EngineConfig,
+    micro: &MicroEval,
+    on_stage: Option<&LoadStageCallback>,
+    generation: u64,
+) -> anyhow::Result<LoadedModel> {
+    match load_model_inner(req, config, micro, on_stage, generation) {
+        Ok(model) => Ok(model),
+        Err(e) => {
+            if req.draft_model_path.is_none() || req.draft_required || load_cancelled() {
+                return Err(e);
+            }
+            eprintln!("[vibe-engine] speculative draft load failed, retrying without draft: {e}");
+            let mut retry = req.clone();
+            retry.draft_model_path = None;
+            retry.draft_ngl = None;
+            retry.draft_max = None;
+            retry.draft_backend = None;
+            let mut model = load_model_inner(&retry, config, micro, on_stage, generation)?;
+            let note =
+                format!("Speculative decoding unavailable ({e}); loaded without the draft model");
+            model.device_note = Some(match model.device_note.take() {
+                Some(existing) => format!("{note}. {existing}"),
+                None => note,
+            });
+            Ok(model)
+        }
+    }
+}
+
+fn load_model_inner(
     req: &LoadRequest,
     config: &EngineConfig,
     micro: &MicroEval,
@@ -2477,7 +2646,39 @@ fn load_model(
     if let Some(draft) = &req.draft_model_path {
         let draft_path = PathBuf::from(draft);
         anyhow::ensure!(draft_path.is_file(), "draft model file not found: {draft}");
-        vibe_local_core::gguf::parse_file(&draft_path)?;
+        anyhow::ensure!(
+            draft_path != path,
+            "draft model must be a different, smaller model than the main model"
+        );
+        let draft_info = vibe_local_core::gguf::parse_file(&draft_path)?;
+        // Tokenizer compatibility: speculative decoding needs a
+        // shared vocabulary. When both GGUFs state a vocab size
+        // and they differ, fail here with a clear reason (chat
+        // falls back without the draft) instead of a server exit.
+        let vocab = |info: &vibe_local_core::gguf::GgufInfo| {
+            info.kv
+                .get(&format!("{}.vocab_size", info.architecture))
+                .and_then(|v| v.as_u64())
+        };
+        if let (Some(main_vocab), Some(draft_vocab)) = (vocab(&info), vocab(&draft_info)) {
+            anyhow::ensure!(
+                main_vocab == draft_vocab,
+                "draft model vocabulary ({draft_vocab}) does not match the main model ({main_vocab}); speculative decoding needs a draft from the same model family"
+            );
+        }
+        // Hybrid draft: half the draft layers on GPU, computed
+        // from the draft's own block count. Unknown block count
+        // downgrades the draft to CPU honestly (status reports
+        // the backend that ran).
+        if req.draft_backend.as_deref() == Some("hybrid") {
+            match hybrid_ngl(draft_info.block_count, 0.5) {
+                Some(ngl) => req.draft_ngl = Some(ngl as i32),
+                None => {
+                    req.draft_backend = Some("cpu".into());
+                    req.draft_ngl = Some(0);
+                }
+            }
+        }
     }
     if let Some(mmproj) = &req.mmproj_path {
         let mmproj_path = PathBuf::from(mmproj);
@@ -2622,8 +2823,14 @@ fn load_model(
             )
         });
         emit_stage(on_stage, "ready");
+        let mut builtin_req = req.cpu_fallback();
+        // The micro-eval has no draft: status must not report one.
+        builtin_req.draft_model_path = None;
+        builtin_req.draft_ngl = None;
+        builtin_req.draft_max = None;
+        builtin_req.draft_backend = None;
         return Ok(LoadedModel {
-            req: req.cpu_fallback(),
+            req: builtin_req,
             child: None,
             stderr_tail: None,
             device: Some("CPU".into()),
@@ -3336,6 +3543,8 @@ fn chat_with(
         finish_reason,
         reasoning_tokens,
         cancelled,
+        draft_tokens,
+        draft_accepted,
     ) = if model.engine == "bitnet-server" {
         // No verified streaming shape on the bitnet.cpp fork:
         // generate as today, emit the finished reply as one
@@ -3365,6 +3574,8 @@ fn chat_with(
             finish,
             reasoning,
             false,
+            None,
+            None,
         )
     } else if model.engine != "builtin-microeval" {
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
@@ -3446,6 +3657,7 @@ fn chat_with(
                 prefill_tokens,
                 prefill_secs,
             ) = parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
+            let (draft_tokens, draft_accepted) = parse_draft_stats(&usage_json["timings"]);
             if tokens == 0 {
                 // No usage chunk (cancelled before it, or a
                 // server that ignores include_usage): estimate
@@ -3464,6 +3676,8 @@ fn chat_with(
                 streamed.finish_reason,
                 reasoning_tokens,
                 streamed.cancelled,
+                draft_tokens,
+                draft_accepted,
             )
         } else {
             let json: serde_json::Value = resp.into_json()?;
@@ -3492,6 +3706,7 @@ fn chat_with(
             }
             let (prompt_tokens, tokens, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
                 parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
+            let (draft_tokens, draft_accepted) = parse_draft_stats(&json["timings"]);
             (
                 text,
                 tokens,
@@ -3503,6 +3718,8 @@ fn chat_with(
                 finish,
                 reasoning_tokens,
                 false,
+                draft_tokens,
+                draft_accepted,
             )
         }
     } else {
@@ -3527,6 +3744,8 @@ fn chat_with(
             "stop".to_string(),
             0,
             false,
+            None,
+            None,
         )
     };
     let elapsed = start.elapsed().as_secs_f64();
@@ -3581,6 +3800,8 @@ fn chat_with(
         thinking_tokens,
         truncated: !cancelled && finish_reason == "length",
         cancelled,
+        draft_tokens,
+        draft_accepted,
     })
 }
 
@@ -3650,6 +3871,8 @@ fn probe(
                 predicted_ms: (total_ms - ttft).max(0.001),
                 ttft_ms: Some(ttft),
                 text: String::new(),
+                draft_tokens: None,
+                draft_accepted: None,
             })
         } else {
             let json: serde_json::Value = resp.into_json()?;
@@ -3660,6 +3883,7 @@ fn probe(
             let prompt_ms = timings["prompt_ms"].as_f64().unwrap_or(0.0);
             let predicted_n = timings["predicted_n"].as_u64().unwrap_or(0);
             let predicted_ms = timings["predicted_ms"].as_f64().unwrap_or(0.0);
+            let (draft_tokens, draft_accepted) = parse_draft_stats(timings);
             Ok(ProbeOutcome {
                 prompt_tokens: prompt_n,
                 prompt_ms: prompt_ms.max(0.001),
@@ -3667,6 +3891,8 @@ fn probe(
                 predicted_ms: predicted_ms.max(0.001),
                 ttft_ms: None,
                 text: json["content"].as_str().unwrap_or("").to_string(),
+                draft_tokens,
+                draft_accepted,
             })
         }
     } else {
@@ -3685,6 +3911,8 @@ fn probe(
             predicted_ms: predicted_ms.max(0.001),
             ttft_ms: Some(prompt_ms + predicted_ms / tokens.len().max(1) as f64),
             text,
+            draft_tokens: None,
+            draft_accepted: None,
         })
     }
 }
@@ -5526,6 +5754,8 @@ mod tests {
             draft_model_path: None,
             draft_ngl: None,
             draft_max: None,
+            draft_backend: None,
+            draft_required: false,
             mmproj_path: None,
             embedding: false,
             pooling: None,
@@ -5815,6 +6045,30 @@ mod tests {
     }
 
     #[test]
+    fn draft_stats_and_backend_normalization() {
+        let timings = serde_json::json!({"draft_n": 40, "draft_n_accepted": 25});
+        assert_eq!(parse_draft_stats(&timings), (Some(40), Some(25)));
+        assert_eq!(parse_draft_stats(&serde_json::json!({})), (None, None));
+        assert_eq!(
+            parse_draft_stats(&serde_json::json!({"draft_n": 4, "draft_n_accepted": 9})),
+            (None, None)
+        );
+        // GPU draft needs a GPU main backend.
+        let mut req = req_for(8192, 99, "vulkan");
+        req.draft_model_path = Some("d.gguf".into());
+        req.draft_backend = Some("gpu".into());
+        let n = req.normalized().unwrap();
+        assert_eq!(n.draft_backend.as_deref(), Some("vulkan"));
+        assert_eq!(n.draft_ngl, Some(99));
+        let mut req = req_for(8192, 0, "cpu");
+        req.draft_model_path = Some("d.gguf".into());
+        req.draft_backend = Some("hybrid".into());
+        let n = req.normalized().unwrap();
+        assert_eq!(n.draft_backend.as_deref(), Some("cpu"));
+        assert_eq!(n.draft_ngl, Some(0));
+    }
+
+    #[test]
     fn draft_model_validated_on_load() {
         let dir = tempfile::tempdir().unwrap();
         let model_path = dir.path().join("tiny-Q4_K_M.gguf");
@@ -5826,27 +6080,41 @@ mod tests {
         std::fs::write(&model_path, &bytes).unwrap();
 
         let engine = Engine::start(EngineConfig::default());
-        // Missing draft file is rejected before any spawn.
+        // Missing draft on a benchmark (draft_required) load is
+        // rejected before any spawn.
         let err = engine
             .load(LoadRequest {
                 path: model_path.to_string_lossy().into_owned(),
                 draft_model_path: Some(dir.path().join("nope.gguf").to_string_lossy().into_owned()),
+                draft_required: true,
                 ..req_for(2048, 0, "cpu")
             })
             .unwrap_err();
         assert!(err.to_string().contains("draft model file not found"));
-        // Invalid draft header is rejected too.
+        // Chat load with a missing/invalid draft falls back to
+        // the main model alone and says so in device_note.
         let bad_draft = dir.path().join("bad.gguf");
         std::fs::write(&bad_draft, b"not a gguf").unwrap();
-        assert!(
+        if find_llama_server(None, None).is_none() {
             engine
                 .load(LoadRequest {
                     path: model_path.to_string_lossy().into_owned(),
                     draft_model_path: Some(bad_draft.to_string_lossy().into_owned()),
                     ..req_for(2048, 0, "cpu")
                 })
-                .is_err()
-        );
+                .unwrap();
+            let status = engine.status().unwrap();
+            assert!(!status.speculative);
+            assert!(
+                status
+                    .device_note
+                    .as_deref()
+                    .is_some_and(|n| n.contains("Speculative decoding unavailable")),
+                "{:?}",
+                status.device_note
+            );
+            engine.unload();
+        }
         if find_llama_server(None, None).is_none() {
             // Valid draft loads in builtin mode; ctx 0 auto-resolves.
             let draft = dir.path().join("draft-Q4_K_M.gguf");

@@ -95,6 +95,8 @@ pub fn load_request(model: &serde_json::Value, data_dir: &Path) -> anyhow::Resul
         draft_model_path: None,
         draft_ngl: None,
         draft_max: None,
+        draft_backend: None,
+        draft_required: false,
         mmproj_path: mmproj_path.map(|p| p.to_string_lossy().into_owned()),
         embedding: false,
         backend_kind: None,
@@ -124,6 +126,8 @@ pub fn local_load_request(model_path: &str, mmproj_path: &str, data_dir: &Path) 
         draft_model_path: None,
         draft_ngl: None,
         draft_max: None,
+        draft_backend: None,
+        draft_required: false,
         mmproj_path: if mmproj_path.is_empty() {
             None
         } else {

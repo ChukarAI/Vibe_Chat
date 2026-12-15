@@ -4057,6 +4057,19 @@ private fun messageDetailsLine(message: ChatMessage): String {
                 prefillPieces.joinToString(" · "),
             )
         }
+        val draftRate = com.vibelocal.app.core.draftAcceptanceRate(
+            message.draftTokens, message.draftAccepted,
+        )
+        if (draftRate != null && message.draftTokens != null &&
+            message.draftAccepted != null
+        ) {
+            parts += stringResource(
+                R.string.chat_details_draft,
+                message.draftAccepted,
+                message.draftTokens,
+                (draftRate * 100).toInt(),
+            )
+        }
         val sampling = listOfNotNull(
             message.temperature?.let { formatSamplingNumber(it) },
             message.topP?.let { formatSamplingNumber(it) },

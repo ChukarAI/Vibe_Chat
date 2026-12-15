@@ -1368,6 +1368,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             prefillSecs = listOfNotNull(
                                 stats.prefillSecs, n.prefillSecs,
                             ).sum().takeIf { it > 0 },
+                            draftTokens = listOfNotNull(
+                                stats.draftTokens, n.draftTokens,
+                            ).sum().takeIf { it > 0 },
+                            draftAccepted = listOfNotNull(
+                                stats.draftAccepted, n.draftAccepted,
+                            ).sum().takeIf {
+                                stats.draftTokens != null || n.draftTokens != null
+                            },
                             prefillTokensPerSec = run {
                                 val tokens = listOfNotNull(
                                     stats.prefillTokens, n.prefillTokens,
@@ -1474,6 +1482,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 prefillTokens = stats.prefillTokens,
                                 prefillSecs = stats.prefillSecs,
                                 prefillTokensPerSec = stats.prefillTokensPerSec,
+                                draftTokens = stats.draftTokens,
+                                draftAccepted = stats.draftAccepted,
                                 thinkingLevel = sentThinkingLevel,
                                 temperature = gen.temperature?.toDouble(),
                                 topP = gen.topP?.toDouble(),

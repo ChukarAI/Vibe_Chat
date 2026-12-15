@@ -53,6 +53,15 @@ data class BenchmarkConfig(
     /** Actual GPU layers offloaded / total from the engine log. */
     val gpuLayersOffloaded: Int? = null,
     val gpuLayersTotal: Int? = null,
+    /** Pro speculative run: draft identity + measured
+     *  acceptance. speculative runs are Run Score only, never
+     *  Device Score (the reference config has no draft). */
+    val speculative: Boolean = false,
+    val draftModel: String? = null,
+    val draftMax: Int? = null,
+    val draftBackend: String? = null,
+    val draftTokens: Long? = null,
+    val draftAccepted: Long? = null,
 )
 
 data class BenchmarkModelIdentity(
@@ -163,6 +172,21 @@ object DeviceBenchmarkPayload {
         require(device.ramGb in 1..1024) { "ram_gb out of server bounds (1..1024): ${device.ramGb}" }
         require(model.filename.isNotBlank()) { "filename required" }
         require(model.fileSizeBytes > 0) { "file_size_bytes unknown; run stays local-only" }
+        // Speculative identity must be complete and honest:
+        // a speculative payload without draft model/length, or
+        // with impossible acceptance counts, stays local-only.
+        val draftAcceptance = draftAcceptanceRate(config.draftTokens, config.draftAccepted)
+        require(!config.speculative || (
+            !config.draftModel.isNullOrBlank() &&
+                config.draftMax in SPECULATIVE_DRAFT_LENGTHS &&
+                config.draftBackend in listOf("cpu", "vulkan", "hybrid")
+            )) {
+            "speculative run without complete draft identity stays local-only"
+        }
+        require(
+            (config.draftTokens == null && config.draftAccepted == null) ||
+                draftAcceptance != null,
+        ) { "draft acceptance counts inconsistent; run stays local-only" }
         val runType = conditions.runType.trim().lowercase()
         require(runType in SERVER_RUN_TYPES) { "run_type not in server enum: $runType" }
         // End state wins (conditions during the run), else start, else
@@ -219,6 +243,15 @@ object DeviceBenchmarkPayload {
         gpuFraction?.let { b.field("gpu_offload_fraction", it.num()) }
         gpuLayersOffloaded?.let { b.field("gpu_layers_offloaded", it.toString()) }
         gpuLayersTotal?.let { b.field("gpu_layers_total", it.toString()) }
+        if (config.speculative) {
+            b.field("speculative", "true")
+            b.field("draft_model", config.draftModel!!.json())
+            b.field("draft_max", config.draftMax.toString())
+            b.field("draft_backend", config.draftBackend!!.json())
+            config.draftTokens?.let { b.field("draft_tokens", it.toString()) }
+            config.draftAccepted?.let { b.field("draft_accepted", it.toString()) }
+            draftAcceptance?.let { b.field("draft_acceptance_rate", it.num()) }
+        }
         b.field("engine", config.engine.json())
         b.field("model_id", modelId.json())
         hfRepoId?.let { b.field("hf_repo_id", it.json()) }
@@ -252,6 +285,15 @@ object DeviceBenchmarkPayload {
         gpuFraction?.let { b.field("gpu_offload_fraction", it.num()) }
         gpuLayersOffloaded?.let { b.field("gpu_layers_offloaded", it.toString()) }
         gpuLayersTotal?.let { b.field("gpu_layers_total", it.toString()) }
+        if (config.speculative) {
+            b.field("speculative", "true")
+            b.field("draft_model", config.draftModel!!.json())
+            b.field("draft_max", config.draftMax.toString())
+            b.field("draft_backend", config.draftBackend!!.json())
+            config.draftTokens?.let { b.field("draft_tokens", it.toString()) }
+            config.draftAccepted?.let { b.field("draft_accepted", it.toString()) }
+            draftAcceptance?.let { b.field("draft_acceptance_rate", it.num()) }
+        }
         b.append('}')
 
         b.append(",\"model\":{")
@@ -299,7 +341,7 @@ object DeviceBenchmarkPayload {
     // a value outside them is a 400 or a silently fabricated default.
     private val SERVER_OS_PLATFORMS = setOf("ios", "android", "macos", "windows", "linux")
     private val MOBILE_PLATFORMS = setOf("ios", "android")
-    private val SERVER_RUN_TYPES = setOf("speed_test", "passive", "autotune")
+    private val SERVER_RUN_TYPES = setOf("speed_test", "passive", "autotune", "speculative")
     private val SERVER_THERMAL_STATES = setOf("nominal", "fair", "serious", "critical", "unknown")
     private val SHA_PREFIX = Regex("^[0-9a-f]{8,64}$")
     private val HF_REPO_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")

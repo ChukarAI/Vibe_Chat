@@ -138,6 +138,11 @@ class VibeHttpClient {
         nBatch?.let { body.put("n_batch", it) }
         nUbatch?.let { body.put("n_ubatch", it) }
         nThreads?.let { body.put("n_threads", it) }
+        if (!draftPath.isNullOrBlank() && draftMax != null) {
+            body.put("draft_path", draftPath)
+            body.put("draft_max", draftMax)
+            draftBackend?.let { body.put("draft_backend", it) }
+        }
         useMlock?.let { body.put("use_mlock", it) }
         useMmap?.let { body.put("use_mmap", it) }
         flashAttn?.takeIf { it.isNotBlank() }?.let { body.put("flash_attn", it) }
@@ -156,6 +161,9 @@ class VibeHttpClient {
         backend: String,
         gpuOffloadFraction: Double? = null,
         nThreads: Int? = null,
+        draftPath: String? = null,
+        draftMax: Int? = null,
+        draftBackend: String? = null,
     ): Result<VibeBenchResult> {
         val body = JSONObject().put("path", path).put("budget_secs", budgetSecs)
             .put("backend", backend)

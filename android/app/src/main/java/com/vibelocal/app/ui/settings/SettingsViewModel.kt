@@ -39,6 +39,11 @@ data class SettingsUiState(
     val defaultNgl: Int = 0,
     val defaultCtx: Int = AppPrefs.DEFAULT_CTX,
     val draftModelPath: String? = null,
+    /** Pro speculative decoding controls. */
+    val proMode: Boolean = false,
+    val speculativeEnabled: Boolean = false,
+    val draftLength: Int = 4,
+    val draftBackend: String = "cpu",
     val defaultBackendOverride: String = "",
     val defaultMmprojPath: String? = null,
     val defaultEmbedding: Boolean = false,
@@ -135,6 +140,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             defaultNgl = container.prefs.defaultNgl,
             defaultCtx = container.prefs.defaultCtx,
             draftModelPath = container.prefs.draftModelPath,
+            proMode = container.prefs.proMode,
+            speculativeEnabled = container.prefs.speculativeEnabled,
+            draftLength = container.prefs.draftLength,
+            draftBackend = container.prefs.draftBackend,
             defaultBackendOverride = container.prefs.defaultBackendOverride,
             defaultMmprojPath = container.prefs.defaultMmprojPath,
             defaultEmbedding = container.prefs.defaultEmbedding,
@@ -242,6 +251,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 defaultNgl = container.prefs.defaultNgl,
                 defaultCtx = container.prefs.defaultCtx,
                 draftModelPath = container.prefs.draftModelPath,
+                proMode = container.prefs.proMode,
+                speculativeEnabled = container.prefs.speculativeEnabled,
+                draftLength = container.prefs.draftLength,
+                draftBackend = container.prefs.draftBackend,
                 defaultBackendOverride = container.prefs.defaultBackendOverride,
                 defaultMmprojPath = container.prefs.defaultMmprojPath,
                 defaultEmbedding = container.prefs.defaultEmbedding,
@@ -595,6 +608,21 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     fun setDraftModel(path: String?) {
         container.prefs.draftModelPath = path
         _state.update { it.copy(draftModelPath = path) }
+    }
+
+    fun setSpeculativeEnabled(value: Boolean) {
+        container.prefs.speculativeEnabled = value
+        _state.update { it.copy(speculativeEnabled = value) }
+    }
+
+    fun setDraftLength(value: Int) {
+        container.prefs.draftLength = value
+        _state.update { it.copy(draftLength = container.prefs.draftLength) }
+    }
+
+    fun setDraftBackend(value: String) {
+        container.prefs.draftBackend = value
+        _state.update { it.copy(draftBackend = container.prefs.draftBackend) }
     }
 
     fun setDefaultBackendOverride(value: String) {

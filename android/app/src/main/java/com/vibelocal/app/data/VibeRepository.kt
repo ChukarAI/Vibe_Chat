@@ -243,6 +243,8 @@ class VibeRepository(
         ngl: Int,
         ctx: Int,
         draftModelPath: String? = null,
+        draftMax: Int? = null,
+        draftBackend: String? = null,
         mmprojPath: String? = null,
         embedding: Boolean = false,
         nBatch: Int? = null,
@@ -292,7 +294,12 @@ class VibeRepository(
                     .put("ngl", ngl)
                     .put("ctx", ctx)
                 if (!backend.isNullOrBlank()) config.put("backend", backend)
-                if (!draftModelPath.isNullOrBlank()) config.put("draft_model_path", draftModelPath)
+                if (!draftModelPath.isNullOrBlank()) {
+                    config.put("draft_model_path", draftModelPath)
+                    draftMax?.let { config.put("draft_max", it) }
+                    draftBackend?.takeIf { it.isNotBlank() }
+                        ?.let { config.put("draft_backend", it) }
+                }
                 if (!effectiveMmproj.isNullOrBlank()) config.put("mmproj_path", effectiveMmproj)
                 if (embedding) config.put("embedding", true)
                 // Snapdragon Hexagon toggle (default on when detected;
@@ -364,7 +371,16 @@ class VibeRepository(
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> = loadModel(
         path, backend, ngl, ctx,
-        draftModelPath = draftModelPath,
+        // Speculative decoding is Pro-only and opt-in: outside
+        // Pro mode (or with the toggle off) the draft never
+        // rides along, whatever path is stored.
+        draftModelPath = if (prefs.proMode && prefs.speculativeEnabled && !embedding) {
+            draftModelPath ?: prefs.draftModelPath
+        } else {
+            null
+        },
+        draftMax = prefs.draftLength,
+        draftBackend = prefs.draftBackend,
         mmprojPath = mmprojPath,
         embedding = embedding,
         nBatch = prefs.defaultNBatch,
@@ -423,6 +439,9 @@ class VibeRepository(
         backend: com.vibelocal.app.core.BenchmarkBackend,
         gpuOffloadFraction: Double? = null,
         nThreads: Int? = null,
+        draftPath: String? = null,
+        draftMax: Int? = null,
+        draftBackend: String? = null,
     ): Result<VibeBenchOutcome> =
         withGenerationActive { withContext(Dispatchers.IO) {
             val result = if (nativeAvailable) {
@@ -435,6 +454,9 @@ class VibeRepository(
                         backend.wire,
                         gpuOffloadFraction ?: 0.0,
                         nThreads ?: 0,
+                        draftPath ?: "",
+                        draftMax ?: 0,
+                        draftBackend ?: "",
                     ),
                 ) { raw ->
                     // The native call returns {"vibemark": {...}, "entry": {...}}.
@@ -445,7 +467,7 @@ class VibeRepository(
                     )
                 }
             } else {
-                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire, gpuOffloadFraction, nThreads)
+                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire, gpuOffloadFraction, nThreads, draftPath, draftMax, draftBackend)
                     .map { VibeBenchOutcome(it, null) }
             }
             if (result.isSuccess) _modelLoaded.value = true

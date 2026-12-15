@@ -276,6 +276,11 @@ data class ServerStatus(
     val device: String? = null,
     /** Why the NPU was not used although Hexagon was detected. */
     val deviceNote: String? = null,
+    /** Speculative decoding actually resident (engine status). */
+    val speculative: Boolean = false,
+    val draftModel: String? = null,
+    val draftMax: Int? = null,
+    val draftBackend: String? = null,
     /** The loaded model can actually see images (vision projector
      * loaded with it). False for a text-only model: the chat must
      * not send image parts then — llama-server rejects the whole
@@ -299,6 +304,14 @@ data class ServerStatus(
             },
             device = o.strOrNull("device"),
             deviceNote = o.strOrNull("device_note"),
+            speculative = o.optBoolean("speculative", false),
+            draftModel = o.strOrNull("draft_model"),
+            draftMax = if (o.has("draft_max") && !o.isNull("draft_max")) {
+                o.optInt("draft_max").takeIf { it > 0 }
+            } else {
+                null
+            },
+            draftBackend = o.strOrNull("draft_backend"),
             hasVision = o.bool("has_vision", false),
             contextTokens = if (o.has("context_tokens") && !o.isNull("context_tokens")) {
                 o.optInt("context_tokens").takeIf { it > 0 }
@@ -334,7 +347,17 @@ data class VibeBenchResult(
     /** CPU decode threads explicitly loaded for this run
      *  (Auto-tune thread stage); null = engine default. */
     val nThreads: Int? = null,
+    /** Speculative run identity + measured acceptance. */
+    val speculative: Boolean = false,
+    val draftModel: String? = null,
+    val draftMax: Int? = null,
+    val draftBackend: String? = null,
+    val draftTokens: Long? = null,
+    val draftAccepted: Long? = null,
 ) {
+    val draftAcceptanceRate: Double?
+        get() = draftAcceptanceRate(draftTokens, draftAccepted)
+
     companion object {
         fun fromJson(o: JSONObject): VibeBenchResult = VibeBenchResult(
             model = o.str("model"),
@@ -381,6 +404,24 @@ data class VibeBenchResult(
             } else {
                 null
             },
+            speculative = o.optBoolean("speculative", false),
+            draftModel = o.strOrNull("draft_model"),
+            draftMax = if (o.has("draft_max") && !o.isNull("draft_max")) {
+                o.optInt("draft_max").takeIf { it > 0 }
+            } else {
+                null
+            },
+            draftBackend = o.strOrNull("draft_backend"),
+            draftTokens = if (o.has("draft_tokens") && !o.isNull("draft_tokens")) {
+                o.optLong("draft_tokens").takeIf { it > 0 }
+            } else {
+                null
+            },
+            draftAccepted = if (o.has("draft_accepted") && !o.isNull("draft_accepted")) {
+                o.optLong("draft_accepted").takeIf { it >= 0 }
+            } else {
+                null
+            },
         )
     }
 }
@@ -420,6 +461,9 @@ data class ChatReplyStats(
      * partial text generated up to the stop (may be empty when
      * stopped before the first visible token). */
     val cancelled: Boolean = false,
+    /** Speculative draft proposed/accepted (null = unreported). */
+    val draftTokens: Long? = null,
+    val draftAccepted: Long? = null,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -492,6 +536,18 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         o.optJSONArray("choices")?.optJSONObject(0)
             ?.optString("finish_reason") == "length"
     val cancelled = o.optBoolean("cancelled", false)
+    val draftTokens = when {
+        !o.isNull("draft_tokens") -> o.optLong("draft_tokens").takeIf { it > 0 }
+        timings != null && !timings.isNull("draft_n") ->
+            timings.optLong("draft_n").takeIf { it > 0 }
+        else -> null
+    }
+    val draftAccepted = when {
+        !o.isNull("draft_accepted") -> o.optLong("draft_accepted").takeIf { it >= 0 }
+        timings != null && !timings.isNull("draft_n_accepted") ->
+            timings.optLong("draft_n_accepted").takeIf { it >= 0 }
+        else -> null
+    }
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -505,6 +561,8 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         model = model,
         truncated = truncated,
         cancelled = cancelled,
+        draftTokens = draftTokens,
+        draftAccepted = draftAccepted,
     )
 }
 
@@ -545,6 +603,9 @@ data class ChatMessage(
     val prefillTokens: Long? = null,
     val prefillSecs: Double? = null,
     val prefillTokensPerSec: Double? = null,
+    /** Speculative draft proposed/accepted for the turn. */
+    val draftTokens: Long? = null,
+    val draftAccepted: Long? = null,
     /** Thinking level the reply was generated with, display
      * label ("High", "XHigh", "Standard", "Harder", "Deep",
      * "Off", "On" — the level actually sent, captured at send

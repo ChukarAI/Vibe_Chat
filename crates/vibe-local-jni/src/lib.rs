@@ -119,6 +119,7 @@ fn api_inspect(path: &str, data_dir: Option<String>) -> Value {
     }))
 }
 
+#[allow(clippy::too_many_arguments)] // mirrors the Kotlin bridge
 fn api_vibebench(
     path: &str,
     budget_secs: u64,
@@ -126,6 +127,7 @@ fn api_vibebench(
     backend: Option<String>,
     gpu_offload_fraction: Option<f64>,
     n_threads: Option<u32>,
+    speculative: Option<(String, u32, Option<String>)>,
     data_dir: Option<String>,
 ) -> Value {
     wrap(with_state(data_dir, |s| {
@@ -141,6 +143,9 @@ fn api_vibebench(
                 choice: backend.as_deref(),
                 gpu_offload_fraction,
                 n_threads,
+                draft_path: speculative.as_ref().map(|(d, _, _)| d.as_str()),
+                draft_max: speculative.as_ref().map(|(_, n, _)| *n),
+                draft_backend: speculative.as_ref().and_then(|(_, _, b)| b.as_deref()),
             },
         )?;
         Ok(json!({"vibemark": outcome.result, "entry": outcome.entry}))
@@ -244,6 +249,11 @@ fn api_status() -> Value {
             "gpu_offload_fraction": status.gpu_offload_fraction,
             "gpu_layers_offloaded": status.gpu_layers_offloaded,
             "gpu_layers_total": status.gpu_layers_total,
+            "speculative": status.speculative,
+            "draft_model": status.draft_model,
+            "draft_max": status.draft_max,
+            "draft_backend": status.draft_backend,
+            "draft_ngl": status.draft_ngl,
             "server_running": s.server.is_some(),
             "port": s.server.as_ref().map(|h| h.port),
             "lan": s.lan,
@@ -281,6 +291,11 @@ fn api_load_model_stages(
             "gpu_offload_fraction": status.gpu_offload_fraction,
             "gpu_layers_offloaded": status.gpu_layers_offloaded,
             "gpu_layers_total": status.gpu_layers_total,
+            "speculative": status.speculative,
+            "draft_model": status.draft_model,
+            "draft_max": status.draft_max,
+            "draft_backend": status.draft_backend,
+            "draft_ngl": status.draft_ngl,
         }))
     }))
 }
@@ -591,8 +606,13 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
     backend: JString,
     gpu_offload_fraction: jdouble,
     n_threads: jint,
+    draft_path: JString,
+    draft_max: jint,
+    draft_backend: JString,
 ) -> jstring {
     let path = jstr(&mut env, &path);
+    let draft_path = jstr(&mut env, &draft_path);
+    let draft_backend = jstr(&mut env, &draft_backend);
     let budget = budget_secs.max(5) as u64;
     let backend = jstr(&mut env, &backend);
     // 0 = no fraction (non-hybrid); hybrid validation in the
@@ -606,6 +626,15 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
     };
     guarded(&mut env, move || {
         let threads = (n_threads > 0).then_some(n_threads as u32);
+        let speculative = if draft_path.trim().is_empty() || draft_max <= 0 {
+            None
+        } else {
+            Some((
+                draft_path,
+                draft_max as u32,
+                Some(draft_backend).filter(|b| !b.trim().is_empty()),
+            ))
+        };
         api_vibebench(
             &path,
             budget,
@@ -613,6 +642,7 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
             Some(backend),
             fraction,
             threads,
+            speculative,
             None,
         )
     })
@@ -1143,6 +1173,7 @@ pub unsafe extern "C" fn vibe_local_vibemark(path: *const c_char, budget_secs: u
     to_c_string(api_vibebench(
         &path,
         u64::from(budget_secs.max(5)),
+        None,
         None,
         None,
         None,

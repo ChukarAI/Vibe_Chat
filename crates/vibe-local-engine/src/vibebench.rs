@@ -19,6 +19,17 @@ pub const BENCHMARK_CTX_SIZE: u32 = 8192;
 /// GPU layer fractions the benchmark Hybrid selector offers.
 pub const BENCHMARK_HYBRID_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 
+/// Draft lengths the Pro speculative selector/sweep offers.
+pub const SPECULATIVE_DRAFT_LENGTHS: [u32; 4] = [2, 4, 6, 8];
+
+pub fn validate_speculative_draft_length(n: u32) -> anyhow::Result<u32> {
+    anyhow::ensure!(
+        SPECULATIVE_DRAFT_LENGTHS.contains(&n),
+        "speculative draft length must be 2, 4, 6 or 8, got {n}"
+    );
+    Ok(n)
+}
+
 /// A hybrid benchmark choice must carry one of the selector
 /// fractions; anything else (missing, 0, 1, arbitrary) is an
 /// error before the engine is touched, never a silent CPU or
@@ -44,6 +55,10 @@ pub struct ProbeOutcome {
     pub predicted_ms: f64,
     pub ttft_ms: Option<f64>,
     pub text: String,
+    /// Speculative stats for this probe (llama-server timings);
+    /// None when not reported.
+    pub draft_tokens: Option<u64>,
+    pub draft_accepted: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -85,6 +100,21 @@ pub struct VibeBenchResult {
     /// chosen (Auto-tune thread stage). None = engine default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_threads: Option<u32>,
+    /// Speculative decoding run identity + measured acceptance.
+    /// speculative=false/absent for plain runs; acceptance counts
+    /// only when the server reported them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub speculative: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_max: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_backend: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_accepted: Option<u64>,
 }
 
 /// Fixed ~512-token prefill workload (deterministic, reproducible).
@@ -138,6 +168,8 @@ where
     // discarded, the reported rate is the median chunk rate.
     let deadline = start + std::time::Duration::from_secs(budget);
     let mut decode_tokens = 0u64;
+    let mut draft_tokens: Option<u64> = None;
+    let mut draft_accepted: Option<u64> = None;
     let mut window_rates: Vec<f64> = Vec::new();
     let mut prompt = DECODE_PROMPT.to_string();
     let mut first = true;
@@ -146,6 +178,10 @@ where
         sample(&mut peak_ram, &mut sample_ram);
         if !first && out.predicted_tokens > 0 && out.predicted_ms > 0.0 {
             decode_tokens += out.predicted_tokens;
+            if let (Some(p), Some(a)) = (out.draft_tokens, out.draft_accepted) {
+                *draft_tokens.get_or_insert(0) += p;
+                *draft_accepted.get_or_insert(0) += a;
+            }
             window_rates.push(out.predicted_tokens as f64 / (out.predicted_ms / 1000.0));
         }
         first = false;
@@ -190,6 +226,12 @@ where
         gpu_layers_offloaded: None,
         gpu_layers_total: None,
         n_threads: None,
+        speculative: false,
+        draft_model: None,
+        draft_max: None,
+        draft_backend: None,
+        draft_tokens,
+        draft_accepted,
     })
 }
 
@@ -220,6 +262,8 @@ mod tests {
                     predicted_ms: predicted_ms.max(0.001),
                     ttft_ms: Some(prompt_ms),
                     text: tokens.join(" "),
+                    draft_tokens: None,
+                    draft_accepted: None,
                 })
             },
             || Some(123.0),

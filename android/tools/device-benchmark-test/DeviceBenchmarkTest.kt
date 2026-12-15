@@ -135,6 +135,42 @@ fun main(args: Array<String>) {
         hybrid.contains("\"config\":{\"backend\":\"hybrid\"") &&
             hybrid.contains("\"gpu_offload_fraction\":0.4828"))
 
+    // Speculative: draft identity + acceptance flat + config,
+    // run_type speculative; incomplete identity refuses.
+    val speculative = build(
+        config = baseConfig.copy(
+            ctxSize = 8192,
+            speculative = true,
+            draftModel = "LFM3-350M-Q4_K_M.gguf",
+            draftMax = 4,
+            draftBackend = "cpu",
+            draftTokens = 100,
+            draftAccepted = 63,
+        ),
+        conditions = baseConditions.copy(runType = "speculative"),
+    )
+    val specFlat = speculative.substringBefore(",\"device\":{")
+    check("speculative flat fields",
+        specFlat.contains("\"speculative\":true") &&
+            specFlat.contains("\"draft_max\":4") &&
+            specFlat.contains("\"draft_backend\":\"cpu\"") &&
+            specFlat.contains("\"draft_acceptance_rate\":0.63") &&
+            specFlat.contains("\"run_type\":\"speculative\""))
+    check("speculative config fields",
+        speculative.contains("\"draft_model\":\"LFM3-350M-Q4_K_M.gguf\""))
+    check("acceptance rate helper",
+        draftAcceptanceRate(100, 63) == 0.63 &&
+            draftAcceptanceRate(null, 1) == null &&
+            draftAcceptanceRate(4, 9) == null)
+    check("sweep best length by workload",
+        bestSpeculativePoint(
+            listOf(
+                SpeculativePoint(2, 40.0, 9.0, true),
+                SpeculativePoint(4, 40.0, 12.0, true),
+                SpeculativePoint(8, 40.0, 20.0, false),
+            ),
+        )?.draftMax == 4)
+
     // Unknown thermal is honest "unknown", never guessed nominal.
     val noThermal = build(conditions = baseConditions.copy(
         thermalStateStart = null, thermalStateEnd = null))
@@ -193,6 +229,26 @@ fun main(args: Array<String>) {
     refuses("blank app_version refuses") { build(device = baseDevice.copy(appVersion = "")) }
     refuses("unknown thermal_state refuses") {
         build(conditions = baseConditions.copy(thermalStateEnd = "toasty"))
+    }
+    refuses("speculative without draft identity refuses") {
+        build(config = baseConfig.copy(speculative = true))
+    }
+    refuses("speculative bad length refuses") {
+        build(
+            config = baseConfig.copy(
+                speculative = true, draftModel = "d.gguf",
+                draftMax = 3, draftBackend = "cpu",
+            ),
+        )
+    }
+    refuses("speculative impossible acceptance refuses") {
+        build(
+            config = baseConfig.copy(
+                speculative = true, draftModel = "d.gguf",
+                draftMax = 4, draftBackend = "cpu",
+                draftTokens = 4, draftAccepted = 9,
+            ),
+        )
     }
     refuses("unknown run_type refuses") {
         build(conditions = baseConditions.copy(runType = "synthetic"))

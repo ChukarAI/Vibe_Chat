@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,7 +51,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.SPECULATIVE_DRAFT_LENGTHS
 import com.vibelocal.app.data.UserProfile
+import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
@@ -270,6 +273,155 @@ fun ProfilePage() {
                             proMode = enabled
                             container.prefs.proMode = enabled
                         },
+                    )
+                }
+                // Speculative decoding settings live in the
+                // Pro mode section (user, 2026-12-16): they are
+                // Pro controls, so they appear with Pro mode
+                // and nowhere else in Settings.
+                if (proMode) {
+                    var speculative by remember {
+                        mutableStateOf(container.prefs.speculativeEnabled)
+                    }
+                    var draftPath by remember {
+                        mutableStateOf(container.prefs.draftModelPath)
+                    }
+                    var draftLength by remember {
+                        mutableStateOf(container.prefs.draftLength)
+                    }
+                    var draftBackend by remember {
+                        mutableStateOf(container.prefs.draftBackend)
+                    }
+                    val models = remember {
+                        container.repository.listModels()
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_speculative,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        VibeSwitch(
+                            checked = speculative,
+                            onCheckedChange = { enabled ->
+                                speculative = enabled
+                                container.prefs.speculativeEnabled =
+                                    enabled
+                            },
+                        )
+                    }
+                    var draftExpanded by remember {
+                        mutableStateOf(false)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.settings_draft),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box {
+                            TextButton(
+                                onClick = { draftExpanded = true },
+                            ) {
+                                Text(
+                                    models.firstOrNull {
+                                        it.path == draftPath
+                                    }?.name ?: stringResource(
+                                        R.string.settings_draft_none,
+                                    ),
+                                )
+                            }
+                            VibeDropdownMenu(
+                                expanded = draftExpanded,
+                                onDismissRequest = {
+                                    draftExpanded = false
+                                },
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                R.string.settings_draft_none,
+                                            ),
+                                        )
+                                    },
+                                    onClick = {
+                                        draftExpanded = false
+                                        draftPath = null
+                                        container.prefs.draftModelPath =
+                                            null
+                                    },
+                                )
+                                models.forEach { model ->
+                                    DropdownMenuItem(
+                                        text = { Text(model.name) },
+                                        onClick = {
+                                            draftExpanded = false
+                                            draftPath = model.path
+                                            container.prefs
+                                                .draftModelPath =
+                                                model.path
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OptionDropdown(
+                        label = stringResource(
+                            R.string.settings_draft_length,
+                        ),
+                        value = draftLength.toString(),
+                        options = SPECULATIVE_DRAFT_LENGTHS.map {
+                            it.toString() to it.toString()
+                        },
+                        onSelect = { selected ->
+                            selected?.toIntOrNull()?.let { length ->
+                                draftLength = length
+                                container.prefs.draftLength = length
+                            }
+                        },
+                    )
+                    OptionDropdown(
+                        label = stringResource(
+                            R.string.settings_draft_backend,
+                        ),
+                        value = draftBackend,
+                        options = listOf(
+                            "cpu" to stringResource(
+                                R.string.settings_draft_backend_cpu,
+                            ),
+                            "vulkan" to stringResource(
+                                R.string.settings_draft_backend_gpu,
+                            ),
+                            "hybrid" to stringResource(
+                                R.string.settings_draft_backend_hybrid,
+                            ),
+                        ),
+                        onSelect = { selected ->
+                            selected?.let { backend ->
+                                draftBackend = backend
+                                container.prefs.draftBackend = backend
+                            }
+                        },
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_draft_hint,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                    Text(
+                        text = stringResource(
+                            R.string.settings_draft_backend_hint,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
                     )
                 }
             }

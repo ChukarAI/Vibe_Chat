@@ -137,6 +137,31 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_DRAFT_MODEL, null)?.takeIf { it.isNotBlank() }
         set(value) = sp.edit().putString(KEY_DRAFT_MODEL, value).apply()
 
+    /** Pro speculative decoding on/off (default off). Only
+     *  honoured in Pro mode; the draft picker/length/backend
+     *  below are Pro controls. */
+    var speculativeEnabled: Boolean
+        get() = sp.getBoolean(KEY_SPECULATIVE_ENABLED, false)
+        set(value) = sp.edit().putBoolean(KEY_SPECULATIVE_ENABLED, value).apply()
+
+    /** Draft length: one of 2/4/6/8 (default 4). */
+    var draftLength: Int
+        get() = sp.getInt(KEY_DRAFT_LENGTH, 4).takeIf { it in listOf(2, 4, 6, 8) } ?: 4
+        set(value) = sp.edit()
+            .putInt(KEY_DRAFT_LENGTH, value.takeIf { it in listOf(2, 4, 6, 8) } ?: 4)
+            .apply()
+
+    /** Draft backend wire name: cpu | vulkan | hybrid. */
+    var draftBackend: String
+        get() = sp.getString(KEY_DRAFT_BACKEND, "cpu")
+            ?.takeIf { it in listOf("cpu", "vulkan", "hybrid") } ?: "cpu"
+        set(value) = sp.edit()
+            .putString(
+                KEY_DRAFT_BACKEND,
+                value.takeIf { it in listOf("cpu", "vulkan", "hybrid") } ?: "cpu",
+            )
+            .apply()
+
     /** Default generation settings (JSON), null = engine defaults. */
     var generationPresetJson: String?
         get() = sp.getString(KEY_GENERATION_PRESET, null)
@@ -667,6 +692,9 @@ class AppPrefs(context: Context) {
         private const val KEY_NPU_ENABLED = "npu_enabled"
         private const val KEY_ADVANCED_THINKING = "advanced_thinking"
         private const val KEY_DRAFT_MODEL = "draft_model_path"
+        private const val KEY_SPECULATIVE_ENABLED = "speculative_enabled"
+        private const val KEY_DRAFT_LENGTH = "draft_length"
+        private const val KEY_DRAFT_BACKEND = "draft_backend"
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"
         private const val KEY_GENERATION_PRESET = "generation_preset_json"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"

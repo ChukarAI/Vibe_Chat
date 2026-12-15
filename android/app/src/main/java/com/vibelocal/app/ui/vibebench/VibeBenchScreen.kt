@@ -77,6 +77,8 @@ import com.vibelocal.app.core.BenchmarkBackendOption
 import com.vibelocal.app.core.BenchmarkBackendUnavailable
 import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.HYBRID_GPU_FRACTIONS
+import com.vibelocal.app.core.DraftBackend
+import com.vibelocal.app.core.SPECULATIVE_DRAFT_LENGTHS
 import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreBarScale
@@ -238,6 +240,138 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
             }
         }
 
+        if (state.proMode) {
+            item {
+                SectionCard(
+                    title = stringResource(R.string.vb_speculative_title),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_speculative,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                        )
+                        VibeSwitch(
+                            checked = state.speculativeEnabled,
+                            onCheckedChange = vm::setSpeculativeEnabled,
+                            enabled = !state.running,
+                        )
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.vb_speculative_detail,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                    if (state.speculativeEnabled) {
+                        Text(
+                            text = stringResource(
+                                R.string.vb_speculative_draft,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        // Draft picker: every model except the
+                        // main one being benchmarked.
+                        ModelSelector(
+                            models = state.models.filter {
+                                it.path != state.selectedPath
+                            },
+                            makers = state.makers,
+                            selectedPath = state.draftPath,
+                            enabled = !state.running,
+                            onSelect = vm::setDraftPath,
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_speculative_sweep,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VibeSwitch(
+                                checked = state.speculativeSweep,
+                                onCheckedChange = vm::setSpeculativeSweep,
+                                enabled = !state.running,
+                            )
+                        }
+                        if (state.speculativeSweep) {
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_speculative_sweep_detail,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_speculative_length,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            SpeculativeSegmented(
+                                labels = SPECULATIVE_DRAFT_LENGTHS
+                                    .map { it.toString() },
+                                selectedIndex = SPECULATIVE_DRAFT_LENGTHS
+                                    .indexOf(state.draftLength)
+                                    .coerceAtLeast(0),
+                                enabled = !state.running,
+                                onSelect = { index ->
+                                    vm.setDraftLength(
+                                        SPECULATIVE_DRAFT_LENGTHS[index],
+                                    )
+                                },
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.settings_draft_backend,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        SpeculativeSegmented(
+                            labels = listOf(
+                                stringResource(R.string.vb_backend_cpu),
+                                stringResource(R.string.vb_backend_vulkan),
+                                stringResource(
+                                    R.string.settings_draft_backend_hybrid,
+                                ),
+                            ),
+                            selectedIndex = DraftBackend.entries
+                                .indexOf(state.draftBackend)
+                                .coerceAtLeast(0),
+                            enabled = !state.running,
+                            onSelect = { index ->
+                                vm.setDraftBackend(
+                                    DraftBackend.entries[index],
+                                )
+                            },
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.settings_draft_backend_hint,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
         item {
             VibePrimaryButton(
                 onClick = vm::run,
@@ -381,6 +515,64 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                             text = note,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.speculativePoints.isNotEmpty() ||
+            state.speculativeStage != null
+        ) {
+            item {
+                SectionCard(
+                    title = stringResource(R.string.vb_speculative_title),
+                ) {
+                    state.speculativePoints.forEach { point ->
+                        val best =
+                            state.speculativeBestLength == point.draftMax
+                        Text(
+                            text = if (point.result != null) {
+                                stringResource(
+                                    R.string.vb_speculative_point,
+                                    point.draftMax,
+                                    point.result.prefillTps,
+                                    point.result.decodeTps,
+                                ) + if (best) {
+                                    " · " + stringResource(
+                                        R.string.vb_autotune_best,
+                                    )
+                                } else {
+                                    ""
+                                }
+                            } else {
+                                stringResource(
+                                    R.string.vb_speculative_point_failed,
+                                    point.draftMax,
+                                )
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (best) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
+                    state.speculativeStage?.let { stage ->
+                        Text(
+                            text = stage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    state.speculativeNote?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
                         )
                     }
                 }
@@ -1122,6 +1314,23 @@ private fun ResultCard(result: VibeBenchResult) {
                 },
             )
         }
+        if (result.speculative) {
+            KeyValueRow(
+                stringResource(R.string.vb_result_draft),
+                listOfNotNull(
+                    result.draftModel,
+                    result.draftMax?.let { "draft $it" },
+                    result.draftBackend,
+                ).joinToString(" · "),
+            )
+            result.draftAcceptanceRate?.let { rate ->
+                KeyValueRow(
+                    stringResource(R.string.vb_result_draft_acceptance),
+                    "${result.draftAccepted}/${result.draftTokens} " +
+                        "(${(rate * 100).roundToInt()}%)",
+                )
+            }
+        }
         KeyValueRow(stringResource(R.string.vb_engine), result.engine)
         KeyValueRow(stringResource(R.string.vb_provenance), result.provenance)
     }
@@ -1174,6 +1383,69 @@ private fun backendUnavailableText(
  * or the app lacks the path; the reason lines under the track
  * say which.
  */
+@Composable
+private fun SpeculativeSegmented(
+    labels: List<String>,
+    selectedIndex: Int,
+    enabled: Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(kimiSoftSurfaceColor())
+            .padding(4.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primaryContainer
+                        } else {
+                            Color.Transparent
+                        },
+                    )
+                    .selectable(
+                        selected = selected,
+                        enabled = enabled,
+                        role = Role.RadioButton,
+                        onClick = { onSelect(index) },
+                        indication = null,
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                    ),
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) {
+                            FontWeight.Normal
+                        } else {
+                            FontWeight.Light
+                        },
+                    ),
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        kimiMutedTextColor()
+                    },
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun BackendSegmented(
     options: List<BenchmarkBackendOption>,

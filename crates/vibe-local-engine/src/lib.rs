@@ -34,12 +34,13 @@ pub use sdt::SdtBackendStub;
 pub use supervisor::{
     ChatDeltaCallback, ChatMessage, ChatReply, EmbeddingReply, Engine, EngineConfig, EngineStatus,
     LOAD_BACKENDS, LOAD_CANCELLED_MSG, LoadRequest, LoadStageCallback, MAX_EMBED_INPUTS,
-    SamplingParams, normalize_backend, request_force_kill_server, request_load_cancel,
+    SamplingParams, normalize_backend, parse_draft_stats, request_force_kill_server,
+    request_load_cancel,
 };
 pub use thermal::{ThermalGovernor, ThermalState};
 pub use vibebench::{
-    BENCHMARK_CTX_SIZE, BENCHMARK_HYBRID_FRACTIONS, VibeBenchResult,
-    validate_benchmark_hybrid_fraction,
+    BENCHMARK_CTX_SIZE, BENCHMARK_HYBRID_FRACTIONS, SPECULATIVE_DRAFT_LENGTHS, VibeBenchResult,
+    validate_benchmark_hybrid_fraction, validate_speculative_draft_length,
 };
 
 /// The OS name the ported host-support tables take: `"macos"` /

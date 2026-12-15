@@ -387,41 +387,6 @@ fun ProvidersPage(
                     value = state.defaultCtx.toString(),
                     onChange = { it.toIntOrNull()?.let(viewModel::setDefaultCtx) },
                 )
-                var draftExpanded by remember { mutableStateOf(false) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = stringResource(R.string.settings_draft),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Box {
-                        TextButton(onClick = { draftExpanded = true }) {
-                            Text(
-                                state.models.firstOrNull { it.path == state.draftModelPath }?.name
-                                    ?: stringResource(R.string.settings_draft_none),
-                            )
-                        }
-                        VibeDropdownMenu(
-                            expanded = draftExpanded,
-                            onDismissRequest = { draftExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.settings_draft_none)) },
-                                onClick = { draftExpanded = false; viewModel.setDraftModel(null) },
-                            )
-                            state.models.forEach { model ->
-                                DropdownMenuItem(
-                                    text = { Text(model.name) },
-                                    onClick = { draftExpanded = false; viewModel.setDraftModel(model.path) },
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.settings_draft_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = stringResource(R.string.model_settings_backend),
