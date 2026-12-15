@@ -43,7 +43,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
@@ -57,7 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import kotlin.math.roundToInt
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -157,27 +162,7 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
         }
 
         if (state.running) {
-            item {
-                SectionCard {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 1.5.dp)
-                        Column {
-                            Text(
-                                text = stringResource(R.string.vb_running),
-                                style = MaterialTheme.typography.titleMedium,
-                            )
-                            Text(
-                                text = stringResource(R.string.vb_elapsed, state.elapsedSecs),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
+            item { BenchmarkProgressCard(vm) }
         }
 
         state.error?.let { error ->
@@ -330,6 +315,53 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Lightweight run progress (user, 2026-12-15): a segmented bar
+ * instead of an elapsed-seconds number, so the run visibly
+ * advances without a spinner. Deliberately no animation loop —
+ * the ViewModel steps the value every two seconds and only this
+ * card recomposes; one Canvas draw of 28 rounded segments is
+ * the whole cost, so measuring the model is not competing with
+ * its own progress UI for CPU.
+ */
+@Composable
+private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
+    val progress by vm.progress.collectAsStateWithLifecycle()
+    val filled = MaterialTheme.colorScheme.primary
+    val track = kimiSoftSurfaceColor()
+    SectionCard {
+        Text(
+            text = stringResource(R.string.vb_running),
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = progress,
+                        range = 0f..1f,
+                    )
+                },
+        ) {
+            val segments = 28
+            val gap = 3.dp.toPx()
+            val segmentWidth = (size.width - gap * (segments - 1)) / segments
+            val lit = (progress * segments).toInt().coerceIn(1, segments)
+            val radius = CornerRadius(size.height / 2f, size.height / 2f)
+            for (i in 0 until segments) {
+                drawRoundRect(
+                    color = if (i < lit) filled else track,
+                    topLeft = Offset(i * (segmentWidth + gap), 0f),
+                    size = Size(segmentWidth, size.height),
+                    cornerRadius = radius,
+                )
             }
         }
     }

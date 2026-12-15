@@ -130,7 +130,6 @@
     <string name="vb_budget_title">Run length</string>
     <string name="vb_budget_secs">%1$d s</string>
     <string name="vb_running">Benchmarking…</string>
-    <string name="vb_elapsed">Elapsed: %1$d s</string>
     <string name="vb_results_title">Measured result</string>
     <string name="vb_prefill">Prefill</string>
     <string name="vb_decode">Decode</string>

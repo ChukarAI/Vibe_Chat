@@ -48,7 +48,6 @@ data class VibeBenchUiState(
     val makers: Map<String, String?> = emptyMap(),
     val selectedPath: String? = null,
     val running: Boolean = false,
-    val elapsedSecs: Int = 0,
     val budgetSecs: Int = VibeBenchViewModel.BUDGET_SECS,
     val result: VibeBenchResult? = null,
     val error: String? = null,
@@ -76,6 +75,15 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(VibeBenchUiState())
     val state: StateFlow<VibeBenchUiState> = _state.asStateFlow()
+
+    /**
+     * Run progress (0..1) on its own flow, updated every two
+     * seconds: only the progress card recomposes, never the whole
+     * screen, and there is no per-frame animation competing with
+     * the model for CPU while it is being measured.
+     */
+    private val _progress = MutableStateFlow(0f)
+    val progress: StateFlow<Float> = _progress.asStateFlow()
 
     /** Cached hardware scan used to enrich submitted entries. */
     private var hardware: HardwareInfo? = null
@@ -346,17 +354,25 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         if (s.running) return
         _state.update {
             it.copy(
-                running = true, elapsedSecs = 0, result = null, error = null,
+                running = true, result = null, error = null,
                 submitted = false, entryJson = null,
                 payloadPreview = null, payloadBlockReason = null, deviceScore = null,
             )
         }
         val conditionsStart = sampleConditions()
         viewModelScope.launch {
+            _progress.value = 0.02f
             val ticker: Job = launch {
+                var elapsedSecs = 0
                 while (isActive) {
-                    delay(1_000)
-                    _state.update { st -> st.copy(elapsedSecs = st.elapsedSecs + 1) }
+                    delay(2_000)
+                    elapsedSecs += 2
+                    // Budget-based estimate, capped below full:
+                    // model load can run past the tier budget, and
+                    // the bar must not claim completion early.
+                    _progress.value = (elapsedSecs.toFloat() /
+                        s.budgetSecs.coerceAtLeast(1))
+                        .coerceIn(0.02f, 0.98f)
                 }
             }
             container.idleTimer.touch()
