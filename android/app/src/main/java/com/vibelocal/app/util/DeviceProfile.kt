@@ -1,6 +1,9 @@
 package com.vibelocal.app.util
 
 import android.os.Build
+import com.vibelocal.app.core.androidSystemProperty
+import com.vibelocal.app.core.reportedSocManufacturer
+import com.vibelocal.app.core.reportedSocModel
 import com.vibelocal.app.core.socDisplayName
 
 /**
@@ -35,7 +38,7 @@ object DeviceProfile {
      * preview.
      */
     fun commercialDeviceName(): String? =
-        systemProperty("ro.product.marketname")
+        androidSystemProperty("ro.product.marketname")
 
     /**
      * SoC identity for benchmark grouping. Android's own
@@ -46,16 +49,8 @@ object DeviceProfile {
      * the literal "unknown".
      */
     fun socChip(): String? {
-        val manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-            Build.SOC_MANUFACTURER.cleanReported()
-        } else {
-            null
-        }
-        val model = if (Build.VERSION.SDK_INT >= 31) {
-            Build.SOC_MODEL.cleanReported()
-        } else {
-            null
-        } ?: systemProperty("ro.soc.model")
+        val manufacturer = reportedSocManufacturer()
+        val model = reportedSocModel()
         if (model == null && manufacturer == null) return null
         return socDisplayName(
             manufacturer = manufacturer,

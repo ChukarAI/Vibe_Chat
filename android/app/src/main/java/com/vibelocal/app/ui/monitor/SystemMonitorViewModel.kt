@@ -26,6 +26,8 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.readGpuRenderer
+import com.vibelocal.app.core.reportedSocManufacturer
+import com.vibelocal.app.core.reportedSocModel
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.TemperatureUnit
@@ -730,16 +732,8 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         private fun initialState(container: AppContainer): MonitorUiState {
             val context = container.appContext
             val soc = socDisplayName(
-                manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MANUFACTURER
-                } else {
-                    null
-                },
-                model = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MODEL
-                } else {
-                    null
-                },
+                manufacturer = reportedSocManufacturer(),
+                model = reportedSocModel(),
                 hardware = Build.HARDWARE,
             )
             val mem = ActivityManager.MemoryInfo()

@@ -1,5 +1,7 @@
 package com.vibelocal.app.core
 
+import android.os.Build
+
 /**
  * SoC codename → marketing name, for display only.
  *
@@ -294,3 +296,42 @@ fun socDisplayName(
     ).joinToString(" ").ifBlank { "—" }
     return SocName(marketing = fallback, codename = null)
 }
+
+/**
+ * The SoC model this device actually reports, from every source
+ * that carries it: `Build.SOC_MODEL` (API 31+) first, then the
+ * `ro.soc.model` system property, then `ro.board.platform`
+ * (MediaTek boards report the part number there, e.g. mt6886).
+ *
+ * This exists because `Build.SOC_MODEL` alone is NOT reliable:
+ * on the Nothing Phone (2a) it comes back empty/unknown and
+ * `Build.HARDWARE` is the board codename, so a fallback keyed
+ * only on those two never matched the table and the GPU card
+ * stayed at "Not detected" even though MT6886 -> Mali-G610 was
+ * in it (user, 2026-12-15). The benchmark identity already knew
+ * to read `ro.soc.model`; now every SoC/GPU lookup shares this
+ * one resolution, so they cannot disagree again.
+ */
+fun reportedSocModel(): String? =
+    (if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null)
+        .cleanReported()
+        ?: androidSystemProperty("ro.soc.model")
+        ?: androidSystemProperty("ro.board.platform")
+
+/** SoC maker as reported: `Build.SOC_MANUFACTURER`, else the property. */
+fun reportedSocManufacturer(): String? =
+    (if (Build.VERSION.SDK_INT >= 31) Build.SOC_MANUFACTURER else null)
+        .cleanReported()
+        ?: androidSystemProperty("ro.soc.manufacturer")
+
+/** Hidden Android system property, or null when unreadable/blank. */
+internal fun androidSystemProperty(name: String): String? = runCatching {
+    val clazz = Class.forName("android.os.SystemProperties")
+    val get = clazz.getMethod("get", String::class.java, String::class.java)
+    (get.invoke(null, name, "") as? String).cleanReported()
+}.getOrNull()
+
+private fun String?.cleanReported(): String? =
+    this?.trim()?.takeIf {
+        it.isNotBlank() && !it.equals("unknown", ignoreCase = true)
+    }

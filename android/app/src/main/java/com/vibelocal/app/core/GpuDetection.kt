@@ -48,12 +48,13 @@ fun readGpuRenderer(): String? {
     synchronized(gpuProbeLock) {
         gpuNameCache?.let { return it }
         val probed = runCatching { probeEglRenderer() }.getOrNull()
+            // reportedSocModel(), not Build.SOC_MODEL alone:
+            // on the Nothing Phone (2a) SOC_MODEL is empty and
+            // HARDWARE is the board codename, so the table
+            // lookup missed MT6886 entirely and this fallback
+            // never fired (user, 2026-12-15).
             ?: gpuNameForSoc(
-                model = if (Build.VERSION.SDK_INT >= 31) {
-                    Build.SOC_MODEL
-                } else {
-                    null
-                },
+                model = reportedSocModel(),
                 hardware = Build.HARDWARE,
             )
         // Only cache a real answer; a transient EGL failure

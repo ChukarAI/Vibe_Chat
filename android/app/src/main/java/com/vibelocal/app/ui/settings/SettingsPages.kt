@@ -119,6 +119,8 @@ import com.vibelocal.app.ui.batteryIconRes
 import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.gpuNameForSoc
 import com.vibelocal.app.core.readGpuRenderer
+import com.vibelocal.app.core.reportedSocManufacturer
+import com.vibelocal.app.core.reportedSocModel
 import com.vibelocal.app.core.SocMaker
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.HEART_COLOURS
@@ -3415,12 +3417,8 @@ private fun processorLogoMark(maker: SocMaker?): Int? = when (maker) {
  */
 private fun fallbackHardwareInfo(context: Context): HardwareInfo {
     val soc = socDisplayName(
-        manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-            Build.SOC_MANUFACTURER
-        } else {
-            null
-        },
-        model = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null,
+        manufacturer = reportedSocManufacturer(),
+        model = reportedSocModel(),
         hardware = Build.HARDWARE,
     )
     return HardwareInfo(
@@ -3457,11 +3455,7 @@ private fun fallbackHardwareInfo(context: Context): HardwareInfo {
         // Static SoC table, no probe: the fallback grid
         // already knows the GPU model (Mali-G610 on MT6886).
         gpuLabel = gpuNameForSoc(
-            model = if (Build.VERSION.SDK_INT >= 31) {
-                Build.SOC_MODEL
-            } else {
-                null
-            },
+            model = reportedSocModel(),
             hardware = Build.HARDWARE,
         ),
         npuLabel = null,
@@ -3508,12 +3502,8 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
     }
 
     val soc = socDisplayName(
-        manufacturer = if (Build.VERSION.SDK_INT >= 31) {
-            Build.SOC_MANUFACTURER
-        } else {
-            null
-        },
-        model = if (Build.VERSION.SDK_INT >= 31) Build.SOC_MODEL else null,
+        manufacturer = reportedSocManufacturer(),
+        model = reportedSocModel(),
         hardware = Build.HARDWARE,
     )
 
