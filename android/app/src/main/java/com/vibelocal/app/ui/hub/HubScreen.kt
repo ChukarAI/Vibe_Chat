@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -166,13 +164,13 @@ fun HubScreen(
     var inspectModel by remember { mutableStateOf<ModelFile?>(null) }
     var deleteModel by remember { mutableStateOf<ModelFile?>(null) }
     var loadingPath by remember { mutableStateOf<String?>(null) }
-    // The catalog entry whose detail is expanded inline below its row
-    // (null = none). See the file KDoc: the reference expands the row in
-    // place; there is no detail sheet and no detail screen.
+    // The catalog entry whose detail is unfolded inside its
+    // own card (null = none). No detail sheet, no detail
+    // screen, and no panel below the row (user, 2026-12-15).
     var expandedCatalogId by remember { mutableStateOf<String?>(null) }
     // The catalog card currently revealed (the component's
     // hover state): first tap reveals its Download pill,
-    // second tap toggles the detail below the row.
+    // second tap unfolds the detail inside the card.
     var revealedCatalogId by remember { mutableStateOf<String?>(null) }
 
     val pickLocal = rememberLauncherForActivityResult(
@@ -420,102 +418,102 @@ fun HubScreen(
                         )
                     }
                 }
-                // Two-column card grid (tender-fireant-6 form,
-                // user-approved in Figma 2026-12-13): page margin
-                // 16 dp, gutter 12 dp, cards in a row share one
-                // height. The expanded detail stays full-width
-                // below its row.
+                // Two-column card grid (tender-fireant-6,
+                // user 2026-12-15: exactly the component, and
+                // no second window below the row — the detail
+                // unfolds inside the card itself, the neighbour
+                // card keeps its own height): page margin
+                // 16 dp, gutter 12 dp.
                 items(
                     visibleCatalog.chunked(2),
                     key = { row -> row.joinToString("+") { it.id } },
                 ) { rowEntries ->
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.height(IntrinsicSize.Max),
-                        ) {
-                            rowEntries.forEach { entry ->
-                                val downloaded =
-                                    state.models.any { it.name == entry.filename }
-                                val download = state.downloads.firstOrNull {
-                                    it.filename == entry.filename
-                                }
-                                CatalogCard(
-                                    speedLine = state.deviceStats
-                                        .firstOrNull {
-                                            it.matchesCatalog(entry.repo, entry.quant)
-                                        }
-                                        ?.displayLine(com.vibelocal.app.util.DeviceProfile.deviceLabel),
-                                    entry = entry,
-                                    downloaded = downloaded,
-                                    download = download,
-                                    revealed = revealedCatalogId == entry.id,
-                                    onTap = {
-                                        if (revealedCatalogId != entry.id) {
-                                            revealedCatalogId = entry.id
-                                        } else {
-                                            expandedCatalogId =
-                                                if (expandedCatalogId ==
-                                                    entry.id
-                                                ) {
-                                                    null
-                                                } else {
-                                                    entry.id
-                                                }
-                                        }
-                                    },
-                                    onDownload = {
-                                        viewModel.downloadCatalogEntry(
-                                            entry,
-                                            withVision = entry.mmprojId != null,
-                                        )
-                                    },
-                                    onLoad = {
-                                        val path = state.models
-                                            .firstOrNull {
-                                                it.name == entry.filename
-                                            }?.path
-                                        if (path != null) {
-                                            loadingPath = path
-                                            viewModel.loadModel(path) { ok ->
-                                                loadingPath = null
-                                                if (ok) onNavigateChat()
-                                            }
-                                        }
-                                    },
-                                    onCancelDownload = {
-                                        viewModel.cancelDownload(entry.filename)
-                                    },
-                                    onPauseDownload = {
-                                        viewModel.pauseDownload(entry.filename)
-                                    },
-                                    onResumeDownload = {
-                                        viewModel.resumeDownload(entry.filename)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        rowEntries.forEach { entry ->
+                            val downloaded =
+                                state.models.any { it.name == entry.filename }
+                            val download = state.downloads.firstOrNull {
+                                it.filename == entry.filename
                             }
-                            if (rowEntries.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                        rowEntries.firstOrNull {
-                            expandedCatalogId == it.id
-                        }?.let { entry ->
-                            CatalogDetailCard(
+                            CatalogCard(
+                                speedLine = state.deviceStats
+                                    .firstOrNull {
+                                        it.matchesCatalog(entry.repo, entry.quant)
+                                    }
+                                    ?.displayLine(com.vibelocal.app.util.DeviceProfile.deviceLabel),
                                 entry = entry,
-                                downloaded = state.models.any {
-                                    it.name == entry.filename
+                                downloaded = downloaded,
+                                download = download,
+                                revealed = revealedCatalogId == entry.id,
+                                expanded = expandedCatalogId == entry.id,
+                                onTap = {
+                                    if (revealedCatalogId != entry.id) {
+                                        revealedCatalogId = entry.id
+                                        expandedCatalogId = null
+                                    } else {
+                                        expandedCatalogId =
+                                            if (expandedCatalogId ==
+                                                entry.id
+                                            ) {
+                                                null
+                                            } else {
+                                                entry.id
+                                            }
+                                    }
                                 },
-                                fits = viewModel.entryFits(entry),
-                                freeRamMb = state.freeRamMb,
-                                onDownload = { withVision ->
-                                    viewModel.downloadCatalogEntry(entry, withVision)
+                                onDownload = {
+                                    viewModel.downloadCatalogEntry(
+                                        entry,
+                                        withVision = entry.mmprojId != null,
+                                    )
                                 },
-                                onCollapse = { expandedCatalogId = null },
+                                onLoad = {
+                                    val path = state.models
+                                        .firstOrNull {
+                                            it.name == entry.filename
+                                        }?.path
+                                    if (path != null) {
+                                        loadingPath = path
+                                        viewModel.loadModel(path) { ok ->
+                                            loadingPath = null
+                                            if (ok) onNavigateChat()
+                                        }
+                                    }
+                                },
+                                onCancelDownload = {
+                                    viewModel.cancelDownload(entry.filename)
+                                },
+                                onPauseDownload = {
+                                    viewModel.pauseDownload(entry.filename)
+                                },
+                                onResumeDownload = {
+                                    viewModel.resumeDownload(entry.filename)
+                                },
+                                detail = {
+                                    CatalogDetailContent(
+                                        entry = entry,
+                                        downloaded = downloaded,
+                                        fits = viewModel.entryFits(entry),
+                                        freeRamMb = state.freeRamMb,
+                                        onDownload = { withVision ->
+                                            viewModel.downloadCatalogEntry(
+                                                entry,
+                                                withVision,
+                                            )
+                                        },
+                                        onCollapse = {
+                                            expandedCatalogId = null
+                                        },
+                                    )
+                                },
+                                modifier = Modifier.weight(1f),
                             )
+                        }
+                        if (rowEntries.size == 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -948,10 +946,16 @@ private fun sortLabel(sort: HfSort): String = when (sort) {
     HfSort.NEWEST -> stringResource(R.string.models_sort_newest)
 }
 
-/** Catalog model detail, expanded inline below its row (see the file KDoc). */
+/**
+ * Catalog model detail, unfolded inside its own card
+ * (user, 2026-12-15: no second window below the row).
+ * Compact single column for the half-width card: every
+ * control full-width and stacked, nothing squeezed into
+ * the old full-width rows.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CatalogDetailCard(
+private fun CatalogDetailContent(
     entry: MobileCatalogEntry,
     downloaded: Boolean,
     fits: Boolean,
@@ -960,10 +964,17 @@ private fun CatalogDetailCard(
     onCollapse: () -> Unit,
 ) {
     val context = LocalContext.current
-    SectionCard(title = entry.name) {
-        Text(entry.description)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = entry.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (entry.badges.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 entry.badges.forEach { CapabilityChip(it) }
             }
         }
@@ -971,12 +982,18 @@ private fun CatalogDetailCard(
         // (user, 2026-12-13: card stays uncluttered).
         runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
         Text(
-            text = stringResource(R.string.onboarding_download_size, formatSize(entry.sizeBytes)),
+            text = stringResource(
+                R.string.onboarding_download_size,
+                formatSize(entry.sizeBytes),
+            ),
             style = MaterialTheme.typography.bodySmall,
         )
         entry.mmprojSizeBytes?.let {
             Text(
-                text = stringResource(R.string.hub_mmproj_size, formatSize(it)),
+                text = stringResource(
+                    R.string.hub_mmproj_size,
+                    formatSize(it),
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -993,47 +1010,61 @@ private fun CatalogDetailCard(
         if (!fits) {
             Text(
                 text = stringResource(R.string.hub_no_fit_body),
+                style = MaterialTheme.typography.bodySmall,
                 color = statusWarningColor(),
             )
         }
         if (downloaded) {
             Text(
                 text = stringResource(R.string.common_downloaded),
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
         }
         if (!downloaded) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (fits) {
-                    VibePrimaryButton(onClick = { onDownload(false) }) {
-                        Text(stringResource(R.string.models_dl_text_only))
+            if (fits) {
+                VibePrimaryButton(
+                    onClick = { onDownload(false) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.models_dl_text_only))
+                }
+                if (entry.mmprojId != null) {
+                    FilledTonalButton(
+                        onClick = { onDownload(true) },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            stringResource(
+                                R.string.models_dl_with_vision,
+                            ),
+                        )
                     }
-                    if (entry.mmprojId != null) {
-                        FilledTonalButton(onClick = { onDownload(true) }) {
-                            Text(stringResource(R.string.models_dl_with_vision))
-                        }
-                    }
-                } else {
-                    VibePrimaryButton(onClick = { onDownload(false) }) {
-                        Text(stringResource(R.string.hub_download_anyway))
-                    }
+                }
+            } else {
+                VibePrimaryButton(
+                    onClick = { onDownload(false) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.hub_download_anyway))
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ExternalLinkRow(
-                label = stringResource(R.string.hub_view_hf),
-                onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://huggingface.co/${entry.repo}"),
-                    )
-                    runCatching { context.startActivity(intent) }
-                },
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onCollapse) { Text(stringResource(R.string.common_close)) }
-        }
+        ExternalLinkRow(
+            label = stringResource(R.string.hub_view_hf),
+            onClick = {
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("https://huggingface.co/${entry.repo}"),
+                )
+                runCatching { context.startActivity(intent) }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        TextButton(
+            onClick = onCollapse,
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) { Text(stringResource(R.string.common_close)) }
     }
 }
 
@@ -1544,8 +1575,8 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
  * top-left, status dot top-right (green only when the model
  * is really on the device). The Download pill starts clipped
  * below the card edge; the first tap shrinks the logo area
- * and raises it, the second tap opens the detail below the
- * row. Downloading/paused/failed cards stay revealed so
+ * and raises it, the second tap unfolds the detail inside
+ * this same card. Downloading/paused/failed cards stay revealed so
  * their controls are never clipped away.
  */
 @Composable
@@ -1555,12 +1586,14 @@ private fun CatalogCard(
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
     revealed: Boolean,
+    expanded: Boolean,
     onTap: () -> Unit,
     onDownload: () -> Unit,
     onLoad: () -> Unit,
     onCancelDownload: () -> Unit,
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
+    detail: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Name parsing is pure per entry; without remember every
@@ -1601,6 +1634,8 @@ private fun CatalogCard(
             !downloaded)
     TenderCard(
         revealed = revealed || needsControls,
+        expanded = expanded,
+        detail = detail,
         onTap = onTap,
         modifier = modifier,
         tag = quant,

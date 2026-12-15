@@ -6,9 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +61,6 @@ import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.BackTopBar
-import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.TenderCard
@@ -89,9 +86,10 @@ import com.vibelocal.app.ui.theme.hairlineColor
  * neutral disc, status dot in the top-right corner (green only when
  * truly connected: on AND permission granted; grey otherwise,
  * Gmail included until OAuth exists), and a full-width Connect
- * pill where the component has Download. Tapping a card opens
- * its detail full-width below the row: description, status,
- * switch and permission grant, nothing hidden.
+ * pill where the component has Download. A second tap
+ * unfolds the detail inside the card itself — description,
+ * status, switch and permission grant, nothing hidden, and
+ * no second window below the row (user, 2026-12-15).
  */
 @Composable
 fun ConnectorsScreen(
@@ -107,7 +105,7 @@ fun ConnectorsScreen(
     var expandedServer by rememberSaveable { mutableStateOf<String?>(null) }
     // The card currently revealed (the component's hover
     // state): first tap raises its Connect pill, second
-    // tap toggles the detail below the row. One revealed card
+    // tap unfolds the detail inside the card. One revealed card
     // across BOTH grids — revealing a server collapses the
     // tool card and vice versa, like one hovered card.
     var revealedTool by rememberSaveable { mutableStateOf<String?>(null) }
@@ -251,152 +249,171 @@ fun ConnectorsScreen(
                 )
             }
             // Two-column card grid, same form and margins as
-            // the Models Catalog cards: 12 dp gutter, cards in
-            // a row share one height, detail full-width below.
+            // the Models Catalog cards: 12 dp gutter, detail
+            // unfolded inside the card, neighbour untouched.
             items(
                 state.deviceTools.chunked(2),
                 key = { row -> row.joinToString("+") { it.tool.name } },
             ) { rowTools ->
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.height(IntrinsicSize.Max),
-                    ) {
-                        rowTools.forEach { row ->
-                            val connected = row.tool != DeviceTool.GMAIL &&
-                                row.enabled && row.permissionGranted
-                            ConnectorCard(
-                                iconRes = toolIconRes(row.tool),
-                                title = stringResource(toolTitleRes(row.tool)),
-                                status = stringResource(toolStatusRes(row)),
-                                connected = connected,
-                                // Connect until truly connected
-                                // (on + permission), then
-                                // Disconnect. Gmail has no OAuth
-                                // yet, so its pill never claims a
-                                // connection: it opens the detail
-                                // where the honest status and the
-                                // toggle live. Connect takes the
-                                // theme bubble pastel like
-                                // Download; the rest stay neutral.
-                                actionLabel = stringResource(
-                                    when {
-                                        row.tool == DeviceTool.GMAIL ->
-                                            R.string.hub_detail
-                                        connected ->
-                                            R.string.connectors_disconnect
-                                        else ->
-                                            R.string.connectors_connect
-                                    },
-                                ),
-                                actionFilled = !connected &&
-                                    row.tool != DeviceTool.GMAIL,
-                                revealed = revealedTool == row.tool.name,
-                                onTap = {
-                                    if (revealedTool != row.tool.name) {
-                                        revealedTool = row.tool.name
-                                        revealedServer = null
-                                    } else {
-                                        expandedTool =
-                                            if (expandedTool ==
-                                                row.tool.name
-                                            ) {
-                                                null
-                                            } else {
-                                                row.tool.name
-                                            }
-                                    }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    rowTools.forEach { row ->
+                        val connected = row.tool != DeviceTool.GMAIL &&
+                            row.enabled && row.permissionGranted
+                        ConnectorCard(
+                            iconRes = toolIconRes(row.tool),
+                            title = stringResource(toolTitleRes(row.tool)),
+                            status = stringResource(toolStatusRes(row)),
+                            connected = connected,
+                            // Connect until truly connected
+                            // (on + permission), then
+                            // Disconnect. Gmail has no OAuth
+                            // yet, so its pill never claims a
+                            // connection: it unfolds the detail
+                            // inside the card, where the honest
+                            // status and the toggle live.
+                            // Connect takes the theme bubble
+                            // pastel like Download; the rest
+                            // stay neutral.
+                            actionLabel = stringResource(
+                                when {
+                                    row.tool == DeviceTool.GMAIL ->
+                                        R.string.hub_detail
+                                    connected ->
+                                        R.string.connectors_disconnect
+                                    else ->
+                                        R.string.connectors_connect
                                 },
-                                onAction = {
-                                    if (row.tool == DeviceTool.GMAIL) {
-                                        expandedTool =
-                                            if (expandedTool ==
-                                                row.tool.name
-                                            ) {
-                                                null
-                                            } else {
-                                                row.tool.name
-                                            }
-                                    } else if (row.enabled &&
+                            ),
+                            actionFilled = !connected &&
+                                row.tool != DeviceTool.GMAIL,
+                            revealed = revealedTool == row.tool.name,
+                            expanded = expandedTool == row.tool.name,
+                            onTap = {
+                                if (revealedTool != row.tool.name) {
+                                    revealedTool = row.tool.name
+                                    revealedServer = null
+                                    expandedTool = null
+                                    expandedServer = null
+                                } else {
+                                    expandedTool =
+                                        if (expandedTool ==
+                                            row.tool.name
+                                        ) {
+                                            null
+                                        } else {
+                                            row.tool.name
+                                        }
+                                }
+                            },
+                            onAction = {
+                                if (row.tool == DeviceTool.GMAIL) {
+                                    expandedTool =
+                                        if (expandedTool ==
+                                            row.tool.name
+                                        ) {
+                                            null
+                                        } else {
+                                            row.tool.name
+                                        }
+                                } else if (row.enabled &&
+                                    !row.permissionGranted &&
+                                    row.tool != DeviceTool.GMAIL
+                                ) {
+                                    // On but not connected yet:
+                                    // Connect finishes the grant
+                                    // instead of disconnecting.
+                                    requestAccess(row.tool)
+                                } else {
+                                    setToolEnabled(row, !row.enabled)
+                                }
+                            },
+                            detail = {
+                                Column(
+                                    verticalArrangement =
+                                        Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            toolBodyRes(row.tool),
+                                        ),
+                                        style = MaterialTheme.typography
+                                            .bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                    )
+                                    Row(
+                                        verticalAlignment =
+                                            Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                toolStatusRes(row),
+                                            ),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        VibeSwitch(
+                                            checked = row.enabled,
+                                            onCheckedChange = { enabled ->
+                                                setToolEnabled(
+                                                    row,
+                                                    enabled,
+                                                )
+                                            },
+                                        )
+                                    }
+                                    if (row.enabled &&
                                         !row.permissionGranted &&
                                         row.tool != DeviceTool.GMAIL
                                     ) {
-                                        // On but not connected yet:
-                                        // Connect finishes the grant
-                                        // instead of disconnecting.
-                                        requestAccess(row.tool)
-                                    } else {
-                                        setToolEnabled(row, !row.enabled)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight(),
-                            )
-                        }
-                        if (rowTools.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                    rowTools.firstOrNull {
-                        expandedTool == it.tool.name
-                    }?.let { row ->
-                        SectionCard(
-                            iconRes = toolIconRes(row.tool),
-                            title = stringResource(toolTitleRes(row.tool)),
-                        ) {
-                            Text(
-                                text = stringResource(toolBodyRes(row.tool)),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth(),
-                            ) {
-                                Text(
-                                    text = stringResource(toolStatusRes(row)),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Spacer(Modifier.width(16.dp))
-                                VibeSwitch(
-                                    checked = row.enabled,
-                                    onCheckedChange = { enabled ->
-                                        setToolEnabled(row, enabled)
-                                    },
-                                )
-                            }
-                            if (row.enabled && !row.permissionGranted &&
-                                row.tool != DeviceTool.GMAIL
-                            ) {
-                                TextButton(
-                                    onClick = { requestAccess(row.tool) },
-                                ) {
-                                    Text(
-                                        stringResource(
-                                            if (row.tool == DeviceTool.PHONE ||
-                                                (row.tool ==
-                                                    DeviceTool.FILES &&
-                                                    Build.VERSION.SDK_INT >=
-                                                    30) ||
-                                                viewModel.permissionFor(
-                                                    row.tool,
-                                                ) in deniedPermissions
-                                            ) {
-                                                R.string
-                                                    .connectors_open_settings
-                                            } else {
-                                                R.string
-                                                    .connectors_grant_permission
+                                        TextButton(
+                                            onClick = {
+                                                requestAccess(row.tool)
                                             },
-                                        ),
-                                    )
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                stringResource(
+                                                    if (row.tool ==
+                                                        DeviceTool.PHONE ||
+                                                        (row.tool ==
+                                                            DeviceTool
+                                                                .FILES &&
+                                                            Build.VERSION
+                                                                .SDK_INT >=
+                                                            30) ||
+                                                        viewModel
+                                                            .permissionFor(
+                                                                row.tool,
+                                                            ) in
+                                                            deniedPermissions
+                                                    ) {
+                                                        R.string
+                                                            .connectors_open_settings
+                                                    } else {
+                                                        R.string
+                                                            .connectors_grant_permission
+                                                    },
+                                                ),
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                        }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
                     }
+                    if (rowTools.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
             item {
@@ -418,53 +435,43 @@ fun ConnectorsScreen(
             } else {
                 // MCP servers in the same card form. No runtime
                 // on the phone, so the dot is always grey and
-                // the pill opens the detail instead of faking
-                // a connection.
+                // the pill unfolds the detail inside the card
+                // instead of faking a connection.
                 items(
                     state.servers.chunked(2),
                     key = { row -> row.joinToString("+") { it.id } },
                 ) { rowServers ->
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Row(
+                        horizontalArrangement =
+                            Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Row(
-                            horizontalArrangement =
-                                Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.height(IntrinsicSize.Max),
-                        ) {
-                            rowServers.forEach { server ->
-                                ConnectorCard(
-                                    iconRes = R.drawable.ic_keyline_plug,
-                                    title = server.name,
-                                    status = stringResource(
-                                        R.string.connectors_tools,
-                                    ),
-                                    connected = false,
-                                    // No runtime: the pill opens
-                                    // the detail, it does not
-                                    // connect anything.
-                                    actionLabel = stringResource(
-                                        R.string.hub_detail,
-                                    ),
-                                    actionFilled = false,
-                                    revealed = revealedServer ==
-                                        server.id,
-                                    onTap = {
-                                        if (revealedServer != server.id) {
-                                            revealedServer = server.id
-                                            revealedTool = null
-                                        } else {
-                                            expandedServer =
-                                                if (expandedServer ==
-                                                    server.id
-                                                ) {
-                                                    null
-                                                } else {
-                                                    server.id
-                                                }
-                                        }
-                                    },
-                                    onAction = {
+                        rowServers.forEach { server ->
+                            ConnectorCard(
+                                iconRes = R.drawable.ic_keyline_plug,
+                                title = server.name,
+                                status = stringResource(
+                                    R.string.connectors_tools,
+                                ),
+                                connected = false,
+                                // No runtime: the pill unfolds
+                                // the detail inside the card, it
+                                // does not connect anything.
+                                actionLabel = stringResource(
+                                    R.string.hub_detail,
+                                ),
+                                actionFilled = false,
+                                revealed = revealedServer ==
+                                    server.id,
+                                expanded = expandedServer ==
+                                    server.id,
+                                onTap = {
+                                    if (revealedServer != server.id) {
+                                        revealedServer = server.id
+                                        revealedTool = null
+                                        expandedServer = null
+                                        expandedTool = null
+                                    } else {
                                         expandedServer =
                                             if (expandedServer ==
                                                 server.id
@@ -473,85 +480,110 @@ fun ConnectorsScreen(
                                             } else {
                                                 server.id
                                             }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight(),
-                                )
-                            }
-                            if (rowServers.size == 1) {
-                                Spacer(Modifier.weight(1f))
-                            }
-                        }
-                        rowServers.firstOrNull {
-                            expandedServer == it.id
-                        }?.let { server ->
-                            SectionCard(
-                                title = server.name,
-                                iconRes = R.drawable.ic_keyline_plug,
-                            ) {
-                                Text(
-                                    text = server.command,
-                                    style = MaterialTheme.typography
-                                        .bodySmall,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        R.string.connectors_tools,
-                                    ),
-                                    style = MaterialTheme.typography
-                                        .bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                                Row(
-                                    verticalAlignment =
-                                        Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.connectors_new_chats,
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Spacer(Modifier.width(16.dp))
-                                    VibeSwitch(
-                                        checked =
-                                            server.enabledForNewChats,
-                                        onCheckedChange = {
-                                            viewModel
-                                                .setEnabledForNewChats(
-                                                    server,
-                                                    it,
+                                    }
+                                },
+                                onAction = {
+                                    expandedServer =
+                                        if (expandedServer ==
+                                            server.id
+                                        ) {
+                                            null
+                                        } else {
+                                            server.id
+                                        }
+                                },
+                                detail = {
+                                    Column(
+                                        verticalArrangement =
+                                            Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = server.command,
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string
+                                                    .connectors_tools,
+                                            ),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        Row(
+                                            verticalAlignment =
+                                                Alignment
+                                                    .CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string
+                                                        .connectors_new_chats,
+                                                ),
+                                                style = MaterialTheme
+                                                    .typography
+                                                    .bodySmall,
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            )
+                                            Spacer(
+                                                Modifier.width(8.dp),
+                                            )
+                                            VibeSwitch(
+                                                checked =
+                                                    server
+                                                        .enabledForNewChats,
+                                                onCheckedChange = {
+                                                    viewModel
+                                                        .setEnabledForNewChats(
+                                                            server,
+                                                            it,
+                                                        )
+                                                },
+                                            )
+                                        }
+                                        Row(
+                                            horizontalArrangement =
+                                                Arrangement
+                                                    .spacedBy(8.dp),
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    editing = server
+                                                },
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .common_edit,
+                                                    ),
                                                 )
-                                        },
-                                    )
-                                }
-                                Row(
-                                    horizontalArrangement =
-                                        Arrangement.spacedBy(8.dp),
-                                ) {
-                                    TextButton(
-                                        onClick = { editing = server },
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.common_edit,
-                                            ),
-                                        )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    deleting = server
+                                                },
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .common_delete,
+                                                    ),
+                                                )
+                                            }
+                                        }
                                     }
-                                    TextButton(
-                                        onClick = { deleting = server },
-                                    ) {
-                                        Text(
-                                            stringResource(
-                                                R.string.common_delete,
-                                            ),
-                                        )
-                                    }
-                                }
-                            }
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (rowServers.size == 1) {
+                            Spacer(Modifier.weight(1f))
                         }
                     }
                 }
@@ -614,7 +646,8 @@ fun ConnectorsScreen(
  * when truly connected, grey otherwise, functional colours
  * in every theme). The Connect pill starts clipped below
  * the card edge; the first tap shrinks the logo area and
- * raises it, the second tap opens the detail below the row.
+ * raises it, the second tap unfolds the detail inside
+ * this same card.
  * Connect takes the exact theme bubble pastel with
  * on-bubble text, like Download; Disconnect stays neutral.
  */
@@ -627,8 +660,10 @@ private fun ConnectorCard(
     actionLabel: String,
     actionFilled: Boolean,
     revealed: Boolean,
+    expanded: Boolean,
     onTap: () -> Unit,
     onAction: () -> Unit,
+    detail: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Dark contrast: the soft card is #2A2A2A and the plain
@@ -644,6 +679,8 @@ private fun ConnectorCard(
     }
     TenderCard(
         revealed = revealed,
+        expanded = expanded,
+        detail = detail,
         onTap = onTap,
         modifier = modifier,
         connected = connected,

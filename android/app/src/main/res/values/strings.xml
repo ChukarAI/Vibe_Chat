@@ -35,6 +35,8 @@
     <string name="tender_card_show_details">Show details</string>
     <string name="tender_card_actions_shown">Actions shown</string>
     <string name="tender_card_actions_hidden">Actions hidden</string>
+    <string name="tender_card_hide_details">Hide details</string>
+    <string name="tender_card_details_shown">Details shown</string>
 
     <!-- Units -->
     <string name="units_mb">%1$d MB</string>
