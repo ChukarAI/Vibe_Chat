@@ -493,9 +493,10 @@ private fun Modifier.topScrollFadePx(
 
 /**
  * Top bar for a destination with a way back: back arrow + title.
- * Top-level drawer destinations pass back-to-Chat; a detail screen
- * passes back-to-its-parent. The drawer itself stays reachable by
- * edge swipe from any destination.
+ * The caller decides where back lands (the reopened drawer for a
+ * section opened from it, the Settings panel, Chat); a detail
+ * screen passes back-to-its-parent. The drawer itself stays
+ * reachable by edge swipe from any destination.
  */
 @Composable
 fun BackTopBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {

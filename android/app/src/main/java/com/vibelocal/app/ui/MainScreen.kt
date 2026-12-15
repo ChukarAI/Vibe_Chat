@@ -289,6 +289,20 @@ fun MainScreen() {
     // (user, 2026-12-14 — it felt like a double back). Null on
     // Chat itself.
     var backTarget by rememberSaveable { mutableStateOf<VibeDestination?>(null) }
+    // Whether that back step also reopens the drawer: a section
+    // opened FROM the left menu (Skills, Models, Connectors,
+    // Settings, a project) backs to the menu itself, not straight
+    // to the main chat — going to Chat from there is the user's
+    // own manual step (close the drawer / pick a chat), user
+    // 2026-12-15. The landing page under the reopened drawer is
+    // Chat, so closing it manually lands on Chat.
+    var backOpensDrawer by rememberSaveable { mutableStateOf(false) }
+    // The backOpensDrawer value to restore when back lands on a
+    // non-Chat target (the Settings panel): Settings opened from
+    // the drawer, then a section opened from Settings, must back
+    // section -> Settings panel -> drawer, keeping the drawer's
+    // claim through the middle step.
+    var backTargetOpensDrawer by rememberSaveable { mutableStateOf(false) }
     // A child screen one level deep (Settings sub-page, project
     // detail) owns system back itself; while it reports open, the
     // destination-level handler below stays disabled so back can
@@ -360,8 +374,18 @@ fun MainScreen() {
     // debounce (see NavigationGuard): the back discs of stacked
     // screens share one spot, so a double-tap must not chain two
     // steps (Settings sub-page -> landing -> Chat).
-    fun goTo(dest: VibeDestination): Boolean {
+    fun goTo(dest: VibeDestination, fromDrawer: Boolean = false): Boolean {
         if (!NavigationGuard.tryNavigate()) return false
+        // Leaving Settings for one of its sections: remember how
+        // Settings itself backs, so returning to the panel
+        // restores it (drawer-open if Settings came from the
+        // drawer, plain Chat if it came from Chat).
+        if (destination == VibeDestination.SETTINGS &&
+            dest != VibeDestination.CHAT &&
+            dest != VibeDestination.SETTINGS
+        ) {
+            backTargetOpensDrawer = backOpensDrawer
+        }
         backTarget = when {
             dest == VibeDestination.CHAT -> null
             // Settings itself always backs to Chat; anything opened
@@ -370,25 +394,46 @@ fun MainScreen() {
             destination == VibeDestination.SETTINGS -> VibeDestination.SETTINGS
             else -> VibeDestination.CHAT
         }
+        // Only a drawer opening earns the drawer on the way back;
+        // Chat/Settings openings back to their closed page.
+        backOpensDrawer = fromDrawer && dest != VibeDestination.CHAT
         destination = dest
         return true
     }
 
-    fun navigateTo(dest: VibeDestination) {
+    fun navigateTo(dest: VibeDestination, fromDrawer: Boolean = false) {
         // Tapping the current destination in the drawer just
         // closes it; that is not a navigation step.
         if (dest == destination) {
             setDrawerOpen(false)
             return
         }
-        if (goTo(dest)) setDrawerOpen(false)
+        if (goTo(dest, fromDrawer)) setDrawerOpen(false)
     }
 
     // One back step to wherever the current destination was
     // opened from — shared by every screen's back disc and the
     // system back handler below, so the two can never disagree.
+    // A drawer-opened section lands on Chat with the drawer
+    // reopened over it (the menu the user came from); closing
+    // the drawer from there is their manual step to Chat.
     fun navigateBack() {
-        navigateTo(backTarget ?: VibeDestination.CHAT)
+        val target = backTarget ?: VibeDestination.CHAT
+        val reopenDrawer = backOpensDrawer
+        val restoreOpensDrawer = backTargetOpensDrawer
+        if (!NavigationGuard.tryNavigate()) return
+        destination = target
+        // The only non-Chat landing is the Settings panel, which
+        // itself backs to Chat — with the drawer claim it had
+        // before its section was opened.
+        backTarget = if (target == VibeDestination.CHAT) {
+            null
+        } else {
+            VibeDestination.CHAT
+        }
+        backOpensDrawer = target != VibeDestination.CHAT && restoreOpensDrawer
+        backTargetOpensDrawer = false
+        setDrawerOpen(reopenDrawer)
     }
 
     // Back hierarchy, explicit: drawer first, then a child screen
@@ -396,7 +441,8 @@ fun MainScreen() {
     // project detail -> list; those screens handle it and report
     // via childBackOpen), then one step to wherever this
     // destination was opened from (Settings panel for screens
-    // opened from Settings, Chat otherwise). The model picker
+    // opened from Settings, the reopened drawer for sections
+    // opened from the drawer, Chat otherwise). The model picker
     // lives on Chat, where this handler is disabled, so its own
     // handler closes it first.
     BackHandler(
@@ -628,11 +674,12 @@ fun MainScreen() {
             projectsVm = projectsVm,
             chatSearchQuery = chatSearchQuery,
             onChatSearchQueryChange = { chatSearchQuery = it },
-            onNavigate = ::navigateTo,
+            onNavigate = { dest -> navigateTo(dest, fromDrawer = true) },
             onNewChat = {
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.newChat()
                     backTarget = null
+                    backOpensDrawer = false
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -641,6 +688,7 @@ fun MainScreen() {
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.newTemporaryChat()
                     backTarget = null
+                    backOpensDrawer = false
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -649,6 +697,7 @@ fun MainScreen() {
                 if (NavigationGuard.tryNavigate()) {
                     chatVm.openSession(id)
                     backTarget = null
+                    backOpensDrawer = false
                     destination = VibeDestination.CHAT
                     setDrawerOpen(false)
                 }
@@ -676,11 +725,12 @@ fun MainScreen() {
                     projectsOpenId = id
                     projectsOpenToken++
                     backTarget = VibeDestination.CHAT
+                    backOpensDrawer = true
                     destination = VibeDestination.PROJECTS
                     setDrawerOpen(false)
                 }
             },
-            onNavigateSettings = { navigateTo(VibeDestination.SETTINGS) },
+            onNavigateSettings = { navigateTo(VibeDestination.SETTINGS, fromDrawer = true) },
         )
             }
         }
@@ -784,6 +834,7 @@ fun MainScreen() {
                                 } else {
                                     settingsStartPage = SettingsPage.PROVIDERS
                                     backTarget = VibeDestination.CHAT
+                                    backOpensDrawer = false
                                     destination = VibeDestination.SETTINGS
                                     true
                                 }
@@ -807,6 +858,7 @@ fun MainScreen() {
                                 if (NavigationGuard.tryNavigate()) {
                                     chatVm.openSession(id)
                                     backTarget = null
+                                    backOpensDrawer = false
                                     destination = VibeDestination.CHAT
                                 }
                             },
@@ -828,6 +880,7 @@ fun MainScreen() {
                                     chatVm.newChat()
                                     chatVm.setPal(pal)
                                     backTarget = null
+                                    backOpensDrawer = false
                                     destination = VibeDestination.CHAT
                                 }
                             },
@@ -853,6 +906,7 @@ fun MainScreen() {
                                     chatVm.newChat()
                                     chatVm.setPal(pal)
                                     backTarget = null
+                                    backOpensDrawer = false
                                     destination = VibeDestination.CHAT
                                 }
                             },
