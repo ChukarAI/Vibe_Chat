@@ -492,6 +492,57 @@ private fun Modifier.topScrollFadePx(
 }
 
 /**
+ * Scroll-aware bottom fade, the mirror of [topScrollFade]
+ * (user, 2026-12-15: the Connectors cards were hard-cut at
+ * the bottom of the list). While more content waits below,
+ * the last visible row melts into the page background
+ * instead of being clipped mid-card; as the end approaches
+ * the fade thins with the remaining scroll and is gone once
+ * the final item sits fully in view. Read in the draw phase
+ * from the list state itself, like the top fade.
+ */
+@Composable
+fun Modifier.bottomScrollFade(
+    lazyListState: LazyListState,
+    background: Color = MaterialTheme.colorScheme.background,
+    height: Dp = 40.dp,
+): Modifier = drawWithContent {
+    drawContent()
+    val heightPx = height.toPx()
+    if (heightPx <= 0f) return@drawWithContent
+    val info = lazyListState.layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull()
+        ?: return@drawWithContent
+    // Remaining scroll in px: unbounded while items below
+    // the last visible one are still unmeasured, then the
+    // exact overshoot of the final item past the viewport.
+    val remainingPx = if (last.index < info.totalItemsCount - 1) {
+        heightPx
+    } else {
+        (last.offset + last.size - info.viewportEndOffset)
+            .toFloat()
+            .coerceIn(0f, heightPx)
+    }
+    val alpha = (remainingPx / heightPx).coerceIn(0f, 1f)
+    if (alpha > 0.003f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to background.copy(alpha = 0f),
+                0.45f to background.copy(alpha = alpha * 0.72f),
+                1f to background.copy(alpha = alpha),
+                startY = size.height - heightPx,
+                endY = size.height,
+            ),
+            topLeft = androidx.compose.ui.geometry.Offset(
+                0f,
+                size.height - heightPx,
+            ),
+            size = androidx.compose.ui.geometry.Size(size.width, heightPx),
+        )
+    }
+}
+
+/**
  * Top bar for a destination with a way back: back arrow + title.
  * The caller decides where back lands (the reopened drawer for a
  * section opened from it, the Settings panel, Chat); a detail

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -64,6 +65,7 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.TenderCard
+import com.vibelocal.app.ui.common.bottomScrollFade
 import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
@@ -239,7 +241,16 @@ fun ConnectorsScreen(
         LazyColumn(
             state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).topScrollFade(listState).padding(top = 4.dp),
+            // Bottom padding so the final row (the Add
+            // connector button) scrolls fully clear of the
+            // bottom edge instead of resting clipped against
+            // it; the bottom fade melts cards scrolling under
+            // that edge (user, 2026-12-15: bottom cut off).
+            contentPadding = PaddingValues(bottom = 12.dp),
+            modifier = Modifier.weight(1f)
+                .topScrollFade(listState)
+                .bottomScrollFade(listState)
+                .padding(top = 4.dp),
         ) {
             item {
                 Text(
@@ -588,11 +599,18 @@ fun ConnectorsScreen(
                     }
                 }
             }
+            // Add connector lives inside the scroll, as the
+            // final item: pinned below the list it drew a
+            // hard horizontal boundary across the page and
+            // the cards scrolling under it were cut mid-card
+            // against the button row (user, 2026-12-15).
+            item {
+                VibePrimaryButton(
+                    onClick = { creating = true },
+                    modifier = Modifier.padding(top = 8.dp),
+                ) { Text(stringResource(R.string.connectors_add)) }
+            }
         }
-        VibePrimaryButton(
-            onClick = { creating = true },
-            modifier = Modifier.padding(top = 8.dp),
-        ) { Text(stringResource(R.string.connectors_add)) }
     }
 
     val draft = editing ?: if (creating) {
