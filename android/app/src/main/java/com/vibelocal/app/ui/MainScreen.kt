@@ -1744,7 +1744,11 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
                 modifier = Modifier.weight(1f),
             )
             StatusCell(
-                iconRes = R.drawable.ic_keyline_battery_medium,
+                iconRes = if (state.batteryCharging) {
+                    R.drawable.ic_keyline_battery_charging
+                } else {
+                    R.drawable.ic_keyline_battery_medium
+                },
                 label = stringResource(R.string.strip_battery),
                 value = state.batteryPercent?.toString(),
                 fraction = (state.batteryPercent ?: 0) / 100.0,

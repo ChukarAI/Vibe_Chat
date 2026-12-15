@@ -193,7 +193,11 @@ fun SystemMonitorScreen(
         }
         SectionCard(
             title = stringResource(R.string.monitor_battery_title),
-            iconRes = R.drawable.ic_keyline_battery_medium,
+            iconRes = if (state.batteryCharging) {
+                R.drawable.ic_keyline_battery_charging
+            } else {
+                R.drawable.ic_keyline_battery_medium
+            },
         ) {
             state.batteryPercent?.let { batteryPercent ->
                 KeyValueRow(
