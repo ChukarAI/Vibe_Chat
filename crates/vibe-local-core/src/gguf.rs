@@ -152,7 +152,7 @@ pub fn quant_from_filename(name: &str) -> Option<String> {
     let upper = name.to_uppercase();
     const TAGS: &[&str] = &[
         "IQ2_XXS", "IQ2_XS", "IQ2_M", "IQ1_S", "IQ1_M", "IQ3_XXS", "IQ3_S", "IQ4_XS", "IQ4_NL",
-        "TQ1_0", "TQ2_0", "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S",
+        "TQ1_0", "TQ2_0", "MXFP4", "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S",
         "Q5_K_M", "Q6_K", "Q8_0", "Q5_0", "Q5_1", "Q4_0", "Q4_1", "BF16", "F16", "F32",
     ];
     for tag in TAGS {
@@ -590,6 +590,10 @@ mod tests {
         assert_eq!(
             quant_from_filename("Model-Q4_K_M.gguf").as_deref(),
             Some("Q4_K_M")
+        );
+        assert_eq!(
+            quant_from_filename("Model-MXFP4.gguf").as_deref(),
+            Some("MXFP4")
         );
         assert_eq!(quant_from_filename("model.gguf"), None);
     }
