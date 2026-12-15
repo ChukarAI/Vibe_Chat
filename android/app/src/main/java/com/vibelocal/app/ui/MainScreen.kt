@@ -2163,12 +2163,16 @@ private fun StatusCell(
                 )
             } else {
                 // NPU: no number, so the icon centres in the ring.
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = kimiDrawerMutedTextColor(),
-                    modifier = Modifier.size(iconSize),
-                )
+                // key() like the numbered cells below: a changed
+                // iconRes must remount the painter, never go stale.
+                key(iconRes) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = kimiDrawerMutedTextColor(),
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(6.dp))

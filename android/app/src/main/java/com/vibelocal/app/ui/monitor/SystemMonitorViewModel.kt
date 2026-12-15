@@ -424,9 +424,13 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
 
     private fun readSnapshot(): MonitorSample {
         val context = container.appContext
+        // Only a real answer stops the probing: pinning
+        // gpuProbed before the probe meant one transient EGL
+        // failure left System Monitor at "" for this
+        // ViewModel's whole life, contradicting the retry
+        // design in readGpuRenderer (audit, 2026-12-15).
         val gpuModel = if (!gpuProbed) {
-            gpuProbed = true
-            readGpuRenderer() ?: ""
+            readGpuRenderer()?.also { gpuProbed = true }
         } else {
             null
         }

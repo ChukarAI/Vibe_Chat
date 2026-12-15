@@ -784,7 +784,19 @@ fun HubScreen(
             },
             title = { Text(model.name) },
             text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                // Top fade like every other scroll surface
+                // (audit, 2026-12-15: this dialog was the one
+                // uncovered scroll column left).
+                val inspectScrollState = rememberScrollState()
+                Column(
+                    modifier = Modifier
+                        .topScrollFade(
+                            inspectScrollState,
+                            background = MaterialTheme.colorScheme
+                                .surfaceContainerHigh,
+                        )
+                        .verticalScroll(inspectScrollState),
+                ) {
                     when {
                         state.inspectJson != null -> Text(state.inspectJson!!)
                         state.inspectError != null -> Text(state.inspectError!!)

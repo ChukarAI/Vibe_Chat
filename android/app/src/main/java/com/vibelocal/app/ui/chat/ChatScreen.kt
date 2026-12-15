@@ -7587,9 +7587,14 @@ private fun Modifier.chatImePadding(
             freeze.capPx = null
             imePx
         } else {
-            val capPx = freeze.capPx ?: imePx.also { freeze.capPx = it }
-            if (imePx == 0) freeze.capPx = 0
-            minOf(imePx, capPx)
+            // Ratchet down only: if Search is tapped while the
+            // composer keyboard is still dismissing, the cap
+            // follows it to its lowest point, so the search
+            // keyboard rising again cannot lift the capsule
+            // partway (audit race, 2026-12-15).
+            val capPx = minOf(freeze.capPx ?: imePx, imePx)
+            freeze.capPx = capPx
+            capPx
         }
         val placeable = measurable.measure(
             constraints.copy(

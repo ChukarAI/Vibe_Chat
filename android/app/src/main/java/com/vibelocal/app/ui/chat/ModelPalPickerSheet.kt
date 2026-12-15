@@ -47,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -290,6 +291,24 @@ fun ModelPalPickerSheet(
         // The height is measured on layout; alpha starts at 0, so the
         // first frame (height still unknown) never flashes at rest.
         var sheetHeightPx by remember { mutableStateOf(0) }
+        // Explicit height budget (user, 2026-12-15, twice): the
+        // pinned footer — dividers, "More models", the Thinking
+        // effort wheel and Context length — was still straddling
+        // the card's bottom edge on device, with "Medium" cut in
+        // half, even after the list got its own scroll column.
+        // Weight alone did not hold the footer inside the card,
+        // so the list now gets a hard height cap: card height
+        // minus a reserve that covers the card padding and every
+        // pinned row (with slack for larger font scales). The
+        // card also leaves a bottom margin below its top offset,
+        // so its bottom edge never reaches the composer.
+        val sheetMaxHeight = minOf(
+            maxHeight * 0.88f,
+            (maxHeight - 40.dp).coerceAtLeast(0.dp),
+        )
+        val pinnedReserve = if (state.proMode) 344.dp else 232.dp
+        val listMaxHeight =
+            (sheetMaxHeight - pinnedReserve).coerceAtLeast(96.dp)
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -303,14 +322,18 @@ fun ModelPalPickerSheet(
                 // measured from the pill's live bounds.
                 .padding(horizontal = 16.dp)
                 .padding(top = 24.dp)
-                .heightIn(max = maxHeight * 0.88f)
+                .heightIn(max = sheetMaxHeight)
                 .graphicsLayer {
                     translationY =
                         -(1f - progress.value) * sheetHeightPx + dragOffsetY
                     alpha = progress.value
                 }
                 .onGloballyPositioned { sheetHeightPx = it.size.height }
-                .then(kimiSoftShadow(RoundedCornerShape(20.dp), 16.dp, strength = 1.1f)),
+                .then(kimiSoftShadow(RoundedCornerShape(20.dp), 16.dp, strength = 1.1f))
+                // Content can never paint past the card's rounded
+                // bottom edge again; the shadow sits outside this
+                // clip in the chain, so it still spreads.
+                .clip(RoundedCornerShape(20.dp)),
             // 20 dp corners, measured from the Kimi reference
             // (fitted circle R ~45 px = 20.3 dp), not 24 dp. The
             // shadow is Kimi's: wide and very light (edge profile
@@ -324,6 +347,7 @@ fun ModelPalPickerSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(max = sheetMaxHeight)
                     .nestedScroll(swipeDismiss)
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.
@@ -356,6 +380,7 @@ fun ModelPalPickerSheet(
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .heightIn(max = listMaxHeight)
                         .topScrollFade(
                             pickerScrollState,
                             background = MaterialTheme.colorScheme.surface,
