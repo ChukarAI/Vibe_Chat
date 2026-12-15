@@ -30,6 +30,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeSwitch
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Logs (parity spec §2.12, route `/logs`): unified app + core log
@@ -134,7 +135,7 @@ fun AppLogList(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         itemsIndexed(lines) { _, line ->

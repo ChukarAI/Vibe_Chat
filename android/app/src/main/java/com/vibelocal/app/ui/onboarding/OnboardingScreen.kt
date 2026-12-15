@@ -53,6 +53,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.statusOkColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 private enum class OnboardingStep { WELCOME, MODEL }
 
@@ -347,7 +348,7 @@ private fun ModelStep(
     val more = downloadable.filter { !it.isOnboarding && !isDownloaded(it) }
 
     LazyColumn(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

@@ -43,6 +43,7 @@ import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Downloads (parity spec §2.6): installed inventory. Storage summary
@@ -83,7 +84,7 @@ fun DownloadsScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(12.dp),
+        modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

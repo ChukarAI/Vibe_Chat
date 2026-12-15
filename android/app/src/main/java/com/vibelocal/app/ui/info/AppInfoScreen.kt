@@ -68,6 +68,7 @@ import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 import kotlin.math.PI
@@ -153,7 +154,7 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .align(Alignment.TopCenter),
         )
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().topScrollFade(),
             contentPadding = PaddingValues(
                 start = 24.dp,
                 end = 24.dp,

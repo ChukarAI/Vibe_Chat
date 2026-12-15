@@ -46,6 +46,7 @@ import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
+import com.vibelocal.app.ui.common.topScrollFade
 
 @Composable
 fun LeaderboardScreen(vm: LeaderboardViewModel, onBack: () -> Unit) {
@@ -109,7 +110,7 @@ fun LeaderboardScreen(vm: LeaderboardViewModel, onBack: () -> Unit) {
         }
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).topScrollFade(),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -102,6 +102,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /** Sheet enter: slides down from above the screen in 350 ms. */
 private const val SHEET_ENTER_MS = 350
@@ -321,6 +322,7 @@ fun ModelPalPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .nestedScroll(swipeDismiss)
+                    .topScrollFade(background = MaterialTheme.colorScheme.surface)
                     .verticalScroll(rememberScrollState())
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.

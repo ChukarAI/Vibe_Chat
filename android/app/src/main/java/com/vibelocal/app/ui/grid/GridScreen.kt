@@ -57,6 +57,7 @@ import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeCheckbox
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSlider
+import com.vibelocal.app.ui.common.topScrollFade
 
 @Composable
 fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
@@ -68,7 +69,7 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp),
+        modifier = Modifier.fillMaxWidth().topScrollFade().padding(start = 12.dp, end = 12.dp, top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {

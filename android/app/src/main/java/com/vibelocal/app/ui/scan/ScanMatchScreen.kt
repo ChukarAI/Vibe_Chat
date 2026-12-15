@@ -45,6 +45,7 @@ import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.WarningBanner
 import com.vibelocal.app.util.formatBytes
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -62,7 +63,7 @@ fun ScanMatchScreen(vm: ScanViewModel, onBack: () -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().topScrollFade(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

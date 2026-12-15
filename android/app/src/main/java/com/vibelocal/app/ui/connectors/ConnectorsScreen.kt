@@ -73,6 +73,7 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
@@ -239,7 +240,7 @@ fun ConnectorsScreen(
         )
         LazyColumn(
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).padding(top = 4.dp),
+            modifier = Modifier.weight(1f).topScrollFade().padding(top = 4.dp),
         ) {
             item {
                 Text(

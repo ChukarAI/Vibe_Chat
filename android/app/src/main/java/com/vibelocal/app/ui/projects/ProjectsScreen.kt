@@ -51,6 +51,7 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeCheckbox
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Projects (parity spec §2.4, routes `/project` + `/project/$projectId`):
@@ -96,7 +97,7 @@ fun ProjectsScreen(
     val selected = state.projects.firstOrNull { it.id == selectedId }
     if (selected == null) {
         LazyColumn(
-            modifier = modifier.fillMaxSize().padding(12.dp),
+            modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -263,7 +264,7 @@ private fun ProjectDetail(
     val projectSessions = sessions.filter { it.id in project.threadIds }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(12.dp),
+        modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

@@ -31,6 +31,7 @@ import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Launch (parity spec §2.10, route `/launch/`): copy-config-only on
@@ -49,7 +50,7 @@ fun LaunchScreen(
     val context = LocalContext.current
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(12.dp),
+        modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

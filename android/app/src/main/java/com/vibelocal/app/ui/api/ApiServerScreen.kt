@@ -50,6 +50,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Local API server (parity spec §2.9): Overview / Activity /
@@ -138,7 +139,7 @@ private fun ApiOverview(
         else -> stringResource(R.string.api_status_stopped)
     }
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -275,7 +276,7 @@ private fun ApiActivity(
             EmptyHint(stringResource(R.string.api_activity_no_match))
         } else {
             LazyColumn(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).topScrollFade(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(shown, key = { it.id }) { entry ->
@@ -380,7 +381,7 @@ private fun ApiConnections(
 ) {
     val lan = state.lanState
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -442,7 +443,7 @@ private fun ApiConnections(
 @Composable
 private fun ApiCurrentModel(state: ApiServerUiState, modifier: Modifier = Modifier) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

@@ -57,6 +57,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Skills (parity spec §2.10, route `/skills`): reusable workflows for
@@ -158,7 +159,7 @@ fun SkillsScreen(
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).padding(top = 8.dp),
+                modifier = Modifier.weight(1f).topScrollFade().padding(top = 8.dp),
             ) {
                 items(state.skills, key = { it.id }) { skill ->
                     SectionCard(title = skill.name) {
@@ -501,7 +502,8 @@ private fun WorkspaceBrowser(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 320.dp),
+                    .heightIn(max = 320.dp)
+                    .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
                 items(
                     browser.entries,
@@ -592,6 +594,7 @@ private fun WorkspaceFileDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
+                        .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh)
                         .verticalScroll(rememberScrollState()),
                 )
             }

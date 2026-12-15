@@ -89,13 +89,14 @@ import com.vibelocal.app.util.formatBytes
 import java.text.DateFormat
 import java.util.Date
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 @Composable
 fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (String) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().topScrollFade(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

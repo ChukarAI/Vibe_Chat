@@ -117,6 +117,7 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Hub (parity spec §2.3, routes `/hub/` + `/hub/$modelId`): the curated
@@ -249,7 +250,7 @@ fun HubScreen(
     }
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().padding(horizontal = 16.dp),
+        modifier = modifier.fillMaxSize().topScrollFade().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
     ) {
         item {

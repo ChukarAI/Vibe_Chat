@@ -55,6 +55,7 @@ import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.VibeSwitch
+import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * "My Assistant" (user, 2026-12-12): the robot's personality. The
@@ -96,7 +97,7 @@ fun AssistantListContent(
     val copySuffix = stringResource(R.string.pals_copy_name, "%s")
 
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().topScrollFade(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (header != null) {
@@ -471,7 +472,7 @@ private fun PalEditorSheet(
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.verticalScroll(rememberScrollState()),
+                modifier = Modifier.topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh).verticalScroll(rememberScrollState()),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AssistantDisc(

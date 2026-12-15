@@ -31,6 +31,7 @@ import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.topScrollFade
 
 
 /**
@@ -88,6 +89,7 @@ fun GenerationSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerLow)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
