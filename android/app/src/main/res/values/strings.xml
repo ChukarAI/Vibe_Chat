@@ -133,6 +133,9 @@
     <string name="vb_backend_vulkan">Vulkan</string>
     <string name="vb_backend_npu">NPU</string>
     <string name="vb_backend_vulkan_unavailable">Vulkan — not included in this build's engine</string>
+    <string name="vb_backend_vulkan_sdk">Vulkan — needs Android 9 (API 28) or newer</string>
+    <string name="vb_backend_vulkan_not_supported">Vulkan — no Vulkan support reported by this device</string>
+    <string name="vb_backend_vulkan_bitnet">Vulkan — BitNet models run on bitnet.cpp (CPU only)</string>
     <string name="vb_backend_npu_not_detected">NPU — no Hexagon NPU detected on this device</string>
     <string name="vb_backend_npu_quant">NPU — quant %1$s is not supported on Hexagon (Q4_0/Q8_0/MXFP4/F32)</string>
     <string name="vb_budget_secs">%1$d s</string>
@@ -1221,6 +1224,7 @@
     <string name="vb_run_incomplete">This run collected too few tokens to submit. It stays on this device only.</string>
     <string name="vb_payload_blocked">This run stays on this device only: %1$s.</string>
     <string name="vb_queued">%1$d submission(s) waiting offline</string>
+    <string name="vb_queued_delivered">%1$d queued submission(s) delivered</string>
     <string name="vb_retry_queued">Retry sending</string>
     <string name="vb_reset_install_id">Reset anonymous install ID</string>
     <string name="vb_submit_consent">Sending is optional. The payload has a random install ID you can reset — no IMEI, serial or account.</string>

@@ -87,6 +87,12 @@ fun main(args: Array<String>) {
     // End thermal state wins over start.
     check("flat thermal_state = end state", flat.contains("\"thermal_state\":\"fair\""))
     check("no imei/serial keys", !payload.contains("imei") && !payload.contains("serial"))
+    // Nested curve points carry no ctx: neither the hardcoded 512
+    // nor the window size is a depth the rates were measured at.
+    check("nested points have no invented ctx",
+        payload.contains("\"prefill\":[{\"tok_s\":96.2}]") &&
+            payload.contains("\"decode\":[{\"tok_s\":7.1}]") &&
+            !payload.contains("\"ctx\":"))
 
     // Optional identity: unknown values are omitted, never sent
     // as "unknown" and never guessed (manual file = no hf_repo_id).
@@ -217,6 +223,63 @@ fun main(args: Array<String>) {
         deviceScore.components.single().label == "Decode" &&
         deviceScore.components.single().rawUnit == "tok/s")
     check("plain number score", DeviceScoreParser.parse(5000)?.formattedScore == "5,000")
+    // No version stated -> no version label invented.
+    check("plain number score has no invented v1",
+        DeviceScoreParser.parse(5000)?.versionLabel == null &&
+            DeviceScoreParser.parse(mapOf("score" to 5000))?.versionLabel == null)
+    // score_kind inside the score object.
+    val kinded = DeviceScoreParser.parse(
+        mapOf("score" to 7000, "score_kind" to "device", "score_version" to 2),
+    )
+    check("score_kind + score_version parsed",
+        kinded?.kindLabel == "Device Score" && kinded.isDeviceKind &&
+            kinded.versionLabel == "Score v2")
+    // Envelope: score under device_score, kind/version/label/
+    // components as siblings — none of them dropped.
+    val envelope = DeviceScoreParser.parse(
+        mapOf(
+            "device_score" to 12345,
+            "score_kind" to "run",
+            "score_version" to 1,
+            "speed_label" to "Fast",
+            "components" to mapOf("decode" to 8000),
+            "raw" to mapOf("decode_tok_s" to 7.1),
+        ),
+    )
+    check("envelope siblings parsed",
+        envelope?.formattedScore == "12,345" && envelope.isRunKind &&
+            envelope.versionLabel == "Score v1" &&
+            envelope.speedLabel == "Fast" &&
+            envelope.components.single().key == "decode" &&
+            envelope.raw.single().rawValue == 7.1)
+    // Envelope with a nested score object: nested fields win,
+    // siblings fill only gaps, and bare row fields (version/type/
+    // label) are not mistaken for score fields.
+    val nestedEnvelope = DeviceScoreParser.parse(
+        mapOf(
+            "device_score" to mapOf(
+                "score" to 9000, "kind" to "device", "version" to 3,
+            ),
+            "score_kind" to "run",
+            "speed_label" to "Quick",
+            "version" to 99,
+            "type" to "run",
+            "label" to "Nothing Phone (2a)",
+        ),
+    )
+    check("nested score wins over siblings",
+        nestedEnvelope?.isDeviceKind == true &&
+            nestedEnvelope.versionLabel == "Score v3" &&
+            nestedEnvelope.speedLabel == "Quick")
+    val bareSiblings = DeviceScoreParser.parse(
+        mapOf(
+            "device_score" to 9000,
+            "version" to 99, "type" to "device", "label" to "A142",
+        ),
+    )
+    check("bare sibling row fields ignored",
+        bareSiblings?.versionLabel == null && bareSiblings?.kindLabel == null &&
+            bareSiblings?.speedLabel == null)
     // Fixed bar anchors: decode 5000, prefill 3000, ttft 2000 pts
     // fill the anchor zone; beyond it spills into the overflow
     // lane asymptotically, never implying a cap.
@@ -248,6 +311,72 @@ fun main(args: Array<String>) {
     check("estimated row hides score",
         !scoreOnly.copy(estimated = true).displayLine("Nothing Phone (2a)")
             .contains("9,876"))
+    // Catalog matching is repo AND quant: a Q8_0 row never lands
+    // on the Q4_K_M card, and an unknown quant never matches.
+    check("catalog match same repo+quant",
+        scoreOnly.matchesCatalog("LiquidAI/LFM3-1.7B-GGUF", "Q4_K_M"))
+    check("catalog match rejects other quant",
+        !scoreOnly.matchesCatalog("LiquidAI/LFM3-1.7B-GGUF", "Q8_0"))
+    check("catalog match rejects other repo",
+        !scoreOnly.matchesCatalog("LiquidAI/LFM3-4B-GGUF", "Q4_K_M"))
+    check("catalog match rejects unknown quant",
+        !scoreOnly.matchesCatalog("LiquidAI/LFM3-1.7B-GGUF", "unknown") &&
+            !scoreOnly.copy(quant = "UNKNOWN")
+                .matchesCatalog("LiquidAI/LFM3-1.7B-GGUF", "Q4_K_M"))
+
+    // Backend selector availability: Vulkan needs the packaged
+    // binary, API 28+, the Vulkan feature, and a non-BitNet model;
+    // NPU quant comes from GGUF metadata when known.
+    fun options(
+        npu: Boolean = true,
+        quant: String? = "Q4_K_M",
+        inBuild: Boolean = true,
+        sdk: Int = 35,
+        feature: Boolean = true,
+        bitnet: Boolean = false,
+    ) = benchmarkBackendOptions(npu, quant, inBuild, sdk, feature, bitnet)
+    fun unavailable(
+        opts: List<BenchmarkBackendOption>,
+        backend: BenchmarkBackend,
+    ) = opts.first { it.backend == backend }.unavailable
+    check("vulkan available when all checks pass",
+        unavailable(options(), BenchmarkBackend.VULKAN) == null)
+    check("vulkan not in build",
+        unavailable(options(inBuild = false), BenchmarkBackend.VULKAN) ==
+            BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD)
+    check("vulkan sdk too old",
+        unavailable(options(sdk = 27), BenchmarkBackend.VULKAN) ==
+            BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD)
+    check("vulkan sdk 28 ok",
+        unavailable(options(sdk = 28), BenchmarkBackend.VULKAN) == null)
+    check("vulkan feature missing",
+        unavailable(options(feature = false), BenchmarkBackend.VULKAN) ==
+            BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED)
+    check("vulkan bitnet model",
+        unavailable(options(bitnet = true), BenchmarkBackend.VULKAN) ==
+            BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL)
+    check("npu mxfp4 supported",
+        unavailable(options(quant = "MXFP4"), BenchmarkBackend.NPU) == null)
+    check("npu quant unsupported",
+        unavailable(options(quant = "Q4_K_M"), BenchmarkBackend.NPU) ==
+            BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED)
+    check("metadata quant wins over filename",
+        benchmarkQuant("Q4_0", "Q4_K_M") == "Q4_0")
+    check("unknown metadata quant falls back to filename",
+        benchmarkQuant("UNKNOWN", "MXFP4") == "MXFP4" &&
+            benchmarkQuant(null, "Q8_0") == "Q8_0" &&
+            benchmarkQuant("UNKNOWN", null) == null)
+    check("mxfp4 filename tag parsed",
+        parseModelDisplayName("gpt-oss-20b-MXFP4.gguf").quant == "MXFP4")
+    check("bitnet by architecture",
+        isBitNetModel("bitnet", "model.gguf"))
+    check("bitnet by filename conventions",
+        isBitNetModel(null, "ggml-model-i2_s.gguf") &&
+            isBitNetModel("llama", "BitNet-b1.58-2B-4T.gguf") &&
+            isBitNetModel(null, "model-tl1.gguf"))
+    check("bonsai ternary is not bitnet",
+        !isBitNetModel("llama", "Ternary-Bonsai-8B-Q2_0_g64.gguf") &&
+            !isBitNetModel(null, "Bonsai-8B-Q1_0.gguf"))
 
     println("device-benchmark contract: $passed/$passed passed")
 }

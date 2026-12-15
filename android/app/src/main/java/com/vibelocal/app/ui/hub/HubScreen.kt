@@ -412,7 +412,9 @@ fun HubScreen(
                                 }
                                 CatalogCard(
                                     speedLine = state.deviceStats
-                                        .firstOrNull { it.modelId == entry.repo }
+                                        .firstOrNull {
+                                            it.matchesCatalog(entry.repo, entry.quant)
+                                        }
                                         ?.displayLine(com.vibelocal.app.util.DeviceProfile.deviceLabel),
                                     entry = entry,
                                     downloaded = downloaded,

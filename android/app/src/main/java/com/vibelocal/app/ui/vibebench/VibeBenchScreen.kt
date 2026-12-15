@@ -54,10 +54,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -73,6 +75,7 @@ import com.vibelocal.app.core.BenchmarkBackend
 import com.vibelocal.app.core.BenchmarkBackendOption
 import com.vibelocal.app.core.BenchmarkBackendUnavailable
 import com.vibelocal.app.core.BenchmarkTier
+import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreBarScale
 import com.vibelocal.app.core.DeviceScoreComponent
@@ -168,9 +171,14 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         Text(
                             text = backendUnavailableText(
                                 option,
-                                state.models
-                                    .firstOrNull { it.path == state.selectedPath }
-                                    ?.let { parseModelDisplayName(it.name).quant },
+                                state.selectedPath?.let { path ->
+                                    benchmarkQuant(
+                                        metadataQuant = state.modelQuants[path],
+                                        filenameQuant = state.models
+                                            .firstOrNull { it.path == path }
+                                            ?.let { parseModelDisplayName(it.name).quant },
+                                    )
+                                },
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -249,15 +257,7 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                             Text(text = payload, style = MaterialTheme.typography.bodySmall)
                         }
                     }
-                    if (state.queuedCount > 0) {
-                        Text(
-                            text = stringResource(R.string.vb_queued, state.queuedCount),
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        TextButton(onClick = vm::retryQueued) {
-                            Text(stringResource(R.string.vb_retry_queued))
-                        }
-                    }
+                    QueuedSubmissions(state, vm)
                     TextButton(onClick = vm::resetInstallId) {
                         Text(stringResource(R.string.vb_reset_install_id))
                     }
@@ -307,6 +307,19 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
             item { InfoBanner(stringResource(R.string.vb_select_model_first)) }
         }
 
+        // Queued (old) submissions are retryable without a current
+        // result on screen — they are not part of any run shown
+        // here, and delivering them marks nothing as submitted.
+        if (state.result == null &&
+            (state.queuedCount > 0 || (state.queuedRetryDelivered ?: 0) > 0)
+        ) {
+            item {
+                SectionCard(title = stringResource(R.string.vb_profile_label)) {
+                    QueuedSubmissions(state, vm)
+                }
+            }
+        }
+
         state.hardwareSummary?.let { summary ->
             item {
                 SectionCard(title = stringResource(R.string.vb_device_title)) {
@@ -351,17 +364,50 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
 }
 
 /**
+ * Offline queue note + explicit retry. Delivered queued runs are
+ * reported as exactly that — never as the current run submitted,
+ * and never with their score under the current result.
+ */
+@Composable
+private fun QueuedSubmissions(state: VibeBenchUiState, vm: VibeBenchViewModel) {
+    if (state.queuedCount > 0) {
+        Text(
+            text = stringResource(R.string.vb_queued, state.queuedCount),
+            style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onClick = vm::retryQueued) {
+            Text(stringResource(R.string.vb_retry_queued))
+        }
+    }
+    state.queuedRetryDelivered?.takeIf { it > 0 }?.let { delivered ->
+        Text(
+            text = stringResource(R.string.vb_queued_delivered, delivered),
+            style = MaterialTheme.typography.bodySmall,
+            color = statusOkColor(),
+        )
+    }
+}
+
+/**
  * Lightweight run progress (user, 2026-12-15): a segmented bar
  * instead of an elapsed-seconds number, so the run visibly
- * advances without a spinner. Deliberately no animation loop —
- * the ViewModel steps the value every two seconds and only this
- * card recomposes; one Canvas draw of 28 rounded segments is
- * the whole cost, so measuring the model is not competing with
- * its own progress UI for CPU.
+ * advances without a spinner. Indeterminate by design: total run
+ * time is model load (unknown) plus the tier budget, and the
+ * engine reports no phase, so a fraction over the budget alone
+ * would claim near-completion while still loading. A lit window
+ * travels the track (mirrored in RTL, where progress starts at
+ * the right); accessibility semantics say indeterminate, not a
+ * percentage. Deliberately no animation loop — the ViewModel
+ * steps the value on a slow ticker and only this card
+ * recomposes; one Canvas draw of 28 rounded segments is the
+ * whole cost, so measuring the model is not competing with its
+ * own progress UI for CPU. Reduced motion: static window.
  */
 @Composable
 private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
-    val progress by vm.progress.collectAsStateWithLifecycle()
+    val step by vm.progressStep.collectAsStateWithLifecycle()
+    val reduced = rememberReducedMotion()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val filled = MaterialTheme.colorScheme.primary
     val track = kimiSoftSurfaceColor()
     SectionCard {
@@ -374,21 +420,28 @@ private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
                 .fillMaxWidth()
                 .height(8.dp)
                 .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo(
-                        current = progress,
-                        range = 0f..1f,
-                    )
+                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                 },
         ) {
             val segments = 28
+            val window = 7
             val gap = 3.dp.toPx()
             val segmentWidth = (size.width - gap * (segments - 1)) / segments
-            val lit = (progress * segments).toInt().coerceIn(1, segments)
+            // Head travels past both ends so the window fully
+            // enters and leaves instead of teleporting back.
+            val head = if (reduced) {
+                window
+            } else {
+                step % (segments + window)
+            }
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             for (i in 0 until segments) {
+                // i counts from the start edge (right in RTL).
+                val lit = i in (head - window) until head
+                val physical = if (rtl) segments - 1 - i else i
                 drawRoundRect(
-                    color = if (i < lit) filled else track,
-                    topLeft = Offset(i * (segmentWidth + gap), 0f),
+                    color = if (lit) filled else track,
+                    topLeft = Offset(physical * (segmentWidth + gap), 0f),
                     size = Size(segmentWidth, size.height),
                     cornerRadius = radius,
                 )
@@ -680,11 +733,15 @@ private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
                     textAlign = TextAlign.Center,
                 )
             }
-            Text(
-                text = score.versionLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Only when the server stated a version; never "v1"
+            // invented for a score that arrived without one.
+            score.versionLabel?.let { versionLabel ->
+                Text(
+                    text = versionLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         if (score.components.isNotEmpty()) {
             Spacer(Modifier.height(8.dp))
@@ -781,17 +838,35 @@ private fun ScoreComponentRow(component: DeviceScoreComponent) {
             // 3000, ttft 2000 pts): the tick marks the anchor and
             // points beyond it spill into the lighter overflow
             // lane, so a full-looking bar never implies a cap.
+            // A component with no anchor gets NO bar at all — an
+            // empty track would read as a zero score.
             val fill = DeviceScoreBarScale.fill(component.key, component.label, value)
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(kimiSoftSurfaceColor()),
-            ) {
-                if (fill != null) {
+            if (fill != null) {
+                val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(kimiSoftSurfaceColor()),
+                ) {
+                    // Physical offsets, mirrored in RTL: the bar
+                    // fills from the start edge (right in RTL),
+                    // so offset(x = ...) alone would strand the
+                    // overflow lane and tick on the wrong side.
+                    fun startOffset(fraction: Float) =
+                        if (rtl) maxWidth * (1f - fraction) else maxWidth * fraction
+                    // Left edge of a segment that starts [start]
+                    // from the start edge and spans [width].
+                    fun segmentOffset(start: Float, width: Float) =
+                        if (rtl) {
+                            maxWidth * (1f - start - width)
+                        } else {
+                            maxWidth * start
+                        }
                     Box(
                         modifier = Modifier
+                            .offset(x = if (rtl) maxWidth * (1f - fill.main) else 0.dp)
                             .width(maxWidth * fill.main)
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(50))
@@ -800,7 +875,12 @@ private fun ScoreComponentRow(component: DeviceScoreComponent) {
                     if (fill.overflow > 0f) {
                         Box(
                             modifier = Modifier
-                                .offset(x = maxWidth * DeviceScoreBarScale.ANCHOR_ZONE)
+                                .offset(
+                                    x = segmentOffset(
+                                        DeviceScoreBarScale.ANCHOR_ZONE,
+                                        fill.overflow,
+                                    ),
+                                )
                                 .width(maxWidth * fill.overflow)
                                 .fillMaxHeight()
                                 .background(
@@ -811,7 +891,7 @@ private fun ScoreComponentRow(component: DeviceScoreComponent) {
                     Box(
                         modifier = Modifier
                             .offset(
-                                x = maxWidth * DeviceScoreBarScale.ANCHOR_ZONE - 1.dp,
+                                x = startOffset(DeviceScoreBarScale.ANCHOR_ZONE) - 1.dp,
                             )
                             .width(2.dp)
                             .fillMaxHeight()
@@ -862,6 +942,12 @@ private fun backendUnavailableText(
 ): String = when (option.unavailable) {
     BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD ->
         stringResource(R.string.vb_backend_vulkan_unavailable)
+    BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD ->
+        stringResource(R.string.vb_backend_vulkan_sdk)
+    BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED ->
+        stringResource(R.string.vb_backend_vulkan_not_supported)
+    BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL ->
+        stringResource(R.string.vb_backend_vulkan_bitnet)
     BenchmarkBackendUnavailable.NPU_NOT_DETECTED ->
         stringResource(R.string.vb_backend_npu_not_detected)
     BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED ->
@@ -903,9 +989,20 @@ private fun BackendSegmented(
             .background(kimiSoftSurfaceColor()),
     ) {
         val segmentWidth = (maxWidth - 8.dp) / options.size
+        // offset() is physical, the Row is not: in RTL the first
+        // segment sits at the right, so mirror the indicator or
+        // it lands under the wrong label.
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         Box(
             modifier = Modifier
-                .offset(x = 4.dp + segmentWidth * indicator, y = 4.dp)
+                .offset(
+                    x = if (rtl) {
+                        maxWidth - 4.dp - segmentWidth * (indicator + 1f)
+                    } else {
+                        4.dp + segmentWidth * indicator
+                    },
+                    y = 4.dp,
+                )
                 .width(segmentWidth)
                 .height(36.dp)
                 .shadow(
@@ -1013,9 +1110,17 @@ private fun TierSegmented(
             .background(kimiSoftSurfaceColor()),
     ) {
         val segmentWidth = (maxWidth - 8.dp) / labels.size
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
         Box(
             modifier = Modifier
-                .offset(x = 4.dp + segmentWidth * indicator, y = 4.dp)
+                .offset(
+                    x = if (rtl) {
+                        maxWidth - 4.dp - segmentWidth * (indicator + 1f)
+                    } else {
+                        4.dp + segmentWidth * indicator
+                    },
+                    y = 4.dp,
+                )
                 .width(segmentWidth)
                 .height(36.dp)
                 .shadow(

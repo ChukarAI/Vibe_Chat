@@ -38,8 +38,8 @@ data class ModelDisplayName(
 /** Quant tags, longest first so `Q4_K_M` wins over a `Q4` prefix. */
 private val QUANT_TAGS = listOf(
     "IQ2_XXS", "IQ2_XS", "IQ2_M", "IQ1_S", "IQ1_M", "IQ3_XXS", "IQ3_S", "IQ4_XS", "IQ4_NL",
-    "TQ1_0", "TQ2_0", "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S",
-    "Q5_K_M", "Q6_K", "Q8_0", "Q5_0", "Q5_1", "Q4_0", "Q4_1", "BF16", "F16", "F32",
+    "TQ1_0", "TQ2_0", "MXFP4", "Q2_K", "Q3_K_S", "Q3_K_M", "Q3_K_L", "Q4_K_S", "Q4_K_M", "Q5_K_S",
+    "Q5_K_M", "Q6_K", "Q8_0", "Q5_0", "Q5_1", "Q4_0", "Q4_1", "I2_S", "BF16", "F16", "F32",
 )
 
 /** A size token: `1.7B`, `8B`, `0.5B`, `8x7B` — separator-bounded

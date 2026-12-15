@@ -28,7 +28,7 @@ import com.vibelocal.app.core.ModelCandidate
 /** Precompiled: toCandidate() runs per catalog card composition
  * and per fit-filter pass; the pattern never changes. */
 private val CATALOG_QUANT_REGEX =
-    Regex("(UD-Q2_K_XL|Q2_0_g64|Q\\d+_K_M|Q\\d+_K_S|Q\\d+_0|Q1_0)")
+    Regex("(UD-Q2_K_XL|Q2_0_g64|MXFP4|Q\\d+_K_M|Q\\d+_K_S|Q\\d+_0|Q1_0)")
 
 data class MobileCatalogEntry(
     /** "<hf-repo>/<file.gguf>" — the download id. */
@@ -48,6 +48,14 @@ data class MobileCatalogEntry(
     /** "<owner>/<repo>" — id is "<owner>/<repo>/<file.gguf>". */
     val repo: String get() = id.substringBeforeLast("/")
     val filename: String get() = id.substringAfterLast("/")
+    /**
+     * Quant tag parsed from the filename (Q4_K_M, Q4_0, Q1_0,
+     * Q2_0_g64, UD-Q2_K_XL, MXFP4, …); the catalog carries no quant
+     * field. "unknown" when the filename has no tag — community
+     * speed/score rows then never match this entry, rather than a
+     * row for a different quant being shown on its card.
+     */
+    val quant: String get() = CATALOG_QUANT_REGEX.find(filename)?.value ?: "unknown"
     val mmprojFilename: String? get() = mmprojId?.substringAfterLast("/")
     /** Total bytes to fetch (model + mmproj when present). */
     val totalSizeBytes: Long get() = sizeBytes + (mmprojSizeBytes ?: 0L)
@@ -67,9 +75,6 @@ data class MobileCatalogEntry(
      * is "measured" and the mmproj/badges/forceCpu ride along (Wave G).
      */
     fun toCandidate(): ModelCandidate {
-        // Quant tag parsed from the filename (Q4_K_M, Q4_0, Q1_0,
-        // Q2_0_g64, UD-Q2_K_XL, …); the catalog carries no quant field.
-        val quant = CATALOG_QUANT_REGEX.find(filename)?.value ?: "unknown"
         return ModelCandidate(
             modelId = name,
             hfRepo = repo,

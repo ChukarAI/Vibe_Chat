@@ -1,8 +1,6 @@
 package com.vibelocal.app.util
 
-import android.content.Context
 import android.os.Build
-import android.provider.Settings
 import com.vibelocal.app.core.socDisplayName
 
 /**
@@ -26,20 +24,18 @@ object DeviceProfile {
 
     /**
      * Commercial device name for benchmark submissions:
-     * `ro.product.marketname` first (e.g. "Nothing Phone (2a)"),
-     * then the user-visible device name setting. Null when neither
-     * reports a real name; the board/model code stays in
-     * `device_model` and is never dressed up as a commercial name.
-     * The exact value is visible in the submission preview.
+     * `ro.product.marketname` only (e.g. "Nothing Phone (2a)").
+     * The user-visible device name setting (Settings.Global
+     * DEVICE_NAME) is deliberately NOT a fallback: users rename
+     * their phone to personal strings ("Mohmmad's phone"), and
+     * submitting that as the commercial name would leak it to the
+     * leaderboard. Null when no marketname is reported; the
+     * board/model code stays in `device_model` and the field is
+     * omitted. The exact value is visible in the submission
+     * preview.
      */
-    fun commercialDeviceName(context: Context): String? =
+    fun commercialDeviceName(): String? =
         systemProperty("ro.product.marketname")
-            ?: runCatching {
-                Settings.Global.getString(
-                    context.contentResolver,
-                    Settings.Global.DEVICE_NAME,
-                )
-            }.getOrNull()?.cleanReported()
 
     /**
      * SoC identity for benchmark grouping. Android's own

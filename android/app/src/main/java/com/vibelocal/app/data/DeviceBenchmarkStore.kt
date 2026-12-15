@@ -143,19 +143,30 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
     }
 
     /** device_score may sit at the top level or under a result/data
-     *  wrapper; anything unparseable is honestly no score. */
+     *  wrapper, with score_kind/score_version/speed_label/components
+     *  as sibling fields next to it; the whole envelope is handed to
+     *  the parser so those siblings are not dropped. Anything
+     *  unparseable is honestly no score. */
     private fun parseDeviceScore(body: String): DeviceScore? {
         if (body.isBlank()) return null
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        val candidates = listOf(
-            root.opt("device_score"),
-            root.optJSONObject("result")?.opt("device_score"),
-            root.optJSONObject("data")?.opt("device_score"),
-            root.optJSONObject("entry")?.opt("device_score"),
-            root.optJSONObject("row")?.opt("device_score"),
+        val envelopes = listOf(
+            root,
+            root.optJSONObject("result"),
+            root.optJSONObject("data"),
+            root.optJSONObject("entry"),
+            root.optJSONObject("row"),
         )
-        for (candidate in candidates) {
-            DeviceScoreParser.parse(jsonToPlain(candidate))?.let { return it }
+        for (envelope in envelopes) {
+            // Only an envelope that actually carries a score field:
+            // an unrelated "score"/"value" elsewhere in the response
+            // must never be dressed up as the Device Score.
+            if (envelope == null ||
+                (!envelope.has("device_score") && !envelope.has("device_score_value"))
+            ) {
+                continue
+            }
+            DeviceScoreParser.parse(jsonToPlain(envelope))?.let { return it }
         }
         return null
     }
@@ -169,22 +180,22 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
     }
 
     /** Retry queued submissions; successes leave the queue. Returns
-     *  how many were delivered and the last server Device Score, if
-     *  any. Called only from explicit user action. */
-    suspend fun retryQueued(): Pair<Int, DeviceScore?> = withContext(Dispatchers.IO) {
+     *  how many were delivered. Any score the server returns for a
+     *  retried (old) run is deliberately discarded here: it belongs
+     *  to that queued run, and surfacing it would attribute it to
+     *  whatever run is currently on screen. Called only from
+     *  explicit user action. */
+    suspend fun retryQueued(): Int = withContext(Dispatchers.IO) {
         var delivered = 0
-        var score: DeviceScore? = null
         var remaining = queued()
         for (item in remaining.toList()) {
-            val outcome = submit(item.payloadJson)
-            if (outcome.isSuccess) {
+            if (submit(item.payloadJson).isSuccess) {
                 remaining = SubmissionQueueLogic.remove(remaining, item.runUuid)
                 delivered++
-                outcome.getOrNull()?.let { score = it }
             }
         }
         writeQueue(remaining)
-        delivered to score
+        delivered
     }
 
     /**
@@ -212,11 +223,16 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                             "tg_tok_s_median",
                             r.optDouble("decode_tok_s_median", Double.NaN),
                         ).takeIf { it.isFinite() && it > 0 }
-                        val score = DeviceScoreParser.parse(jsonToPlain(r.opt("device_score")))
-                            ?: DeviceScoreParser.parse(
-                                r.optDouble("device_score_value", Double.NaN)
-                                    .takeIf { it.isFinite() },
-                            )
+                        // Whole row as envelope: score_kind /
+                        // score_version / speed_label may be sibling
+                        // fields next to device_score.
+                        val score = if (r.has("device_score") ||
+                            r.has("device_score_value")
+                        ) {
+                            DeviceScoreParser.parse(jsonToPlain(r))
+                        } else {
+                            null
+                        }
                         // A row needs at least one real server number.
                         if (median == null && score == null) return@mapNotNull null
                         DeviceSpeedStat(

@@ -238,8 +238,15 @@ object DeviceBenchmarkPayload {
         b.append(",\"results\":{")
         b.field("ttft_ms", results.ttftMs.num(), first = true)
         b.field("peak_ram_mb", results.peakRamMb.num())
-        b.append(",\"prefill\":[{\"ctx\":512,\"tok_s\":").append(results.prefillTokS.num()).append("}]")
-        b.append(",\"decode\":[{\"ctx\":512,\"tok_s\":").append(results.decodeTokS.num()).append("}]")
+        // No ctx on the curve points: the measured rates are not
+        // taken at a single context depth (prefill is one ~512-token
+        // prompt inside the ctx_size window, decode depth grows
+        // across chunks), so stamping either 512 or ctx_size here
+        // would claim a depth the run never measured at. The real
+        // window is already flat + config.ctx_size; the server
+        // reads the flat fields and ignores these nested points.
+        b.append(",\"prefill\":[{\"tok_s\":").append(results.prefillTokS.num()).append("}]")
+        b.append(",\"decode\":[{\"tok_s\":").append(results.decodeTokS.num()).append("}]")
         b.field("decode_tokens", results.decodeTokens.toString())
         b.field("prefill_tokens", results.prefillTokens.toString())
         b.append('}')
@@ -333,8 +340,9 @@ data class DeviceScore(
     val formattedScore: String
         get() = "%,d".format(java.util.Locale.US, kotlin.math.round(score).toLong())
 
-    /** Small print under the big number; v1 is the current formula. */
-    val versionLabel: String get() = "Score v${version ?: 1}"
+    /** Small print under the big number; null when the server did
+     *  not state a version — never an invented "v1". */
+    val versionLabel: String? get() = version?.let { "Score v$it" }
 
     /** Card title follows the server's score_kind, never assumed. */
     val kindLabel: String?
@@ -388,11 +396,18 @@ object DeviceScoreBarScale {
 /**
  * Tolerant parser for the server's device_score value, which may be
  * a plain number or an object:
- * {score, version|score_version, kind, speed_label,
+ * {score, version|score_version, kind|score_kind, speed_label,
  *  components|breakdown: {decode: {score, raw, unit}, ...} or
  *  [{key|name, score|points, raw|raw_value, unit}],
  *  raw|measurements: {decode_tok_s: 7.1, ...}}
- * Unknown/missing pieces are omitted, never fabricated. Input is
+ * It also accepts the envelope the score arrives in — a response or
+ * hardware-matrix row carrying the score under `device_score`
+ * (number or object) with score_kind / score_version / speed_label /
+ * components / raw as SIBLING fields next to it:
+ * {device_score: 12345, score_kind: "run", score_version: 1, ...}.
+ * Sibling fields fill only what the nested object did not state.
+ * Unknown/missing pieces are omitted, never fabricated (in
+ * particular no version is invented when none was sent). Input is
  * plain maps/lists/numbers/strings so this stays pure and testable;
  * the data layer converts JSONObject/JSONArray into that shape.
  */
@@ -409,10 +424,50 @@ object DeviceScoreParser {
         }
         @Suppress("UNCHECKED_CAST")
         val map = value as Map<String, Any?>
-        val score = number(map, "score", "total", "device_score", "value", "points")
+        // Envelope form: the score itself sits under device_score /
+        // device_score_value and its kind/version/label/components
+        // may be siblings. The nested value is parsed on its own
+        // first and wins field by field; siblings only fill gaps,
+        // and only under their score-scoped names — a bare sibling
+        // "version"/"type"/"label" belongs to the row or response
+        // schema, not to the score.
+        val nested = map["device_score"] ?: map["device_score_value"]
+        if (nested != null) {
+            val base = parse(nested) ?: return null
+            val components = base.components.ifEmpty {
+                entries(
+                    map["components"] ?: map["breakdown"] ?: map["parts"]
+                        ?: map["component_scores"] ?: map["score_components"],
+                )
+            }
+            val raw = base.raw.ifEmpty {
+                entries(
+                    map["raw"] ?: map["raw_numbers"]
+                        ?: map["measurements"] ?: map["metrics"],
+                    rawOnly = true,
+                ).filter { r ->
+                    components.none { it.key == r.key && it.rawValue != null }
+                }
+            }
+            return base.copy(
+                version = base.version ?: number(
+                    map, "score_version", "device_score_version",
+                )?.takeIf { it.isFinite() && it >= 1 }?.toInt(),
+                kind = base.kind ?: text(
+                    map, "score_kind", "device_score_kind", "kind",
+                ),
+                speedLabel = base.speedLabel ?: text(
+                    map, "speed_label", "speedLabel", "rating", "tier_label",
+                ),
+                components = components,
+                raw = raw,
+            )
+        }
+        val score = number(map, "score", "total", "value", "points")
             ?.takeIf { it.isFinite() && it > 0 } ?: return null
         val components = entries(
-            map["components"] ?: map["breakdown"] ?: map["parts"] ?: map["component_scores"],
+            map["components"] ?: map["breakdown"] ?: map["parts"]
+                ?: map["component_scores"] ?: map["score_components"],
         )
         val raw = entries(
             map["raw"] ?: map["raw_numbers"] ?: map["measurements"] ?: map["metrics"],
@@ -420,9 +475,12 @@ object DeviceScoreParser {
         )
         return DeviceScore(
             score = score,
-            version = number(map, "version", "score_version", "v")
-                ?.takeIf { it.isFinite() && it >= 1 }?.toInt(),
-            kind = text(map, "kind", "scope", "type"),
+            version = number(
+                map, "score_version", "device_score_version", "version", "v",
+            )?.takeIf { it.isFinite() && it >= 1 }?.toInt(),
+            kind = text(
+                map, "score_kind", "device_score_kind", "kind", "scope", "type",
+            ),
             speedLabel = text(map, "speed_label", "speedLabel", "label", "rating", "tier_label"),
             components = components,
             // Raw numbers already attached to a component are not
@@ -547,6 +605,22 @@ data class DeviceSpeedStat(
     val deviceScore: DeviceScore? = null,
 ) {
     val verified: Boolean get() = samples >= 5
+
+    /**
+     * True only for the catalog entry this row actually measured:
+     * same repo AND same quant. Matching the repo alone would put a
+     * Q8_0 row's speed/score on the Q4_K_M catalog card (and vice
+     * versa). An unknown quant on either side never matches.
+     */
+    fun matchesCatalog(repoId: String, catalogQuant: String?): Boolean {
+        if (!modelId.equals(repoId.trim(), ignoreCase = true)) return false
+        val rowQuant = quant.trim().uppercase().replace('-', '_')
+        val entryQuant = catalogQuant?.trim()?.uppercase()?.replace('-', '_')
+        return rowQuant.isNotEmpty() && rowQuant != "UNKNOWN" &&
+            entryQuant != null && entryQuant.isNotEmpty() &&
+            entryQuant != "UNKNOWN" && rowQuant == entryQuant
+    }
+
     fun displayLine(deviceName: String): String {
         val parts = mutableListOf<String>()
         decodeTokSMedian?.let { median ->

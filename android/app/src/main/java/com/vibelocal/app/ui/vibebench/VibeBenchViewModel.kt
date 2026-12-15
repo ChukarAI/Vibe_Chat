@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
@@ -23,6 +24,8 @@ import com.vibelocal.app.core.BenchmarkBackend
 import com.vibelocal.app.core.BenchmarkBackendOption
 import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.benchmarkBackendOptions
+import com.vibelocal.app.core.benchmarkQuant
+import com.vibelocal.app.core.isBitNetModel
 import com.vibelocal.app.core.defaultBenchmarkBackend
 import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.parseModelDisplayName
@@ -34,6 +37,7 @@ import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.QueuedSubmission
 import com.vibelocal.app.ui.onboarding.catalogHfRepoId
 import com.vibelocal.app.util.DeviceProfile
+import java.io.File
 import java.util.UUID
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.VibeBenchResult
@@ -52,6 +56,12 @@ data class VibeBenchUiState(
     /** GGUF `general.organization` per model path, for the maker
      *  disc in the selector — same source as the chat picker. */
     val makers: Map<String, String?> = emptyMap(),
+    /** GGUF metadata quant / architecture per model path, from the
+     *  same inspection as [makers]; the backend selector judges
+     *  NPU quant and BitNet-ness by these when known, falling back
+     *  to the filename only when metadata is absent/UNKNOWN. */
+    val modelQuants: Map<String, String?> = emptyMap(),
+    val modelArchitectures: Map<String, String?> = emptyMap(),
     val selectedPath: String? = null,
     val running: Boolean = false,
     val budgetSecs: Int = VibeBenchViewModel.BUDGET_SECS,
@@ -78,6 +88,10 @@ data class VibeBenchUiState(
      *  stays local-only, and the screen says so honestly. */
     val payloadBlockReason: String? = null,
     val queuedCount: Int = 0,
+    /** Queued (old) submissions delivered by the last explicit
+     *  retry. Kept apart from [submitted]/[deviceScore], which
+     *  describe the run currently on screen only. */
+    val queuedRetryDelivered: Int? = null,
     /** Server-computed Device Score, only after the server accepts
      *  a submission and returns one. Never estimated offline. */
     val deviceScore: DeviceScore? = null,
@@ -90,13 +104,18 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<VibeBenchUiState> = _state.asStateFlow()
 
     /**
-     * Run progress (0..1) on its own flow, updated every two
-     * seconds: only the progress card recomposes, never the whole
-     * screen, and there is no per-frame animation competing with
-     * the model for CPU while it is being measured.
+     * Indeterminate run progress step on its own flow: the total
+     * run time is load (unknown, model/device dependent) plus the
+     * tier budget, and the engine reports no phase, so any 0..1
+     * fraction over the budget alone would claim near-completion
+     * while still loading. The step only advances a moving window
+     * in the progress card; it is not a fraction of anything.
+     * Updated on a slow ticker so only that card recomposes and
+     * no per-frame animation competes with the model for CPU
+     * while it is being measured.
      */
-    private val _progress = MutableStateFlow(0f)
-    val progress: StateFlow<Float> = _progress.asStateFlow()
+    private val _progressStep = MutableStateFlow(0)
+    val progressStep: StateFlow<Int> = _progressStep.asStateFlow()
 
     /** Cached hardware scan used to enrich submitted entries. */
     private var hardware: HardwareInfo? = null
@@ -105,7 +124,23 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * a stale completion cannot overwrite newer marks. */
     private var makersJob: Job? = null
 
+    /** Packaged Vulkan llama-server present in this build. */
+    private val vulkanPackaged: Boolean by lazy {
+        val dir = container.appContext.applicationInfo.nativeLibraryDir
+        dir != null && File(dir, "libllama_server_vulkan.so").exists()
+    }
+
+    /** Device declares the Vulkan hardware feature. */
+    private val vulkanFeature: Boolean by lazy {
+        runCatching {
+            container.appContext.packageManager.hasSystemFeature(
+                PackageManager.FEATURE_VULKAN_HARDWARE_LEVEL,
+            )
+        }.getOrDefault(false)
+    }
+
     init {
+        refreshQueuedCount()
         refreshModels()
         refreshBackendOptions(initial = true)
         refreshHistory()
@@ -156,27 +191,45 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         makersJob?.cancel()
         makersJob = viewModelScope.launch {
             val makers = mutableMapOf<String, String?>()
+            val quants = mutableMapOf<String, String?>()
+            val architectures = mutableMapOf<String, String?>()
             for (model in models) {
-                val org = container.repository.inspectGguf(model.path)
-                    .getOrNull()
-                    ?.let { json ->
-                        fun clean(value: String?): String? =
-                            value?.takeIf { it.isNotBlank() && it != "null" }
-                        clean(json.optString("organization"))
-                            ?: clean(
-                                json.optJSONObject("kv")
-                                    ?.optString("general.organization"),
-                            )
-                    }
+                val json = container.repository.inspectGguf(model.path).getOrNull()
+                    ?: continue
+                fun clean(value: String?): String? =
+                    value?.takeIf { it.isNotBlank() && it != "null" }
+                val org = clean(json.optString("organization"))
+                    ?: clean(
+                        json.optJSONObject("kv")
+                            ?.optString("general.organization"),
+                    )
                 if (org != null) makers[model.path] = org
+                // Metadata quant/architecture for the backend
+                // selector: a renamed file keeps its real quant,
+                // and a BitNet architecture is recognised even
+                // under an innocent filename.
+                clean(json.optString("quant"))?.let { quants[model.path] = it }
+                val arch = clean(json.optString("architecture"))
+                    ?: clean(
+                        json.optJSONObject("kv")
+                            ?.optString("general.architecture"),
+                    )
+                if (arch != null) architectures[model.path] = arch
             }
             _state.update { state ->
                 // Only keep entries for the models still listed —
                 // a refresh mid-inspection must not resurrect
                 // marks for files that left the folder.
                 val current = state.models.mapTo(mutableSetOf()) { it.path }
-                state.copy(makers = makers.filterKeys { it in current })
+                state.copy(
+                    makers = makers.filterKeys { it in current },
+                    modelQuants = quants.filterKeys { it in current },
+                    modelArchitectures = architectures.filterKeys { it in current },
+                )
             }
+            // Metadata may have changed NPU/BitNet availability for
+            // the selected model.
+            refreshBackendOptions()
         }
     }
 
@@ -201,10 +254,21 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     private fun refreshBackendOptions(initial: Boolean = false) {
         val state = _state.value
         val selected = state.models.firstOrNull { it.path == state.selectedPath }
-        val quant = selected?.let { parseModelDisplayName(it.name).quant }
+        val quant = selected?.let {
+            benchmarkQuant(
+                metadataQuant = state.modelQuants[it.path],
+                filenameQuant = parseModelDisplayName(it.name).quant,
+            )
+        }
         val options = benchmarkBackendOptions(
             npuDetected = runCatching { detectNpuLabel() }.getOrNull() != null,
             quant = quant,
+            vulkanInBuild = vulkanPackaged,
+            vulkanSdkInt = Build.VERSION.SDK_INT,
+            vulkanFeature = vulkanFeature,
+            bitNetModel = selected?.let {
+                isBitNetModel(state.modelArchitectures[it.path], it.name)
+            } ?: false,
         )
         _state.update { current ->
             val keep = !initial &&
@@ -234,14 +298,26 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.deviceBenchmark.resetInstallId() }
     }
 
+    private fun refreshQueuedCount() {
+        viewModelScope.launch {
+            _state.update {
+                it.copy(queuedCount = container.deviceBenchmark.queued().size)
+            }
+        }
+    }
+
     fun retryQueued() {
         viewModelScope.launch {
-            val (delivered, score) = container.deviceBenchmark.retryQueued()
+            val delivered = container.deviceBenchmark.retryQueued()
+            // A delivered queued submission is an OLD run: it must
+            // not mark the run currently on screen as submitted,
+            // and its score (discarded in the store) must not be
+            // shown under the current result. Only the queue count
+            // and the separate delivered note change.
             _state.update {
                 it.copy(
                     queuedCount = container.deviceBenchmark.queued().size,
-                    submitted = it.submitted || delivered > 0,
-                    deviceScore = score ?: it.deviceScore,
+                    queuedRetryDelivered = delivered,
                 )
             }
         }
@@ -349,7 +425,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 tier = runTier,
                 device = DeviceIdentity(
                     deviceModel = Build.MODEL ?: "",
-                    deviceName = DeviceProfile.commercialDeviceName(container.appContext),
+                    deviceName = DeviceProfile.commercialDeviceName(),
                     // Android's SOC_MODEL/manufacturer (ro.soc.model
                     // fallback), not the Rust scan's cpu_model, which
                     // is empty on the Nothing Phone (2a).
@@ -411,22 +487,16 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 running = true, result = null, error = null,
                 submitted = false, entryJson = null,
                 payloadPreview = null, payloadBlockReason = null, deviceScore = null,
+                queuedRetryDelivered = null,
             )
         }
         val conditionsStart = sampleConditions()
         viewModelScope.launch {
-            _progress.value = 0.02f
+            _progressStep.value = 0
             val ticker: Job = launch {
-                var elapsedSecs = 0
                 while (isActive) {
-                    delay(2_000)
-                    elapsedSecs += 2
-                    // Budget-based estimate, capped below full:
-                    // model load can run past the tier budget, and
-                    // the bar must not claim completion early.
-                    _progress.value = (elapsedSecs.toFloat() /
-                        s.budgetSecs.coerceAtLeast(1))
-                        .coerceIn(0.02f, 0.98f)
+                    delay(700)
+                    _progressStep.value += 1
                 }
             }
             container.idleTimer.touch()
