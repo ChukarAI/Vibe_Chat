@@ -115,6 +115,7 @@ import com.vibelocal.app.ui.chats.ChatHistoryThreadRow
 import com.vibelocal.app.ui.chats.sortedChatSessions
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.HoldToConfirmButton
+import com.vibelocal.app.ui.common.LocalGlassPageShift
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
@@ -709,6 +710,10 @@ fun MainScreen() {
         // background / under reduced motion.
         CompositionLocalProvider(
             LocalVibeAnimationsVisible provides true,
+            // Glass surfaces read this in their draw phase so
+            // the pill/capsule re-record their visible slice
+            // while the page slides (see Glass.kt).
+            LocalGlassPageShift provides { drawerProgress.value },
         ) {
         Box(
             modifier = Modifier

@@ -170,6 +170,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -421,7 +422,15 @@ fun ChatScreen(
     // glass. Measured list/composer geometry reserves exactly
     // the composer's height in the list's bottom padding, so at
     // rest the last message still sits above the capsule.
-    var messageAreaOriginWindow by remember { mutableStateOf(Offset.Zero) }
+    // Live coordinates, not a captured origin: the drawer
+    // slide is an ancestor graphicsLayer transform and does
+    // not re-fire onGloballyPositioned, so a captured origin
+    // goes stale mid-slide while the glass surfaces read
+    // their own live bounds — the sampled band would shift
+    // off the bubbles (pill/capsule plain in the peek).
+    var messageAreaCoords by remember {
+        mutableStateOf<LayoutCoordinates?>(null)
+    }
     var messageAreaSize by remember { mutableStateOf(IntSize.Zero) }
     var composerOverlayHeightPx by remember { mutableIntStateOf(0) }
     var replyGateHeightPx by remember { mutableIntStateOf(0) }
@@ -1466,7 +1475,7 @@ fun ChatScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .onGloballyPositioned {
-                        messageAreaOriginWindow = it.positionInWindow()
+                        messageAreaCoords = it
                     }
                     .onSizeChanged { messageAreaSize = it },
             ) {
@@ -1921,7 +1930,10 @@ fun ChatScreen(
                 onWake = viewModel::wakePreviousModel,
                 onCapsuleBounds = { bounds -> composerBounds = bounds },
                 backdrop = chatBackdrop,
-                backdropOriginWindow = { messageAreaOriginWindow },
+                backdropOriginWindow = {
+                    messageAreaCoords?.positionInWindow()
+                        ?: Offset.Zero
+                },
                 backdropActive = backdropActive,
             )
             }
@@ -1944,7 +1956,10 @@ fun ChatScreen(
                 // so the two rows align exactly.
                 size = 46.dp,
                 glassBackdrop = chatBackdrop,
-                glassBackdropOrigin = { messageAreaOriginWindow },
+                glassBackdropOrigin = {
+                    messageAreaCoords?.positionInWindow()
+                        ?: Offset.Zero
+                },
                 glassBackdropActive = glassBackdropActive,
             )
             Spacer(Modifier.width(12.dp))
@@ -1982,7 +1997,10 @@ fun ChatScreen(
                 // now (user, 2026-12-12), not the last message.
                 sleepingBreathing = wakeActive && !state.loadingModel,
                 glassBackdrop = chatBackdrop,
-                glassBackdropOrigin = { messageAreaOriginWindow },
+                glassBackdropOrigin = {
+                    messageAreaCoords?.positionInWindow()
+                        ?: Offset.Zero
+                },
                 glassBackdropActive = glassBackdropActive,
                 modifier = Modifier
                     // Status discs sit right, beside the ⋯
@@ -2007,7 +2025,10 @@ fun ChatScreen(
                     expanded = ramExpanded,
                     onToggle = { ramExpanded = !ramExpanded },
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = { messageAreaOriginWindow },
+                    glassBackdropOrigin = {
+                        messageAreaCoords?.positionInWindow()
+                            ?: Offset.Zero
+                    },
                     glassBackdropActive = glassBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
@@ -2016,7 +2037,10 @@ fun ChatScreen(
                 TempWarningButton(
                     onClick = { tempDialog = true },
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = { messageAreaOriginWindow },
+                    glassBackdropOrigin = {
+                        messageAreaCoords?.positionInWindow()
+                            ?: Offset.Zero
+                    },
                     glassBackdropActive = glassBackdropActive,
                 )
                 Spacer(Modifier.width(8.dp))
@@ -2031,7 +2055,10 @@ fun ChatScreen(
                     onClick = { viewModel.refreshProMode(); moreMenu = true },
                     size = 46.dp,
                     glassBackdrop = chatBackdrop,
-                    glassBackdropOrigin = { messageAreaOriginWindow },
+                    glassBackdropOrigin = {
+                        messageAreaCoords?.positionInWindow()
+                            ?: Offset.Zero
+                    },
                     glassBackdropActive = glassBackdropActive,
                 )
                 if (moreMenu) {

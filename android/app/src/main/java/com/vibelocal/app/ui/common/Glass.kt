@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -33,7 +32,9 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
@@ -41,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 
@@ -155,6 +158,19 @@ fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =
  * (Customization preview) always record. */
 val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
 
+/** Page-shift tick (drawer slide progress), read in the draw
+ * phase of every glass surface. The page moves by an ancestor
+ * graphicsLayer transform, which does not by itself re-run a
+ * descendant's draw: a wide surface (model pill, composer
+ * capsule) slid mostly off the right edge kept its recorded
+ * full-size render-effect layer, and the hardware clip of that
+ * layer dropped the effect entirely — plain solid pill/capsule
+ * in the drawer peek while the small menu disc, fully on
+ * screen, stayed glassy (user, 2026-12-15). Reading the tick
+ * in draw invalidates the surface per slide frame so it can
+ * re-record only its visible part (see vibeGlassBackdrop). */
+val LocalGlassPageShift = compositionLocalOf<() -> Float> { { 0f } }
+
 /**
  * Real backdrop for a floating glass surface, drawn under its
  * content: the recorded band of chat behind the surface,
@@ -217,7 +233,9 @@ fun Modifier.vibeGlassBackdrop(
             },
         )
     }
-    var bounds by remember { mutableStateOf<Rect?>(null) }
+    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val view = LocalView.current
+    val pageShift = LocalGlassPageShift.current
     val blurLayer = rememberGraphicsLayer()
     val contentMoving = LocalGlassContentMoving.current
     // Last recorded backdrop signature. While the page is static
@@ -227,6 +245,8 @@ fun Modifier.vibeGlassBackdrop(
     val recorded = remember {
         object {
             var size: IntSize? = null
+            var fullSize: IntSize? = null
+            var origin: Offset? = null
             var offset: Offset? = null
             var dark: Boolean? = null
             var tint: Color? = null
@@ -242,10 +262,19 @@ fun Modifier.vibeGlassBackdrop(
         }
     }
     return this
-        .onGloballyPositioned { bounds = it.boundsInWindow() }
+        .onGloballyPositioned { coords = it }
         .clip(shape)
         .drawWithContent {
-            val b = bounds
+            // Re-draw while the page slides over the drawer
+            // (see LocalGlassPageShift): the visible part of
+            // this surface changes per frame even though its
+            // layout does not.
+            pageShift()
+            // Live bounds: the stored coordinates reflect the
+            // ancestor page transform at draw time, unlike a
+            // Rect captured in onGloballyPositioned, which
+            // does not re-fire for a graphicsLayer slide.
+            val b = coords?.takeIf { it.isAttached }?.boundsInWindow()
             // Keep drawing the last recorded band while the
             // strength fades out, so the tint melts away
             // instead of cutting off with [active].
@@ -278,25 +307,79 @@ fun Modifier.vibeGlassBackdrop(
                     windowOffset.x / scaleX,
                     windowOffset.y / scaleY,
                 )
+                // Record only the part of the surface that is
+                // actually inside the window. A render-effect
+                // layer extending far past the right edge (the
+                // pill and capsule in the drawer peek) loses
+                // its effect under the hardware clip and reads
+                // plain solid; the visible slice keeps it.
+                val viewW = view.width.toFloat()
+                val viewH = view.height.toFloat()
+                val visLeft = if (viewW > 0f) {
+                    ((0f - b.left) / scaleX).coerceIn(0f, size.width)
+                } else {
+                    0f
+                }
+                val visTop = if (viewH > 0f) {
+                    ((0f - b.top) / scaleY).coerceIn(0f, size.height)
+                } else {
+                    0f
+                }
+                val visRight = if (viewW > 0f) {
+                    ((viewW - b.left) / scaleX).coerceIn(0f, size.width)
+                } else {
+                    size.width
+                }
+                val visBottom = if (viewH > 0f) {
+                    ((viewH - b.top) / scaleY).coerceIn(0f, size.height)
+                } else {
+                    size.height
+                }
+                if (visRight - visLeft < 1f || visBottom - visTop < 1f) {
+                    drawContent()
+                    return@drawWithContent
+                }
+                val layerOrigin = Offset(
+                    floor(visLeft),
+                    floor(visTop),
+                )
                 val layerSize = IntSize(
+                    ceil(visRight - layerOrigin.x).roundToInt()
+                        .coerceAtLeast(1),
+                    ceil(visBottom - layerOrigin.y).roundToInt()
+                        .coerceAtLeast(1),
+                )
+                val fullSize = IntSize(
                     size.width.roundToInt(),
                     size.height.roundToInt(),
                 )
                 val prevOffset = recorded.offset
+                val prevOrigin = recorded.origin
                 val geometryShifted = prevOffset == null ||
+                    prevOrigin == null ||
                     kotlin.math.abs(prevOffset.x - offset.x) > 0.5f ||
-                    kotlin.math.abs(prevOffset.y - offset.y) > 0.5f
+                    kotlin.math.abs(prevOffset.y - offset.y) > 0.5f ||
+                    kotlin.math.abs(prevOrigin.x - layerOrigin.x) > 0.5f ||
+                    kotlin.math.abs(prevOrigin.y - layerOrigin.y) > 0.5f
                 if (!contentMoving() && recorded.size == layerSize &&
+                    recorded.fullSize == fullSize &&
                     !geometryShifted && recorded.dark == dark &&
                     recorded.tint == tint
                 ) {
                     // Static page: reuse the recorded glass.
                     blurLayer.alpha = strength.value
-                    drawLayer(blurLayer)
+                    translate(
+                        left = layerOrigin.x,
+                        top = layerOrigin.y,
+                    ) {
+                        drawLayer(blurLayer)
+                    }
                     drawContent()
                     return@drawWithContent
                 }
                 recorded.size = layerSize
+                recorded.fullSize = fullSize
+                recorded.origin = layerOrigin
                 recorded.offset = offset
                 recorded.dark = dark
                 recorded.tint = tint
@@ -304,6 +387,16 @@ fun Modifier.vibeGlassBackdrop(
                     shader != null &&
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
                         shader.setFloatUniform("size", size.width, size.height)
+                        shader.setFloatUniform(
+                            "origin",
+                            layerOrigin.x,
+                            layerOrigin.y,
+                        )
+                        shader.setFloatUniform(
+                            "layerSize",
+                            layerSize.width.toFloat(),
+                            layerSize.height.toFloat(),
+                        )
                         shader.setFloatUniform(
                             "radius",
                             cornerRadius.toPx(),
@@ -339,12 +432,17 @@ fun Modifier.vibeGlassBackdrop(
                     else -> null
                 }
                 blurLayer.record(size = layerSize) {
-                    translate(left = offset.x, top = offset.y) {
+                    translate(
+                        left = offset.x - layerOrigin.x,
+                        top = offset.y - layerOrigin.y,
+                    ) {
                         drawLayer(backdrop)
                     }
                 }
                 blurLayer.alpha = strength.value
-                drawLayer(blurLayer)
+                translate(left = layerOrigin.x, top = layerOrigin.y) {
+                    drawLayer(blurLayer)
+                }
             }
             drawContent()
         }
@@ -353,15 +451,21 @@ fun Modifier.vibeGlassBackdrop(
 private const val GLASS_BACKDROP_AGSL = """
 uniform shader content;
 uniform float2 size;
+uniform float2 origin;
+uniform float2 layerSize;
 uniform float radius;
 uniform float density;
 uniform float dark;
 
 half4 sampleAt(float2 p) {
-    return content.eval(clamp(p, float2(0.5), size - 0.5));
+    // p is in full-surface coordinates; the recorded layer
+    // holds only the visible slice starting at origin.
+    return content.eval(
+        clamp(p - origin, float2(0.5), layerSize - 0.5));
 }
 
-half4 main(float2 coord) {
+half4 main(float2 layerCoord) {
+    float2 coord = layerCoord + origin;
     float2 halfSize = size * 0.5;
     float2 p = coord - halfSize;
     float r = min(radius, min(halfSize.x, halfSize.y));
