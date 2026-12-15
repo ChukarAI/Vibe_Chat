@@ -303,7 +303,7 @@ fun ModelPalPickerSheet(
                 // measured from the pill's live bounds.
                 .padding(horizontal = 16.dp)
                 .padding(top = 24.dp)
-                .heightIn(max = maxHeight * 0.78f)
+                .heightIn(max = maxHeight * 0.88f)
                 .graphicsLayer {
                     translationY =
                         -(1f - progress.value) * sheetHeightPx + dragOffsetY
@@ -325,11 +325,6 @@ fun ModelPalPickerSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .nestedScroll(swipeDismiss)
-                    .topScrollFade(
-                        pickerScrollState,
-                        background = MaterialTheme.colorScheme.surface,
-                    )
-                    .verticalScroll(pickerScrollState)
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.
                     // Top 24 / bottom 28 dp (breathing-space step
@@ -353,6 +348,20 @@ fun ModelPalPickerSheet(
                 // info lives in Settings / System Monitor and the
                 // message details. LAN state is kept below the
                 // rows so no information is deleted.
+                // Only the model list scrolls. "More models",
+                // Thinking effort and Context length are pinned
+                // below it: in one shared scroll column the
+                // 78% sheet cap cut the wheel row in half at
+                // the sheet's bottom edge (user, 2026-12-15).
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .topScrollFade(
+                            pickerScrollState,
+                            background = MaterialTheme.colorScheme.surface,
+                        )
+                        .verticalScroll(pickerScrollState),
+                ) {
                 val loadedPath = state.status?.loadedModel
                 // The one row whose action icon is showing. Starts
                 // on the loaded model; follows the loaded model
@@ -674,6 +683,7 @@ fun ModelPalPickerSheet(
                         color = kimiMutedTextColor(),
                         modifier = Modifier.padding(top = 6.dp),
                     )
+                }
                 }
                 // Group break 1 of 2: Kimi puts a divider above "More
                 // models" as well as below it (div1 y=677, div2 y~843
