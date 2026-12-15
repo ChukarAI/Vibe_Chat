@@ -90,21 +90,21 @@ data class SettingsUiState(
     val preloadLastModel: Boolean = false,
     /** False while the native library failed to load (HTTP fallback). */
     val nativeAvailable: Boolean = false,
-    /** Piper voices found in the models folder's `voice/` subfolder. */
+    /** Piper voices found in the models folder's "Text to speech" subfolder. */
     val voiceModels: List<VoiceModel> = emptyList(),
     /** Selected voice model path (null = none). */
     val activeVoiceModelPath: String? = null,
     /** Read each assistant reply aloud automatically. */
     val voiceAutoRead: Boolean = false,
-    /** Display path of the `voice/` subfolder. */
+    /** Display path of the "Text to speech" subfolder. */
     val voiceFolderDisplay: String = "",
-    /** Whisper GGML models found in the models folder's `voice/stt/` subfolder. */
+    /** Whisper GGML models found in the models folder's "Speech to text" subfolder. */
     val sttModels: List<SttModel> = emptyList(),
     /** Selected speech-to-text model path (null = none). */
     val activeSttModelPath: String? = null,
     /** Online (system/Google) speech recognition; OFF = local only. */
     val onlineSpeechRecognition: Boolean = true,
-    /** Display path of the `voice/stt/` subfolder. */
+    /** Display path of the "Speech to text" subfolder. */
     val sttFolderDisplay: String = "",
     /** Temperature warning in chat (Settings → General, default ON). */
     val tempWarningEnabled: Boolean = true,
@@ -173,7 +173,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             voiceModels = container.dataDirs.listVoiceModels(),
             activeVoiceModelPath = container.prefs.activeVoiceModelPath,
             voiceAutoRead = container.prefs.voiceAutoRead,
-            voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.VOICE),
+            voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.TEXT_TO_SPEECH),
             sttModels = container.dataDirs.listSttModels(),
             activeSttModelPath = container.prefs.activeSttModelPath,
             onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
@@ -282,7 +282,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 voiceAutoRead = container.prefs.voiceAutoRead,
                 onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
                 activeSttModelPath = container.prefs.activeSttModelPath,
-                voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.VOICE),
+                voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.TEXT_TO_SPEECH),
                 avatarSize = container.prefs.avatarSize,
                 chatFontSizeSp = container.prefs.chatFontSizeSp,
                 doubleTapLikeEnabled = container.prefs.doubleTapLikeEnabled,
@@ -393,7 +393,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(chatFontSizeSp = value) }
     }
 
-    /** Re-reads the voice models (a .onnx dropped into voice/ appears). */
+    /** Re-reads the voice models (a .onnx dropped into Text to speech/ appears). */
     fun refreshVoiceModels() {
         _state.update { it.copy(voiceModels = container.dataDirs.listVoiceModels()) }
     }
@@ -404,7 +404,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(activeVoiceModelPath = path) }
     }
 
-    /** Re-reads the STT models (a .bin dropped into voice/stt/ appears). */
+    /** Re-reads the STT models (a .bin dropped into Speech to text/ appears). */
     fun refreshSttModels() {
         _state.update { it.copy(sttModels = container.dataDirs.listSttModels()) }
     }

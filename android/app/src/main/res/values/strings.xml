@@ -823,8 +823,8 @@
     <string name="models_folder_allow">Allow access to files</string>
     <string name="models_folder_change">Change…</string>
     <string name="models_folder_use_default">Use default folder</string>
-    <string name="models_folder_hint">Drop a .gguf file into llm/ — it appears under Ready to use after Refresh. Files at the top level still work.</string>
-    <string name="models_folder_categories">Folders: llm/ for chat models · voice/ for voices · image-generation/ (reserved for later).</string>
+    <string name="models_folder_hint">Drop a .gguf file into Chat models/ (vision models and projectors into Vision models/) — it appears under Ready to use after Refresh. Files at the top level, or added from anywhere else, still work.</string>
+    <string name="models_folder_categories">Folders: Chat models · Vision models · Text to speech · Speech to text · Image generation · Video generation. They only help the app identify models faster — you can add a model from anywhere.</string>
     <string name="models_folder_private_note">Using the app’s private folder until file access is allowed. The exact folder is shown in Settings → General → Storage.</string>
     <string name="models_load_from_file">Load a model from a file…</string>
     <string name="models_load_direct">Loading from %1$s — no copy, running it where it is.</string>
@@ -1012,7 +1012,7 @@
     <string name="settings_voice_stt_engine_title">Local speech-to-text engine</string>
     <string name="settings_voice_stt_engine_body">Not wired yet — it needs the whisper.cpp native module (NDK/JNI), an AudioRecord capture path, and the microphone permission, none of which can be verified without a CI build. Until it lands, a selected model is stored for it; with online recognition off, the mic reports this instead of using Google.</string>
     <string name="settings_voice_stt_models_title">Speech-to-text models</string>
-    <string name="settings_voice_stt_models_body">Whisper models in the stt folder. Pick one — it will be used by the local engine when it lands.</string>
+    <string name="settings_voice_stt_models_body">Whisper models in the Speech to text folder. Pick one — it will be used by the local engine when it lands.</string>
     <string name="settings_voice_stt_empty">No speech-to-text models yet.</string>
     <string name="settings_voice_stt_empty_body">Drop a Whisper model into %1$s — a ggml-*.bin file, for example ggml-tiny.en-q5_0.bin from ggerganov/whisper.cpp on Hugging Face.</string>
     <string name="settings_voice_stt_none">No speech-to-text model</string>

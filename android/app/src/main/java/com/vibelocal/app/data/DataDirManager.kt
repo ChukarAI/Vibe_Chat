@@ -38,18 +38,18 @@ import java.io.File
  *      folder in the shared-storage root without the user picking it).
  *   4. The app-private "<dataDir>/models".
  *
- * Inside the models folder, files live in category subfolders
- * ([ModelCategory]): `llm/` for .gguf chat models, `voice/` for
- * Piper .onnx text-to-speech voices, `image-generation/` reserved
- * for a future image engine. Speech-to-text models live one level
- * deeper, in `voice/stt/` (Whisper GGML `.bin` files — see
- * [listSttModels]). LLM models are read from `llm/` AND
- * from the top level (backward compat — a .gguf dropped at the top
- * level before categories existed keeps working); new downloads and
- * imports land in `llm/`. On a name clash the `llm/` file wins.
- * Category folders are created lazily, only when the folder is in
- * use and something is listed or imported into them — an empty
- * category never litters the user's folder.
+ * Inside the models folder, friendly category subfolders
+ * ([ModelCategory]) are created up front so people can see where
+ * each kind of model belongs: "Chat models", "Vision models",
+ * "Text to speech", "Speech to text", "Image generation" and
+ * "Video generation". They are only a fast-identification hint —
+ * a model added from anywhere else (top level, a legacy folder, or
+ * a file picked in place) keeps working. Legacy names from before
+ * the friendly folders (`llm/`, `vlm/`, `voice/`, `tts/`, `stt/`,
+ * `voice/stt/`, `image-generation/`, `video-generation/`) are still
+ * scanned, so nobody has to move existing files. On a name clash
+ * the friendly folder wins. New GGUF imports land in "Chat models"
+ * (vision projectors in "Vision models").
  *
  * A saved folder whose path is gone (drive unplugged) is UNAVAILABLE,
  * never silently fallen back from: the saved URI is kept so replugging
@@ -195,6 +195,12 @@ class DataDirManager(
      * while the app runs, and a drive can be unplugged at any time.
      */
     fun modelsFolderInfo(): ModelsFolderInfo {
+        val info = resolveModelsFolderInfo()
+        ensureCategoryFolders(info)
+        return info
+    }
+
+    private fun resolveModelsFolderInfo(): ModelsFolderInfo {
         // (1) User-picked custom folder.
         prefs.modelsFolderUri?.let { saved ->
             runCatching { Uri.parse(saved) }.getOrNull()?.let { uri ->
@@ -287,6 +293,50 @@ class DataDirManager(
         )
     }
 
+    // Category folders are created once per resolved models folder
+    // (keyed by kind + path/URI), not on every resolution — SAF
+    // directory creation is IPC and modelsFolderInfo() is hot.
+    private val ensuredFoldersLock = Any()
+    private var ensuredFoldersKey: String? = null
+
+    /**
+     * Creates the friendly category subfolders inside the models
+     * folder so they are visible in the file manager before the
+     * user adds anything. Best-effort: a folder that cannot be
+     * created (read-only mount, provider refusal) never blocks
+     * listing — the folders are a hint, not a requirement.
+     */
+    private fun ensureCategoryFolders(info: ModelsFolderInfo) {
+        if (info.state == ModelsFolderState.UNAVAILABLE) return
+        val key = "${info.kind}|${info.state}|${info.dir?.absolutePath}|${info.treeUri}"
+        synchronized(ensuredFoldersLock) {
+            if (ensuredFoldersKey == key) return
+            ensuredFoldersKey = key
+        }
+        runCatching {
+            val dir = info.dir
+            if (dir != null) {
+                dir.mkdirs()
+                for (category in ModelCategory.entries) {
+                    File(dir, category.folderName).mkdirs()
+                }
+                return@runCatching
+            }
+            val treeUri = info.treeUri ?: return@runCatching
+            val tree = DocumentFile.fromTreeUri(context, treeUri) ?: return@runCatching
+            val modelsDir = if (info.kind == ModelsFolderKind.CUSTOM) {
+                tree
+            } else {
+                tree.findFile("models") ?: tree.createDirectory("models")
+            } ?: return@runCatching
+            for (category in ModelCategory.entries) {
+                if (modelsDir.findFile(category.folderName) == null) {
+                    modelsDir.createDirectory(category.folderName)
+                }
+            }
+        }
+    }
+
     private fun restore(): Root {
         val saved = prefs.safTreeUri
         if (saved != null) {
@@ -323,17 +373,35 @@ class DataDirManager(
         }
     }
 
-    /** Category subfolders inside the models folder. */
-    enum class ModelCategory(val folderName: String) {
+    /**
+     * Category subfolders inside the models folder. [folderName] is
+     * the friendly name shown to (and created for) the user;
+     * [legacyFolderNames] are older/technical names still scanned
+     * for backward compatibility — files there keep working and are
+     * never moved.
+     */
+    enum class ModelCategory(
+        val folderName: String,
+        val legacyFolderNames: List<String>,
+    ) {
         /** .gguf chat models. */
-        LLM("llm"),
+        CHAT("Chat models", listOf("llm")),
+        /** Vision .gguf models and their mmproj projectors. */
+        VISION("Vision models", listOf("vlm", "vision")),
         /** Piper .onnx text-to-speech voices (+ .onnx.json configs). */
-        VOICE("voice"),
+        TEXT_TO_SPEECH("Text to speech", listOf("voice", "tts")),
+        /** Whisper GGML `.bin` speech-to-text models. */
+        SPEECH_TO_TEXT("Speech to text", listOf("stt")),
         /** Reserved for a future image engine; nothing reads it yet. */
-        IMAGE_GENERATION("image-generation"),
+        IMAGE_GENERATION("Image generation", listOf("image-generation")),
+        /** Reserved for a future video engine; nothing reads it yet. */
+        VIDEO_GENERATION("Video generation", listOf("video-generation", "video"));
+
+        /** Friendly folder first, then legacy names — scan priority. */
+        val allFolderNames: List<String> get() = listOf(folderName) + legacyFolderNames
     }
 
-    /** Display path of a category subfolder, e.g. "Internal storage/Vibe Local/voice". */
+    /** Display path of a category subfolder, e.g. "Internal storage/Vibe Local/Text to speech". */
     fun categoryDisplayPath(category: ModelCategory): String {
         val info = modelsFolderInfo()
         val base = when (info.state) {
@@ -364,10 +432,10 @@ class DataDirManager(
      * app start. An unavailable folder lists zero models — never
      * another folder's.
      *
-     * Category-aware: LLM models come from the `llm/` subfolder AND
-     * from the top level (backward compat — a .gguf placed at the top
-     * level before categories existed keeps working). On a name clash
-     * the `llm/` file wins.
+     * Category-aware: GGUF models come from "Chat models" and
+     * "Vision models", their legacy folder names, AND the top level
+     * (backward compat — a .gguf placed anywhere there keeps
+     * working). On a name clash the friendly folder wins.
      */
     // Burst dedupe: startup asks for the model list from
     // several ViewModels within milliseconds, and each ask is a
@@ -404,13 +472,21 @@ class DataDirManager(
         val dir = info.dir
         if (dir != null) {
             val viaFs = runCatching {
-                // `llm/` first: on a name clash it wins over the
-                // legacy top-level file.
-                val llm = listGgufFiles(File(dir, ModelCategory.LLM.folderName), isSafKind)
-                val top = listGgufFiles(dir, isSafKind)
+                // Friendly folders first, then legacy names, then
+                // the top level: on a name clash the earlier folder
+                // wins. A .gguf anywhere in these places is found —
+                // the folders only speed up identification.
                 val byName = LinkedHashMap<String, ModelFile>()
-                for (m in llm) byName[m.name.lowercase()] = m
-                for (m in top) byName.putIfAbsent(m.name.lowercase(), m)
+                for (category in listOf(ModelCategory.CHAT, ModelCategory.VISION)) {
+                    for (folder in category.allFolderNames) {
+                        for (m in listGgufFiles(File(dir, folder), isSafKind)) {
+                            byName.putIfAbsent(m.name.lowercase(), m)
+                        }
+                    }
+                }
+                for (m in listGgufFiles(dir, isSafKind)) {
+                    byName.putIfAbsent(m.name.lowercase(), m)
+                }
                 byName.values.toList()
             }.getOrDefault(emptyList())
             if (viaFs.isNotEmpty()) return viaFs.sortedBy { it.name.lowercase() }
@@ -428,13 +504,20 @@ class DataDirManager(
             } else {
                 tree.findFile("models") ?: return emptyList()
             }
-            // `llm/` first: on a name clash it wins over the legacy
-            // top-level file.
-            val llm = modelsDir.findFile(ModelCategory.LLM.folderName)
+            // Friendly folders first, then legacy names, then the
+            // top level (same priority as the filesystem path).
             val byName = LinkedHashMap<String, ModelFile>()
-            val llmFsDir = info.dir?.let { File(it, ModelCategory.LLM.folderName) }
-            for (m in listGgufDocuments(llm, llmFsDir)) byName[m.name.lowercase()] = m
-            for (m in listGgufDocuments(modelsDir, info.dir)) byName.putIfAbsent(m.name.lowercase(), m)
+            for (category in listOf(ModelCategory.CHAT, ModelCategory.VISION)) {
+                for (folder in category.allFolderNames) {
+                    val fsDir = info.dir?.let { File(it, folder) }
+                    for (m in listGgufDocuments(modelsDir.findFile(folder), fsDir)) {
+                        byName.putIfAbsent(m.name.lowercase(), m)
+                    }
+                }
+            }
+            for (m in listGgufDocuments(modelsDir, info.dir)) {
+                byName.putIfAbsent(m.name.lowercase(), m)
+            }
             byName.values.sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
     }
@@ -473,12 +556,13 @@ class DataDirManager(
             }
     }
 
-    /** Display path of the `voice/stt/` subfolder (Whisper .bin models). */
-    fun sttDisplayPath(): String = "${categoryDisplayPath(ModelCategory.VOICE)}/stt"
+    /** Display path of the "Speech to text" subfolder (Whisper .bin models). */
+    fun sttDisplayPath(): String = categoryDisplayPath(ModelCategory.SPEECH_TO_TEXT)
 
     /**
-     * Lists Whisper speech-to-text models in the `voice/stt/`
-     * subfolder: `<name>.bin` GGML files (e.g. `ggml-tiny.en-q5_0.bin`
+     * Lists Whisper speech-to-text models in the "Speech to text"
+     * subfolder (legacy `stt/` and `voice/stt/` are scanned too):
+     * `<name>.bin` GGML files (e.g. `ggml-tiny.en-q5_0.bin`
      * from ggerganov/whisper.cpp). Unlike a Piper voice there is no
      * config pair — a `.bin` in the folder IS the model. The local
      * whisper.cpp engine is not wired yet, so the selection is stored
@@ -490,8 +574,15 @@ class DataDirManager(
         if (info.state == ModelsFolderState.UNAVAILABLE) return emptyList()
         val dir = info.dir
         if (dir != null) {
-            val sttDir = File(File(dir, ModelCategory.VOICE.folderName), "stt")
-            val viaFs = runCatching { listSttFiles(sttDir) }.getOrDefault(emptyList())
+            val viaFs = runCatching {
+                val byName = LinkedHashMap<String, SttModel>()
+                val dirs = ModelCategory.SPEECH_TO_TEXT.allFolderNames.map { File(dir, it) } +
+                    File(File(dir, "voice"), "stt")
+                for (sttDir in dirs) {
+                    for (m in listSttFiles(sttDir)) byName.putIfAbsent(m.name.lowercase(), m)
+                }
+                byName.values.toList()
+            }.getOrDefault(emptyList())
             if (viaFs.isNotEmpty()) return viaFs.sortedBy { it.name.lowercase() }
             if (info.treeUri == null) return emptyList()
         }
@@ -503,19 +594,24 @@ class DataDirManager(
             } else {
                 tree.findFile("models") ?: return emptyList()
             }
-            val sttDir = modelsDir.findFile(ModelCategory.VOICE.folderName)
-                ?.findFile("stt") ?: return emptyList()
-            sttDir.listFiles()
-                .filter { it.isFile && (it.name?.endsWith(".bin", ignoreCase = true) == true) }
-                .mapNotNull { doc ->
-                    val name = doc.name ?: return@mapNotNull null
-                    SttModel(
+            val sttDirs = ModelCategory.SPEECH_TO_TEXT.allFolderNames
+                .mapNotNull { modelsDir.findFile(it) } +
+                listOfNotNull(modelsDir.findFile("voice")?.findFile("stt"))
+            val byName = LinkedHashMap<String, SttModel>()
+            for (sttDir in sttDirs) {
+                for (doc in sttDir.listFiles()) {
+                    if (!doc.isFile) continue
+                    val name = doc.name ?: continue
+                    if (!name.endsWith(".bin", ignoreCase = true)) continue
+                    val model = SttModel(
                         name = name.substringBeforeLast(".bin"),
                         path = doc.uri.toString(),
                         sizeBytes = doc.length(),
                     )
+                    byName.putIfAbsent(model.name.lowercase(), model)
                 }
-                .sortedBy { it.name.lowercase() }
+            }
+            byName.values.sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
     }
 
@@ -535,7 +631,8 @@ class DataDirManager(
     }
 
     /**
-     * Lists Piper text-to-speech voices in the `voice/` subfolder:
+     * Lists Piper text-to-speech voices in the "Text to speech"
+     * subfolder (legacy `voice/` and `tts/` are scanned too):
      * `<name>.onnx` files, each paired with its `<name>.onnx.json`
      * config when present. A voice without its config lists as not
      * ready instead of failing at playback time. Re-reads the folder
@@ -546,9 +643,14 @@ class DataDirManager(
         if (info.state == ModelsFolderState.UNAVAILABLE) return emptyList()
         val dir = info.dir
         if (dir != null) {
-            val voiceDir = File(dir, ModelCategory.VOICE.folderName)
             val viaFs = runCatching {
-                listVoiceFiles(voiceDir)
+                val byName = LinkedHashMap<String, VoiceModel>()
+                for (folder in ModelCategory.TEXT_TO_SPEECH.allFolderNames) {
+                    for (m in listVoiceFiles(File(dir, folder))) {
+                        byName.putIfAbsent(m.name.lowercase(), m)
+                    }
+                }
+                byName.values.toList()
             }.getOrDefault(emptyList())
             if (viaFs.isNotEmpty()) return viaFs.sortedBy { it.name.lowercase() }
             if (info.treeUri == null) return emptyList()
@@ -561,23 +663,26 @@ class DataDirManager(
             } else {
                 tree.findFile("models") ?: return emptyList()
             }
-            val voiceDir = modelsDir.findFile(ModelCategory.VOICE.folderName)
-                ?: return emptyList()
-            voiceDir.listFiles()
-                .filter { it.isFile && (it.name?.endsWith(".onnx", ignoreCase = true) == true) }
-                .mapNotNull { doc ->
-                    val name = doc.name ?: return@mapNotNull null
+            val byName = LinkedHashMap<String, VoiceModel>()
+            for (folder in ModelCategory.TEXT_TO_SPEECH.allFolderNames) {
+                val voiceDir = modelsDir.findFile(folder) ?: continue
+                for (doc in voiceDir.listFiles()) {
+                    if (!doc.isFile) continue
+                    val name = doc.name ?: continue
+                    if (!name.endsWith(".onnx", ignoreCase = true)) continue
                     val base = name.substringBeforeLast(".onnx")
                     val config = voiceDir.findFile("$base.onnx.json")
-                    VoiceModel(
+                    val model = VoiceModel(
                         name = base,
                         path = doc.uri.toString(),
                         configPath = config?.uri?.toString(),
                         sizeBytes = doc.length(),
                         ready = config != null,
                     )
+                    byName.putIfAbsent(model.name.lowercase(), model)
                 }
-                .sortedBy { it.name.lowercase() }
+            }
+            byName.values.sortedBy { it.name.lowercase() }
         }.getOrDefault(emptyList())
     }
 
@@ -601,8 +706,9 @@ class DataDirManager(
     }
 
     /**
-     * Moves a finished download into the models folder's `llm/`
-     * subfolder. Uses the filesystem when possible and falls back to
+     * Moves a finished download into the models folder's
+     * "Chat models" subfolder (vision projectors into
+     * "Vision models"). Uses the filesystem when possible and falls back to
      * a DocumentFile stream copy for SAF roots.
      *
      * The filename is sanitized to a bare name and the file must start with
@@ -621,10 +727,18 @@ class DataDirManager(
         }
         val isSafKind = info.kind == ModelsFolderKind.CUSTOM ||
             info.kind == ModelsFolderKind.SAF_DATA_ROOT
+        // A vision projector belongs with the vision models;
+        // everything else GGUF is a chat model. The folder is only
+        // an identification hint — listing scans both either way.
+        val category = if (safeName.contains("mmproj", ignoreCase = true)) {
+            ModelCategory.VISION
+        } else {
+            ModelCategory.CHAT
+        }
         // Fast path: direct copy when the volume mount permits it.
-        // New imports land in llm/; top-level .gguf files still list
-        // (backward compat) but are no longer written here.
-        val dir = info.dir?.let { File(it, ModelCategory.LLM.folderName) }
+        // Top-level .gguf files still list (backward compat) but
+        // are no longer written here.
+        val dir = info.dir?.let { File(it, category.folderName) }
         if (dir != null) {
             val direct = runCatching {
                 val targetDir = dir.apply { mkdirs() }
@@ -647,8 +761,8 @@ class DataDirManager(
         val tree = DocumentFile.fromTreeUri(context, treeUri)
             ?: error("Models folder is no longer accessible")
         // A custom folder IS the models folder; a SAF data root keeps
-        // its models in a "models" subfolder. Either way the LLM
-        // models live in an "llm" subfolder inside it.
+        // its models in a "models" subfolder. Either way the model
+        // lands in its friendly category subfolder inside it.
         val modelsDir = if (info.kind == ModelsFolderKind.CUSTOM) {
             tree
         } else {
@@ -656,11 +770,11 @@ class DataDirManager(
                 ?: tree.createDirectory("models")
                 ?: error("Could not create models directory on the USB volume")
         }
-        val llmDir = modelsDir.findFile(ModelCategory.LLM.folderName)
-            ?: modelsDir.createDirectory(ModelCategory.LLM.folderName)
-            ?: error("Could not create llm directory on the USB volume")
-        llmDir.findFile(safeName)?.delete()
-        val doc = llmDir.createFile("application/octet-stream", safeName)
+        val categoryDir = modelsDir.findFile(category.folderName)
+            ?: modelsDir.createDirectory(category.folderName)
+            ?: error("Could not create ${category.folderName} directory on the USB volume")
+        categoryDir.findFile(safeName)?.delete()
+        val doc = categoryDir.createFile("application/octet-stream", safeName)
             ?: error("Could not create $safeName on the USB volume")
         context.contentResolver.openOutputStream(doc.uri, "w")?.use { out ->
             temp.inputStream().use { input -> input.copyTo(out) }
@@ -668,7 +782,7 @@ class DataDirManager(
         temp.delete()
         ModelFile(
             name = doc.name ?: safeName,
-            path = info.dir?.let { File(File(it, ModelCategory.LLM.folderName), safeName).absolutePath } ?: doc.uri.toString(),
+            path = info.dir?.let { File(File(it, category.folderName), safeName).absolutePath } ?: doc.uri.toString(),
             sizeBytes = doc.length(),
             saf = true,
         )
@@ -680,10 +794,14 @@ class DataDirManager(
         if (info.state == ModelsFolderState.UNAVAILABLE) return false
         val fsDeleted = runCatching {
             val dir = info.dir ?: return@runCatching false
-            // llm/ first (the canonical spot), then the legacy
-            // top-level file.
-            val inLlm = File(File(dir, ModelCategory.LLM.folderName), safeName)
-            if (inLlm.exists() && inLlm.delete()) return@runCatching true
+            // Friendly folders first, then legacy names, then the
+            // top-level file — wherever listing found it.
+            for (category in listOf(ModelCategory.CHAT, ModelCategory.VISION)) {
+                for (folder in category.allFolderNames) {
+                    val f = File(File(dir, folder), safeName)
+                    if (f.exists() && f.delete()) return@runCatching true
+                }
+            }
             val f = File(dir, safeName)
             f.exists() && f.delete()
         }.getOrDefault(false)
@@ -696,8 +814,13 @@ class DataDirManager(
             } else {
                 tree.findFile("models") ?: return false
             }
-            val llmDir = modelsDir.findFile(ModelCategory.LLM.folderName)
-            if (llmDir?.findFile(safeName)?.delete() == true) return true
+            for (category in listOf(ModelCategory.CHAT, ModelCategory.VISION)) {
+                for (folder in category.allFolderNames) {
+                    if (modelsDir.findFile(folder)?.findFile(safeName)?.delete() == true) {
+                        return true
+                    }
+                }
+            }
             modelsDir.findFile(safeName)?.delete() ?: false
         }.getOrDefault(false)
     }

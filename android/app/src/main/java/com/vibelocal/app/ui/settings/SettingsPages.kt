@@ -825,21 +825,21 @@ fun AttachmentsPage(state: SettingsUiState, viewModel: SettingsViewModel) {
  * models.
  *
  * The format is Piper VITS (.onnx + .onnx.json), discovered in the
- * models folder's `voice/` subfolder. The selected model is stored
+ * models folder's "Text to speech" subfolder. The selected model is stored
  * for the local engine — but the local engine (Sherpa-ONNX) is NOT
  * wired yet, so read-aloud today uses the Android system voice and
  * this page says so instead of pretending the Piper model is
  * speaking. See VoiceReader for the exact gap.
  *
  * Voice input (the mic) is the mirror image: Whisper GGML `.bin`
- * models in `voice/stt/`, selected here and stored for the local
+ * models in "Speech to text", selected here and stored for the local
  * whisper.cpp engine, which is NOT wired yet either — the mic
  * meanwhile uses the Android system speech recogniser, real
  * transcription, and this page says so.
  */
 @Composable
 fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
-    // A .onnx dropped into voice/ (or a .bin into voice/stt/) while
+    // A .onnx dropped into Text to speech/ (or a .bin into Speech to text/) while
     // the app runs only shows up when the list is re-read.
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.refreshVoiceModels()
