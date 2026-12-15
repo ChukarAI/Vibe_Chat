@@ -9,8 +9,6 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.usb.UsbManager
 import android.net.wifi.WifiManager
-import android.opengl.EGL14
-import android.opengl.GLES20
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Process
@@ -27,14 +25,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.readGpuRenderer
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.util.DisplayRefreshRates
 import com.vibelocal.app.util.readDisplayRefreshRates
-import javax.microedition.khronos.egl.EGL10
-import javax.microedition.khronos.egl.EGLConfig
-import javax.microedition.khronos.egl.EGLContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -430,7 +426,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         val context = container.appContext
         val gpuModel = if (!gpuProbed) {
             gpuProbed = true
-            readGpuRenderer()
+            readGpuRenderer() ?: ""
         } else {
             null
         }
@@ -696,80 +692,6 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             it.equals(_state.value.chipset, ignoreCase = true) ||
                 it.equals(_state.value.chipsetCodename, ignoreCase = true)
         }
-    }
-
-    /**
-     * GPU model via a one-shot EGL pbuffer probe of GL_RENDERER
-     * (e.g. "Mali-G615 MC2"). Runs once, on the sampling thread;
-     * returns "" when EGL cannot be initialised, so the screen can
-     * tell "not reported" apart from "not probed yet".
-     *
-     * The EGL10 interface lives in javax.microedition.khronos.egl,
-     * not android.opengl (there is no android.opengl.EGL10), and it
-     * is obtained from EGLContext.getEGL(), not
-     * android.opengl.EGLContext.getEGL() (hidden). EGL_OPENGL_ES2_BIT
-     * and EGL_CONTEXT_CLIENT_VERSION are EGL 1.3 bits the EGL10
-     * binding does not declare, so they come from EGL14.
-     */
-    private fun readGpuRenderer(): String {
-        return runCatching {
-            val egl = EGLContext.getEGL() as EGL10
-            val display = egl.eglGetDisplay(EGL10.EGL_DEFAULT_DISPLAY)
-            val version = IntArray(2)
-            if (!egl.eglInitialize(display, version)) return ""
-            try {
-                val configAttribs = intArrayOf(
-                    EGL10.EGL_SURFACE_TYPE, EGL10.EGL_PBUFFER_BIT,
-                    EGL10.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                    EGL10.EGL_RED_SIZE, 8,
-                    EGL10.EGL_GREEN_SIZE, 8,
-                    EGL10.EGL_BLUE_SIZE, 8,
-                    EGL10.EGL_ALPHA_SIZE, 8,
-                    EGL10.EGL_NONE,
-                )
-                val configs = arrayOfNulls<EGLConfig>(1)
-                val numConfigs = IntArray(1)
-                if (!egl.eglChooseConfig(display, configAttribs, configs, 1, numConfigs) ||
-                    numConfigs[0] == 0 || configs[0] == null
-                ) {
-                    return ""
-                }
-                val surfaceAttribs = intArrayOf(
-                    EGL10.EGL_WIDTH, 1,
-                    EGL10.EGL_HEIGHT, 1,
-                    EGL10.EGL_NONE,
-                )
-                val surface = egl.eglCreatePbufferSurface(display, configs[0], surfaceAttribs)
-                val contextAttribs = intArrayOf(
-                    EGL14.EGL_CONTEXT_CLIENT_VERSION, 2,
-                    EGL10.EGL_NONE,
-                )
-                val context = egl.eglCreateContext(
-                    display, configs[0], EGL10.EGL_NO_CONTEXT, contextAttribs,
-                )
-                if (surface == EGL10.EGL_NO_SURFACE ||
-                    context == EGL10.EGL_NO_CONTEXT
-                ) {
-                    return ""
-                }
-                try {
-                    egl.eglMakeCurrent(display, surface, surface, context)
-                    GLES20.glGetString(GLES20.GL_RENDERER)
-                        ?.takeIf { it.isNotBlank() } ?: ""
-                } finally {
-                    egl.eglMakeCurrent(
-                        display,
-                        EGL10.EGL_NO_SURFACE,
-                        EGL10.EGL_NO_SURFACE,
-                        EGL10.EGL_NO_CONTEXT,
-                    )
-                    egl.eglDestroySurface(display, surface)
-                    egl.eglDestroyContext(display, context)
-                }
-            } finally {
-                egl.eglTerminate(display)
-            }
-        }.getOrDefault("")
     }
 
     private fun Long?.orZero(): Long = this ?: 0L

@@ -116,6 +116,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.readGpuRenderer
 import com.vibelocal.app.core.SocMaker
 import com.vibelocal.app.core.socDisplayName
 import com.vibelocal.app.core.HEART_COLOURS
@@ -2887,7 +2888,11 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         modifier = Modifier.weight(1.2f).fillMaxHeight(),
                     )
                     HwSpecCard(
-                        iconRes = R.drawable.ic_keyline_battery_medium,
+                        iconRes = if (loaded.batteryCharging) {
+                            R.drawable.ic_keyline_battery_charging
+                        } else {
+                            R.drawable.ic_keyline_battery_medium
+                        },
                         label = stringResource(R.string.monitor_battery),
                         value = loaded.batteryPercent?.let { "$it%" } ?: "—",
                         detail = loaded.batteryDetail,
@@ -2901,9 +2906,19 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_zap,
                         label = stringResource(R.string.settings_hw_gpu_npu),
-                        value = loaded.npuLabel
+                        value = loaded.gpuLabel ?: loaded.npuLabel
                             ?: stringResource(R.string.settings_hw_not_detected),
-                        detail = loaded.vulkanDetail,
+                        detail = listOfNotNull(
+                            // NPU beside the GPU name when both
+                            // exist; alone it is the value above.
+                            loaded.npuLabel?.takeIf { loaded.gpuLabel != null }
+                                ?.let {
+                                    stringResource(
+                                        R.string.settings_hw_npu_label, it,
+                                    )
+                                },
+                            loaded.vulkanDetail,
+                        ).joinToString(" · ").ifBlank { null },
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     HwSpecCard(
@@ -3316,6 +3331,8 @@ private data class HardwareInfo(
     val storageFreeBytes: Long,
     val batteryPercent: Int?,
     val batteryDetail: String?,
+    val batteryCharging: Boolean,
+    val gpuLabel: String?,
     val npuLabel: String?,
     val vulkanDetail: String?,
     val engines: String,
@@ -3434,6 +3451,8 @@ private fun fallbackHardwareInfo(context: Context): HardwareInfo {
         storageFreeBytes = 0L,
         batteryPercent = null,
         batteryDetail = null,
+        batteryCharging = false,
+        gpuLabel = null,
         npuLabel = null,
         vulkanDetail = null,
         engines = "—",
@@ -3562,6 +3581,13 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
             }.getOrNull()?.takeIf { it in 0..100 }
         },
         batteryDetail = batteryDetail,
+        batteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL,
+        // Real GPU name from the GLES renderer (Mali-G610 on
+        // the Nothing Phone 2a); the card used to ask only
+        // about the NPU and read "Not detected" there
+        // (user, 2026-12-15).
+        gpuLabel = runCatching { readGpuRenderer() }.getOrNull(),
         npuLabel = runCatching { detectNpuLabel() }.getOrNull(),
         vulkanDetail = if (vulkan) {
             context.getString(R.string.settings_hw_vulkan)

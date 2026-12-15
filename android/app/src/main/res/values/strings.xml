@@ -1152,6 +1152,7 @@
     <string name="settings_hw_gpu_npu">GPU / NPU</string>
     <string name="settings_hw_not_detected">Not detected</string>
     <string name="settings_hw_vulkan">Vulkan available</string>
+    <string name="settings_hw_npu_label">%1$s NPU</string>
     <string name="settings_hw_htp_libs">Hexagon libraries packaged (%1$d)</string>
     <string name="settings_hw_os">Operating system</string>
     <string name="settings_hw_brand">Brand</string>
