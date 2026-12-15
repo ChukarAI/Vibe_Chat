@@ -203,6 +203,9 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
     private var prevAppCpu: AppCpuSample? = null
     // Last known llama-server child PID (from the engine status);
     // null when no model is loaded. Refreshed on every sample.
+    // Volatile: the quick CPU sample reads it on IO while the
+    // full sample refreshes it.
+    @Volatile
     private var lastServerPid: Int? = null
     private var gpuProbed = false
     // The app-CPU read failure is logged once, not on every 5 s
@@ -239,10 +242,58 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
                 combine(visibleSources, container.appForeground) { sources, fg ->
                     sources.isNotEmpty() && fg
                 }.first { it }
-                prevAppCpu = readAppCpuSample()
+                // Keep a recent baseline (seeded at creation, or
+                // from the last visible stretch): its delta is
+                // already measurable, so the first CPU value can
+                // land at once instead of after a fresh window.
+                // A stale baseline would average minutes of idle
+                // time into the number, so only then re-baseline.
+                val baseline = prevAppCpu
+                val baselineAgeMs = baseline?.let {
+                    SystemClock.elapsedRealtime() - it.wallMs
+                }
+                if (baseline == null || baselineAgeMs == null ||
+                    baselineAgeMs > REFRESH_MS
+                ) {
+                    prevAppCpu = readAppCpuSample()
+                }
+                // The quick CPU sample runs BESIDE the full
+                // sample, never behind it (user, 2026-12-15:
+                // App CPU sometimes showed only its icon for
+                // seconds). The full sample's snapshot (first
+                // GPU probe, Wi-Fi/Bluetooth/USB reads) and its
+                // engine-status call can each take seconds while
+                // a model is busy; the CPU delta needs one small
+                // /proc read and must not queue behind them.
+                val cpuJob = viewModelScope.launch {
+                    var attempts = 0
+                    while (isActive && isVisibleNow() &&
+                        attempts < CPU_QUICK_ATTEMPTS
+                    ) {
+                        attempts++
+                        // Wait only until the baseline window is
+                        // long enough for an honest delta.
+                        val ageMs = prevAppCpu?.let {
+                            SystemClock.elapsedRealtime() - it.wallMs
+                        } ?: CPU_QUICK_WINDOW_MS
+                        if (ageMs < CPU_QUICK_WINDOW_MS) {
+                            delay(CPU_QUICK_WINDOW_MS - ageMs)
+                        }
+                        if (!isVisibleNow()) break
+                        if (sampleCpuOnly()) break
+                        // No honest delta yet — the child PID
+                        // changed under the baseline (model just
+                        // loaded, or first status call discovered
+                        // it) or the read failed. The baseline is
+                        // already re-seeded; retry after one short
+                        // window instead of waiting for the 5 s
+                        // cadence, which is what left the icon
+                        // sitting there for seconds.
+                        delay(CPU_QUICK_WINDOW_MS)
+                    }
+                }
                 sample(cpuDeltaReady = false)
-                delay(400)
-                if (isVisibleNow()) sampleCpuOnly()
+                cpuJob.join()
                 while (isActive && isVisibleNow()) {
                     delay(REFRESH_MS)
                     if (isVisibleNow()) sample()
@@ -281,20 +332,32 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
         return shown + (raw - shown) * alpha
     }
 
-    /** CPU % only, 400 ms after becoming visible: enough wall
-     * time for an honest delta without re-reading everything. */
-    private suspend fun sampleCpuOnly() {
+    /** CPU % only, once the baseline window is long enough:
+     * enough wall time for an honest delta without re-reading
+     * everything. Returns false when no honest delta exists yet
+     * (PID changed under the baseline, read failed, window too
+     * short) so the caller can retry after one short window;
+     * the baseline is re-seeded either way. */
+    private suspend fun sampleCpuOnly(): Boolean {
         val current = withContext(Dispatchers.IO) { readAppCpuSample() }
         val prev = prevAppCpu
         if (current != null) prevAppCpu = current
-        val percent = cpuPercentBetween(prev, current) ?: return
+        val percent = cpuPercentBetween(prev, current) ?: return false
         _state.update { it.copy(cpuPercent = percent) }
         lastKnownState = _state.value
+        return true
     }
 
     private suspend fun sample(cpuDeltaReady: Boolean = true) {
         val snapshot = withContext(Dispatchers.IO) { readSnapshot() }
-        val current = withContext(Dispatchers.IO) { readAppCpuSample() }
+        // When the quick CPU sample owns the baseline (first
+        // sample after becoming visible), do not read or move
+        // it here — racing it would throw away its window.
+        val current = if (cpuDeltaReady) {
+            withContext(Dispatchers.IO) { readAppCpuSample() }
+        } else {
+            null
+        }
         val prev = prevAppCpu
         val cpuPercent = if (cpuDeltaReady) cpuPercentBetween(prev, current) else null
         if (current != null) prevAppCpu = current
@@ -713,6 +776,16 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
 
     companion object {
         private const val REFRESH_MS = 5000L
+
+        /** Shortest baseline window for the quick CPU sample:
+         * long enough for an honest delta, short enough that
+         * the value lands with the drawer, not seconds later. */
+        private const val CPU_QUICK_WINDOW_MS = 400L
+
+        /** Quick-sample retries before falling back to the 5 s
+         * cadence (a permanently unreadable /proc must not
+         * spin): ~5 s of short windows at most. */
+        private const val CPU_QUICK_ATTEMPTS = 12
 
         /** Last sampled state of this process, so a recreated
          *  ViewModel (rotation, navigation) starts from real
