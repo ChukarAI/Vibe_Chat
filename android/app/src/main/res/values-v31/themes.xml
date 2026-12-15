@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 12+ system splash, X-style: plain VL mark on the flat
+         window background, no circular disc/halo around it. Without
+         windowSplashScreenIconBackgroundColor the system uses the
+         288 dp canvas with a 192 dp circular mask; the mark drawable
+         is transparent outside the VL, so the mask itself is
+         invisible and no circle shows. The background matches the
+         window/Compose background exactly, and SplashZoom draws the
+         same mark at the same 288 dp size, so the system splash, the
+         zoom overlay and the app are one surface with no jump.
+         Keep the non-splash items in sync with values/themes.xml. -->
+    <style name="Theme.VibeLocal" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background_light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background_light</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
+    </style>
+    <style name="Theme.VibeLocal.Dark" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background_dark</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background_dark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark_white</item>
+    </style>
+</resources>

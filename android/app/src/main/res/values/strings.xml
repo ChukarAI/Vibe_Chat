@@ -136,7 +136,7 @@
     <string name="vb_backend_cpu">CPU</string>
     <string name="vb_backend_vulkan">Vulkan</string>
     <string name="vb_backend_npu">NPU</string>
-    <string name="vb_backend_vulkan_unavailable">Vulkan — not included in this build's engine</string>
+    <string name="vb_backend_vulkan_unavailable">Vulkan — not included in this build\'s engine</string>
     <string name="vb_backend_vulkan_sdk">Vulkan — needs Android 9 (API 28) or newer</string>
     <string name="vb_backend_vulkan_not_supported">Vulkan — no Vulkan support reported by this device</string>
     <string name="vb_backend_vulkan_bitnet">Vulkan — BitNet models run on bitnet.cpp (CPU only)</string>
