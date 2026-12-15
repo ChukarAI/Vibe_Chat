@@ -2674,6 +2674,18 @@ fn spawn_llama_server(
         // unified-memory Mali it can only shrink the offload).
         cmd.arg("--fit").arg("off");
     }
+    if device == SpawnDevice::Vulkan || matches!(effective.backend.as_str(), "cuda" | "metal") {
+        // Engagement proof lives in LLAMA_LOG_INFO lines
+        // (`using device Vulkan0`, `offloaded N/N layers to GPU`),
+        // but llama.cpp maps GGML_LOG_LEVEL_INFO to verbosity
+        // TRACE (4) while llama-server's default threshold is
+        // INFO (3) — at the default those lines are never
+        // printed, so a genuinely engaged Vulkan load on the
+        // Nothing Phone (2a) read as healthy-on-CPU twice
+        // (2026-12-15). Raise this spawn to trace so the proof
+        // the gate below parses actually reaches stderr.
+        cmd.arg("--verbosity").arg("4");
+    }
     // Ambient LLAMA_ARG_DEVICE must never pick a device for us:
     // the explicit --device above (or its absence) is the choice.
     // GGML_DISABLE_VULKAN likewise must not veto an explicit
@@ -6233,6 +6245,14 @@ mod tests {
             .position(|a| *a == "--device")
             .expect("--device passed");
         assert_eq!(argv[device_at + 1], "Vulkan0");
+        // llama.cpp suppresses LLAMA_LOG_INFO (the engagement
+        // proof) at its default verbosity threshold; the spawn
+        // must raise it to trace or the gate can never see proof.
+        let verbosity_at = argv
+            .iter()
+            .position(|a| *a == "--verbosity")
+            .expect("--verbosity passed");
+        assert_eq!(argv[verbosity_at + 1], "4");
         assert_eq!(spawn["env"]["GGML_VK_VISIBLE_DEVICES"], "0");
         assert_eq!(spawn["env"]["CUDA_VISIBLE_DEVICES"], "");
         assert!(spawn["env"]["LLAMA_ARG_DEVICE"].is_null());
