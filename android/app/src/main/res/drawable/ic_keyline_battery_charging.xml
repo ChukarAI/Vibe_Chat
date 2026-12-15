@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Keyline style (24 canvas, 1.25 stroke, round caps/joins): the
      battery-medium body and terminal unchanged, charge bars replaced
-     by a centred bolt while charging (user, 2026-12-15). -->
+     by a centred solid-filled bolt while charging (user, 2026-12-15). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -15,6 +15,7 @@
         android:strokeLineJoin="round" />
     <path
         android:pathData="M10.9 7.9L7.9 12.35H9.8L8.7 16.1L12.4 11.35H10.4L10.9 7.9Z"
+        android:fillColor="?android:attr/colorControlNormal"
         android:strokeWidth="1.25"
         android:strokeColor="?android:attr/colorControlNormal"
         android:strokeLineCap="round"
