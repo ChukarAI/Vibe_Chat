@@ -397,7 +397,11 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                 SectionCard(title = stringResource(R.string.vb_autotune_title)) {
                     state.autotunePoints.forEach { point ->
                         val pct = (point.requestedFraction * 100).roundToInt()
-                        val best = state.autotuneBestFraction == point.requestedFraction
+                        val best = state.autotuneBestKey?.let {
+                            it.requestedFraction == point.requestedFraction &&
+                                it.threads == point.threads &&
+                                it.stage == point.stage
+                        } == true
                         Text(
                             text = if (point.result != null) {
                                 stringResource(
@@ -462,10 +466,21 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                     R.string.vb_autotune_setup_line,
                                     (card.requestedFraction * 100).roundToInt(),
                                     card.threads,
+                                    card.result.prefillTps,
                                     card.result.decodeTps,
                                 ),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
+                            if (!isCoolest) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.vb_autotune_fastest_explanation,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
                             card.result.let { r ->
                                 if (r.gpuLayersOffloaded != null &&
                                     r.gpuLayersTotal != null

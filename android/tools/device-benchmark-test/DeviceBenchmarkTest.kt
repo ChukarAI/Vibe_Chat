@@ -477,6 +477,7 @@ fun main(args: Array<String>) {
     // cards, apply-defaults mapping (actual layers, not %).
     check("autotune staged budgets",
         AUTOTUNE_WARMUP_SECS == 5 && AUTOTUNE_PROBE_SECS == 15 &&
+            AUTOTUNE_REPROBE_SECS == 45 &&
             AUTOTUNE_SUSTAINED_SECS == 60 &&
             BenchmarkTier.AUTOTUNE.budgetSecs == AUTOTUNE_PROBE_SECS)
     check("autotune thread candidates 8 cores",
@@ -495,6 +496,20 @@ fun main(args: Array<String>) {
         fastestAutotuneSetup(setups)?.let {
             it.requestedFraction == 0.0 && it.threads == 4
         } == true)
+    check("autotune decode zero invalid never ranked",
+        !autotuneMeasurementValid(true, 12.3, 0.0, 512, 0) &&
+            fastestAutotuneSetup(listOf(
+                AutotuneSetup(1.0, 4, 12.3, 0.0, true),
+                AutotuneSetup(0.0, 4, 46.8, 9.3, true),
+            ))?.requestedFraction == 0.0 &&
+            coolestAutotuneSetup(listOf(
+                AutotuneSetup(1.0, 4, 12.3, 0.0, true, tempRiseC = -1.0),
+            )) == null)
+    check("autotune best key exact point only",
+        AutotuneBestKey(0.0, 4, "sustained") !=
+            AutotuneBestKey(0.0, 4, "split") &&
+            AutotuneBestKey(0.0, 4, "sustained") !=
+            AutotuneBestKey(0.0, 6, "threads"))
     check("autotune coolest setup thermal then temp rise",
         coolestAutotuneSetup(setups)?.let {
             it.requestedFraction == 0.5 && it.threads == 4

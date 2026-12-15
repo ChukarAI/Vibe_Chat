@@ -202,11 +202,27 @@ data class AutotunePoint(
         get() = autotuneWorkloadSeconds(prefillTokS, decodeTokS)
 }
 
+/** A sweep measurement is rankable only with a complete sample
+ *  and positive finite rates. In particular decode 0 means the
+ *  probe budget ran out before a measured decode window (slow
+ *  GPU prefill can do this); it is invalid, never a speed. */
+fun autotuneMeasurementValid(
+    complete: Boolean,
+    prefillTokS: Double,
+    decodeTokS: Double,
+    prefillTokens: Long = Long.MAX_VALUE,
+    decodeTokens: Long = Long.MAX_VALUE,
+): Boolean = complete &&
+    prefillTokS.isFinite() && prefillTokS > 0.0 &&
+    decodeTokS.isFinite() && decodeTokS > 0.0 &&
+    prefillTokens >= 128 && decodeTokens >= 32
+
 /** Best measured sweep point by workload time; null when no
- *  point produced a complete result. */
+ *  point produced a valid complete result. */
 fun bestAutotunePoint(points: List<AutotunePoint>): AutotunePoint? =
-    points.filter { it.complete }
-        .minByOrNull { it.workloadSeconds }
+    points.filter {
+        autotuneMeasurementValid(it.complete, it.prefillTokS, it.decodeTokS)
+    }.minByOrNull { it.workloadSeconds }
 
 /**
  * Staged Auto-tune ("Best setup", ~4 minutes): stage 1 sweeps
@@ -220,6 +236,9 @@ fun bestAutotunePoint(points: List<AutotunePoint>): AutotunePoint? =
  */
 const val AUTOTUNE_WARMUP_SECS = 5
 const val AUTOTUNE_PROBE_SECS = 15
+/** One longer re-probe for an invalid probe (e.g. GPU decode 0
+ *  because prefill ate the 15 s budget). */
+const val AUTOTUNE_REPROBE_SECS = 45
 const val AUTOTUNE_SUSTAINED_SECS = 60
 
 /** Engine default decode threads: half the cores, capped at 6,
@@ -258,11 +277,23 @@ data class AutotuneSetup(
 ) {
     val workloadSeconds: Double
         get() = autotuneWorkloadSeconds(prefillTokS, decodeTokS)
+    val valid: Boolean
+        get() = autotuneMeasurementValid(complete, prefillTokS, decodeTokS)
 }
 
-/** Fastest complete setup by workload time. */
+/** Exact identity of the single point that may carry the
+ *  "best" label. Fraction alone is not enough: thread-stage
+ *  and sustained points share the winning fraction. */
+data class AutotuneBestKey(
+    val requestedFraction: Double,
+    val threads: Int,
+    val stage: String,
+)
+
+/** Fastest valid setup by estimated workload time
+ *  (512-token prefill + 128-token decode). */
 fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
-    setups.filter { it.complete }.minByOrNull { it.workloadSeconds }
+    setups.filter { it.valid }.minByOrNull { it.workloadSeconds }
 
 /**
  * Coolest complete setup: lowest end thermal state first, then
@@ -272,7 +303,7 @@ fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
  * treated as zero heat.
  */
 fun coolestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
-    setups.filter { it.complete }.minWithOrNull(
+    setups.filter { it.valid }.minWithOrNull(
         compareBy<AutotuneSetup> { it.thermalRank }
             .thenBy { it.tempRiseC ?: Double.POSITIVE_INFINITY }
             .thenBy { it.workloadSeconds },

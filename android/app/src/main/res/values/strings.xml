@@ -156,8 +156,10 @@
     <string name="vb_autotune_sustained_failed">Sustained run did not complete; showing the winner probe</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Fastest</string>
+    <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. The numbers above are the 60 s sustained re-run of that winner, so they can differ from its probe.</string>
+    <string name="vb_autotune_point_invalid">Invalid measurement (no measured decode window)</string>
     <string name="vb_autotune_coolest">Coolest</string>
-    <string name="vb_autotune_setup_line">%1$d%% GPU · %2$d threads · decode %3$.1f tok/s</string>
+    <string name="vb_autotune_setup_line">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_temp_rise">Battery +%1$.1f°C during probe</string>
     <string name="vb_autotune_apply">Apply as defaults</string>
     <string name="vb_autotune_applied">Applied as defaults</string>
