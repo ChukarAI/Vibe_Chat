@@ -76,7 +76,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.PaddingValues
@@ -173,6 +172,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -1401,8 +1401,18 @@ fun ChatScreen(
         // page ~free.
         val glassBackdropActive = glassEffect &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        // IME padding, frozen while the drawer is open: tapping
+        // Search chats in the drawer raises the keyboard for the
+        // DRAWER's field, and the composer capsule in the peek
+        // must not suddenly rise (and widen) with it — that
+        // keyboard is not the composer's (user, 2026-12-15).
+        // The freeze caps the padding at whatever it was when
+        // the drawer opened, so a composer keyboard dismissing
+        // as the drawer opens still lowers the capsule smoothly,
+        // and once it reaches zero the cap resets to zero.
+        val imeFreeze = remember { ImeFreeze() }
         Column(
-            modifier = Modifier.fillMaxSize().imePadding(),
+            modifier = Modifier.fillMaxSize().chatImePadding(drawerOpen, imeFreeze),
         ) {
             // Home top bar, copied from the Kimi reference: hamburger
             // disc, then a COMPACT model pill left-aligned next to it
@@ -1935,6 +1945,7 @@ fun ChatScreen(
                         ?: Offset.Zero
                 },
                 backdropActive = backdropActive,
+                drawerOpen = drawerOpen,
             )
             }
             }
@@ -5741,6 +5752,10 @@ private fun Composer(
     backdrop: GraphicsLayer? = null,
     backdropOriginWindow: () -> Offset = { Offset.Zero },
     backdropActive: Boolean = false,
+    // Drawer open: the keyboard on screen belongs to the
+    // drawer's search field, not this capsule, so it must not
+    // widen the capsule or pull focus back to it.
+    drawerOpen: Boolean = false,
 ) {
     val hasAttachments = images.isNotEmpty() || videos.isNotEmpty() || textFiles.isNotEmpty()
     // The tall form is only for content that does not fit the
@@ -5882,7 +5897,7 @@ private fun Composer(
     // Proportions, not fixed dp widths, on every screen.
     // Height is the measured constant 80 dp in the single-row form.
     val density = LocalDensity.current
-    val keyboardOpen = WindowInsets.ime.getBottom(density) > 0
+    val keyboardOpen = !drawerOpen && WindowInsets.ime.getBottom(density) > 0
     // Reduced motion (animator duration scale 0): the grow/shrink
     // and the expanded-form height change snap instead of
     // animating, like every other animation in the app.
@@ -7540,3 +7555,44 @@ private fun fileSizeBytes(context: Context, uri: Uri): Long = runCatching {
         }
     } ?: Long.MAX_VALUE
 }.getOrDefault(Long.MAX_VALUE)
+
+/** Cap for [chatImePadding] while the drawer is open. Plain
+ *  holder, written only from the layout phase. */
+private class ImeFreeze {
+    var capPx: Int? = null
+}
+
+/**
+ * `imePadding` that stops reacting to the keyboard while the
+ * drawer is open. The drawer search field raises the IME over
+ * the chat peek; without the freeze the composer capsule rose
+ * and widened for a keyboard that was never its own (user,
+ * 2026-12-15). The cap is the IME height at the moment the
+ * drawer opened: a composer keyboard on its way down still
+ * lowers the capsule smoothly, a search keyboard on its way up
+ * changes nothing, and once the IME reaches zero the cap
+ * resets so a later search cannot lift the capsule either.
+ * Read in the layout phase only — keyboard animation frames
+ * relayout this column, they do not recompose the chat.
+ */
+private fun Modifier.chatImePadding(drawerOpen: Boolean, freeze: ImeFreeze): Modifier =
+    layout { measurable, constraints ->
+        val imePx = WindowInsets.ime.getBottom(this)
+        val effectivePx = if (!drawerOpen) {
+            freeze.capPx = null
+            imePx
+        } else {
+            val capPx = freeze.capPx ?: imePx.also { freeze.capPx = it }
+            if (imePx == 0) freeze.capPx = 0
+            minOf(imePx, capPx)
+        }
+        val placeable = measurable.measure(
+            constraints.copy(
+                minHeight = 0,
+                maxHeight = (constraints.maxHeight - effectivePx).coerceAtLeast(0),
+            ),
+        )
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            placeable.placeRelative(0, 0)
+        }
+    }

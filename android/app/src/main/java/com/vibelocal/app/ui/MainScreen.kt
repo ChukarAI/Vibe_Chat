@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -48,9 +49,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.animation.core.tween
-import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -66,6 +69,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -75,6 +79,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -653,7 +658,14 @@ fun MainScreen() {
                 .fillMaxHeight()
                 .then(if (drawerVisible) drawerDrag else Modifier)
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                // The drawer's own search field owns the keyboard
+                // while the drawer is open: its pill rides above
+                // the IME instead of hiding behind it (and the
+                // chat page behind the drawer no longer reacts to
+                // that keyboard — see ChatScreen's frozen IME
+                // padding, user 2026-12-15).
+                .imePadding(),
         ) {
             // The drawer sheet is a plain background Box, not a
             // Surface, so nothing provided a content colour and
@@ -1095,17 +1107,16 @@ private fun DrawerContent(
     // tappable to expand/collapse.
     var projectsExpanded by rememberSaveable { mutableStateOf(false) }
     var chatHistoryExpanded by rememberSaveable { mutableStateOf(false) }
-    // Entrance window per section: rows composed right after an
-    // expand cascade down; rows scrolled into view later appear
-    // plainly instead of replaying the entrance.
-    var projectsEntrance by remember { mutableStateOf(false) }
-    var chatEntrance by remember { mutableStateOf(false) }
-    LaunchedEffect(projectsExpanded) {
-        if (projectsExpanded) { projectsEntrance = true; delay(700); projectsEntrance = false }
-    }
-    LaunchedEffect(chatHistoryExpanded) {
-        if (chatHistoryExpanded) { chatEntrance = true; delay(700); chatEntrance = false }
-    }
+    // One reversible animation per section. The old entrance-window
+    // flags were set from an effect AFTER the rows had already
+    // composed plainly, so the cascade sometimes never ran and the
+    // rows simply appeared; closing removed them with no animation
+    // at all. Now the section stays composed while its progress
+    // runs back to zero, so closing is the opening cascade in
+    // exact reverse (see DrawerSectionAnimation).
+    val reducedMotion = rememberReducedMotion()
+    val projectsAnimation = rememberDrawerSectionAnimation(projectsExpanded, reducedMotion)
+    val chatAnimation = rememberDrawerSectionAnimation(chatHistoryExpanded, reducedMotion)
     var showCreateProject by remember { mutableStateOf(false) }
     var renameTargetId by rememberSaveable { mutableStateOf<String?>(null) }
     // Delete-chat confirm (micro-interactions round): the long-press
@@ -1155,9 +1166,9 @@ private fun DrawerContent(
     // strip (1) + menu rows (4: Models, Skills,
     // Connectors, Workspace) + the Workspace section — New workspace
     // row (1) + project rows, or the empty line (1) — when expanded.
-    val chatHeaderIndex = remember(projectsExpanded, projects.size) {
+    val chatHeaderIndex = remember(projectsAnimation.rendered, projects.size) {
         var index = 1 + 1 + 4
-        if (projectsExpanded) {
+        if (projectsAnimation.rendered) {
             index += 1 + if (projects.isEmpty()) 1 else projects.size
         }
         index
@@ -1307,9 +1318,9 @@ private fun DrawerContent(
                     )
                 }
             }
-            if (projectsExpanded) {
+            if (projectsAnimation.rendered) {
                 item(key = "new_project") {
-                    SectionEntrance(0, projectsEntrance) {
+                    SectionEntrance(0, projectsAnimation) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1337,7 +1348,7 @@ private fun DrawerContent(
                 }
                 if (projects.isEmpty()) {
                     item(key = "projects_empty") {
-                        SectionEntrance(1, projectsEntrance) {
+                        SectionEntrance(1, projectsAnimation) {
                         Text(
                             text = stringResource(R.string.projects_empty),
                             style = MaterialTheme.typography.bodyMedium,
@@ -1348,7 +1359,7 @@ private fun DrawerContent(
                     }
                 } else {
                     itemsIndexed(projects, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_project" }) { index, project ->
-                        SectionEntrance(index + 1, projectsEntrance) {
+                        SectionEntrance(index + 1, projectsAnimation) {
                             ProjectRow(
                                 project = project,
                                 onOpen = { onOpenProject(project.id) },
@@ -1388,9 +1399,10 @@ private fun DrawerContent(
                     )
                 }
             }
-            if (chatHistoryExpanded) {
+            if (chatAnimation.rendered) {
                 if (selectionMode) {
                     item(key = "chat_selection_actions") {
+                        SectionEntrance(0, chatAnimation) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = onSelectAllSessions) {
                                 Text(stringResource(R.string.drawer_select_all))
@@ -1404,10 +1416,12 @@ private fun DrawerContent(
                                 enabled = selectedSessionIds.isNotEmpty(),
                             ) { Text(stringResource(R.string.drawer_export_selected)) }
                         }
+                        }
                     }
                 }
                 if (sessions.isEmpty()) {
                     item(key = "chats_empty") {
+                        SectionEntrance(0, chatAnimation) {
                         Text(
                             text = stringResource(R.string.chats_empty),
                             style = MaterialTheme.typography.bodyMedium,
@@ -1417,9 +1431,11 @@ private fun DrawerContent(
                                 .fillMaxWidth()
                                 .padding(top = 32.dp),
                         )
+                        }
                     }
                 } else if (filtered.isEmpty()) {
                     item(key = "chats_no_match") {
+                        SectionEntrance(0, chatAnimation) {
                         Text(
                             text = stringResource(R.string.chats_no_match, chatSearchQuery),
                             style = MaterialTheme.typography.bodyMedium,
@@ -1429,6 +1445,7 @@ private fun DrawerContent(
                                 .fillMaxWidth()
                                 .padding(top = 32.dp),
                         )
+                        }
                     }
                 } else {
                     // Plain list, no date buckets. Pinned chats keep
@@ -1436,21 +1453,23 @@ private fun DrawerContent(
                     // the rest follow with no header at all.
                     if (pinnedSessions.isNotEmpty()) {
                         item(key = "chat_group_pinned") {
+                            SectionEntrance(0, chatAnimation) {
                             Text(
                                 text = stringResource(R.string.drawer_group_pinned).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = kimiDrawerMutedTextColor(),
                                 modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
                             )
+                            }
                         }
                         itemsIndexed(pinnedSessions, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_chat" }) { index, session ->
-                            SectionEntrance(index, chatEntrance) { threadRow(session) }
+                            SectionEntrance(index, chatAnimation) { threadRow(session) }
                         }
                     }
                     itemsIndexed(unpinnedSessions, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_chat" }) { index, session ->
-                        SectionEntrance(index + pinnedSessions.size, chatEntrance) { threadRow(session) }
+                        SectionEntrance(index + pinnedSessions.size, chatAnimation) { threadRow(session) }
                     }
-                    item(key = "chat_history_bottom") { Spacer(Modifier.height(16.dp)) }
+                    item(key = "chat_history_bottom") { SectionEntrance(8, chatAnimation) { Spacer(Modifier.height(16.dp)) } }
                 }
             }
         }
@@ -2235,27 +2254,97 @@ private fun sectionHeaderColor(expanded: Boolean): Color {
 }
 
 /**
- * One expanding-section row cascading down into place: starts a
- * little above its slot, transparent, and settles down with a
- * small per-row stagger. Only rows composed inside the section's
- * entrance window animate; later rows (scrolled into view) and
- * reduced-motion users get the row plainly.
+ * Reversible open/close animation for one drawer section
+ * (Workspace / Chat history).
+ *
+ * [progress] runs 0 (closed) to 1 (open) over the whole cascade;
+ * each row derives its own staggered slice from it, so running
+ * progress backwards on close replays the opening cascade in
+ * exact reverse — bottom rows leave first, top row last — instead
+ * of the section vanishing in one frame. [rendered] keeps the
+ * rows composed for the whole closing run and only drops them
+ * once progress reaches zero; reopening mid-close simply turns
+ * the same animation around from wherever it is, with no jump.
+ */
+private class DrawerSectionAnimation(initialExpanded: Boolean) {
+    val progress = Animatable(if (initialExpanded) 1f else 0f)
+    var rendered by mutableStateOf(initialExpanded)
+}
+
+@Composable
+private fun rememberDrawerSectionAnimation(
+    expanded: Boolean,
+    reducedMotion: Boolean,
+): DrawerSectionAnimation {
+    val animation = remember { DrawerSectionAnimation(expanded) }
+    LaunchedEffect(expanded, reducedMotion) {
+        val target = if (expanded) 1f else 0f
+        if (expanded) animation.rendered = true
+        if (reducedMotion) {
+            animation.progress.snapTo(target)
+        } else if (animation.progress.value != target) {
+            // Same speed either way: duration scales with the
+            // distance left, so a mid-flight reversal neither
+            // crawls nor snaps.
+            val durationMs = (SECTION_CASCADE_MS * abs(target - animation.progress.value))
+                .roundToInt().coerceAtLeast(1)
+            animation.progress.animateTo(target, tween(durationMs))
+        }
+        if (!expanded) animation.rendered = false
+    }
+    return animation
+}
+
+// Cascade timing: each row animates for 280 ms, staggered 35 ms
+// per row up to the ninth row — 560 ms end to end.
+private const val SECTION_ROW_MS = 280f
+private const val SECTION_STAGGER_MS = 35f
+private const val SECTION_CASCADE_MS = SECTION_ROW_MS + 8 * SECTION_STAGGER_MS
+
+/** This row's eased slice of the section cascade, 0..1. */
+private fun sectionRowProgress(sectionProgress: Float, index: Int): Float {
+    val start = minOf(index, 8) * SECTION_STAGGER_MS / SECTION_CASCADE_MS
+    val local = ((sectionProgress - start) / (SECTION_ROW_MS / SECTION_CASCADE_MS))
+        .coerceIn(0f, 1f)
+    return FastOutSlowInEasing.transform(local)
+}
+
+/**
+ * One drawer-section row in the cascade: it fades in while
+ * settling down 14 dp into its slot on open, and retraces the
+ * same path on close. Its measured height scales with its slice
+ * of the cascade too, so the rows below (and the next section
+ * header) are pushed down / pulled up smoothly instead of
+ * jumping when the section's items appear or disappear.
+ *
+ * Progress is read only in the layout and draw phases, so the
+ * animation relayouts just these rows — the drawer around them
+ * does not recompose per frame.
  */
 @Composable
-private fun SectionEntrance(index: Int, animate: Boolean, content: @Composable () -> Unit) {
-    val reduced = rememberReducedMotion()
-    val progress = remember { Animatable(if (animate && !reduced) 0f else 1f) }
-    LaunchedEffect(Unit) {
-        if (animate && !reduced) {
-            delay(minOf(index, 8) * 35L)
-            progress.animateTo(1f, tween(280))
-        }
-    }
+private fun SectionEntrance(
+    index: Int,
+    animation: DrawerSectionAnimation,
+    content: @Composable () -> Unit,
+) {
     val density = LocalDensity.current
     Box(
-        Modifier.graphicsLayer {
-            alpha = progress.value
-            translationY = -(1f - progress.value) * with(density) { 14.dp.toPx() }
-        },
+        Modifier
+            .clipToBounds()
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints.copy(minHeight = 0))
+                val rowProgress = sectionRowProgress(animation.progress.value, index)
+                val height = (placeable.height * rowProgress).roundToInt()
+                layout(placeable.width, height) {
+                    val risePx = with(density) { 14.dp.toPx() }
+                    placeable.placeRelative(
+                        0,
+                        (-(1f - rowProgress) * risePx).roundToInt(),
+                    )
+                }
+            }
+            .graphicsLayer {
+                alpha = sectionRowProgress(animation.progress.value, index)
+            },
     ) { content() }
 }
