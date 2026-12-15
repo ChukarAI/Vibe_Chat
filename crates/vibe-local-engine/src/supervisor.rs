@@ -1618,6 +1618,14 @@ impl Drop for Engine {
 /// `libbitnet_server.so`).
 pub const LLAMA_SERVER_ANDROID_LIB: &str = "libllama_server.so";
 
+/// Android library name for the Vulkan build of llama-server
+/// (GGML_VULKAN=ON, same llama.cpp pin). Kept separate from
+/// [`LLAMA_SERVER_ANDROID_LIB`] (the Hexagon/CPU build) so the CPU
+/// and Snapdragon NPU paths are byte-for-byte unchanged; a Vulkan
+/// load spawns this binary instead and falls back to the CPU
+/// binary honestly (device_note) if it fails to start.
+pub const LLAMA_SERVER_VULKAN_ANDROID_LIB: &str = "libllama_server_vulkan.so";
+
 /// Locate a llama-server binary: explicit path > VIBE_LLAMA_SERVER env >
 /// Android packaged `libllama_server.so` (when `android_lib_dir` is the
 /// app's `nativeLibraryDir`) > PATH > common local build locations.
@@ -1628,6 +1636,16 @@ pub const LLAMA_SERVER_ANDROID_LIB: &str = "libllama_server.so";
 pub fn find_llama_server(
     explicit: Option<&PathBuf>,
     android_lib_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    find_llama_server_lib(explicit, android_lib_dir, LLAMA_SERVER_ANDROID_LIB)
+}
+
+/// Like [`find_llama_server`] but for a specific packaged Android
+/// library name (the Vulkan build). Explicit path / env still win.
+pub fn find_llama_server_lib(
+    explicit: Option<&PathBuf>,
+    android_lib_dir: Option<&Path>,
+    android_lib: &str,
 ) -> Option<PathBuf> {
     if let Some(p) = explicit
         && p.is_file()
@@ -1641,7 +1659,7 @@ pub fn find_llama_server(
         }
     }
     if let Some(dir) = android_lib_dir {
-        let lib = dir.join(LLAMA_SERVER_ANDROID_LIB);
+        let lib = dir.join(android_lib);
         if lib.is_file() {
             return Some(lib);
         }
@@ -2104,6 +2122,48 @@ fn load_model(
         });
     };
 
+    // Vulkan routing: an explicit backend="vulkan" load (chat
+    // backend override or the benchmark selector) spawns the
+    // Vulkan-packaged binary with full offload. If it cannot start
+    // (no usable Vulkan device/driver), fall back to the unchanged
+    // CPU binary with the reason in device_note — chat keeps
+    // working, and the benchmark layer refuses to label that CPU
+    // run as Vulkan (it checks status.device).
+    if req.backend == "vulkan" {
+        let vulkan_binary = find_llama_server_lib(
+            config.llama_server_path.as_ref(),
+            config.android_lib_dir.as_deref(),
+            LLAMA_SERVER_VULKAN_ANDROID_LIB,
+        );
+        let attempt = match &vulkan_binary {
+            Some(vb) => spawn_llama_server(&req, config, vb, false, true, on_stage),
+            None => Err(anyhow::anyhow!("Vulkan llama-server binary not packaged")),
+        };
+        let ((child, stderr_tail), device, device_note) = match attempt {
+            Ok(child) => (child, Some("Vulkan".to_string()), None),
+            Err(e) if load_cancelled() => return Err(e),
+            Err(e) => {
+                eprintln!("[vibe-engine] Vulkan load failed, CPU fallback: {e}");
+                let note = format!("Vulkan load failed ({e}); running on CPU");
+                let mut cpu_req = req.clone();
+                cpu_req.backend = "cpu".into();
+                cpu_req.ngl = 0;
+                let child = spawn_llama_server(&cpu_req, config, &binary, false, false, on_stage)?;
+                (child, Some("CPU".to_string()), Some(note))
+            }
+        };
+        emit_stage(on_stage, "ready");
+        return Ok(LoadedModel {
+            req,
+            child: Some(child),
+            stderr_tail: Some(stderr_tail),
+            device,
+            device_note,
+            engine: "llama-server".into(),
+            last_activity: Instant::now(),
+        });
+    }
+
     // Snapdragon Hexagon NPU routing: detected + enabled + supported
     // quant + packaged HTP libs -> --device HTP0. Anything else is CPU
     // with the reason in status when hardware was detected. No
@@ -2112,7 +2172,7 @@ fn load_model(
     let decision = crate::hexagon::decide(req.use_npu.unwrap_or(true), &hexagon, &info.quant);
     let ((child, stderr_tail), device, device_note) = match decision {
         crate::hexagon::NpuDecision::UseHexagon => {
-            match spawn_llama_server(&req, config, &binary, true, on_stage) {
+            match spawn_llama_server(&req, config, &binary, true, false, on_stage) {
                 Ok(child) => (child, Some("HTP0".to_string()), None),
                 Err(e) if load_cancelled() => return Err(e),
                 Err(e) => {
@@ -2120,13 +2180,13 @@ fn load_model(
                     // in engine status, never a silent pretend.
                     eprintln!("[vibe-engine] Hexagon NPU load failed, CPU fallback: {e}");
                     let note = format!("{} load failed ({e}); running on CPU", hexagon.label());
-                    let child = spawn_llama_server(&req, config, &binary, false, on_stage)?;
+                    let child = spawn_llama_server(&req, config, &binary, false, false, on_stage)?;
                     (child, Some("CPU".to_string()), Some(note))
                 }
             }
         }
         crate::hexagon::NpuDecision::UseCpu { note } => {
-            let child = spawn_llama_server(&req, config, &binary, false, on_stage)?;
+            let child = spawn_llama_server(&req, config, &binary, false, false, on_stage)?;
             (child, Some("CPU".to_string()), note)
         }
     };
@@ -2152,13 +2212,14 @@ fn spawn_llama_server(
     config: &EngineConfig,
     binary: &Path,
     use_hexagon: bool,
+    use_vulkan: bool,
     on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<(Child, StderrTail)> {
     emit_stage(on_stage, "starting");
     #[cfg(unix)]
     ensure_executable(binary);
     let mut effective = req.clone();
-    if use_hexagon && effective.ngl == 0 {
+    if (use_hexagon || use_vulkan) && effective.ngl == 0 {
         effective.ngl = 99;
     }
     let mut cmd = Command::new(binary);

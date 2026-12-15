@@ -101,8 +101,14 @@ symbols). It is committed at
   default shared build produces a 7 KB launcher plus 7 companion
   `.so` files (~250 MB unstripped) that the Android linker cannot
   resolve from `nativeLibraryDir` without rpath surgery.
-- **CPU-only:** no Vulkan/OpenCL/CUDA backend. `-ngl` is accepted but
-  ignored without a GPU backend; GPU offload is a follow-up.
+- **Backends:** `libllama_server.so` is the CPU/Hexagon build
+  (`GGML_VULKAN=OFF`); `libllama_server_vulkan.so` is the same
+  llama.cpp pin built with `GGML_VULKAN=ON` (CI job
+  `llama-server-vulkan`). An explicit `backend="vulkan"` load (chat
+  backend override or the benchmark selector) spawns the Vulkan
+  binary with full offload and falls back to the unchanged CPU
+  binary with a `device_note` if it cannot start; the benchmark
+  layer then refuses to label that run Vulkan.
 - **Resolution order** (`find_llama_server`, engine crate): explicit
   path > `VIBE_LLAMA_SERVER` env > packaged
   `nativeLibraryDir/libllama_server.so` > `PATH` > local build

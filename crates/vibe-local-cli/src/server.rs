@@ -1057,7 +1057,7 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     if let Some(path) = target {
         let resident_matches = match choice {
             Some("cpu") => status.device.as_deref() != Some("HTP0") && status.backend == "cpu",
-            Some("vulkan") => status.backend == "vulkan",
+            Some("vulkan") => status.device.as_deref() == Some("Vulkan"),
             Some("npu") => status.device.as_deref() == Some("HTP0"),
             _ => true,
         };
@@ -1107,6 +1107,15 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     // explicit NPU choice that fell back to CPU is an error,
     // never a CPU run labelled NPU.
     let loaded = state.config.engine.status()?;
+    if choice == Some("vulkan") && loaded.device.as_deref() != Some("Vulkan") {
+        let note = loaded
+            .device_note
+            .unwrap_or_else(|| "Vulkan did not engage".into());
+        return Ok(err_json(
+            400,
+            &format!("Vulkan benchmark unavailable: {note}"),
+        ));
+    }
     if choice == Some("npu") && loaded.device.as_deref() != Some("HTP0") {
         let note = loaded
             .device_note
@@ -1115,8 +1124,11 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
     let mut result = state.config.engine.vibebench(budget)?;
-    if loaded.device.as_deref() == Some("HTP0") {
-        result.backend = "hexagon".into();
+    match loaded.device.as_deref() {
+        Some("HTP0") => result.backend = "hexagon".into(),
+        Some("Vulkan") => result.backend = "vulkan".into(),
+        Some("CPU") => result.backend = "cpu".into(),
+        _ => {}
     }
     let db = state.config.db.lock().unwrap();
     db.insert_vibebench(

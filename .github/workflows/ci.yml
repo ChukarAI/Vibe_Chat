@@ -132,6 +132,7 @@ jobs:
       - name: Verify packaged llama-server survived the JNI build
         run: |
           test -f android/app/src/main/jniLibs/arm64-v8a/libllama_server.so || { echo "libllama_server.so missing after cargo-ndk"; exit 1; }
+          test -f android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so || { echo "libllama_server_vulkan.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libvibe_local_jni.so || { echo "libvibe_local_jni.so missing after cargo-ndk"; exit 1; }
           ls -la android/app/src/main/jniLibs/arm64-v8a/
 
@@ -145,6 +146,7 @@ jobs:
       - name: Verify APK contains the packaged llama-server
         run: |
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_server.so" || { echo "APK is missing lib/arm64-v8a/libllama_server.so"; exit 1; }
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_server_vulkan.so" || { echo "APK is missing lib/arm64-v8a/libllama_server_vulkan.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libvibe_local_jni.so" || { echo "APK is missing lib/arm64-v8a/libvibe_local_jni.so"; exit 1; }
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
 
@@ -306,4 +308,88 @@ jobs:
         with:
           name: llama-server-hexagon-android-arm64
           path: hexagon-out/
+          if-no-files-found: error
+
+  # Vulkan build of llama-server (GGML_VULKAN=ON, same llama.cpp pin
+  # as the packaged CPU/Hexagon build): shipped separately as
+  # libllama_server_vulkan.so so CPU/Hexagon paths stay unchanged.
+  # The NDK ships glslc + Vulkan C headers + SPIRV-Headers (inside
+  # shaderc's third_party) but not the Vulkan C++ headers
+  # (vulkan.hpp), which are fetched pinned to the NDK's Vulkan
+  # version. Commit the artifact into jniLibs by hand after a green
+  # run, like the other packaged servers.
+  llama-server-vulkan:
+    name: llama-server-vulkan (Vulkan arm64)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out Vibe Local
+        uses: actions/checkout@v4
+
+      - name: Check out llama.cpp (pinned v1.1.1)
+        uses: actions/checkout@v4
+        with:
+          repository: ggml-org/llama.cpp
+          ref: 1579b02545274244eb159d204218d8dfab37baf0
+          path: llama-upstream
+
+      - name: Install Android NDK r27
+        run: |
+          export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null
+          yes | sdkmanager "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Build llama-server with Vulkan backend (arm64-v8a)
+        run: |
+          SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          # Vulkan C++ headers are not in the NDK; fetch the pinned set.
+          for f in vulkan.hpp vulkan_enums.hpp vulkan_funcs.hpp vulkan_handles.hpp vulkan_hpp_macros.hpp vulkan_structs.hpp vulkan_to_string.hpp vulkan_hash.hpp vulkan_raii.hpp; do
+            curl -fsSL -o "$SYSROOT/usr/include/vulkan/$f" \
+              "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Headers/v1.3.275/include/vulkan/$f"
+          done
+          # SPIRV-Headers config pointing at the NDK's bundled copy.
+          mkdir -p cmake/SPIRV-Headers
+          cat > cmake/SPIRV-Headers/SPIRV-HeadersConfig.cmake <<'EOF'
+          if(NOT TARGET SPIRV-Headers::SPIRV-Headers)
+            add_library(SPIRV-Headers::SPIRV-Headers INTERFACE IMPORTED)
+            set_target_properties(SPIRV-Headers::SPIRV-Headers PROPERTIES
+              INTERFACE_INCLUDE_DIRECTORIES "$ENV{SPIRV_INCLUDE}")
+          endif()
+          EOF
+          export SPIRV_INCLUDE="$ANDROID_NDK_HOME/sources/third_party/shaderc/third_party/spirv-tools/external/spirv-headers/include"
+          cmake -S llama-upstream -B vulkan-build \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-28 \
+            -DANDROID_STL=c++_static \
+            -DBUILD_SHARED_LIBS=OFF \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLAMA_BUILD_SERVER=ON \
+            -DLLAMA_BUILD_TESTS=OFF \
+            -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_BUILD_TOOLS=ON \
+            -DGGML_OPENMP=OFF \
+            -DGGML_VULKAN=ON \
+            -DGGML_OPENCL=OFF \
+            -DVulkan_INCLUDE_DIR="$SYSROOT/usr/include" \
+            -DVulkan_LIBRARY="$SYSROOT/usr/lib/aarch64-linux-android/28/libvulkan.so" \
+            -DVulkan_GLSLC_EXECUTABLE="$ANDROID_NDK_HOME/shader-tools/linux-x86_64/glslc" \
+            -DSPIRV-Headers_DIR="$PWD/cmake/SPIRV-Headers" \
+            -G "Unix Makefiles"
+          cmake --build vulkan-build --target llama-server -j4
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" vulkan-build/bin/llama-server
+          mkdir -p vulkan-out
+          cp vulkan-build/bin/llama-server vulkan-out/libllama_server_vulkan.so
+          chmod 755 vulkan-out/libllama_server_vulkan.so
+          file vulkan-out/libllama_server_vulkan.so
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
+            -d vulkan-out/libllama_server_vulkan.so | grep NEEDED || true
+          ls -la vulkan-out/
+
+      - name: Upload Vulkan server
+        uses: actions/upload-artifact@v4
+        with:
+          name: llama-server-vulkan-android-arm64
+          path: vulkan-out/libllama_server_vulkan.so
           if-no-files-found: error

@@ -111,7 +111,7 @@ pub fn bench(
         Some("cpu") => ("cpu".to_string(), 0, Some(false)),
         Some("vulkan") => {
             anyhow::ensure!(
-                hw.gpus.iter().any(|g| g.backend == "vulkan"),
+                hw.gpus.iter().any(|g| g.backend == "vulkan") || cfg!(target_os = "android"),
                 "Vulkan is not available on this device/build;                  refusing to benchmark CPU under a Vulkan label"
             );
             ("vulkan".to_string(), 99, Some(false))
@@ -164,6 +164,14 @@ pub fn bench(
     // report the preferred-backend string ("cpu") either.
     let loaded_status = engine.status().ok();
     let actual_device = loaded_status.as_ref().and_then(|s| s.device.clone());
+    if backend_choice == Some("vulkan") && actual_device.as_deref() != Some("Vulkan") {
+        let note = loaded_status
+            .as_ref()
+            .and_then(|s| s.device_note.clone())
+            .unwrap_or_else(|| "Vulkan did not engage".into());
+        engine.unload();
+        anyhow::bail!("Vulkan benchmark unavailable: {note}");
+    }
     if backend_choice == Some("npu") && actual_device.as_deref() != Some("HTP0") {
         let note = loaded_status
             .as_ref()
@@ -173,8 +181,12 @@ pub fn bench(
         anyhow::bail!("NPU benchmark unavailable: {note}");
     }
     let mut result = engine.vibebench(budget_secs)?;
-    if actual_device.as_deref() == Some("HTP0") {
-        result.backend = "hexagon".into();
+    // Payload backend is what actually ran, from engine status.
+    match actual_device.as_deref() {
+        Some("HTP0") => result.backend = "hexagon".into(),
+        Some("Vulkan") => result.backend = "vulkan".into(),
+        Some("CPU") => result.backend = "cpu".into(),
+        _ => {}
     }
     // Capture the context window the run actually used (the locked
     // benchmark ctx, capped at the trained length) before unloading;

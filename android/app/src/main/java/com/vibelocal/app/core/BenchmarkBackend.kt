@@ -6,12 +6,11 @@ package com.vibelocal.app.core
  * actually support them. Availability is honest, never assumed:
  *
  * - CPU always runs.
- * - Vulkan is NOT compiled into the packaged Android llama-server
- *   (the Hexagon CI build sets GGML_VULKAN=OFF and the shipped
- *   .so carries no Vulkan symbols), so on Android it is shown
- *   disabled with that reason instead of silently measuring CPU
- *   under a Vulkan label. [vulkanInBuild] exists so a future
- *   Vulkan-packaged engine flips one flag.
+ * - Vulkan runs the separately packaged GGML_VULKAN=ON
+ *   llama-server (libllama_server_vulkan.so); the CPU/Hexagon
+ *   binary is unchanged. If the Vulkan load cannot start, the
+ *   engine falls back to CPU with a device_note and the benchmark
+ *   layer refuses to label that run Vulkan.
  * - NPU is the Snapdragon Hexagon path: it needs the FastRPC
  *   node (see [detectNpuLabel]) and a quant the Hexagon backend
  *   is routed for — the same whitelist the engine enforces
@@ -44,7 +43,7 @@ val HEXAGON_BENCHMARK_QUANTS = setOf("Q4_0", "Q8_0", "MXFP4", "F32")
 fun benchmarkBackendOptions(
     npuDetected: Boolean,
     quant: String?,
-    vulkanInBuild: Boolean = false,
+    vulkanInBuild: Boolean = true,
 ): List<BenchmarkBackendOption> = listOf(
     BenchmarkBackendOption(BenchmarkBackend.CPU),
     BenchmarkBackendOption(
