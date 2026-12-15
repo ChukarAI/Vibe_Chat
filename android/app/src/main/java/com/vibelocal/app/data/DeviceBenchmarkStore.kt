@@ -1,6 +1,8 @@
 package com.vibelocal.app.data
 
 import com.vibelocal.app.core.DeviceBenchmarkPayload
+import com.vibelocal.app.core.DeviceScore
+import com.vibelocal.app.core.DeviceScoreParser
 import com.vibelocal.app.core.DeviceSpeedStat
 import com.vibelocal.app.core.QueuedSubmission
 import com.vibelocal.app.core.SubmissionQueueLogic
@@ -112,8 +114,13 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
         queueFile().writeText(JSONObject().put("queue", arr).toString())
     }
 
-    /** POST one payload. 410 = server kill switch; surfaced honestly. */
-    suspend fun submit(payloadJson: String): Result<Unit> = withContext(Dispatchers.IO) {
+    /**
+     * POST one payload. 410 = server kill switch; surfaced honestly.
+     * On success returns the server-computed Device Score from the
+     * response body, or null when the server sent none — the app
+     * never estimates a score locally for an offline/queued run.
+     */
+    suspend fun submit(payloadJson: String): Result<DeviceScore?> = withContext(Dispatchers.IO) {
         runCatching {
             val conn = URL(DeviceBenchmarkPayload.SUBMIT_URL).openConnection() as HttpURLConnection
             try {
@@ -125,25 +132,59 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                 conn.outputStream.use { it.write(payloadJson.toByteArray(Charsets.UTF_8)) }
                 val code = conn.responseCode
                 if (code !in 200..299) error("server returned $code")
+                val body = runCatching {
+                    conn.inputStream.bufferedReader().readText()
+                }.getOrDefault("")
+                parseDeviceScore(body)
             } finally {
                 conn.disconnect()
             }
         }
     }
 
+    /** device_score may sit at the top level or under a result/data
+     *  wrapper; anything unparseable is honestly no score. */
+    private fun parseDeviceScore(body: String): DeviceScore? {
+        if (body.isBlank()) return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val candidates = listOf(
+            root.opt("device_score"),
+            root.optJSONObject("result")?.opt("device_score"),
+            root.optJSONObject("data")?.opt("device_score"),
+            root.optJSONObject("entry")?.opt("device_score"),
+            root.optJSONObject("row")?.opt("device_score"),
+        )
+        for (candidate in candidates) {
+            DeviceScoreParser.parse(jsonToPlain(candidate))?.let { return it }
+        }
+        return null
+    }
+
+    /** JSONObject/JSONArray -> plain maps/lists for the pure parser. */
+    private fun jsonToPlain(value: Any?): Any? = when (value) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> value.keys().asSequence().associateWith { jsonToPlain(value.opt(it)) }
+        is JSONArray -> (0 until value.length()).map { jsonToPlain(value.opt(it)) }
+        else -> value
+    }
+
     /** Retry queued submissions; successes leave the queue. Returns
-     *  how many were delivered. Called only from explicit user action. */
-    suspend fun retryQueued(): Int = withContext(Dispatchers.IO) {
+     *  how many were delivered and the last server Device Score, if
+     *  any. Called only from explicit user action. */
+    suspend fun retryQueued(): Pair<Int, DeviceScore?> = withContext(Dispatchers.IO) {
         var delivered = 0
+        var score: DeviceScore? = null
         var remaining = queued()
         for (item in remaining.toList()) {
-            if (submit(item.payloadJson).isSuccess) {
+            val outcome = submit(item.payloadJson)
+            if (outcome.isSuccess) {
                 remaining = SubmissionQueueLogic.remove(remaining, item.runUuid)
                 delivered++
+                outcome.getOrNull()?.let { score = it }
             }
         }
         writeQueue(remaining)
-        delivered
+        delivered to score
     }
 
     /**
@@ -167,16 +208,30 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                     val rows = root.optJSONArray("rows") ?: root.optJSONArray("matrix") ?: JSONArray()
                     (0 until rows.length()).mapNotNull { i ->
                         val r = rows.optJSONObject(i) ?: return@mapNotNull null
-                        val median = r.optDouble("tg_tok_s_median", r.optDouble("decode_tok_s_median", Double.NaN))
-                        if (!median.isFinite() || median <= 0) return@mapNotNull null
+                        val median = r.optDouble(
+                            "tg_tok_s_median",
+                            r.optDouble("decode_tok_s_median", Double.NaN),
+                        ).takeIf { it.isFinite() && it > 0 }
+                        val score = DeviceScoreParser.parse(jsonToPlain(r.opt("device_score")))
+                            ?: DeviceScoreParser.parse(
+                                r.optDouble("device_score_value", Double.NaN)
+                                    .takeIf { it.isFinite() },
+                            )
+                        // A row needs at least one real server number.
+                        if (median == null && score == null) return@mapNotNull null
                         DeviceSpeedStat(
-                            modelId = r.optString("model_id"),
+                            // Catalog cards key on the HF repo id; the
+                            // GGUF internal name is the fallback.
+                            modelId = r.optString("hf_repo_id")
+                                .takeIf { it.isNotBlank() && it != "null" }
+                                ?: r.optString("model_id"),
                             quant = r.optString("quant"),
                             decodeTokSMedian = median,
                             decodeTokSP25 = r.optDouble("tg_tok_s_p25", Double.NaN).takeIf { it.isFinite() },
                             decodeTokSP75 = r.optDouble("tg_tok_s_p75", Double.NaN).takeIf { it.isFinite() },
                             samples = r.optInt("samples", r.optInt("sample_count", 0)),
                             estimated = r.optBoolean("estimated", false),
+                            deviceScore = score,
                         )
                     }
                 } finally {

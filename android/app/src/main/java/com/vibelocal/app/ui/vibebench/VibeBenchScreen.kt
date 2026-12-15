@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibelocal.app.R
 import com.vibelocal.app.core.BenchmarkTier
+import com.vibelocal.app.core.DeviceScore
+import com.vibelocal.app.core.DeviceScoreComponent
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
@@ -185,6 +187,13 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
         state.result?.let { result ->
             item { ResultCard(result) }
 
+            // Server-computed Device Score, shown only after the
+            // server accepts the submission and returns one. A
+            // queued/offline run shows no score (never estimated).
+            state.deviceScore?.let { score ->
+                item { DeviceScoreCard(score, result) }
+            }
+
             item {
                 SectionCard(title = stringResource(R.string.vb_profile_label)) {
                     // Real device only (HF-1.3): no profile picker. The run
@@ -253,6 +262,13 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         } else {
                             Text(stringResource(R.string.vb_submit))
                         }
+                    }
+                    if (state.submitted && state.deviceScore == null) {
+                        Text(
+                            text = stringResource(R.string.vb_device_score_unavailable),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (state.submitted) {
                         Row(
@@ -550,6 +566,166 @@ private fun ModelRow(
             )
         }
     }
+}
+
+/**
+ * AnTuTu-style Device Score: one big server number, its kind
+ * (device aggregate vs this run) and speed label, the component
+ * breakdown with bars, and the raw measured numbers underneath.
+ * Score version stays small print. Nothing here is computed in
+ * the app — components/labels are the server's, raw rows fall
+ * back to this run's own measured result only.
+ */
+@Composable
+private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
+    SectionCard(title = stringResource(R.string.vb_device_score)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = score.formattedScore,
+                style = MaterialTheme.typography.displayLarge.copy(
+                    fontSize = 56.sp,
+                    fontWeight = FontWeight.Normal,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                score.kindLabel?.let { ScoreChip(it) }
+                score.speedLabel?.let { ScoreChip(it) }
+            }
+            Text(
+                text = score.versionLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (score.components.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.vb_score_components),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val maxComponent = score.components.mapNotNull { it.score }
+                .maxOrNull()?.takeIf { it > 0 } ?: 1.0
+            score.components.forEach { component ->
+                ScoreComponentRow(component, maxComponent)
+            }
+        }
+        val rawRows = score.raw.ifEmpty {
+            // The server sent no raw block: show this run's own
+            // measured numbers (already in the result card), never
+            // a derived estimate.
+            listOf(
+                DeviceScoreComponent("decode", "Decode", null, result.decodeTps, "tok/s"),
+                DeviceScoreComponent("prefill", "Prefill", null, result.prefillTps, "tok/s"),
+                DeviceScoreComponent("ttft", "Time to first token", null, result.ttftMs, "ms"),
+                DeviceScoreComponent("peak_ram", "Peak RAM", null, result.peakRamMb.toDouble(), "MB"),
+            )
+        }
+        if (rawRows.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.vb_score_raw),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            rawRows.forEach { raw ->
+                KeyValueRow(raw.label, formatRaw(raw))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScoreChip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ScoreComponentRow(component: DeviceScoreComponent, maxScore: Double) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = component.label,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            component.rawValue?.let {
+                Text(
+                    text = formatRaw(component),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(12.dp))
+            }
+            component.score?.let {
+                Text(
+                    text = stringResource(
+                        R.string.vb_score_points,
+                        "%,d".format(java.util.Locale.US, kotlin.math.round(it).toLong()),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+        component.score?.let { value ->
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(kimiSoftSurfaceColor()),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((value / maxScore).toFloat().coerceIn(0f, 1f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+            }
+        }
+    }
+}
+
+private fun formatRaw(component: DeviceScoreComponent): String {
+    val value = component.rawValue ?: return ""
+    val number = if (value >= 100) {
+        "%,.0f".format(java.util.Locale.US, value)
+    } else {
+        "%.1f".format(java.util.Locale.US, value).trimEnd('0').trimEnd('.')
+    }
+    return component.rawUnit?.let { "$number $it" } ?: number
 }
 
 @Composable

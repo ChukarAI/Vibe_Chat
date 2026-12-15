@@ -182,5 +182,53 @@ fun main(args: Array<String>) {
     val est = stat.copy(samples = 3, estimated = true)
     check("estimate labelled", est.displayLine("Galaxy S24").contains("estimate"))
 
+    // Device Score: server value only, parsed tolerantly, never
+    // estimated locally (absent/invalid stays absent).
+    val score = DeviceScoreParser.parse(
+        mapOf(
+            "score" to 12345.6,
+            "score_version" to 1,
+            "kind" to "run",
+            "speed_label" to "Fast",
+            "components" to mapOf(
+                "decode" to mapOf("score" to 8000, "raw" to 7.1, "unit" to "tok/s"),
+                "prefill" to 3000,
+                "ttft" to mapOf("points" to 1346, "raw_value" to 640, "unit" to "ms"),
+            ),
+            "raw" to mapOf("decode_tok_s" to 7.1, "peak_ram_mb" to 2100),
+        ),
+    )
+    check("score parsed", score != null && score.formattedScore == "12,346")
+    check("score version small print", score?.versionLabel == "Score v1")
+    check("score kind run label", score?.kindLabel == "Run score")
+    check("score speed label from server", score?.speedLabel == "Fast")
+    check("score components", score?.components?.size == 3 &&
+        score.components.first().rawValue == 7.1)
+    check("score raw not duplicated", score?.raw?.map { it.key } == listOf("peak_ram"))
+    val deviceScore = DeviceScoreParser.parse(
+        mapOf(
+            "total" to "9,876", "version" to 1, "kind" to "device",
+            "breakdown" to listOf(
+                mapOf("key" to "decode", "points" to 6000, "raw" to 6.5),
+            ),
+        ),
+    )
+    check("device kind + list components", deviceScore?.kindLabel == "Device score" &&
+        deviceScore.components.single().label == "Decode" &&
+        deviceScore.components.single().rawUnit == "tok/s")
+    check("plain number score", DeviceScoreParser.parse(5000)?.formattedScore == "5,000")
+    check("absent score stays absent", DeviceScoreParser.parse(null) == null &&
+        DeviceScoreParser.parse(mapOf("kind" to "run")) == null &&
+        DeviceScoreParser.parse(-3) == null)
+    val scoreOnly = DeviceSpeedStat(
+        "LiquidAI/LFM3-1.7B-GGUF", "Q4_K_M", null, null, null,
+        samples = 12, estimated = false, deviceScore = deviceScore,
+    )
+    check("matrix row score line", scoreOnly.displayLine("Nothing Phone (2a)")
+        .contains("Device score 9,876"))
+    check("estimated row hides score",
+        !scoreOnly.copy(estimated = true).displayLine("Nothing Phone (2a)")
+            .contains("9,876"))
+
     println("device-benchmark contract: $passed/$passed passed")
 }

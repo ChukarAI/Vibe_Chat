@@ -304,23 +304,232 @@ object SubmissionQueueLogic {
         existing.filterNot { it.runUuid == runUuid }
 }
 
+/**
+ * Server-computed Device Score (score v1). The app never computes
+ * or estimates this locally: it is shown only when the server
+ * returns it after a submission or in a hardware-matrix row, so an
+ * offline/queued run has no score rather than an invented one.
+ * [kind] is the server's own label ("device" aggregate vs "run"
+ * single submission) and is displayed verbatim-normalised, never
+ * inferred. [speedLabel] likewise comes from the server only.
+ */
+data class DeviceScoreComponent(
+    val key: String,
+    val label: String,
+    val score: Double?,
+    val rawValue: Double?,
+    val rawUnit: String?,
+)
+
+data class DeviceScore(
+    val score: Double,
+    val version: Int?,
+    val kind: String?,
+    val speedLabel: String?,
+    val components: List<DeviceScoreComponent>,
+    val raw: List<DeviceScoreComponent>,
+) {
+    /** AnTuTu-style grouped integer, e.g. 12,345. */
+    val formattedScore: String
+        get() = "%,d".format(java.util.Locale.US, kotlin.math.round(score).toLong())
+
+    /** Small print under the big number; v1 is the current formula. */
+    val versionLabel: String get() = "Score v${version ?: 1}"
+
+    val kindLabel: String?
+        get() = when (kind?.trim()?.lowercase()) {
+            "device" -> "Device score"
+            "run" -> "Run score"
+            else -> kind?.trim()?.takeIf { it.isNotEmpty() }
+                ?.replaceFirstChar { it.uppercase() }?.plus(" score")
+        }
+}
+
+/**
+ * Tolerant parser for the server's device_score value, which may be
+ * a plain number or an object:
+ * {score, version|score_version, kind, speed_label,
+ *  components|breakdown: {decode: {score, raw, unit}, ...} or
+ *  [{key|name, score|points, raw|raw_value, unit}],
+ *  raw|measurements: {decode_tok_s: 7.1, ...}}
+ * Unknown/missing pieces are omitted, never fabricated. Input is
+ * plain maps/lists/numbers/strings so this stays pure and testable;
+ * the data layer converts JSONObject/JSONArray into that shape.
+ */
+object DeviceScoreParser {
+    fun parse(value: Any?): DeviceScore? {
+        when (value) {
+            is Number -> return value.toDouble().takeIf { it.isFinite() && it > 0 }
+                ?.let { DeviceScore(it, null, null, null, emptyList(), emptyList()) }
+            is String -> return value.replace(",", "").toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0 }
+                ?.let { DeviceScore(it, null, null, null, emptyList(), emptyList()) }
+            is Map<*, *> -> Unit
+            else -> return null
+        }
+        @Suppress("UNCHECKED_CAST")
+        val map = value as Map<String, Any?>
+        val score = number(map, "score", "total", "device_score", "value", "points")
+            ?.takeIf { it.isFinite() && it > 0 } ?: return null
+        val components = entries(
+            map["components"] ?: map["breakdown"] ?: map["parts"] ?: map["component_scores"],
+        )
+        val raw = entries(
+            map["raw"] ?: map["raw_numbers"] ?: map["measurements"] ?: map["metrics"],
+            rawOnly = true,
+        )
+        return DeviceScore(
+            score = score,
+            version = number(map, "version", "score_version", "v")
+                ?.takeIf { it.isFinite() && it >= 1 }?.toInt(),
+            kind = text(map, "kind", "scope", "type"),
+            speedLabel = text(map, "speed_label", "speedLabel", "label", "rating", "tier_label"),
+            components = components,
+            // Raw numbers already attached to a component are not
+            // repeated as separate raw rows.
+            raw = raw.filter { r -> components.none { it.key == r.key && it.rawValue != null } },
+        )
+    }
+
+    private fun entries(value: Any?, rawOnly: Boolean = false): List<DeviceScoreComponent> {
+        val pairs: List<Pair<String, Any?>> = when (value) {
+            is Map<*, *> -> value.entries.mapNotNull { (k, v) ->
+                (k as? String)?.let { it to v }
+            }
+            is List<*> -> value.mapNotNull { item ->
+                val m = item as? Map<*, *> ?: return@mapNotNull null
+                @Suppress("UNCHECKED_CAST")
+                val mm = m as Map<String, Any?>
+                val key = text(mm, "key", "name", "id", "component") ?: return@mapNotNull null
+                key to mm
+            }
+            else -> emptyList()
+        }
+        return pairs.mapNotNull { (key, v) ->
+            // Raw keys (decode_tok_s) and component keys (decode)
+            // name the same measurement; normalise so dedupe works.
+            val cleanKey = when (val k = key.trim().lowercase()) {
+                "decode_tok_s", "tg_tok_s", "tg" -> "decode"
+                "prefill_tok_s", "pp_tok_s", "pp" -> "prefill"
+                "ttft_ms" -> "ttft"
+                "peak_ram_mb", "ram_mb" -> "peak_ram"
+                else -> k
+            }
+            if (cleanKey.isEmpty()) return@mapNotNull null
+            when (v) {
+                is Number -> DeviceScoreComponent(
+                    key = cleanKey,
+                    label = labelFor(cleanKey),
+                    score = if (rawOnly) null else v.toDouble().takeIf { it.isFinite() },
+                    rawValue = if (rawOnly) v.toDouble().takeIf { it.isFinite() } else null,
+                    rawUnit = if (rawOnly) unitFor(cleanKey) else null,
+                )
+                is Map<*, *> -> {
+                    @Suppress("UNCHECKED_CAST")
+                    val m = v as Map<String, Any?>
+                    val componentScore = if (rawOnly) {
+                        null
+                    } else {
+                        number(m, "score", "points", "value", "component_score")
+                            ?.takeIf { it.isFinite() }
+                    }
+                    val rawValue = number(
+                        m, "raw", "raw_value", "measurement", "measured",
+                        if (rawOnly) "value" else "raw_tok_s",
+                    )?.takeIf { it.isFinite() }
+                    if (componentScore == null && rawValue == null) {
+                        null
+                    } else {
+                        DeviceScoreComponent(
+                            key = cleanKey,
+                            label = text(m, "label", "title") ?: labelFor(cleanKey),
+                            score = componentScore,
+                            rawValue = rawValue,
+                            rawUnit = text(m, "unit", "raw_unit") ?: unitFor(cleanKey),
+                        )
+                    }
+                }
+                else -> null
+            }
+        }
+    }
+
+    private fun number(map: Map<String, Any?>, vararg keys: String): Double? {
+        for (key in keys) {
+            when (val v = map[key]) {
+                is Number -> return v.toDouble()
+                is String -> v.replace(",", "").toDoubleOrNull()?.let { return it }
+                else -> Unit
+            }
+        }
+        return null
+    }
+
+    private fun text(map: Map<String, Any?>, vararg keys: String): String? {
+        for (key in keys) {
+            val v = (map[key] as? String)?.trim()
+            if (!v.isNullOrEmpty() && !v.equals("null", ignoreCase = true)) return v
+        }
+        return null
+    }
+
+    fun labelFor(key: String): String = when (key) {
+        "decode", "decode_tok_s", "tg", "tg_tok_s", "generation" -> "Decode"
+        "prefill", "prefill_tok_s", "pp", "pp_tok_s", "prompt" -> "Prefill"
+        "ttft", "ttft_ms", "latency", "first_token" -> "Time to first token"
+        "memory", "ram", "peak_ram", "peak_ram_mb" -> "Memory"
+        "sustained", "thermal", "stability" -> "Sustained"
+        else -> key.replace('_', ' ').replace('-', ' ')
+            .replaceFirstChar { it.uppercase() }
+    }
+
+    fun unitFor(key: String): String? = when {
+        key.endsWith("_tok_s") || key in setOf("decode", "prefill", "tg", "pp") -> "tok/s"
+        key.endsWith("_ms") || key == "ttft" -> "ms"
+        key.endsWith("_mb") || key in setOf("memory", "ram", "peak_ram") -> "MB"
+        key.endsWith("_s") -> "s"
+        else -> null
+    }
+}
+
 /** Community speed row for the Models page: median + sample count,
- *  never a bare mean, never an estimate labelled as measured. */
+ *  never a bare mean, never an estimate labelled as measured. A row
+ *  may carry a server Device Score with or without a speed median;
+ *  neither number is ever derived locally. */
 data class DeviceSpeedStat(
     val modelId: String,
     val quant: String,
-    val decodeTokSMedian: Double,
+    val decodeTokSMedian: Double?,
     val decodeTokSP25: Double?,
     val decodeTokSP75: Double?,
     val samples: Int,
     val estimated: Boolean,
+    val deviceScore: DeviceScore? = null,
 ) {
     val verified: Boolean get() = samples >= 5
     fun displayLine(deviceName: String): String {
-        val base = "~%.0f tok/s on %s · %d %s".format(
-            java.util.Locale.US, decodeTokSMedian, deviceName, samples,
-            if (samples == 1) "user" else "users",
-        )
-        return if (estimated) "$base (estimate from similar devices)" else base
+        val parts = mutableListOf<String>()
+        decodeTokSMedian?.let { median ->
+            parts += "~%.0f tok/s on %s · %d %s".format(
+                java.util.Locale.US, median, deviceName, samples,
+                if (samples == 1) "user" else "users",
+            )
+        }
+        // An estimated row never presents a score as measured.
+        if (!estimated) {
+            deviceScore?.let { score ->
+                parts += buildString {
+                    append(score.kindLabel ?: "Device Score")
+                    append(' ').append(score.formattedScore)
+                    score.speedLabel?.let { append(" · ").append(it) }
+                }
+            }
+        }
+        val base = parts.joinToString(" · ")
+        return if (estimated && base.isNotEmpty()) {
+            "$base (estimate from similar devices)"
+        } else {
+            base
+        }
     }
 }

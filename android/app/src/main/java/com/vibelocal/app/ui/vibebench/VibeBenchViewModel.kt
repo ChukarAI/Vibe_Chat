@@ -22,6 +22,7 @@ import com.vibelocal.app.core.BenchmarkResults
 import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.DeviceBenchmarkPayload
 import com.vibelocal.app.core.DeviceIdentity
+import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceSpeedStat
 import com.vibelocal.app.core.HardwareInfo
 import com.vibelocal.app.core.QueuedSubmission
@@ -65,6 +66,9 @@ data class VibeBenchUiState(
      *  stays local-only, and the screen says so honestly. */
     val payloadBlockReason: String? = null,
     val queuedCount: Int = 0,
+    /** Server-computed Device Score, only after the server accepts
+     *  a submission and returns one. Never estimated offline. */
+    val deviceScore: DeviceScore? = null,
     val deviceStats: List<DeviceSpeedStat> = emptyList(),
 )
 
@@ -173,8 +177,14 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun retryQueued() {
         viewModelScope.launch {
-            container.deviceBenchmark.retryQueued()
-            _state.update { it.copy(queuedCount = container.deviceBenchmark.queued().size) }
+            val (delivered, score) = container.deviceBenchmark.retryQueued()
+            _state.update {
+                it.copy(
+                    queuedCount = container.deviceBenchmark.queued().size,
+                    submitted = it.submitted || delivered > 0,
+                    deviceScore = score ?: it.deviceScore,
+                )
+            }
         }
     }
 
@@ -338,7 +348,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 running = true, elapsedSecs = 0, result = null, error = null,
                 submitted = false, entryJson = null,
-                payloadPreview = null, payloadBlockReason = null,
+                payloadPreview = null, payloadBlockReason = null, deviceScore = null,
             )
         }
         val conditionsStart = sampleConditions()
@@ -431,6 +441,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 it.copy(
                     submitting = false,
                     submitted = outcome.isSuccess,
+                    // Only the server's score; a queued/offline run
+                    // keeps deviceScore null (no offline estimate).
+                    deviceScore = if (outcome.isSuccess) outcome.getOrNull() else null,
                     queuedCount = container.deviceBenchmark.queued().size,
                     error = outcome.exceptionOrNull()?.message,
                 )

@@ -143,6 +143,11 @@
     <string name="vb_submit">Submit to leaderboard</string>
     <string name="vb_submitting">Submitting…</string>
     <string name="vb_submitted">Submitted. Thank you!</string>
+    <string name="vb_device_score">Device Score</string>
+    <string name="vb_device_score_unavailable">Device Score appears here once the server returns it; it is never estimated offline.</string>
+    <string name="vb_score_components">Components</string>
+    <string name="vb_score_raw">Measured</string>
+    <string name="vb_score_points">%1$s pts</string>
     <string name="vb_submit_failed">Submit failed: %1$s</string>
     <string name="vb_submit_unavailable_http">Submitting requires the native engine; it is unavailable in HTTP fallback mode.</string>
     <string name="vb_profile_label">Submit as this device</string>
