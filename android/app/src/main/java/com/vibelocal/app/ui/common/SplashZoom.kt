@@ -25,15 +25,17 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.R
@@ -59,73 +61,97 @@ import kotlin.math.roundToInt
  * plain. Black mark on the light background, white on the dark
  * one, exactly like the reference.
  *
- * The star shows the flat background through it at rest; the hole
- * into the app only opens as the zoom passes 1x, growing to the
- * full star by ~2.4x, so the app is genuinely revealed through
- * the star rather than leaking through it before the move starts.
- * As the rush continues the flat background melts away first, so
- * the app also appears around the mark's arms, and the mark
- * itself fades only in the last stretch, once its arms are
- * leaving the screen — no ghost lingers over the app.
+ * Performance is the whole design here, because two earlier
+ * versions still felt extremely heavy on device. The previous
+ * version redrew a full-screen canvas every frame: an
+ * anti-aliased clip-path mask the size of the screen, a
+ * full-screen alpha rect, and a full-screen scaled bitmap, all
+ * over the app drawing underneath — three full-screen passes
+ * plus a clip mask per frame on a 120 Hz panel. This version
+ * rasterises the ENTIRE splash scene once — flat background
+ * with the star hole clipped out of it, mark on top — into a
+ * single two-thirds-resolution bitmap, then animates nothing
+ * but the graphics layer's scale and alpha. The layer is a
+ * cached GPU texture; each frame is one transform of that
+ * texture, with no recomposition (progress is read inside the
+ * layer block), no canvas redraw, no clip, and no path work.
+ * Scaling the background with the mark is invisible (it is one
+ * flat colour), and the star hole scales in lockstep with the
+ * mark's own cut-out because they are the same pixels, so the
+ * app is genuinely revealed through the star exactly as before.
+ * The whole overlay fades only in the last stretch, once the
+ * mark's arms are leaving the screen, like the reference's
+ * black corners melting away at the end.
  *
- * One linear clock drives a single timeline (rest → dip → zoom)
- * with the easing in the mapping, so there is no velocity seam
- * between phases. Scale is interpolated in log space with a mild
- * power ease: the rush accelerates perceptually evenly instead
- * of arriving all at once in the last frames.
- *
- * Light by design: the complex VL vector is rasterised once
- * into a bitmap and then only texture-scaled (re-tessellating
- * its cubics at up to ~28x every frame was the heavy part on
- * device), the background rect stays screen-sized instead of
- * being scaled with the mark, the clock updates at most
- * 60 times a second even on 120 Hz panels, and the app
- * underneath is composed but not drawn until the reveal is
- * about to start. Total ~640 ms after
- * the first drawn frame. Skipped entirely under reduced motion
- * and on activity restore ([play] is false when there is saved
- * state); warm resumes never replay it because the overlay state
- * is already finished.
+ * Cold-start work is also kept out of the zoom's way: the app
+ * underneath is not even composed until the rest frame has
+ * drawn (composition then happens while the mark is still
+ * static, so its cost cannot stutter the move), the clock
+ * starts only after that, and the app is not drawn until the
+ * star hole is about to open. Clock updates are capped at
+ * 60/s even on 120 Hz panels. Total ~560 ms of motion.
+ * Skipped entirely under reduced motion and on activity
+ * restore ([play] is false when there is saved state); warm
+ * resumes never replay it because the overlay state is
+ * already finished.
  */
 @Composable
 fun SplashZoom(play: Boolean, content: @Composable () -> Unit) {
     val reduced = rememberReducedMotion()
     var finished by remember { mutableStateOf(!play || reduced) }
-    // The app composes underneath from the start (so it is ready
-    // to reveal), but it is not DRAWN while the splash is still
-    // opaque: drawing the whole chat — glass backdrop recording
-    // included — under a covered screen every frame competed
-    // with the zoom for the GPU. Drawing starts during the dip,
-    // before the star hole opens, so the reveal never waits.
+    // Compose the app only after the rest frame has drawn: its
+    // cold-start composition cost then lands while the mark is
+    // static instead of competing with the zoom. The overlay
+    // clock waits for this too (see startClock).
+    var composeContent by remember { mutableStateOf(finished) }
+    // The app is not DRAWN until the star hole is about to
+    // open: drawing the whole chat — glass backdrop included —
+    // under a covered screen competed with the zoom for the GPU.
     var reveal by remember { mutableStateOf(finished) }
+    LaunchedEffect(finished) {
+        if (!finished && !composeContent) {
+            withFrameNanos { }
+            composeContent = true
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        // While the overlay covers the app, the content under
-        // it is invisible: keep it out of the accessibility
-        // tree and out of focus order too, not just pointer-
-        // blocked — TalkBack could otherwise explore and
-        // activate UI the user cannot see yet. Both restore
-        // the moment the splash finishes.
-        Box(
-            modifier = if (finished) {
-                Modifier.fillMaxSize()
-            } else {
-                Modifier
-                    .fillMaxSize()
-                    .clearAndSetSemantics { }
-                    .focusProperties { canFocus = false }
-                    .drawWithContent { if (reveal) drawContent() }
-            },
-        ) {
-            content()
+        if (composeContent) {
+            // While the overlay covers the app, the content under
+            // it is invisible: keep it out of the accessibility
+            // tree and out of focus order too, not just pointer-
+            // blocked — TalkBack could otherwise explore and
+            // activate UI the user cannot see yet. Both restore
+            // the moment the splash finishes.
+            Box(
+                modifier = if (finished) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier
+                        .fillMaxSize()
+                        .clearAndSetSemantics { }
+                        .focusProperties { canFocus = false }
+                        .drawWithContent { if (reveal) drawContent() }
+                },
+            ) {
+                content()
+            }
         }
         if (!finished) {
-            SplashOverlay(onReveal = { reveal = true }, onFinished = { finished = true })
+            SplashOverlay(
+                startClock = composeContent,
+                onReveal = { reveal = true },
+                onFinished = { finished = true },
+            )
         }
     }
 }
 
 @Composable
-private fun SplashOverlay(onReveal: () -> Unit, onFinished: () -> Unit) {
+private fun SplashOverlay(
+    startClock: Boolean,
+    onReveal: () -> Unit,
+    onFinished: () -> Unit,
+) {
     val background = MaterialTheme.colorScheme.background
     // Plain mark, black on light / white on dark — the same two
     // drawables the Android 12+ system splash uses (values-v31
@@ -139,16 +165,16 @@ private fun SplashOverlay(onReveal: () -> Unit, onFinished: () -> Unit) {
         },
     )
     val progress = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        // Let the exact-rest frame actually draw before the clock
-        // starts: cold-start composition underneath can eat the
-        // first frames, and a clock started in composition would
-        // hand off mid-dip — a visible jump from the system splash.
+    LaunchedEffect(startClock) {
+        if (!startClock) return@LaunchedEffect
+        // Let the exact-rest frame draw with the app composed
+        // underneath before the clock starts, so the hand-off
+        // from the system splash cannot jump mid-dip.
         withFrameNanos { }
         withFrameNanos { }
-        // 60 updates a second is plenty for a 640 ms zoom; on a
-        // 120 Hz panel an uncapped clock doubled the full-screen
-        // redraw work for no visible gain.
+        // 60 updates a second is plenty for a 560 ms zoom; on a
+        // 120 Hz panel an uncapped clock doubled the composite
+        // work for no visible gain.
         var startNanos = 0L
         var lastUpdateNanos = 0L
         var revealed = false
@@ -172,146 +198,120 @@ private fun SplashOverlay(onReveal: () -> Unit, onFinished: () -> Unit) {
         onFinished()
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val density = LocalDensity.current
-        val widthPx = with(density) { maxWidth.toPx() }
-        val heightPx = with(density) { maxHeight.toPx() }
-        // The mark drawable's own canvas: 288 dp, the size the
-        // system splash draws it at without an icon background.
-        // The VL inside is ~105 dp wide; everything around it is
-        // transparent, so there is no disc to see.
-        val markSize = with(density) { 288.dp.toPx() }
-        val centre = Offset(widthPx / 2f, heightPx / 2f)
-        val starCentre = Offset(
-            centre.x + (StarCentreX - 0.5f) * markSize,
-            centre.y + (StarCentreY - 0.5f) * markSize,
-        )
-        val star = remember(widthPx, heightPx, markSize) {
-            starPath(centre, markSize)
-        }
-        // Rasterise the mark once, a little above its rest size
-        // so the early zoom stays crisp; after that each frame
-        // is one cropped texture draw instead of re-tessellating
-        // the vector's cubics at enormous scale.
-        val layoutDirection = LocalLayoutDirection.current
-        val markBitmap = remember(mark, markSize) {
-            val bitmapSize = (markSize * 1.5f).roundToInt().coerceIn(768, 1280)
-            ImageBitmap(bitmapSize, bitmapSize).also { bitmap ->
-                CanvasDrawScope().draw(
-                    density,
-                    layoutDirection,
-                    ComposeCanvas(bitmap),
-                    Size(bitmapSize.toFloat(), bitmapSize.toFloat()),
-                ) {
-                    with(mark) { draw(Size(bitmapSize.toFloat(), bitmapSize.toFloat())) }
-                }
-            }
-        }
-        // Zoom far enough that the star's points leave the screen
-        // on this viewport, and no farther: overshooting to a fixed
-        // huge scale only compresses the visible rush into the last
-        // frames. Star height/width at 1x are ~43/22 dp.
-        val targetScale = remember(widthPx, heightPx, density) {
-            val byHeight = heightPx / with(density) { 43.dp.toPx() }
-            val byWidth = widthPx / with(density) { 22.dp.toPx() }
-            (max(byHeight, byWidth) * 1.18f).coerceIn(18f, 28f)
-        }
-        Canvas(
-            Modifier
-                .fillMaxSize()
-                .clearAndSetSemantics { }
-                // Swallow touches while the app is covered, so a tap
-                // cannot land on UI the user cannot see yet.
-                .pointerInput(Unit) { detectTapGestures { } },
-        ) {
-            val scale = scaleFor(progress.floatValue, targetScale)
-            val logScale = ln(scale)
-            // The flat background melts first, in log space, so the
-            // app appears around the rushing mark's arms; the mark
-            // stays solid until its arms are leaving the screen and
-            // fades only in the last stretch.
-            val backgroundAlpha = 1f - smoothStep(
-                ln(targetScale * 0.22f),
-                ln(targetScale * 0.55f),
-                logScale,
-            )
-            val markAlpha = 1f - smoothStep(
-                ln(targetScale * 0.78f),
-                ln(targetScale),
-                logScale,
-            )
-            // The hole into the app opens with the zoom: closed at
-            // rest (the flat background shows through the star),
-            // full star by 2.4x.
-            val hole = smoothStep(0f, ln(2.4f), logScale)
-            if (backgroundAlpha > 0.001f) {
-                if (hole > 0.001f) {
-                    // Clip the star hole (scaled with the zoom and
-                    // shrunk by the opening factor) out of a plain
-                    // screen-sized rect: the rect itself is never
-                    // scaled, so no enormous fill is rasterised.
-                    withTransform({
-                        scale(scale * hole, scale * hole, starCentre)
-                        clipPath(star, ClipOp.Difference)
-                        scale(1f / (scale * hole), 1f / (scale * hole), starCentre)
-                    }) {
-                        drawRect(background, alpha = backgroundAlpha)
-                    }
-                } else {
-                    drawRect(background, alpha = backgroundAlpha)
-                }
-            }
-            if (markAlpha > 0.001f) {
-                // Cropped texture draw: only the part of the
-                // scaled mark that is actually on screen.
-                val dstSizePx = markSize * scale
-                val restTopLeft = Offset(centre.x - markSize / 2f, centre.y - markSize / 2f)
-                val dstTopLeft = Offset(
-                    starCentre.x + (restTopLeft.x - starCentre.x) * scale,
-                    starCentre.y + (restTopLeft.y - starCentre.y) * scale,
-                )
-                val visibleLeft = max(dstTopLeft.x, 0f)
-                val visibleTop = max(dstTopLeft.y, 0f)
-                val visibleRight = minOf(dstTopLeft.x + dstSizePx, size.width)
-                val visibleBottom = minOf(dstTopLeft.y + dstSizePx, size.height)
-                if (visibleRight > visibleLeft && visibleBottom > visibleTop) {
-                    val srcPerDst = markBitmap.width / dstSizePx
-                    val srcLeft = ((visibleLeft - dstTopLeft.x) * srcPerDst).roundToInt()
-                        .coerceIn(0, markBitmap.width - 1)
-                    val srcTop = ((visibleTop - dstTopLeft.y) * srcPerDst).roundToInt()
-                        .coerceIn(0, markBitmap.height - 1)
-                    drawImage(
-                        image = markBitmap,
-                        srcOffset = IntOffset(srcLeft, srcTop),
-                        srcSize = IntSize(
-                            ((visibleRight - visibleLeft) * srcPerDst).roundToInt()
-                                .coerceIn(1, markBitmap.width - srcLeft),
-                            ((visibleBottom - visibleTop) * srcPerDst).roundToInt()
-                                .coerceIn(1, markBitmap.height - srcTop),
-                        ),
-                        dstOffset = IntOffset(visibleLeft.roundToInt(), visibleTop.roundToInt()),
-                        dstSize = IntSize(
-                            (visibleRight - visibleLeft).roundToInt(),
-                            (visibleBottom - visibleTop).roundToInt(),
-                        ),
-                        alpha = markAlpha,
-                        filterQuality = FilterQuality.Medium,
+    val density = LocalDensity.current
+    val widthPx = with(density) { maxWidth.toPx() }
+    val heightPx = with(density) { maxHeight.toPx() }
+    // The mark drawable's own canvas: 288 dp, the size the
+    // system splash draws it at without an icon background.
+    // The VL inside is ~105 dp wide; everything around it is
+    // transparent, so there is no disc to see.
+    val markSize = with(density) { 288.dp.toPx() }
+    val centre = Offset(widthPx / 2f, heightPx / 2f)
+    val starCentre = Offset(
+        centre.x + (StarCentreX - 0.5f) * markSize,
+        centre.y + (StarCentreY - 0.5f) * markSize,
+    )
+    // Rasterise the whole scene once at two-thirds resolution:
+    // background with the star hole clipped out, mark on top.
+    // Two-thirds keeps the rest frame crisp against the system
+    // splash while cutting the one-time raster and the texture
+    // upload to under half of full-screen.
+    val layoutDirection = LocalLayoutDirection.current
+    val scene = remember(mark, background, widthPx, heightPx, markSize) {
+        val bitmapWidth = (widthPx * SceneScale).roundToInt().coerceAtLeast(1)
+        val bitmapHeight = (heightPx * SceneScale).roundToInt().coerceAtLeast(1)
+        ImageBitmap(bitmapWidth, bitmapHeight).also { bitmap ->
+            CanvasDrawScope().draw(
+                density,
+                layoutDirection,
+                ComposeCanvas(bitmap),
+                Size(bitmapWidth.toFloat(), bitmapHeight.toFloat()),
+            ) {
+                withTransform({
+                    scale(
+                        bitmapWidth / widthPx,
+                        bitmapHeight / heightPx,
+                        Offset.Zero,
                     )
+                }) {
+                    withTransform({
+                        clipPath(starPath(centre, markSize), ClipOp.Difference)
+                    }) {
+                        drawRect(background, size = Size(widthPx, heightPx))
+                    }
+                    translate(centre.x - markSize / 2f, centre.y - markSize / 2f) {
+                        with(mark) { draw(Size(markSize, markSize)) }
+                    }
                 }
             }
         }
     }
+    // Zoom far enough that the star's points leave the screen
+    // on this viewport, and no farther: overshooting to a fixed
+    // huge scale only compresses the visible rush into the last
+    // frames. Star height/width at 1x are ~43/22 dp.
+    val targetScale = remember(widthPx, heightPx, density) {
+        val byHeight = heightPx / with(density) { 43.dp.toPx() }
+        val byWidth = widthPx / with(density) { 22.dp.toPx() }
+        (max(byHeight, byWidth) * 1.18f).coerceIn(18f, 28f)
+    }
+    Canvas(
+        Modifier
+            .fillMaxSize()
+            .clearAndSetSemantics { }
+            // Swallow touches while the app is covered, so a tap
+            // cannot land on UI the user cannot see yet. Outside
+            // the graphics layer, so the touch area stays the
+            // full screen however far the scene has zoomed.
+            .pointerInput(Unit) { detectTapGestures { } }
+            // The entire animation: scale and fade of one cached
+            // texture, pivoting on the star centre. Progress is
+            // read here, in the layer block, so each tick only
+            // invalidates the layer — no recomposition, no
+            // redraw of the canvas below.
+            .graphicsLayer {
+                val scale = scaleFor(progress.floatValue, targetScale)
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(
+                    starCentre.x / widthPx,
+                    starCentre.y / heightPx,
+                )
+                // Solid until the arms are leaving the screen,
+                // then the whole scene — corners included —
+                // melts away over the last stretch.
+                alpha = 1f - smoothStep(
+                    ln(targetScale * 0.38f),
+                    ln(targetScale),
+                    ln(scale),
+                )
+            },
+    ) {
+        drawImage(
+            image = scene,
+            dstSize = IntSize(
+                size.width.roundToInt().coerceAtLeast(1),
+                size.height.roundToInt().coerceAtLeast(1),
+            ),
+            filterQuality = FilterQuality.Medium,
+        )
+    }
+    }
 }
 
-private const val TimelineMs = 640
+private const val TimelineMs = 560
 private const val FrameIntervalNanos = 16_666_667L
+private const val SceneScale = 0.66f
 
-// Start drawing the app underneath during the dip, before the
-// star hole opens (zoom leaves the dip at 26%).
-private const val RevealAtProgress = 0.18f
+// Start drawing the app underneath just as the zoom leaves
+// the dip and the star hole begins to open (26% is scale 1x;
+// by 30% the hole is barely larger than the mark's cut-out,
+// so nothing pops).
+private const val RevealAtProgress = 0.30f
 
 /**
- * Rest (0–8%) → dip to 0.965x (8–26%) → zoom to [targetScale]
- * (26–100%), as one continuous mapping of the linear clock. The dip
+ * Rest (0–10%) → dip to 0.965x (10–24%) → zoom to [targetScale]
+ * (24–100%), as one continuous mapping of the linear clock. The dip
  * uses smoothstep (zero velocity at both ends) and the zoom a power
  * ease in log space (zero velocity where it leaves the dip), so the
  * phases meet without a seam and the rush accelerates evenly.
@@ -319,10 +319,10 @@ private const val RevealAtProgress = 0.18f
 private fun scaleFor(progress: Float, targetScale: Float): Float {
     val dip = ln(0.965f)
     val logScale = when {
-        progress < 0.08f -> 0f
-        progress < 0.26f -> dip * smoothStep(0.08f, 0.26f, progress)
+        progress < 0.10f -> 0f
+        progress < 0.24f -> dip * smoothStep(0.10f, 0.24f, progress)
         else -> {
-            val u = (progress - 0.26f) / 0.74f
+            val u = (progress - 0.24f) / 0.76f
             dip + (ln(targetScale) - dip) * u.pow(1.35f)
         }
     }
