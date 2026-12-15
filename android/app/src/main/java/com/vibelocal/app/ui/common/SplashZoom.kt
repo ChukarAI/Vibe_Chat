@@ -19,9 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.clipOutPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,7 +101,7 @@ private fun SplashOverlay(onFinished: () -> Unit) {
         val star = starPath(centre, markSize)
         withTransform({
             scale(scale, scale, starCentre)
-            clipOutPath(star)
+            clipPath(star, ClipOp.Difference)
         }) {
             drawRect(background, alpha = alpha)
             drawCircle(
