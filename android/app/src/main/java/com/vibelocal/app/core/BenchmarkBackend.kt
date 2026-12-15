@@ -2,7 +2,8 @@ package com.vibelocal.app.core
 
 /**
  * Backend choice for a device-benchmark run (user, 2026-12-15):
- * CPU / Vulkan / NPU where the device and the packaged engine
+ * CPU / GPU (Vulkan) / Hybrid (CPU+GPU partial offload) / NPU
+ * where the device and the packaged engine
  * actually support them. Availability is honest, never assumed:
  *
  * - CPU always runs.
@@ -26,8 +27,12 @@ package com.vibelocal.app.core
 enum class BenchmarkBackend(val wire: String) {
     CPU("cpu"),
     VULKAN("vulkan"),
+    HYBRID("hybrid"),
     NPU("npu"),
 }
+
+/** GPU layer fractions the Hybrid selector offers. */
+val HYBRID_GPU_FRACTIONS = listOf(0.25, 0.5, 0.75)
 
 /** Why a backend cannot run this benchmark; shown under the selector. */
 enum class BenchmarkBackendUnavailable {
@@ -67,14 +72,17 @@ fun benchmarkBackendOptions(
     BenchmarkBackendOption(BenchmarkBackend.CPU),
     BenchmarkBackendOption(
         BenchmarkBackend.VULKAN,
-        unavailable = when {
-            !vulkanInBuild -> BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD
-            vulkanSdkInt < VULKAN_MIN_SDK ->
-                BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD
-            !vulkanFeature -> BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED
-            bitNetModel -> BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL
-            else -> null
-        },
+        unavailable = vulkanUnavailable(
+            vulkanInBuild, vulkanSdkInt, vulkanFeature, bitNetModel,
+        ),
+    ),
+    // Hybrid is partial Vulkan offload: exactly the same
+    // availability gates as full GPU.
+    BenchmarkBackendOption(
+        BenchmarkBackend.HYBRID,
+        unavailable = vulkanUnavailable(
+            vulkanInBuild, vulkanSdkInt, vulkanFeature, bitNetModel,
+        ),
     ),
     BenchmarkBackendOption(
         BenchmarkBackend.NPU,
@@ -86,6 +94,20 @@ fun benchmarkBackendOptions(
         },
     ),
 )
+
+private fun vulkanUnavailable(
+    vulkanInBuild: Boolean,
+    vulkanSdkInt: Int,
+    vulkanFeature: Boolean,
+    bitNetModel: Boolean,
+): BenchmarkBackendUnavailable? = when {
+    !vulkanInBuild -> BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD
+    vulkanSdkInt < VULKAN_MIN_SDK ->
+        BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD
+    !vulkanFeature -> BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED
+    bitNetModel -> BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL
+    else -> null
+}
 
 /**
  * The quant the backend selector judges a model by: the GGUF
@@ -133,4 +155,155 @@ fun defaultBenchmarkBackend(
     } else {
         BenchmarkBackend.CPU
     }
+}
+
+/** Auto-tune sweep fractions (primary Hybrid path): CPU, three
+ *  partial splits, full GPU. No split is hardcoded as "best" —
+ *  the phone measures all five and picks by workload time. */
+val AUTOTUNE_GPU_FRACTIONS = listOf(0.0, 0.25, 0.5, 0.75, 1.0)
+
+/**
+ * Sweep execution order, interleaved so thermal drift does not
+ * systematically punish the last fractions: mid first (also the
+ * shader-warmup point), then the extremes, then the quarters.
+ * Results are presented sorted by fraction.
+ */
+val AUTOTUNE_SWEEP_ORDER = listOf(0.5, 0.0, 1.0, 0.25, 0.75)
+
+/** Backend a sweep fraction runs on. */
+fun autotuneBackendFor(fraction: Double): BenchmarkBackend = when (fraction) {
+    0.0 -> BenchmarkBackend.CPU
+    1.0 -> BenchmarkBackend.VULKAN
+    else -> BenchmarkBackend.HYBRID
+}
+
+/**
+ * Estimated seconds for a representative workload (512-token
+ * prefill + 128-token decode) at the measured rates. Lower is
+ * better. This ranks sweep points locally only — it is not a
+ * score and is never submitted or displayed as one.
+ */
+fun autotuneWorkloadSeconds(prefillTokS: Double, decodeTokS: Double): Double =
+    if (prefillTokS > 0.0 && decodeTokS > 0.0) {
+        512.0 / prefillTokS + 128.0 / decodeTokS
+    } else {
+        Double.POSITIVE_INFINITY
+    }
+
+/** One measured sweep point (rates only; the caller keeps the
+ *  full result/entry per fraction). */
+data class AutotunePoint(
+    val requestedFraction: Double,
+    val prefillTokS: Double,
+    val decodeTokS: Double,
+    val complete: Boolean,
+) {
+    val workloadSeconds: Double
+        get() = autotuneWorkloadSeconds(prefillTokS, decodeTokS)
+}
+
+/** Best measured sweep point by workload time; null when no
+ *  point produced a complete result. */
+fun bestAutotunePoint(points: List<AutotunePoint>): AutotunePoint? =
+    points.filter { it.complete }
+        .minByOrNull { it.workloadSeconds }
+
+/**
+ * Staged Auto-tune ("Best setup", ~4 minutes): stage 1 sweeps
+ * the GPU split with short probes, stage 2 sweeps CPU thread
+ * counts at the winning split, stage 3 re-runs the winner
+ * sustained so the submitted numbers are not a burst artefact.
+ * Probe budgets: warmup 5 + 5x15 split + 2x15 threads + 60
+ * sustained = 170 s of measurement; model loads and thermal
+ * waits between points bring the wall clock to about four
+ * minutes. Manual fraction/thread choice stays Pro-only.
+ */
+const val AUTOTUNE_WARMUP_SECS = 5
+const val AUTOTUNE_PROBE_SECS = 15
+const val AUTOTUNE_SUSTAINED_SECS = 60
+
+/** Engine default decode threads: half the cores, capped at 6,
+ *  mirroring `resolve_threads` in the engine supervisor. */
+fun autotuneDefaultThreads(cores: Int): Int =
+    (cores / 2).coerceIn(1, 6)
+
+/**
+ * Thread counts stage 2 measures at the winning split: the
+ * engine default (already measured in stage 1) plus one step
+ * below and one above, never using every core (the UI and the
+ * GPU driver need a core too). 8 cores -> 2 / 4 / 6.
+ */
+fun autotuneThreadCandidates(cores: Int): List<Int> {
+    val default = autotuneDefaultThreads(cores)
+    val ceiling = (cores - 1).coerceAtLeast(1)
+    return listOf(
+        (default - 2).coerceAtLeast(1),
+        default,
+        (default + 2).coerceAtMost(ceiling),
+    ).distinct().sorted()
+}
+
+/** One measured Auto-tune setup (split + threads). Temperature
+ *  rise is battery temperature end-start in °C when the device
+ *  reports it; thermal rank is the OS thermal state severity
+ *  (0 nominal .. 3 critical) at the end of the point. */
+data class AutotuneSetup(
+    val requestedFraction: Double,
+    val threads: Int,
+    val prefillTokS: Double,
+    val decodeTokS: Double,
+    val complete: Boolean,
+    val tempRiseC: Double? = null,
+    val thermalRank: Int = 0,
+) {
+    val workloadSeconds: Double
+        get() = autotuneWorkloadSeconds(prefillTokS, decodeTokS)
+}
+
+/** Fastest complete setup by workload time. */
+fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
+    setups.filter { it.complete }.minByOrNull { it.workloadSeconds }
+
+/**
+ * Coolest complete setup: lowest end thermal state first, then
+ * smallest battery temperature rise; ties break toward faster.
+ * A setup with no temperature reading ranks behind one with a
+ * measured rise at the same thermal state — unknown is not
+ * treated as zero heat.
+ */
+fun coolestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
+    setups.filter { it.complete }.minWithOrNull(
+        compareBy<AutotuneSetup> { it.thermalRank }
+            .thenBy { it.tempRiseC ?: Double.POSITIVE_INFINITY }
+            .thenBy { it.workloadSeconds },
+    )
+
+/** Defaults "Apply best setup" writes: backend override + GPU
+ *  layers + CPU threads for fresh chat loads. */
+data class AutotuneDefaults(
+    val backendOverride: String,
+    val ngl: Int,
+    val threads: Int,
+)
+
+/**
+ * Map a winning setup to chat-load defaults. Partial splits
+ * apply the ACTUAL measured layer count (not the requested
+ * percentage of a different model), full GPU applies 99 (all
+ * layers), CPU applies 0.
+ */
+fun autotuneDefaultsFor(
+    requestedFraction: Double,
+    actualLayersOffloaded: Int?,
+    threads: Int,
+): AutotuneDefaults = when {
+    requestedFraction <= 0.0 ->
+        AutotuneDefaults("cpu", 0, threads)
+    requestedFraction >= 1.0 ->
+        AutotuneDefaults("vulkan", 99, threads)
+    else -> AutotuneDefaults(
+        "hybrid",
+        (actualLayersOffloaded ?: 0).coerceAtLeast(1),
+        threads,
+    )
 }

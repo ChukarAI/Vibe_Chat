@@ -76,6 +76,7 @@ import com.vibelocal.app.core.BenchmarkBackend
 import com.vibelocal.app.core.BenchmarkBackendOption
 import com.vibelocal.app.core.BenchmarkBackendUnavailable
 import com.vibelocal.app.core.BenchmarkTier
+import com.vibelocal.app.core.HYBRID_GPU_FRACTIONS
 import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreBarScale
@@ -93,6 +94,7 @@ import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
+import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassSheen
@@ -180,6 +182,40 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (state.backend == BenchmarkBackend.HYBRID) {
+                    // Auto-tune is the primary Hybrid path: sweep
+                    // 0/25/50/75/100% GPU layers and keep the
+                    // best. Manual fraction is Pro-only.
+                    Text(
+                        text = stringResource(R.string.vb_backend_autotune_detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (state.proMode) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.vb_backend_manual_hybrid),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            VibeSwitch(
+                                checked = state.manualHybrid,
+                                onCheckedChange = vm::setManualHybrid,
+                                enabled = !state.running,
+                            )
+                        }
+                        if (state.manualHybrid) {
+                            HybridFractionSegmented(
+                                fraction = state.hybridFraction,
+                                enabled = !state.running,
+                                onFraction = vm::setHybridFraction,
+                            )
+                        }
+                    }
+                }
                 state.backendOptions
                     .filter { !it.available }
                     .forEach { option ->
@@ -220,6 +256,135 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
 
         state.error?.let { error ->
             item { ErrorBanner(error) }
+        }
+
+        if (state.autotunePoints.isNotEmpty()) {
+            item {
+                SectionCard(title = stringResource(R.string.vb_autotune_title)) {
+                    state.autotunePoints.forEach { point ->
+                        val pct = (point.requestedFraction * 100).roundToInt()
+                        val best = state.autotuneBestFraction == point.requestedFraction
+                        Text(
+                            text = if (point.result != null) {
+                                stringResource(
+                                    R.string.vb_autotune_point_threads,
+                                    pct,
+                                    point.threads,
+                                    point.result.prefillTps,
+                                    point.result.decodeTps,
+                                ) + if (best) {
+                                    " · " + stringResource(R.string.vb_autotune_best)
+                                } else {
+                                    ""
+                                }
+                            } else {
+                                stringResource(
+                                    R.string.vb_autotune_point_failed, pct,
+                                )
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (best) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                        point.result?.let { r ->
+                            if (r.gpuLayersOffloaded != null && r.gpuLayersTotal != null) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.vb_gpu_layers_actual,
+                                        r.gpuLayersOffloaded,
+                                        r.gpuLayersTotal,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    state.autotuneStage?.let { stage ->
+                        Text(
+                            text = stage,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    // Fastest (sustained winner) / Coolest cards,
+                    // each applicable as chat-load defaults by
+                    // explicit tap only.
+                    listOf(
+                        Triple(state.autotuneFastest, R.string.vb_autotune_fastest, false),
+                        Triple(state.autotuneCoolest, R.string.vb_autotune_coolest, true),
+                    ).forEach { (card, titleRes, isCoolest) ->
+                        if (card?.result != null) {
+                            Text(
+                                text = stringResource(titleRes),
+                                style = MaterialTheme.typography.titleSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_autotune_setup_line,
+                                    (card.requestedFraction * 100).roundToInt(),
+                                    card.threads,
+                                    card.result.decodeTps,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            card.result.let { r ->
+                                if (r.gpuLayersOffloaded != null &&
+                                    r.gpuLayersTotal != null
+                                ) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.vb_gpu_layers_actual,
+                                            r.gpuLayersOffloaded,
+                                            r.gpuLayersTotal,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme
+                                            .onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            card.tempRiseC?.let { rise ->
+                                Text(
+                                    text = stringResource(
+                                        R.string.vb_autotune_temp_rise, rise,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                            val applied = state.autotuneApplied ==
+                                if (isCoolest) "coolest" else "fastest"
+                            TextButton(
+                                onClick = { vm.applyAutotuneDefaults(isCoolest) },
+                                enabled = !state.running && !applied,
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (applied) {
+                                            R.string.vb_autotune_applied
+                                        } else {
+                                            R.string.vb_autotune_apply
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    state.autotuneNote?.let { note ->
+                        Text(
+                            text = note,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
         }
 
         state.result?.let { result ->
@@ -937,6 +1102,26 @@ private fun ResultCard(result: VibeBenchResult) {
         KeyValueRow(stringResource(R.string.vb_peak_ram), stringResource(R.string.units_mb, result.peakRamMb))
         KeyValueRow(stringResource(R.string.vb_duration), stringResource(R.string.units_seconds, result.durationS))
         KeyValueRow(stringResource(R.string.vb_backend), result.backend)
+        result.gpuOffloadFraction?.let { fraction ->
+            KeyValueRow(
+                stringResource(R.string.vb_gpu_layers),
+                if (result.gpuLayersOffloaded != null &&
+                    result.gpuLayersTotal != null
+                ) {
+                    stringResource(
+                        R.string.vb_gpu_layers_actual_value,
+                        result.gpuLayersOffloaded,
+                        result.gpuLayersTotal,
+                        (fraction * 100).roundToInt(),
+                    )
+                } else {
+                    stringResource(
+                        R.string.vb_gpu_layers_value,
+                        (fraction * 100).roundToInt(),
+                    )
+                },
+            )
+        }
         KeyValueRow(stringResource(R.string.vb_engine), result.engine)
         KeyValueRow(stringResource(R.string.vb_provenance), result.provenance)
     }
@@ -947,14 +1132,34 @@ private fun backendUnavailableText(
     option: BenchmarkBackendOption,
     quant: String?,
 ): String = when (option.unavailable) {
-    BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD ->
-        stringResource(R.string.vb_backend_vulkan_unavailable)
-    BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD ->
-        stringResource(R.string.vb_backend_vulkan_sdk)
-    BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED ->
-        stringResource(R.string.vb_backend_vulkan_not_supported)
-    BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL ->
-        stringResource(R.string.vb_backend_vulkan_bitnet)
+    BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD -> stringResource(
+        if (option.backend == BenchmarkBackend.HYBRID) {
+            R.string.vb_backend_hybrid_unavailable
+        } else {
+            R.string.vb_backend_vulkan_unavailable
+        },
+    )
+    BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD -> stringResource(
+        if (option.backend == BenchmarkBackend.HYBRID) {
+            R.string.vb_backend_hybrid_sdk
+        } else {
+            R.string.vb_backend_vulkan_sdk
+        },
+    )
+    BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED -> stringResource(
+        if (option.backend == BenchmarkBackend.HYBRID) {
+            R.string.vb_backend_hybrid_not_supported
+        } else {
+            R.string.vb_backend_vulkan_not_supported
+        },
+    )
+    BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL -> stringResource(
+        if (option.backend == BenchmarkBackend.HYBRID) {
+            R.string.vb_backend_hybrid_bitnet
+        } else {
+            R.string.vb_backend_vulkan_bitnet
+        },
+    )
     BenchmarkBackendUnavailable.NPU_NOT_DETECTED ->
         stringResource(R.string.vb_backend_npu_not_detected)
     BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED ->
@@ -1050,6 +1255,7 @@ private fun BackendSegmented(
                             when (option.backend) {
                                 BenchmarkBackend.CPU -> R.string.vb_backend_cpu
                                 BenchmarkBackend.VULKAN -> R.string.vb_backend_vulkan
+                                BenchmarkBackend.HYBRID -> R.string.vb_backend_hybrid
                                 BenchmarkBackend.NPU -> R.string.vb_backend_npu
                             },
                         ),
@@ -1067,6 +1273,110 @@ private fun BackendSegmented(
                             },
                             animationSpec = if (reduced) snap() else tween(300),
                             label = "backendLabel",
+                        ).value,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Hybrid GPU-layer fraction selector (25/50/75%), same track
+ * and pill as the backend selector. The chosen fraction is the
+ * request; the result card and payload report the fraction
+ * actually measured from the engine log.
+ */
+@Composable
+private fun HybridFractionSegmented(
+    fraction: Double,
+    enabled: Boolean,
+    onFraction: (Double) -> Unit,
+) {
+    val reduced = rememberReducedMotion()
+    val indicator by animateFloatAsState(
+        targetValue = HYBRID_GPU_FRACTIONS.indexOf(fraction)
+            .coerceAtLeast(0).toFloat(),
+        animationSpec = if (reduced) snap() else tween(
+            500,
+            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+        ),
+        label = "hybridFractionIndicator",
+    )
+    val glider = MaterialTheme.colorScheme.primaryContainer
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(kimiSoftSurfaceColor()),
+    ) {
+        val segmentWidth = (maxWidth - 8.dp) / HYBRID_GPU_FRACTIONS.size
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        Box(
+            modifier = Modifier
+                .offset(
+                    x = if (rtl) {
+                        maxWidth - 4.dp - segmentWidth * (indicator + 1f)
+                    } else {
+                        4.dp + segmentWidth * indicator
+                    },
+                    y = 4.dp,
+                )
+                .width(segmentWidth)
+                .height(36.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    ambientColor = glider,
+                    spotColor = glider,
+                )
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(lerp(glider, Color.White, 0.16f), glider),
+                    ),
+                ),
+        )
+        Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            HYBRID_GPU_FRACTIONS.forEach { value ->
+                val selected = fraction == value
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(
+                            selected = selected,
+                            enabled = enabled,
+                            role = Role.RadioButton,
+                            onClick = { onFraction(value) },
+                            indication = null,
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                        ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            R.string.vb_gpu_layers_value,
+                            (value * 100).roundToInt(),
+                        ),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Normal
+                            else FontWeight.Light,
+                        ),
+                        color = animateColorAsState(
+                            targetValue = if (selected) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                kimiMutedTextColor()
+                            },
+                            animationSpec = if (reduced) snap() else tween(300),
+                            label = "hybridFractionLabel",
                         ).value,
                         maxLines = 1,
                     )

@@ -421,6 +421,8 @@ class VibeRepository(
         path: String,
         budgetSecs: Int,
         backend: com.vibelocal.app.core.BenchmarkBackend,
+        gpuOffloadFraction: Double? = null,
+        nThreads: Int? = null,
     ): Result<VibeBenchOutcome> =
         withGenerationActive { withContext(Dispatchers.IO) {
             val result = if (nativeAvailable) {
@@ -431,6 +433,8 @@ class VibeRepository(
                         DeviceProfile.profileId,
                         DeviceProfile.deviceLabel,
                         backend.wire,
+                        gpuOffloadFraction ?: 0.0,
+                        nThreads ?: 0,
                     ),
                 ) { raw ->
                     // The native call returns {"vibemark": {...}, "entry": {...}}.
@@ -441,7 +445,7 @@ class VibeRepository(
                     )
                 }
             } else {
-                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire)
+                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire, gpuOffloadFraction, nThreads)
                     .map { VibeBenchOutcome(it, null) }
             }
             if (result.isSuccess) _modelLoaded.value = true

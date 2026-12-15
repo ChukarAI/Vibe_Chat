@@ -116,6 +116,25 @@ fun main(args: Array<String>) {
     check("flat backend lowercased", vulkan.substringBefore(",\"device\":{")
         .contains("\"backend\":\"vulkan\""))
 
+    // Hybrid: backend "hybrid" flat + config, measured fraction
+    // flat + config; missing/full fraction refuses to build.
+    val hybrid = build(
+        config = baseConfig.copy(
+            backend = "hybrid", ctxSize = 8192,
+            offloadFraction = 14.0 / 29.0,
+            gpuOffloadFraction = 14.0 / 29.0,
+            gpuLayersOffloaded = 14, gpuLayersTotal = 29,
+        ),
+    )
+    val hybridFlat = hybrid.substringBefore(",\"device\":{")
+    check("hybrid flat backend", hybridFlat.contains("\"backend\":\"hybrid\""))
+    check("hybrid flat gpu_offload_fraction",
+        hybridFlat.contains("\"gpu_offload_fraction\":0.4828"))
+    check("hybrid flat ctx locked 8192", hybridFlat.contains("\"ctx_size\":8192"))
+    check("hybrid config backend + fraction",
+        hybrid.contains("\"config\":{\"backend\":\"hybrid\"") &&
+            hybrid.contains("\"gpu_offload_fraction\":0.4828"))
+
     // Unknown thermal is honest "unknown", never guessed nominal.
     val noThermal = build(conditions = baseConditions.copy(
         thermalStateStart = null, thermalStateEnd = null))
@@ -161,6 +180,15 @@ fun main(args: Array<String>) {
         build(results = baseResults.copy(peakRamMb = 0.0))
     }
     refuses("unknown backend refuses") { build(config = baseConfig.copy(backend = "builtin-microeval")) }
+    refuses("hybrid without fraction refuses") {
+        build(config = baseConfig.copy(backend = "hybrid"))
+    }
+    refuses("hybrid full fraction refuses") {
+        build(config = baseConfig.copy(backend = "hybrid", gpuOffloadFraction = 1.0))
+    }
+    refuses("hybrid zero fraction refuses") {
+        build(config = baseConfig.copy(backend = "hybrid", gpuOffloadFraction = 0.0))
+    }
     refuses("unknown os_platform refuses") { build(device = baseDevice.copy(osPlatform = "amigaos")) }
     refuses("blank app_version refuses") { build(device = baseDevice.copy(appVersion = "")) }
     refuses("unknown thermal_state refuses") {
@@ -355,6 +383,112 @@ fun main(args: Array<String>) {
     check("vulkan bitnet model",
         unavailable(options(bitnet = true), BenchmarkBackend.VULKAN) ==
             BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL)
+    check("hybrid available when vulkan is",
+        unavailable(options(), BenchmarkBackend.HYBRID) == null)
+    check("hybrid shares vulkan gates",
+        unavailable(options(inBuild = false), BenchmarkBackend.HYBRID) ==
+            BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD &&
+            unavailable(options(sdk = 27), BenchmarkBackend.HYBRID) ==
+                BenchmarkBackendUnavailable.VULKAN_SDK_TOO_OLD &&
+            unavailable(options(feature = false), BenchmarkBackend.HYBRID) ==
+                BenchmarkBackendUnavailable.VULKAN_NOT_SUPPORTED &&
+            unavailable(options(bitnet = true), BenchmarkBackend.HYBRID) ==
+                BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL)
+    check("hybrid fractions", HYBRID_GPU_FRACTIONS == listOf(0.25, 0.5, 0.75))
+    // Auto-tune: sweep fractions/order, backend mapping, best
+    // by workload time (prefill matters, not decode alone).
+    check("autotune fractions",
+        AUTOTUNE_GPU_FRACTIONS == listOf(0.0, 0.25, 0.5, 0.75, 1.0))
+    check("autotune order interleaved",
+        AUTOTUNE_SWEEP_ORDER == listOf(0.5, 0.0, 1.0, 0.25, 0.75) &&
+            AUTOTUNE_SWEEP_ORDER.sorted() == AUTOTUNE_GPU_FRACTIONS)
+    check("autotune backend mapping",
+        autotuneBackendFor(0.0) == BenchmarkBackend.CPU &&
+            autotuneBackendFor(0.5) == BenchmarkBackend.HYBRID &&
+            autotuneBackendFor(1.0) == BenchmarkBackend.VULKAN)
+    val sweep = listOf(
+        AutotunePoint(0.0, prefillTokS = 46.8, decodeTokS = 9.3, complete = true),
+        AutotunePoint(0.5, prefillTokS = 30.0, decodeTokS = 9.5, complete = true),
+        AutotunePoint(1.0, prefillTokS = 12.3, decodeTokS = 9.3, complete = true),
+        AutotunePoint(0.25, prefillTokS = 99.0, decodeTokS = 99.0, complete = false),
+    )
+    check("autotune best by workload, incomplete ignored",
+        bestAutotunePoint(sweep)?.requestedFraction == 0.0)
+    check("autotune workload seconds",
+        kotlin.math.abs(autotuneWorkloadSeconds(512.0, 128.0) - 2.0) < 1e-9)
+    // Staged Best setup: budgets ~4 min with loads, thread
+    // candidates around the engine default, fastest/coolest
+    // cards, apply-defaults mapping (actual layers, not %).
+    check("autotune staged budgets",
+        AUTOTUNE_WARMUP_SECS == 5 && AUTOTUNE_PROBE_SECS == 15 &&
+            AUTOTUNE_SUSTAINED_SECS == 60 &&
+            BenchmarkTier.AUTOTUNE.budgetSecs == AUTOTUNE_PROBE_SECS)
+    check("autotune thread candidates 8 cores",
+        autotuneDefaultThreads(8) == 4 &&
+            autotuneThreadCandidates(8) == listOf(2, 4, 6) &&
+            autotuneThreadCandidates(4) == listOf(1, 2, 3) &&
+            autotuneThreadCandidates(16) == listOf(4, 6, 8))
+    val setups = listOf(
+        AutotuneSetup(0.0, 4, 46.8, 9.3, true, tempRiseC = 1.2, thermalRank = 1),
+        AutotuneSetup(0.5, 4, 30.0, 9.5, true, tempRiseC = 0.4, thermalRank = 0),
+        AutotuneSetup(0.5, 6, 34.0, 9.8, true, tempRiseC = 0.9, thermalRank = 0),
+        AutotuneSetup(1.0, 4, 12.3, 9.3, true, tempRiseC = null, thermalRank = 0),
+        AutotuneSetup(0.25, 2, 99.0, 99.0, false, tempRiseC = 0.0, thermalRank = 0),
+    )
+    check("autotune fastest setup",
+        fastestAutotuneSetup(setups)?.let {
+            it.requestedFraction == 0.0 && it.threads == 4
+        } == true)
+    check("autotune coolest setup thermal then temp rise",
+        coolestAutotuneSetup(setups)?.let {
+            it.requestedFraction == 0.5 && it.threads == 4
+        } == true)
+    check("autotune apply defaults mapping",
+        autotuneDefaultsFor(0.0, 0, 4) == AutotuneDefaults("cpu", 0, 4) &&
+            autotuneDefaultsFor(1.0, 29, 6) ==
+                AutotuneDefaults("vulkan", 99, 6) &&
+            autotuneDefaultsFor(0.5, 14, 2) ==
+                AutotuneDefaults("hybrid", 14, 2))
+    // Auto-tune payload: run_type autotune, tier autotune,
+    // actual layers flat + config, endpoint fractions allowed.
+    val autotune = build(
+        config = baseConfig.copy(
+            backend = "hybrid", ctxSize = 8192,
+            offloadFraction = 14.0 / 29.0,
+            gpuOffloadFraction = 14.0 / 29.0,
+            gpuLayersOffloaded = 14, gpuLayersTotal = 29,
+        ),
+        conditions = baseConditions.copy(runType = "autotune"),
+    )
+    check("autotune run_type flat",
+        autotune.substringBefore(",\"device\":{")
+            .contains("\"run_type\":\"autotune\""))
+    check("autotune actual layers flat + config",
+        autotune.substringBefore(",\"device\":{")
+            .contains("\"gpu_layers_offloaded\":14") &&
+            autotune.contains("\"gpu_layers_total\":29"))
+    val autotuneCpu = build(
+        config = baseConfig.copy(
+            backend = "cpu", ctxSize = 8192,
+            gpuOffloadFraction = 0.0,
+            gpuLayersOffloaded = 0, gpuLayersTotal = 29,
+        ),
+        conditions = baseConditions.copy(runType = "autotune"),
+    )
+    check("autotune cpu endpoint fraction 0 layers 0/29",
+        autotuneCpu.contains("\"gpu_offload_fraction\":0") &&
+            autotuneCpu.contains("\"gpu_layers_offloaded\":0"))
+    refuses("gpu layers offloaded above total refuses") {
+        build(config = baseConfig.copy(
+            backend = "hybrid", gpuOffloadFraction = 0.5,
+            gpuLayersOffloaded = 30, gpuLayersTotal = 29,
+        ))
+    }
+    check("backend order cpu gpu hybrid npu",
+        options().map { it.backend } == listOf(
+            BenchmarkBackend.CPU, BenchmarkBackend.VULKAN,
+            BenchmarkBackend.HYBRID, BenchmarkBackend.NPU,
+        ))
     check("npu mxfp4 supported",
         unavailable(options(quant = "MXFP4"), BenchmarkBackend.NPU) == null)
     check("npu quant unsupported",

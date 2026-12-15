@@ -327,6 +327,13 @@ data class VibeBenchResult(
      *  engine) — the payload builder then refuses to submit rather
      *  than letting the server default it to 8192. */
     val ctxSize: Int? = null,
+    /** Measured GPU layer fraction (hybrid/GPU runs). */
+    val gpuOffloadFraction: Double? = null,
+    val gpuLayersOffloaded: Int? = null,
+    val gpuLayersTotal: Int? = null,
+    /** CPU decode threads explicitly loaded for this run
+     *  (Auto-tune thread stage); null = engine default. */
+    val nThreads: Int? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject): VibeBenchResult = VibeBenchResult(
@@ -344,6 +351,33 @@ data class VibeBenchResult(
             complete = o.optBoolean("complete", false),
             ctxSize = if (o.has("ctx_size") && !o.isNull("ctx_size")) {
                 o.optInt("ctx_size").takeIf { it > 0 }
+            } else {
+                null
+            },
+            gpuOffloadFraction = if (o.has("gpu_offload_fraction") &&
+                !o.isNull("gpu_offload_fraction")
+            ) {
+                o.optDouble("gpu_offload_fraction")
+                    .takeIf { it.isFinite() && it >= 0.0 && it <= 1.0 }
+            } else {
+                null
+            },
+            gpuLayersOffloaded = if (o.has("gpu_layers_offloaded") &&
+                !o.isNull("gpu_layers_offloaded")
+            ) {
+                o.optInt("gpu_layers_offloaded").takeIf { it >= 0 }
+            } else {
+                null
+            },
+            gpuLayersTotal = if (o.has("gpu_layers_total") &&
+                !o.isNull("gpu_layers_total")
+            ) {
+                o.optInt("gpu_layers_total").takeIf { it > 0 }
+            } else {
+                null
+            },
+            nThreads = if (o.has("n_threads") && !o.isNull("n_threads")) {
+                o.optInt("n_threads").takeIf { it in 1..256 }
             } else {
                 null
             },

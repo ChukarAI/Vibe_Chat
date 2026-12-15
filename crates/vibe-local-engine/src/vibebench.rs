@@ -16,6 +16,26 @@ use serde::{Deserialize, Serialize};
 /// reports the window actually used, never this constant blindly.
 pub const BENCHMARK_CTX_SIZE: u32 = 8192;
 
+/// GPU layer fractions the benchmark Hybrid selector offers.
+pub const BENCHMARK_HYBRID_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
+
+/// A hybrid benchmark choice must carry one of the selector
+/// fractions; anything else (missing, 0, 1, arbitrary) is an
+/// error before the engine is touched, never a silent CPU or
+/// full-GPU run under a hybrid label.
+pub fn validate_benchmark_hybrid_fraction(fraction: Option<f64>) -> anyhow::Result<f64> {
+    match fraction {
+        Some(f)
+            if BENCHMARK_HYBRID_FRACTIONS
+                .iter()
+                .any(|v| (v - f).abs() < 1e-9) =>
+        {
+            Ok(f)
+        }
+        _ => anyhow::bail!("hybrid benchmark requires gpu_offload_fraction 0.25, 0.5 or 0.75"),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ProbeOutcome {
     pub prompt_tokens: u64,
@@ -51,6 +71,20 @@ pub struct VibeBenchResult {
     /// trained context length, which is a different number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ctx_size: Option<u32>,
+    /// Measured GPU layer fraction for a hybrid run (offloaded
+    /// N/M from the llama-server log). None for CPU/full-GPU/NPU
+    /// runs and whenever the fraction was not proven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_offload_fraction: Option<f64>,
+    /// Actual GPU layers offloaded / total (hybrid/GPU runs).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers_offloaded: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers_total: Option<u32>,
+    /// CPU decode threads the run loaded with, when explicitly
+    /// chosen (Auto-tune thread stage). None = engine default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_threads: Option<u32>,
 }
 
 /// Fixed ~512-token prefill workload (deterministic, reproducible).
@@ -152,6 +186,10 @@ where
             && decode_tokens >= 32
             && prefill.prompt_tokens >= 128,
         ctx_size: None,
+        gpu_offload_fraction: None,
+        gpu_layers_offloaded: None,
+        gpu_layers_total: None,
+        n_threads: None,
     })
 }
 
@@ -202,6 +240,17 @@ mod tests {
             result.duration_s
         );
         assert!(result.duration_s >= 4.0, "should use most of the budget");
+    }
+
+    #[test]
+    fn hybrid_fraction_selector_values_only() {
+        for ok in [0.25, 0.5, 0.75] {
+            assert_eq!(validate_benchmark_hybrid_fraction(Some(ok)).unwrap(), ok);
+        }
+        for bad in [None, Some(0.0), Some(1.0), Some(0.3), Some(f64::NAN)] {
+            assert!(validate_benchmark_hybrid_fraction(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(BENCHMARK_CTX_SIZE, 8192);
     }
 
     #[test]

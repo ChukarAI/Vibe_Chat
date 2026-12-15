@@ -154,7 +154,15 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             commands::import_seed_catalog(&db)?;
             let models_dir = resolve_models_dir(None, cli.portable);
             let engine = Engine::start(commands::engine_config(300));
-            let outcome = commands::bench(&db, &engine, &target, &models_dir, budget, None, None);
+            let outcome = commands::bench(
+                &db,
+                &engine,
+                &target,
+                &models_dir,
+                budget,
+                None,
+                commands::BenchBackendChoice::default(),
+            );
             engine.shutdown();
             let outcome = outcome?;
             if let Some(url) = submit {

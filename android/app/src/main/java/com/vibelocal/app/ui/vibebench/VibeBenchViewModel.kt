@@ -26,6 +26,18 @@ import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.benchmarkBackendOptions
 import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.isBitNetModel
+import com.vibelocal.app.core.AUTOTUNE_PROBE_SECS
+import com.vibelocal.app.core.AUTOTUNE_SUSTAINED_SECS
+import com.vibelocal.app.core.AUTOTUNE_SWEEP_ORDER
+import com.vibelocal.app.core.AUTOTUNE_WARMUP_SECS
+import com.vibelocal.app.core.AutotuneSetup
+import com.vibelocal.app.core.autotuneDefaultThreads
+import com.vibelocal.app.core.autotuneDefaultsFor
+import com.vibelocal.app.core.autotuneThreadCandidates
+import com.vibelocal.app.core.coolestAutotuneSetup
+import com.vibelocal.app.core.fastestAutotuneSetup
+import com.vibelocal.app.core.HYBRID_GPU_FRACTIONS
+import com.vibelocal.app.core.autotuneBackendFor
 import com.vibelocal.app.core.defaultBenchmarkBackend
 import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.parseModelDisplayName
@@ -50,6 +62,33 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+/** One Auto-tune sweep point as shown on screen. */
+data class AutotunePointUi(
+    val requestedFraction: Double,
+    val result: VibeBenchResult?,
+    val error: String? = null,
+    /** CPU threads this point loaded with. */
+    val threads: Int = 0,
+    /** Battery temperature rise over the point, °C, when reported. */
+    val tempRiseC: Double? = null,
+    /** OS thermal severity at point end (0 nominal .. 3 critical). */
+    val thermalRank: Int = 0,
+    /** Stage that measured it: split / threads / sustained. */
+    val stage: String = "split",
+) {
+    fun toSetup(): AutotuneSetup? = result?.let {
+        AutotuneSetup(
+            requestedFraction = requestedFraction,
+            threads = threads,
+            prefillTokS = it.prefillTps,
+            decodeTokS = it.decodeTps,
+            complete = it.complete,
+            tempRiseC = tempRiseC,
+            thermalRank = thermalRank,
+        )
+    }
+}
 
 data class VibeBenchUiState(
     val models: List<ModelFile> = emptyList(),
@@ -81,6 +120,32 @@ data class VibeBenchUiState(
     /** CPU/Vulkan/NPU availability for the selected model, with
      *  the honest reason for each unavailable one. */
     val backendOptions: List<BenchmarkBackendOption> = emptyList(),
+    /** Requested GPU layer fraction for a manual Hybrid run
+     *  (25/50/75%, Pro mode only); the result reports the
+     *  measured fraction. */
+    val hybridFraction: Double = 0.5,
+    /** Pro mode (My Profile): manual Hybrid fraction is a
+     *  Pro-only control; everyone else gets Auto-tune. */
+    val proMode: Boolean = false,
+    /** Pro-only manual single-fraction Hybrid instead of the
+     *  Auto-tune sweep. */
+    val manualHybrid: Boolean = false,
+    /** Sweep points measured so far, sorted by fraction. */
+    val autotunePoints: List<AutotunePointUi> = emptyList(),
+    /** Requested fraction of the sweep's best point. */
+    val autotuneBestFraction: Double? = null,
+    /** Honest sweep note (thermal stop, skipped points). */
+    val autotuneNote: String? = null,
+    /** Current Auto-tune stage label while running. */
+    val autotuneStage: String? = null,
+    /** Fastest setup card (sustained winner measurement). */
+    val autotuneFastest: AutotunePointUi? = null,
+    /** Coolest setup card (probe points only). */
+    val autotuneCoolest: AutotunePointUi? = null,
+    /** Which card was applied to defaults: fastest / coolest. */
+    val autotuneApplied: String? = null,
+    /** run_type of the result on screen (speed_test/autotune). */
+    val resultRunType: String = "speed_test",
     /** Exact payload v2 JSON shown to the user before submission. */
     val payloadPreview: String? = null,
     /** Why [payloadPreview] is absent for a finished run (unknown
@@ -238,6 +303,20 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         refreshBackendOptions()
     }
 
+    fun setHybridFraction(fraction: Double) {
+        // Manual fraction is Pro-only; Auto-tune is the
+        // primary path for everyone else.
+        if (_state.value.proMode && fraction in HYBRID_GPU_FRACTIONS) {
+            _state.update { it.copy(hybridFraction = fraction) }
+        }
+    }
+
+    fun setManualHybrid(manual: Boolean) {
+        if (_state.value.proMode) {
+            _state.update { it.copy(manualHybrid = manual) }
+        }
+    }
+
     fun setBackend(backend: BenchmarkBackend) {
         _state.update { state ->
             val option = state.backendOptions.firstOrNull { it.backend == backend }
@@ -274,6 +353,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             val keep = !initial &&
                 options.firstOrNull { it.backend == current.backend }?.available == true
             current.copy(
+                proMode = container.prefs.proMode,
+                manualHybrid = current.manualHybrid && container.prefs.proMode,
                 backendOptions = options,
                 backend = if (keep) {
                     current.backend
@@ -365,6 +446,48 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Battery temperature in °C when the device reports it
+     *  (EXTRA_TEMPERATURE is tenths of a degree); null otherwise —
+     *  never guessed for the Coolest card. */
+    private fun batteryTempC(): Double? {
+        val battery = container.appContext.registerReceiver(
+            null, IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+        ) ?: return null
+        val tenths = battery.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+        return if (tenths == Int.MIN_VALUE) null else tenths / 10.0
+    }
+
+    private fun thermalRank(): Int = when (thermalState()) {
+        "nominal" -> 0
+        "fair" -> 1
+        "serious" -> 2
+        "critical" -> 3
+        else -> 0
+    }
+
+    /**
+     * Apply a Fastest/Coolest card as the chat-load defaults
+     * (backend override + actual GPU layers + CPU threads).
+     * Explicit tap only — Auto-tune never changes defaults by
+     * itself.
+     */
+    fun applyAutotuneDefaults(coolest: Boolean) {
+        val s = _state.value
+        val card = if (coolest) s.autotuneCoolest else s.autotuneFastest
+        card ?: return
+        val defaults = autotuneDefaultsFor(
+            requestedFraction = card.requestedFraction,
+            actualLayersOffloaded = card.result?.gpuLayersOffloaded,
+            threads = card.threads,
+        )
+        container.prefs.defaultBackendOverride = defaults.backendOverride
+        container.prefs.defaultNgl = defaults.ngl
+        container.prefs.defaultNThreads = defaults.threads
+        _state.update {
+            it.copy(autotuneApplied = if (coolest) "coolest" else "fastest")
+        }
+    }
+
     /**
      * Build the submittable payload, or null + reason when a required
      * value is genuinely unknown. Model identity comes from the
@@ -385,6 +508,13 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         // the GGUF could stamp another model's hash/tier on it.
         runModel: ModelFile?,
         runTier: BenchmarkTier,
+        runType: String = "speed_test",
+        // Auto-tune endpoints: CPU best reports fraction 0 and
+        // 0/total layers (total from a GPU sweep point); full
+        // GPU reports its measured fraction/layers.
+        gpuFractionOverride: Double? = null,
+        gpuLayersOffloadedOverride: Int? = null,
+        gpuLayersTotalOverride: Int? = null,
     ): Pair<String?, String?> {
         val results = BenchmarkResults(
             prefillTokS = result.prefillTps,
@@ -441,15 +571,26 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 config = BenchmarkConfig(
                     backend = result.backend,
                     engine = result.engine,
-                    threads = null,
+                    threads = result.nThreads,
                     ctxSize = result.ctxSize,
                     kvCacheQuant = null,
                     flashAttn = null,
                     npuAvailable = runCatching { detectNpuLabel() }.getOrNull() != null,
                     // Hexagon loads offload every layer (ngl 99);
-                    // CPU/Vulkan report no fraction rather than a
-                    // guessed partial number.
-                    offloadFraction = if (result.backend == "hexagon") 1.0 else null,
+                    // hybrid reports its measured partial
+                    // fraction; CPU/full GPU report none rather
+                    // than a guessed number.
+                    offloadFraction = when (result.backend) {
+                        "hexagon" -> 1.0
+                        "hybrid" -> result.gpuOffloadFraction
+                        else -> gpuFractionOverride
+                    },
+                    gpuOffloadFraction = gpuFractionOverride
+                        ?: result.gpuOffloadFraction,
+                    gpuLayersOffloaded = gpuLayersOffloadedOverride
+                        ?: result.gpuLayersOffloaded,
+                    gpuLayersTotal = gpuLayersTotalOverride
+                        ?: result.gpuLayersTotal,
                 ),
                 model = BenchmarkModelIdentity(
                     modelId = entryString("model_id"),
@@ -466,6 +607,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     charging = conditionsStart.charging,
                     thermalStateStart = conditionsStart.thermalStateStart,
                     thermalStateEnd = thermalState(),
+                    runType = runType,
                     durationS = result.durationS,
                 ),
                 results = results,
@@ -482,15 +624,29 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         if (s.running) return
+        val autotune = s.backend == BenchmarkBackend.HYBRID &&
+            !(s.proMode && s.manualHybrid)
         _state.update {
             it.copy(
                 running = true, result = null, error = null,
                 submitted = false, entryJson = null,
                 payloadPreview = null, payloadBlockReason = null, deviceScore = null,
                 queuedRetryDelivered = null,
+                autotunePoints = emptyList(),
+                autotuneBestFraction = null,
+                autotuneNote = null,
+                autotuneStage = null,
+                autotuneFastest = null,
+                autotuneCoolest = null,
+                autotuneApplied = null,
+                resultRunType = if (autotune) "autotune" else "speed_test",
             )
         }
         val conditionsStart = sampleConditions()
+        if (autotune) {
+            runAutotune(s, path, conditionsStart)
+            return
+        }
         viewModelScope.launch {
             _progress.value = 0f
             val ticker: Job = launch {
@@ -507,7 +663,16 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
             container.idleTimer.touch()
-            val result = container.repository.runVibeBench(path, s.budgetSecs, s.backend)
+            val result = container.repository.runVibeBench(
+                path,
+                s.budgetSecs,
+                s.backend,
+                gpuOffloadFraction = if (s.backend == BenchmarkBackend.HYBRID) {
+                    s.hybridFraction
+                } else {
+                    null
+                },
+            )
             ticker.cancel()
             result.fold(
                 onSuccess = { outcome ->
@@ -551,6 +716,292 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+
+    /**
+     * Auto-tune "Best setup" (primary Hybrid path, ~4 minutes),
+     * staged so each stage narrows one variable:
+     *  1. split — 0/25/50/75/100% GPU layers, 15 s probes at the
+     *     engine-default thread count, interleaved order
+     *     (50/0/100/25/75) against thermal drift;
+     *  2. threads — the winning split at one step below/above the
+     *     default thread count (8 cores: 2 and 6 around 4);
+     *  3. sustained — the overall winner re-run for 60 s; those
+     *     sustained numbers are the result/payload, not a burst.
+     * Mitigations: discarded Hybrid warmup first (Vulkan shader
+     * compile), thermal gate before every point (wait up to 60 s
+     * out of serious/critical, else stop and keep what measured),
+     * unload between points (RAM), failed point skipped.
+     * Fastest card = sustained winner; Coolest card = probe point
+     * with the lowest end thermal state, then smallest battery
+     * temperature rise. run_type "autotune", Run Score only.
+     * Manual fraction choice stays Pro-only (see run()).
+     */
+    private fun runAutotune(
+        s: VibeBenchUiState,
+        path: String,
+        conditionsStart: RunConditions,
+    ) {
+        viewModelScope.launch {
+            _progress.value = 0f
+            val cores = hardware?.cpuCores?.takeIf { it > 0 }
+                ?: Runtime.getRuntime().availableProcessors()
+            val defaultThreads = autotuneDefaultThreads(cores)
+            val threadCandidates = autotuneThreadCandidates(cores)
+                .filter { it != defaultThreads }
+            val totalBudgetSecs = AUTOTUNE_WARMUP_SECS +
+                (AUTOTUNE_SWEEP_ORDER.size + threadCandidates.size) *
+                AUTOTUNE_PROBE_SECS + AUTOTUNE_SUSTAINED_SECS
+            val ticker: Job = launch {
+                var elapsedSecs = 0
+                while (isActive) {
+                    delay(2_000)
+                    elapsedSecs += 2
+                    _progress.value = (elapsedSecs.toFloat() / totalBudgetSecs)
+                        .coerceIn(0f, 0.99f)
+                }
+            }
+            container.idleTimer.touch()
+            fun stageLabel(resId: Int) {
+                _state.update {
+                    it.copy(autotuneStage = container.appContext.getString(resId))
+                }
+            }
+            // Shader warmup, discarded.
+            stageLabel(R.string.vb_autotune_stage_warmup)
+            container.repository.runVibeBench(
+                path,
+                AUTOTUNE_WARMUP_SECS,
+                BenchmarkBackend.HYBRID,
+                gpuOffloadFraction = 0.5,
+                nThreads = defaultThreads,
+            )
+            container.repository.unloadModel()
+
+            val outcomes = mutableMapOf<Pair<Double, Int>, VibeRepositoryOutcome>()
+            val pointsUi = mutableListOf<AutotunePointUi>()
+            var thermalStopped = false
+
+            suspend fun runPoint(
+                fraction: Double,
+                threads: Int,
+                budgetSecs: Int,
+                stage: String,
+            ): AutotunePointUi? {
+                var waitedSecs = 0
+                while (thermalState() in setOf("serious", "critical") &&
+                    waitedSecs < AUTOTUNE_THERMAL_WAIT_SECS
+                ) {
+                    delay(5_000)
+                    waitedSecs += 5
+                }
+                if (thermalState() in setOf("serious", "critical")) {
+                    thermalStopped = true
+                    return null
+                }
+                val backend = autotuneBackendFor(fraction)
+                val tempStart = batteryTempC()
+                val outcome = container.repository.runVibeBench(
+                    path,
+                    budgetSecs,
+                    backend,
+                    gpuOffloadFraction = if (backend == BenchmarkBackend.HYBRID) {
+                        fraction
+                    } else {
+                        null
+                    },
+                    nThreads = threads,
+                )
+                // RAM: unload between points, never two resident.
+                container.repository.unloadModel()
+                val tempEnd = batteryTempC()
+                val point = outcome.fold(
+                    onSuccess = { o ->
+                        outcomes[fraction to threads] =
+                            VibeRepositoryOutcome(o.result, o.entryJson)
+                        AutotunePointUi(
+                            fraction, o.result,
+                            threads = threads,
+                            tempRiseC = if (tempStart != null && tempEnd != null) {
+                                tempEnd - tempStart
+                            } else {
+                                null
+                            },
+                            thermalRank = thermalRank(),
+                            stage = stage,
+                        )
+                    },
+                    onFailure = { e ->
+                        AutotunePointUi(
+                            fraction, null,
+                            e.message ?: container.appContext
+                                .getString(R.string.common_unknown_error),
+                            threads = threads,
+                            stage = stage,
+                        )
+                    },
+                )
+                pointsUi += point
+                _state.update {
+                    it.copy(
+                        autotunePoints = pointsUi.sortedWith(
+                            compareBy({ p -> p.requestedFraction }, { p -> p.threads }),
+                        ),
+                    )
+                }
+                return point
+            }
+
+            // Stage 1: GPU split at default threads.
+            stageLabel(R.string.vb_autotune_stage_split)
+            for (fraction in AUTOTUNE_SWEEP_ORDER) {
+                runPoint(fraction, defaultThreads, AUTOTUNE_PROBE_SECS, "split")
+                if (thermalStopped) break
+            }
+            val splitWinner = fastestAutotuneSetup(
+                pointsUi.mapNotNull { it.toSetup() },
+            )
+            // Stage 2: thread counts at the winning split.
+            if (splitWinner != null && !thermalStopped) {
+                stageLabel(R.string.vb_autotune_stage_threads)
+                for (threads in threadCandidates) {
+                    runPoint(
+                        splitWinner.requestedFraction, threads,
+                        AUTOTUNE_PROBE_SECS, "threads",
+                    )
+                    if (thermalStopped) break
+                }
+            }
+            val probeSetups = pointsUi.mapNotNull { it.toSetup() }
+            val winner = fastestAutotuneSetup(probeSetups)
+            val coolestSetup = coolestAutotuneSetup(probeSetups)
+            val coolestCard = coolestSetup?.let { setup ->
+                pointsUi.firstOrNull {
+                    it.requestedFraction == setup.requestedFraction &&
+                        it.threads == setup.threads && it.result != null
+                }
+            }
+            if (winner == null) {
+                ticker.cancel()
+                _state.update {
+                    it.copy(
+                        running = false,
+                        autotuneStage = null,
+                        error = container.appContext
+                            .getString(R.string.vb_autotune_failed),
+                        autotuneNote = if (thermalStopped) {
+                            container.appContext
+                                .getString(R.string.vb_autotune_thermal_stop)
+                        } else {
+                            null
+                        },
+                    )
+                }
+                return@launch
+            }
+            // Stage 3: sustained winner. A failed/incomplete
+            // sustained run falls back to the winner's probe
+            // numbers with an honest note — never invented.
+            val probeOutcome = outcomes[winner.requestedFraction to winner.threads]
+            stageLabel(R.string.vb_autotune_stage_sustained)
+            val sustainedPoint = if (thermalStopped) {
+                null
+            } else {
+                runPoint(
+                    winner.requestedFraction, winner.threads,
+                    AUTOTUNE_SUSTAINED_SECS, "sustained",
+                )
+            }
+            ticker.cancel()
+            val sustainedOutcome = sustainedPoint
+                ?.takeIf { it.result?.complete == true }
+                ?.let { outcomes[winner.requestedFraction to winner.threads] }
+            val bestOutcome = sustainedOutcome ?: probeOutcome
+            if (bestOutcome == null) {
+                _state.update {
+                    it.copy(
+                        running = false,
+                        autotuneStage = null,
+                        error = container.appContext
+                            .getString(R.string.vb_autotune_failed),
+                    )
+                }
+                return@launch
+            }
+            val result = bestOutcome.result
+            val fastestCard = sustainedPoint?.takeIf { it.result?.complete == true }
+                ?: pointsUi.firstOrNull {
+                    it.requestedFraction == winner.requestedFraction &&
+                        it.threads == winner.threads && it.result != null
+                }
+            val totalLayers = outcomes.values
+                .firstNotNullOfOrNull { it.result.gpuLayersTotal }
+            val fractionOverride = when (winner.requestedFraction) {
+                0.0 -> 0.0
+                1.0 -> result.gpuOffloadFraction ?: 1.0
+                else -> result.gpuOffloadFraction
+            }
+            val layersOffloadedOverride = when (winner.requestedFraction) {
+                0.0 -> 0
+                else -> result.gpuLayersOffloaded
+            }
+            val skipped = pointsUi.count { it.result == null && it.stage != "sustained" }
+            _state.update {
+                it.copy(
+                    running = false,
+                    autotuneStage = null,
+                    result = result,
+                    entryJson = bestOutcome.entryJson,
+                    autotuneBestFraction = winner.requestedFraction,
+                    autotuneFastest = fastestCard,
+                    autotuneCoolest = coolestCard,
+                    autotuneNote = when {
+                        thermalStopped -> container.appContext
+                            .getString(R.string.vb_autotune_thermal_stop)
+                        sustainedOutcome == null -> container.appContext
+                            .getString(R.string.vb_autotune_sustained_failed)
+                        skipped > 0 -> container.appContext.getString(
+                            R.string.vb_autotune_skipped, skipped,
+                        )
+                        else -> null
+                    },
+                )
+            }
+            viewModelScope.launch {
+                val (preview, blockReason) = buildPayload(
+                    result,
+                    bestOutcome.entryJson,
+                    conditionsStart,
+                    runModel = s.models.firstOrNull { it.path == path },
+                    runTier = BenchmarkTier.AUTOTUNE,
+                    runType = "autotune",
+                    gpuFractionOverride = fractionOverride,
+                    gpuLayersOffloadedOverride = layersOffloadedOverride,
+                    gpuLayersTotalOverride = result.gpuLayersTotal ?: totalLayers,
+                )
+                _state.update {
+                    if (it.result === result) {
+                        it.copy(payloadPreview = preview, payloadBlockReason = blockReason)
+                    } else {
+                        it
+                    }
+                }
+            }
+            viewModelScope.launch {
+                _state.update { it.copy(queuedCount = container.deviceBenchmark.queued().size) }
+            }
+            container.idleTimer.arm()
+            viewModelScope.launch {
+                container.benchmarkHistory.add(result)
+                refreshHistory()
+            }
+        }
+    }
+
+    private data class VibeRepositoryOutcome(
+        val result: VibeBenchResult,
+        val entryJson: String?,
+    )
+
     /**
      * Submit the run under the real device only (HF-1.3). The payload is
      * the entry the engine built for this run — profile id and device
@@ -590,7 +1041,21 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     submitted = outcome.isSuccess,
                     // Only the server's score; a queued/offline run
                     // keeps deviceScore null (no offline estimate).
-                    deviceScore = if (outcome.isSuccess) outcome.getOrNull() else null,
+                    // Auto-tune and manual Hybrid are Run Score
+                    // only, whatever kind the server echoes.
+                    deviceScore = if (outcome.isSuccess) {
+                        outcome.getOrNull()?.let { score ->
+                            if (s.resultRunType == "autotune" ||
+                                s.result?.backend == "hybrid"
+                            ) {
+                                score.copy(kind = "run")
+                            } else {
+                                score
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     queuedCount = container.deviceBenchmark.queued().size,
                     error = outcome.exceptionOrNull()?.message,
                 )
@@ -604,6 +1069,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         const val BUDGET_SECS = 100
+        const val AUTOTUNE_THERMAL_WAIT_SECS = 60
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

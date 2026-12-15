@@ -15,6 +15,11 @@ enum class BenchmarkTier(val budgetSecs: Int, val label: String) {
     QUICK(35, "Quick"),
     STANDARD(100, "Standard"),
     FULL(240, "Full"),
+    /** Auto-tune probe point (split/thread stages, 15 s each;
+     *  the sustained winner run is longer — see
+     *  AUTOTUNE_SUSTAINED_SECS). Never a Device Score config —
+     *  Run Score only. */
+    AUTOTUNE(15, "Auto-tune"),
 }
 
 data class DeviceIdentity(
@@ -41,6 +46,13 @@ data class BenchmarkConfig(
     val flashAttn: Boolean?,
     val npuAvailable: Boolean,
     val offloadFraction: Double?,
+    /** Measured GPU layer fraction for a hybrid run; null
+     *  otherwise. Emitted flat + config as
+     *  gpu_offload_fraction. */
+    val gpuOffloadFraction: Double? = null,
+    /** Actual GPU layers offloaded / total from the engine log. */
+    val gpuLayersOffloaded: Int? = null,
+    val gpuLayersTotal: Int? = null,
 )
 
 data class BenchmarkModelIdentity(
@@ -107,6 +119,28 @@ object DeviceBenchmarkPayload {
         require(osPlatform in SERVER_OS_PLATFORMS) { "os_platform not in server enum: $osPlatform" }
         val flatBackend = canonicalBackend(config.backend)
             ?: throw IllegalArgumentException("backend not in server enum: ${config.backend}")
+        // Hybrid is only honest with its measured partial
+        // fraction; a hybrid payload without one (or with a
+        // full/zero fraction) refuses to build.
+        val gpuFraction = config.gpuOffloadFraction
+        require(
+            gpuFraction == null ||
+                (gpuFraction.isFinite() && gpuFraction >= 0.0 && gpuFraction <= 1.0),
+        ) { "gpu_offload_fraction must be between 0 and 1: $gpuFraction" }
+        require(
+            flatBackend != "hybrid" ||
+                (gpuFraction != null && gpuFraction > 0.0 && gpuFraction < 1.0),
+        ) {
+            "hybrid run without measured partial gpu_offload_fraction stays local-only"
+        }
+        val gpuLayersOffloaded = config.gpuLayersOffloaded
+        val gpuLayersTotal = config.gpuLayersTotal
+        require(
+            (gpuLayersOffloaded == null && gpuLayersTotal == null) ||
+                (gpuLayersOffloaded != null && gpuLayersTotal != null &&
+                    gpuLayersTotal > 0 &&
+                    gpuLayersOffloaded in 0..gpuLayersTotal),
+        ) { "gpu layers must be offloaded/total with 0 <= offloaded <= total" }
         val modelId = model.modelId?.trim().orEmpty()
         require(modelId.length >= 2) { "model_id unknown; run stays local-only" }
         val quant = model.quant?.trim().orEmpty()
@@ -182,6 +216,9 @@ object DeviceBenchmarkPayload {
         // Flat backend is canonicalised to the server enum; the true
         // backend name stays verbatim in config.backend below.
         b.field("backend", flatBackend.json())
+        gpuFraction?.let { b.field("gpu_offload_fraction", it.num()) }
+        gpuLayersOffloaded?.let { b.field("gpu_layers_offloaded", it.toString()) }
+        gpuLayersTotal?.let { b.field("gpu_layers_total", it.toString()) }
         b.field("engine", config.engine.json())
         b.field("model_id", modelId.json())
         hfRepoId?.let { b.field("hf_repo_id", it.json()) }
@@ -212,6 +249,9 @@ object DeviceBenchmarkPayload {
         config.flashAttn?.let { b.field("flash_attn", it.toString()) }
         b.field("npu_available", config.npuAvailable.toString())
         config.offloadFraction?.let { b.field("offload_fraction", it.num()) }
+        gpuFraction?.let { b.field("gpu_offload_fraction", it.num()) }
+        gpuLayersOffloaded?.let { b.field("gpu_layers_offloaded", it.toString()) }
+        gpuLayersTotal?.let { b.field("gpu_layers_total", it.toString()) }
         b.append('}')
 
         b.append(",\"model\":{")
@@ -259,7 +299,7 @@ object DeviceBenchmarkPayload {
     // a value outside them is a 400 or a silently fabricated default.
     private val SERVER_OS_PLATFORMS = setOf("ios", "android", "macos", "windows", "linux")
     private val MOBILE_PLATFORMS = setOf("ios", "android")
-    private val SERVER_RUN_TYPES = setOf("speed_test", "passive")
+    private val SERVER_RUN_TYPES = setOf("speed_test", "passive", "autotune")
     private val SERVER_THERMAL_STATES = setOf("nominal", "fair", "serious", "critical", "unknown")
     private val SHA_PREFIX = Regex("^[0-9a-f]{8,64}$")
     private val HF_REPO_ID = Regex("^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*$")
@@ -269,7 +309,7 @@ object DeviceBenchmarkPayload {
      *  not a device backend and must never be submitted as one). */
     private fun canonicalBackend(backend: String): String? =
         when (backend.trim().lowercase()) {
-            "metal", "vulkan", "opencl", "cuda", "cpu", "qnn", "coreml", "mlx", "sycl" ->
+            "metal", "vulkan", "hybrid", "opencl", "cuda", "cpu", "qnn", "coreml", "mlx", "sycl" ->
                 backend.trim().lowercase()
             "core_ml", "core-ml" -> "coreml"
             "hexagon", "htp" -> "qnn"

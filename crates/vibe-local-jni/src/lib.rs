@@ -124,6 +124,8 @@ fn api_vibebench(
     budget_secs: u64,
     device: Option<commands::DeviceIdentity>,
     backend: Option<String>,
+    gpu_offload_fraction: Option<f64>,
+    n_threads: Option<u32>,
     data_dir: Option<String>,
 ) -> Value {
     wrap(with_state(data_dir, |s| {
@@ -135,7 +137,11 @@ fn api_vibebench(
             &models_dir,
             budget_secs,
             device.as_ref(),
-            backend.as_deref(),
+            commands::BenchBackendChoice {
+                choice: backend.as_deref(),
+                gpu_offload_fraction,
+                n_threads,
+            },
         )?;
         Ok(json!({"vibemark": outcome.result, "entry": outcome.entry}))
     }))
@@ -235,6 +241,9 @@ fn api_status() -> Value {
             "server_pid": status.server_pid,
             "device": status.device,
             "device_note": status.device_note,
+            "gpu_offload_fraction": status.gpu_offload_fraction,
+            "gpu_layers_offloaded": status.gpu_layers_offloaded,
+            "gpu_layers_total": status.gpu_layers_total,
             "server_running": s.server.is_some(),
             "port": s.server.as_ref().map(|h| h.port),
             "lan": s.lan,
@@ -269,6 +278,9 @@ fn api_load_model_stages(
             "engine": status.engine,
             "device": status.device,
             "device_note": status.device_note,
+            "gpu_offload_fraction": status.gpu_offload_fraction,
+            "gpu_layers_offloaded": status.gpu_layers_offloaded,
+            "gpu_layers_total": status.gpu_layers_total,
         }))
     }))
 }
@@ -577,10 +589,15 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
     profile: JString,
     device: JString,
     backend: JString,
+    gpu_offload_fraction: jdouble,
+    n_threads: jint,
 ) -> jstring {
     let path = jstr(&mut env, &path);
     let budget = budget_secs.max(5) as u64;
     let backend = jstr(&mut env, &backend);
+    // 0 = no fraction (non-hybrid); hybrid validation in the
+    // bench layer rejects anything but 0.25/0.5/0.75.
+    let fraction = (gpu_offload_fraction > 0.0).then_some(gpu_offload_fraction);
     // The phone passes its measured device identity (android.os.Build);
     // the run is recorded under the real device, never a reference profile.
     let identity = commands::DeviceIdentity {
@@ -588,7 +605,16 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
         device: jstr(&mut env, &device),
     };
     guarded(&mut env, move || {
-        api_vibebench(&path, budget, Some(identity), Some(backend), None)
+        let threads = (n_threads > 0).then_some(n_threads as u32);
+        api_vibebench(
+            &path,
+            budget,
+            Some(identity),
+            Some(backend),
+            fraction,
+            threads,
+            None,
+        )
     })
 }
 
@@ -1117,6 +1143,8 @@ pub unsafe extern "C" fn vibe_local_vibemark(path: *const c_char, budget_secs: u
     to_c_string(api_vibebench(
         &path,
         u64::from(budget_secs.max(5)),
+        None,
+        None,
         None,
         None,
         None,

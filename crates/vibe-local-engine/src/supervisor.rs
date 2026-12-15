@@ -182,6 +182,16 @@ pub struct LoadRequest {
     /// always CPU. No Hexagon detected = CPU either way, unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub use_npu: Option<bool>,
+    /// Requested GPU layer fraction for backend "hybrid"
+    /// (0 < fraction < 1; benchmark selector offers
+    /// 0.25/0.50/0.75). The engine converts it to a partial
+    /// `-ngl` from the GGUF block count; the fraction actually
+    /// offloaded is reported separately in status from the
+    /// llama-server log, never assumed from this request.
+    /// None with backend "hybrid" means an explicit partial
+    /// `ngl` if one was set, else half the layers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_offload_fraction: Option<f64>,
 }
 
 /// Load backends the engine can actually route. Anything else is a
@@ -190,7 +200,7 @@ pub struct LoadRequest {
 /// `backend_kind`, not a load backend) must fail the load honestly.
 /// "npu" is the benchmark selector's name for the Hexagon path and
 /// normalizes to "hexagon".
-pub const LOAD_BACKENDS: &[&str] = &["cpu", "vulkan", "cuda", "metal", "hexagon", "npu"];
+pub const LOAD_BACKENDS: &[&str] = &["cpu", "vulkan", "hybrid", "cuda", "metal", "hexagon", "npu"];
 
 /// Normalize a requested load backend: trim + lowercase, map the
 /// "npu" alias to "hexagon", reject everything not in
@@ -204,10 +214,10 @@ pub fn normalize_backend(raw: &str) -> anyhow::Result<String> {
     let normalized = raw.trim().to_ascii_lowercase();
     match normalized.as_str() {
         "" => Ok("cpu".into()),
-        "cpu" | "vulkan" | "cuda" | "metal" | "hexagon" => Ok(normalized),
+        "cpu" | "vulkan" | "hybrid" | "cuda" | "metal" | "hexagon" => Ok(normalized),
         "npu" => Ok("hexagon".into()),
         _ => anyhow::bail!(
-            "unknown backend {raw:?}: expected one of cpu|vulkan|cuda|metal|hexagon|npu"
+            "unknown backend {raw:?}: expected one of cpu|vulkan|hybrid|cuda|metal|hexagon|npu"
         ),
     }
 }
@@ -226,6 +236,12 @@ impl LoadRequest {
     /// Vibe Bench) gets the same check. Absent fields are always valid.
     pub fn validate(&self) -> anyhow::Result<()> {
         normalize_backend(&self.backend)?;
+        if let Some(fraction) = self.gpu_offload_fraction {
+            anyhow::ensure!(
+                fraction.is_finite() && fraction > 0.0 && fraction < 1.0,
+                "gpu_offload_fraction must be between 0 and 1 (exclusive), got {fraction}"
+            );
+        }
         if let Some(n) = self.n_batch {
             anyhow::ensure!((1..=4096).contains(&n), "n_batch must be 1..=4096, got {n}");
         }
@@ -320,6 +336,7 @@ impl LoadRequest {
             req.draft_ngl = Some(0);
         }
         req.use_npu = Some(false);
+        req.gpu_offload_fraction = None;
         req
     }
 
@@ -354,6 +371,7 @@ impl LoadRequest {
             cache_type_k: value["cache_type_k"].as_str().map(String::from),
             cache_type_v: value["cache_type_v"].as_str().map(String::from),
             use_npu: value["use_npu"].as_bool(),
+            gpu_offload_fraction: value["gpu_offload_fraction"].as_f64(),
         }
     }
 }
@@ -1216,6 +1234,20 @@ pub struct EngineStatus {
     /// Settings/System Monitor so fallback is never silent.
     #[serde(default)]
     pub device_note: Option<String>,
+    /// Fraction of layers actually offloaded to the GPU, from
+    /// llama-server's `offloaded N/M layers to GPU` log line.
+    /// Hybrid runs report the measured N/M (which can differ
+    /// slightly from the requested fraction after rounding to
+    /// whole layers); full GPU offload reports 1.0 when proven.
+    /// None when no GPU offload was proven — never guessed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_offload_fraction: Option<f64>,
+    /// Actual layers offloaded / total layers from the same
+    /// log line (e.g. 14/29). None when not proven.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers_offloaded: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gpu_layers_total: Option<u32>,
 }
 
 /// Result of an embeddings request: one vector per input, in input order.
@@ -1463,6 +1495,18 @@ struct DeviceEngagement {
     device: String,
     /// Layers offloaded to that device (must be > 0 to count).
     offloaded_layers: u32,
+    /// Total layers in the `offloaded N/M` log line, when that
+    /// line was seen. None for buffer-only proof: offload is
+    /// proven, its fraction is not.
+    total_layers: Option<u32>,
+}
+
+impl DeviceEngagement {
+    fn offload_fraction(&self) -> Option<f64> {
+        self.total_layers
+            .filter(|total| *total > 0)
+            .map(|total| f64::from(self.offloaded_layers) / f64::from(total))
+    }
 }
 
 /// Parse device engagement for `device_prefix` (e.g. "Vulkan") out
@@ -1482,6 +1526,7 @@ fn parse_device_engagement<'a>(
 ) -> Option<DeviceEngagement> {
     let mut device: Option<String> = None;
     let mut offloaded: Option<u32> = None;
+    let mut total_layers: Option<u32> = None;
     let mut device_buffer = false;
     for line in lines {
         if let Some(rest) = line.split("using device ").nth(1) {
@@ -1500,11 +1545,16 @@ fn parse_device_engagement<'a>(
             }
         }
         if let Some(rest) = line.split("offloaded ").nth(1)
-            && let Some((n, _)) = rest.split_once('/')
+            && let Some((n, tail)) = rest.split_once('/')
             && let Ok(n) = n.trim().parse::<u32>()
             && rest.contains("layers to GPU")
         {
             offloaded = Some(n);
+            total_layers = tail
+                .split_whitespace()
+                .next()
+                .and_then(|m| m.trim().parse::<u32>().ok())
+                .filter(|m| *m > 0);
         }
         // `load_tensors:        Vulkan0 model buffer size =  1024.00 MiB`
         if let Some(rest) = line.split("model buffer size").next()
@@ -1532,12 +1582,14 @@ fn parse_device_engagement<'a>(
         (Some(device), Some(offloaded_layers)) if offloaded_layers > 0 => Some(DeviceEngagement {
             device,
             offloaded_layers,
+            total_layers,
         }),
         (Some(device), _) if device_buffer => Some(DeviceEngagement {
             device,
             // Layers line lost; the device buffer proves offload
             // but not its count, so report the minimum proven.
             offloaded_layers: 1,
+            total_layers: None,
         }),
         _ => None,
     }
@@ -1594,6 +1646,10 @@ struct LoadedModel {
     stderr_tail: Option<StderrTail>,
     device: Option<String>,
     device_note: Option<String>,
+    /// Measured GPU offload fraction (see EngineStatus).
+    gpu_offload_fraction: Option<f64>,
+    gpu_layers_offloaded: Option<u32>,
+    gpu_layers_total: Option<u32>,
     /// "llama-server", "bitnet-server" or "builtin-microeval"
     engine: String,
     last_activity: Instant,
@@ -2202,6 +2258,9 @@ fn status_of(
         context_tokens: loaded.as_ref().map(|m| m.req.ctx),
         device: loaded.as_ref().and_then(|m| m.device.clone()),
         device_note: loaded.as_ref().and_then(|m| m.device_note.clone()),
+        gpu_offload_fraction: loaded.as_ref().and_then(|m| m.gpu_offload_fraction),
+        gpu_layers_offloaded: loaded.as_ref().and_then(|m| m.gpu_layers_offloaded),
+        gpu_layers_total: loaded.as_ref().and_then(|m| m.gpu_layers_total),
     }
 }
 
@@ -2353,6 +2412,19 @@ fn server_args(req: &LoadRequest, internal_port: u16, cores: u32) -> Vec<String>
     args
 }
 
+/// Partial `-ngl` for a hybrid load: the requested fraction of
+/// the model's blocks, rounded to whole layers and clamped so
+/// at least one layer stays on the CPU (a hybrid run that
+/// offloads everything is a GPU run, not hybrid). None when the
+/// GGUF carries no usable block count — the caller then falls
+/// back honestly instead of guessing a layer count.
+fn hybrid_ngl(block_count: Option<u64>, fraction: f64) -> Option<u32> {
+    let blocks = block_count.filter(|b| *b > 0)?;
+    let blocks_u32 = u32::try_from(blocks).unwrap_or(u32::MAX);
+    let wanted = (blocks as f64 * fraction).round() as u32;
+    Some(wanted.clamp(1, blocks_u32.saturating_sub(1).max(1)))
+}
+
 fn load_model(
     req: &LoadRequest,
     config: &EngineConfig,
@@ -2416,6 +2488,10 @@ fn load_model(
     check_load_cancelled()?;
 
     if kind == BackendKind::Bitnet {
+        anyhow::ensure!(
+            req.backend != "hybrid",
+            "Hybrid (CPU+GPU) is unavailable for BitNet models: bitnet.cpp is CPU only"
+        );
         let model = load_bitnet_model(req, config, info.context_length, on_stage)?;
         emit_stage(on_stage, "ready");
         return Ok(model);
@@ -2435,21 +2511,74 @@ fn load_model(
     // that run Vulkan (it checks status.device/backend). A missing
     // CPU binary must not pre-empt this: Vulkan present + CPU
     // absent still routes to Vulkan.
-    if req.backend == "vulkan" {
-        let attempt = match find_vulkan_llama_server(
-            config.vulkan_llama_server_path.as_ref(),
-            config.android_lib_dir.as_deref(),
-        ) {
-            Some(vb) => spawn_llama_server(&req, config, &vb, SpawnDevice::Vulkan, on_stage),
-            None => Err(anyhow::anyhow!(
-                "Vulkan llama-server binary not packaged/configured \
-                 (no packaged {LLAMA_SERVER_VULKAN_ANDROID_LIB}, no explicit \
-                 Vulkan path/{VULKAN_LLAMA_SERVER_ENV}); refusing to spawn \
-                 the CPU binary under a Vulkan label"
-            )),
+    if req.backend == "vulkan" || req.backend == "hybrid" {
+        let hybrid = req.backend == "hybrid";
+        let label = if hybrid { "Hybrid" } else { "Vulkan" };
+        // Hybrid: partial -ngl from the requested fraction of
+        // the GGUF block count (benchmark selector 25/50/75%).
+        // An explicit partial ngl with no fraction (chat backend
+        // override "hybrid" + GPU layers setting) is honoured
+        // as-is; no fraction and no partial ngl means half.
+        let mut spawn_req = req.clone();
+        let prepared: anyhow::Result<()> = if hybrid {
+            match spawn_req.gpu_offload_fraction {
+                Some(fraction) => match hybrid_ngl(info.block_count, fraction) {
+                    Some(ngl) => {
+                        spawn_req.ngl = ngl;
+                        Ok(())
+                    }
+                    None => Err(anyhow::anyhow!(
+                        "model layer count unavailable in GGUF metadata; cannot compute a partial GPU offload"
+                    )),
+                },
+                None if (1..99).contains(&spawn_req.ngl) => Ok(()),
+                None => match hybrid_ngl(info.block_count, 0.5) {
+                    Some(ngl) => {
+                        spawn_req.ngl = ngl;
+                        spawn_req.gpu_offload_fraction = Some(0.5);
+                        Ok(())
+                    }
+                    None => Err(anyhow::anyhow!(
+                        "model layer count unavailable in GGUF metadata; cannot compute a partial GPU offload"
+                    )),
+                },
+            }
+        } else {
+            Ok(())
+        };
+        let attempt = match prepared {
+            Err(e) => Err(e),
+            Ok(()) => match find_vulkan_llama_server(
+                config.vulkan_llama_server_path.as_ref(),
+                config.android_lib_dir.as_deref(),
+            ) {
+                Some(vb) => {
+                    spawn_llama_server(&spawn_req, config, &vb, SpawnDevice::Vulkan, on_stage)
+                }
+                None => Err(anyhow::anyhow!(
+                    "Vulkan llama-server binary not packaged/configured \
+                     (no packaged {LLAMA_SERVER_VULKAN_ANDROID_LIB}, no explicit \
+                     Vulkan path/{VULKAN_LLAMA_SERVER_ENV}); refusing to spawn \
+                     the CPU binary under a {label} label"
+                )),
+            },
         };
         match attempt {
-            Ok((child, stderr_tail, effective, _engagement)) => {
+            Ok((child, stderr_tail, effective, engagement)) => {
+                // Measured fraction from the log's N/M, never
+                // the requested number. Hybrid must prove a
+                // partial offload: buffer-only proof (no M) or
+                // a full offload is not hybrid, so it falls
+                // back to CPU honestly instead of wearing the
+                // label (the benchmark layer then refuses).
+                let fraction = engagement.as_ref().and_then(|e| e.offload_fraction());
+                if hybrid && !fraction.is_some_and(|f| f > 0.0 && f < 1.0) {
+                    kill_child_bounded(child);
+                    let note = "Hybrid load failed (partial GPU offload not proven in \
+                                llama-server log); running on CPU"
+                        .to_string();
+                    return load_cpu_fallback(req.cpu_fallback(), config, on_stage, note);
+                }
                 emit_stage(on_stage, "ready");
                 return Ok(LoadedModel {
                     req: effective,
@@ -2457,19 +2586,22 @@ fn load_model(
                     stderr_tail: Some(stderr_tail),
                     device: Some("Vulkan".into()),
                     device_note: None,
+                    gpu_offload_fraction: fraction,
+                    gpu_layers_offloaded: engagement.as_ref().map(|e| e.offloaded_layers),
+                    gpu_layers_total: engagement.as_ref().and_then(|e| e.total_layers),
                     engine: "llama-server".into(),
                     last_activity: Instant::now(),
                 });
             }
             Err(e) if load_cancelled() => return Err(e),
             Err(e) => {
-                eprintln!("[vibe-engine] Vulkan load failed, CPU fallback: {e}");
+                eprintln!("[vibe-engine] {label} load failed, CPU fallback: {e}");
                 let cpu_req = req.cpu_fallback();
                 return load_cpu_fallback(
                     cpu_req,
                     config,
                     on_stage,
-                    format!("Vulkan load failed ({e}); running on CPU"),
+                    format!("{label} load failed ({e}); running on CPU"),
                 );
             }
         }
@@ -2496,6 +2628,9 @@ fn load_model(
             stderr_tail: None,
             device: Some("CPU".into()),
             device_note: note,
+            gpu_offload_fraction: None,
+            gpu_layers_offloaded: None,
+            gpu_layers_total: None,
             engine: "builtin-microeval".into(),
             last_activity: Instant::now(),
         });
@@ -2584,6 +2719,22 @@ fn load_model(
     } else {
         (device, device_note)
     };
+    let gpu_offload_fraction = if device.as_deref() == Some("HTP0") {
+        Some(1.0)
+    } else if matches!(effective.backend.as_str(), "cuda" | "metal") {
+        engagement.as_ref().and_then(|e| e.offload_fraction())
+    } else {
+        None
+    };
+    let (gpu_layers_offloaded, gpu_layers_total) =
+        if matches!(effective.backend.as_str(), "cuda" | "metal") {
+            (
+                engagement.as_ref().map(|e| e.offloaded_layers),
+                engagement.as_ref().and_then(|e| e.total_layers),
+            )
+        } else {
+            (None, None)
+        };
     emit_stage(on_stage, "ready");
     Ok(LoadedModel {
         req: effective,
@@ -2591,6 +2742,9 @@ fn load_model(
         stderr_tail: Some(stderr_tail),
         device,
         device_note,
+        gpu_offload_fraction,
+        gpu_layers_offloaded,
+        gpu_layers_total,
         engine: "llama-server".into(),
         last_activity: Instant::now(),
     })
@@ -2620,6 +2774,9 @@ fn load_cpu_fallback(
                 stderr_tail: Some(stderr_tail),
                 device: Some("CPU".into()),
                 device_note: Some(note),
+                gpu_offload_fraction: None,
+                gpu_layers_offloaded: None,
+                gpu_layers_total: None,
                 engine: "llama-server".into(),
                 last_activity: Instant::now(),
             })
@@ -2634,6 +2791,9 @@ fn load_cpu_fallback(
                 device_note: Some(format!(
                     "{note} (builtin micro-eval; no llama-server binary)"
                 )),
+                gpu_offload_fraction: None,
+                gpu_layers_offloaded: None,
+                gpu_layers_total: None,
                 engine: "builtin-microeval".into(),
                 last_activity: Instant::now(),
             })
@@ -2913,6 +3073,9 @@ fn load_bitnet_model(
         stderr_tail: Some(stderr_tail),
         device: Some("CPU".into()),
         device_note: None,
+        gpu_offload_fraction: None,
+        gpu_layers_offloaded: None,
+        gpu_layers_total: None,
         engine: "bitnet-server".into(),
         last_activity: Instant::now(),
     })
@@ -5376,6 +5539,7 @@ mod tests {
             cache_type_k: None,
             cache_type_v: None,
             use_npu: None,
+            gpu_offload_fraction: None,
         }
     }
 
@@ -6022,6 +6186,7 @@ mod tests {
         );
         assert_eq!(normalize_backend(" CPU ").unwrap(), "cpu");
         assert_eq!(normalize_backend("Vulkan").unwrap(), "vulkan");
+        assert_eq!(normalize_backend("Hybrid").unwrap(), "hybrid");
         assert_eq!(normalize_backend("cuda").unwrap(), "cuda");
         assert_eq!(normalize_backend("metal").unwrap(), "metal");
         assert_eq!(normalize_backend("hexagon").unwrap(), "hexagon");
@@ -6053,7 +6218,7 @@ mod tests {
         assert_eq!(normalized.use_npu, Some(true));
 
         // GPU backends never route to the NPU; explicit NPU enables it.
-        for backend in ["vulkan", "cuda", "metal"] {
+        for backend in ["vulkan", "hybrid", "cuda", "metal"] {
             let mut req = req_for(8192, 99, backend);
             req.use_npu = Some(true);
             assert_eq!(req.normalized().unwrap().use_npu, Some(false), "{backend}");
@@ -6084,6 +6249,31 @@ mod tests {
     }
 
     #[test]
+    fn hybrid_ngl_partial_layers() {
+        // 28 blocks: selector fractions round to whole layers,
+        // always leaving at least one layer on the CPU.
+        assert_eq!(hybrid_ngl(Some(28), 0.25), Some(7));
+        assert_eq!(hybrid_ngl(Some(28), 0.5), Some(14));
+        assert_eq!(hybrid_ngl(Some(28), 0.75), Some(21));
+        assert_eq!(hybrid_ngl(Some(2), 0.75), Some(1));
+        assert_eq!(hybrid_ngl(Some(1), 0.5), Some(1));
+        // No block count: no guess.
+        assert_eq!(hybrid_ngl(None, 0.5), None);
+        assert_eq!(hybrid_ngl(Some(0), 0.5), None);
+        // Fraction validation on the load request.
+        let mut req = req_for(8192, 0, "hybrid");
+        req.gpu_offload_fraction = Some(0.5);
+        assert!(req.validate().is_ok());
+        for bad in [0.0, 1.0, -0.5, f64::NAN] {
+            req.gpu_offload_fraction = Some(bad);
+            assert!(req.validate().is_err(), "{bad}");
+        }
+        // CPU fallback clears the fraction with the label.
+        req.gpu_offload_fraction = Some(0.5);
+        assert_eq!(req.cpu_fallback().gpu_offload_fraction, None);
+    }
+
+    #[test]
     fn parse_device_engagement_requires_device_and_offload() {
         // Pinned llama.cpp load log shape.
         let engaged = [
@@ -6095,6 +6285,21 @@ mod tests {
         let parsed = parse_device_engagement(engaged, "Vulkan").unwrap();
         assert_eq!(parsed.device, "Vulkan0");
         assert_eq!(parsed.offloaded_layers, 29);
+        assert_eq!(parsed.total_layers, Some(29));
+        assert_eq!(parsed.offload_fraction(), Some(1.0));
+
+        // Partial (hybrid) offload: measured fraction is N/M.
+        let parsed = parse_device_engagement(
+            [
+                "using device Vulkan0 (Mali-G610) - 8192 MiB free",
+                "load_tensors: offloaded 14/29 layers to GPU",
+            ],
+            "Vulkan",
+        )
+        .unwrap();
+        assert_eq!(parsed.offloaded_layers, 14);
+        assert_eq!(parsed.total_layers, Some(29));
+        assert!((parsed.offload_fraction().unwrap() - 14.0 / 29.0).abs() < 1e-12);
 
         // Healthy but CPU: no device line, no offload line.
         assert_eq!(

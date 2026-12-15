@@ -8,7 +8,9 @@ use vibe_local_core::catalog::{self, CatalogEntry, PillarScore, Throughput};
 use vibe_local_core::db::SharedDb;
 use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{gguf, hf_crawler, recommender, util};
-use vibe_local_engine::{BENCHMARK_CTX_SIZE, Engine, EngineConfig, LoadRequest};
+use vibe_local_engine::{
+    BENCHMARK_CTX_SIZE, Engine, EngineConfig, LoadRequest, validate_benchmark_hybrid_fraction,
+};
 
 pub fn scan(db: &SharedDb) -> anyhow::Result<serde_json::Value> {
     let report = HardwareProbe::scan();
@@ -78,6 +80,17 @@ pub struct BenchOutcome {
 /// [device] is the measured identity of the machine the run happens on;
 /// `None` (CLI) falls back to [reference_profile] plus the measured CPU
 /// model string as the device label.
+/// Explicit benchmark backend choice plus, for Hybrid, the
+/// selector GPU layer fraction (0.25/0.5/0.75).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct BenchBackendChoice<'a> {
+    pub choice: Option<&'a str>,
+    pub gpu_offload_fraction: Option<f64>,
+    /// Explicit CPU decode threads (Auto-tune thread stage);
+    /// None keeps the engine default (half the cores, capped).
+    pub n_threads: Option<u32>,
+}
+
 pub fn bench(
     db: &SharedDb,
     engine: &Engine,
@@ -85,8 +98,11 @@ pub fn bench(
     models_dir: &Path,
     budget_secs: u64,
     device: Option<&DeviceIdentity>,
-    backend_choice: Option<&str>,
+    backend: BenchBackendChoice<'_>,
 ) -> anyhow::Result<BenchOutcome> {
+    let backend_choice = backend.choice;
+    let gpu_offload_fraction = backend.gpu_offload_fraction;
+    let bench_threads = backend.n_threads;
     let hw = HardwareProbe::scan();
     let path = resolve_target(target, models_dir, &hw)?;
     let info = gguf::parse_file(&path)?;
@@ -103,12 +119,20 @@ pub fn bench(
     };
 
     // Explicit backend choice from the benchmark selector
-    // (cpu|vulkan|npu, normalized); None keeps the pre-selector
+    // (cpu|vulkan|hybrid|npu, normalized); None keeps the pre-selector
     // behaviour (preferred backend, Hexagon auto when
     // detected+supported). An unavailable or unknown explicit
     // choice is an error with the reason, never a silent run on
     // another backend under its label.
     let choice = backend_choice.map(|c| c.trim().to_ascii_lowercase());
+    // Hybrid carries its selector fraction; validated before
+    // anything loads so a missing/arbitrary fraction can never
+    // become a CPU or full-GPU run under a hybrid label.
+    let hybrid_fraction = if choice.as_deref() == Some("hybrid") {
+        Some(validate_benchmark_hybrid_fraction(gpu_offload_fraction)?)
+    } else {
+        None
+    };
     let (backend, ngl, use_npu) = match choice.as_deref() {
         Some("cpu") => ("cpu".to_string(), 0, Some(false)),
         Some("vulkan") => {
@@ -118,6 +142,16 @@ pub fn bench(
                  refusing to benchmark CPU under a Vulkan label"
             );
             ("vulkan".to_string(), 99, Some(false))
+        }
+        Some("hybrid") => {
+            anyhow::ensure!(
+                hw.gpus.iter().any(|g| g.backend == "vulkan") || cfg!(target_os = "android"),
+                "Hybrid (CPU+GPU) is not available on this device/build; \
+                 refusing to benchmark CPU under a Hybrid label"
+            );
+            // ngl 0 here: the engine converts the fraction to a
+            // partial -ngl from the GGUF block count.
+            ("hybrid".to_string(), 0, Some(false))
         }
         Some("npu") => {
             anyhow::ensure!(
@@ -155,13 +189,14 @@ pub fn bench(
         backend_kind: None,
         n_batch: None,
         n_ubatch: None,
-        n_threads: None,
+        n_threads: bench_threads,
         use_mlock: None,
         use_mmap: None,
         flash_attn: None,
         cache_type_k: None,
         cache_type_v: None,
         use_npu,
+        gpu_offload_fraction: hybrid_fraction,
     })?;
     // The backend that actually loaded, from engine status: an
     // explicit choice that fell back must not produce a run
@@ -204,6 +239,18 @@ pub fn bench(
             device_note.unwrap_or_else(|| "Vulkan did not engage".into())
         );
     }
+    let loaded_fraction = loaded_status.as_ref().and_then(|s| s.gpu_offload_fraction);
+    if choice.as_deref() == Some("hybrid")
+        && (actual_device.as_deref() != Some("Vulkan")
+            || loaded_status.as_ref().map(|s| s.backend.as_str()) != Some("hybrid")
+            || !loaded_fraction.is_some_and(|f| f > 0.0 && f < 1.0))
+    {
+        engine.unload();
+        anyhow::bail!(
+            "Hybrid (CPU+GPU) benchmark unavailable: {}",
+            device_note.unwrap_or_else(|| "partial GPU offload did not engage".into())
+        );
+    }
     if choice.as_deref() == Some("npu") && actual_device.as_deref() != Some("HTP0") {
         engine.unload();
         anyhow::bail!(
@@ -219,7 +266,23 @@ pub fn bench(
         }
     };
     // Payload backend is what actually ran, from engine status.
+    // A proven hybrid run keeps "hybrid" plus its measured
+    // fraction; the Vulkan device alone must not relabel it
+    // full-GPU.
+    if choice.as_deref() == Some("hybrid") {
+        result.backend = "hybrid".into();
+        result.gpu_offload_fraction = loaded_fraction;
+    }
+    // Actual layers for any GPU-engaged run (hybrid or full).
+    if actual_device.as_deref() == Some("Vulkan") {
+        result.gpu_layers_offloaded = loaded_status.as_ref().and_then(|s| s.gpu_layers_offloaded);
+        result.gpu_layers_total = loaded_status.as_ref().and_then(|s| s.gpu_layers_total);
+        if choice.as_deref() == Some("vulkan") {
+            result.gpu_offload_fraction = loaded_fraction;
+        }
+    }
     match actual_device.as_deref() {
+        _ if choice.as_deref() == Some("hybrid") => {}
         Some("HTP0") => result.backend = "hexagon".into(),
         Some("Vulkan") => result.backend = "vulkan".into(),
         Some("CPU") if result.engine != "bitnet-server" => result.backend = "cpu".into(),
@@ -233,6 +296,7 @@ pub fn bench(
     // benchmark ctx, capped at the trained length) before unloading;
     // after unload status reports none, and reporting the locked
     // constant for a shorter-trained model would be fabrication.
+    result.n_threads = bench_threads;
     result.ctx_size = engine
         .status()
         .ok()
@@ -744,6 +808,10 @@ mod tests {
             prefill_tokens: 512,
             complete: true,
             ctx_size: Some(4096),
+            gpu_offload_fraction: None,
+            gpu_layers_offloaded: None,
+            gpu_layers_total: None,
+            n_threads: None,
         };
         let mut hw = HardwareProbe::scan();
         hw.preferred_backend = "vulkan".into();
@@ -829,7 +897,10 @@ mod tests {
             dir.path(),
             5,
             None,
-            Some("cpu"),
+            BenchBackendChoice {
+                choice: Some("cpu"),
+                ..Default::default()
+            },
         )
         .err()
         .expect("builtin CPU bench must be rejected");
@@ -843,7 +914,7 @@ mod tests {
             dir.path(),
             5,
             None,
-            None,
+            BenchBackendChoice::default(),
         )
         .err()
         .expect("builtin auto bench must be rejected");
@@ -870,7 +941,10 @@ mod tests {
                 dir.path(),
                 5,
                 None,
-                Some(choice),
+                BenchBackendChoice {
+                    choice: Some(choice),
+                    ..Default::default()
+                },
             )
             .err()
             .expect("unknown bench backend must be rejected");

@@ -107,6 +107,7 @@ pub fn load_request(model: &serde_json::Value, data_dir: &Path) -> anyhow::Resul
         cache_type_k: None,
         cache_type_v: None,
         use_npu: None,
+        gpu_offload_fraction: None,
         pooling: None,
     })
 }
@@ -143,6 +144,7 @@ pub fn local_load_request(model_path: &str, mmproj_path: &str, data_dir: &Path) 
         cache_type_k: None,
         cache_type_v: None,
         use_npu: None,
+        gpu_offload_fraction: None,
         pooling: None,
     }
 }

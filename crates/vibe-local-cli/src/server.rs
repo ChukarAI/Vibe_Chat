@@ -19,7 +19,10 @@ use vibe_local_core::catalog::{self, CatalogEntry};
 use vibe_local_core::db::SharedDb;
 use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{hf_crawler, recommender, util};
-use vibe_local_engine::{BENCHMARK_CTX_SIZE, ChatMessage, Engine, LoadRequest, SamplingParams};
+use vibe_local_engine::{
+    BENCHMARK_CTX_SIZE, ChatMessage, Engine, LoadRequest, SamplingParams,
+    validate_benchmark_hybrid_fraction,
+};
 
 pub const DEFAULT_PORT: u16 = 20129;
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
@@ -1037,6 +1040,8 @@ fn benchmark_load_request(
     backend: &str,
     ngl: u32,
     use_npu: Option<bool>,
+    gpu_offload_fraction: Option<f64>,
+    n_threads: Option<u32>,
 ) -> LoadRequest {
     LoadRequest {
         path: path.to_string(),
@@ -1052,18 +1057,19 @@ fn benchmark_load_request(
         backend_kind: None,
         n_batch: None,
         n_ubatch: None,
-        n_threads: None,
+        n_threads,
         use_mlock: None,
         use_mmap: None,
         flash_attn: None,
         cache_type_k: None,
         cache_type_v: None,
         use_npu,
+        gpu_offload_fraction,
     }
 }
 
 /// Validate the benchmark selector value. Absent/null = no
-/// choice; cpu|vulkan|npu (normalized) = explicit choice;
+/// choice; cpu|vulkan|hybrid|npu (normalized) = explicit choice;
 /// anything else — unknown string, empty string, wrong type — is
 /// an error the route turns into a 400 BEFORE touching the
 /// engine, resident model or not.
@@ -1073,7 +1079,7 @@ fn benchmark_choice(value: &serde_json::Value) -> Result<Option<String>, String>
         Some(serde_json::Value::String(raw)) => {
             let normalized = raw.trim().to_ascii_lowercase();
             match normalized.as_str() {
-                "cpu" | "vulkan" | "npu" => Ok(Some(normalized)),
+                "cpu" | "vulkan" | "hybrid" | "npu" => Ok(Some(normalized)),
                 _ => Err(format!("unknown benchmark backend: {raw}")),
             }
         }
@@ -1096,6 +1102,27 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         Ok(choice) => choice,
         Err(e) => return Ok(err_json(400, &e)),
     };
+    // Hybrid must carry a selector fraction; invalid/missing
+    // is a 400 before the engine is touched.
+    let hybrid_fraction = if choice.as_deref() == Some("hybrid") {
+        match validate_benchmark_hybrid_fraction(
+            value.get("gpu_offload_fraction").and_then(|v| v.as_f64()),
+        ) {
+            Ok(f) => Some(f),
+            Err(e) => return Ok(err_json(400, &e.to_string())),
+        }
+    } else {
+        None
+    };
+    // Explicit CPU threads (Auto-tune thread stage): 1..=256 or
+    // absent; anything else is a 400 before the engine is touched.
+    let n_threads = match value.get("n_threads") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(v) => match v.as_u64().filter(|n| (1..=256).contains(n)) {
+            Some(n) => Some(n as u32),
+            None => return Ok(err_json(400, "n_threads must be 1..=256")),
+        },
+    };
     let status = state.config.engine.status()?;
     let target = value["path"]
         .as_str()
@@ -1107,31 +1134,49 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             "no model loaded; provide a path to benchmark",
         ));
     };
-    // Explicit choice from the benchmark selector (cpu|vulkan|npu);
+    // Explicit choice from the benchmark selector (cpu|vulkan|hybrid|npu);
     // absent derives the backend the resident model actually runs
     // on (or auto when nothing is resident), then reloads it
     // clean — resident reuse is never assumed comparable.
-    let (backend, ngl, use_npu): (&str, u32, Option<bool>) = match choice.as_deref() {
-        Some("cpu") => ("cpu", 0, Some(false)),
-        Some("vulkan") => ("vulkan", 99, Some(false)),
-        Some("npu") => ("hexagon", 99, Some(true)),
-        _ if status.loaded_model.is_none() => ("", 0, None),
-        _ if status.device.as_deref() == Some("HTP0") || status.backend == "hexagon" => {
-            ("hexagon", 99, Some(true))
-        }
-        _ if status.device.as_deref() == Some("Vulkan") || status.backend == "vulkan" => {
-            ("vulkan", 99, Some(false))
-        }
-        _ if status.backend == "cuda" => ("cuda", 99, Some(false)),
-        _ if status.backend == "metal" => ("metal", 99, Some(false)),
-        // cpu, bitnet (auto-routed by model), anything else: clean
-        // explicit CPU, NPU off.
-        _ => ("cpu", 0, Some(false)),
-    };
-    state
-        .config
-        .engine
-        .load(benchmark_load_request(&path, backend, ngl, use_npu))?;
+    let (backend, ngl, use_npu, fraction): (&str, u32, Option<bool>, Option<f64>) =
+        match choice.as_deref() {
+            Some("cpu") => ("cpu", 0, Some(false), None),
+            Some("vulkan") => ("vulkan", 99, Some(false), None),
+            Some("hybrid") => ("hybrid", 0, Some(false), hybrid_fraction),
+            Some("npu") => ("hexagon", 99, Some(true), None),
+            _ if status.loaded_model.is_none() => ("", 0, None, None),
+            _ if status.device.as_deref() == Some("HTP0") || status.backend == "hexagon" => {
+                ("hexagon", 99, Some(true), None)
+            }
+            _ if status.backend == "hybrid" => {
+                // Resident hybrid, no explicit choice: reload
+                // clean at the selector fraction nearest its
+                // measured offload (50% when unmeasured). The
+                // result reports the fraction actually measured.
+                let measured = status.gpu_offload_fraction.unwrap_or(0.5);
+                let nearest = [0.25, 0.5, 0.75]
+                    .into_iter()
+                    .min_by(|a, b| {
+                        (a - measured)
+                            .abs()
+                            .partial_cmp(&(b - measured).abs())
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .unwrap_or(0.5);
+                ("hybrid", 0, Some(false), Some(nearest))
+            }
+            _ if status.device.as_deref() == Some("Vulkan") || status.backend == "vulkan" => {
+                ("vulkan", 99, Some(false), None)
+            }
+            _ if status.backend == "cuda" => ("cuda", 99, Some(false), None),
+            _ if status.backend == "metal" => ("metal", 99, Some(false), None),
+            // cpu, bitnet (auto-routed by model), anything else: clean
+            // explicit CPU, NPU off.
+            _ => ("cpu", 0, Some(false), None),
+        };
+    state.config.engine.load(benchmark_load_request(
+        &path, backend, ngl, use_npu, fraction, n_threads,
+    ))?;
     // Actual loaded device decides the reported backend; an
     // explicit choice that fell back to CPU is a 400 (and unloads,
     // like the native bench), never a CPU run under its label.
@@ -1180,6 +1225,25 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             ),
         ));
     }
+    let hybrid_run = backend == "hybrid";
+    if hybrid_run
+        && (loaded.device.as_deref() != Some("Vulkan")
+            || loaded.backend != "hybrid"
+            || !loaded
+                .gpu_offload_fraction
+                .is_some_and(|f| f > 0.0 && f < 1.0))
+    {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "Hybrid (CPU+GPU) benchmark unavailable: {}",
+                loaded
+                    .device_note
+                    .unwrap_or_else(|| "partial GPU offload did not engage".into())
+            ),
+        ));
+    }
     if choice.as_deref() == Some("npu") && loaded.device.as_deref() != Some("HTP0") {
         state.config.engine.unload();
         return Ok(err_json(
@@ -1200,7 +1264,19 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             return Err(e);
         }
     };
+    if hybrid_run {
+        result.backend = "hybrid".into();
+        result.gpu_offload_fraction = loaded.gpu_offload_fraction;
+    }
+    if loaded.device.as_deref() == Some("Vulkan") {
+        result.gpu_layers_offloaded = loaded.gpu_layers_offloaded;
+        result.gpu_layers_total = loaded.gpu_layers_total;
+        if backend == "vulkan" {
+            result.gpu_offload_fraction = loaded.gpu_offload_fraction;
+        }
+    }
     match loaded.device.as_deref() {
+        _ if hybrid_run => {}
         Some("HTP0") => result.backend = "hexagon".into(),
         Some("Vulkan") => result.backend = "vulkan".into(),
         Some("CPU") if result.engine != "bitnet-server" => result.backend = "cpu".into(),
@@ -1210,6 +1286,8 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         }
         _ => {}
     }
+    result.n_threads = n_threads;
+    result.ctx_size = loaded.context_tokens.filter(|ctx| *ctx > 0);
     let db = state.config.db.lock().unwrap();
     db.insert_vibebench(
         &result.model,
@@ -1454,7 +1532,7 @@ mod tests {
         // The only request a bench run may load with: locked ctx,
         // explicit backend/ngl/use_npu, everything else clean —
         // no caller draft/threads/batch/etc. can ride along.
-        let req = benchmark_load_request("m.gguf", "vulkan", 99, Some(false));
+        let req = benchmark_load_request("m.gguf", "vulkan", 99, Some(false), None, None);
         assert_eq!(req.ctx, BENCHMARK_CTX_SIZE);
         assert_eq!(req.ctx, 8192);
         assert_eq!(req.backend, "vulkan");
