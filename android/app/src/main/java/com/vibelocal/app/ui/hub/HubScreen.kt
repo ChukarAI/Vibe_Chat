@@ -61,15 +61,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.draw.shadow
@@ -117,6 +114,7 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.TenderCard
 import com.vibelocal.app.ui.common.topScrollFade
 
 /**
@@ -170,6 +168,10 @@ fun HubScreen(
     // (null = none). See the file KDoc: the reference expands the row in
     // place; there is no detail sheet and no detail screen.
     var expandedCatalogId by remember { mutableStateOf<String?>(null) }
+    // The catalog card currently revealed (the component's
+    // hover state): first tap reveals its Download pill,
+    // second tap toggles the detail below the row.
+    var revealedCatalogId by remember { mutableStateOf<String?>(null) }
 
     val pickLocal = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
@@ -415,14 +417,20 @@ fun HubScreen(
                                     entry = entry,
                                     downloaded = downloaded,
                                     download = download,
-                                    expanded = expandedCatalogId == entry.id,
-                                    onToggleDetail = {
-                                        expandedCatalogId =
-                                            if (expandedCatalogId == entry.id) {
-                                                null
-                                            } else {
-                                                entry.id
-                                            }
+                                    revealed = revealedCatalogId == entry.id,
+                                    onTap = {
+                                        if (revealedCatalogId != entry.id) {
+                                            revealedCatalogId = entry.id
+                                        } else {
+                                            expandedCatalogId =
+                                                if (expandedCatalogId ==
+                                                    entry.id
+                                                ) {
+                                                    null
+                                                } else {
+                                                    entry.id
+                                                }
+                                        }
                                     },
                                     onDownload = {
                                         viewModel.downloadCatalogEntry(
@@ -1497,22 +1505,16 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
         ?: parseModelDisplayName(entry.filename).size
 
 /**
- * One catalog model card in the tender-fireant-6 form, redone
- * 2026-12-14 to match the Connectors cards exactly: soft flat
- * card, maker logo centred on its neutral disc, name with small
- * params · maker · size under it, a full-width quant-select pill
- * (expands the existing inline detail with description + download
- * options), then the Download pill (40 dp, like the component
- * button) in the exact theme bubble pastel — or Downloading
- * with progress + Cancel/Pause, Resume when paused, Retry when
- * failed, Load when already on the device. The status dot sits
- * in the top-right corner — green only when the model is really
- * on the device, grey otherwise — in the app's functional status
- * green / muted grey, never a theme colour. Tapping anywhere on
- * the card toggles the detail, like tapping a connector card;
- * verdict/badges/description live in the expanded detail.
- * Margins: 15 dp card padding (the component's), 12 dp grid
- * gutter, 16 dp page margin; 12 dp card radius, flat.
+ * One catalog model card: the tender-fireant-6 component with
+ * its hover behaviour (see TenderCard) — fixed 254 dp card,
+ * maker logo centred in the tall image area, name with small
+ * params · maker · size under it, the quant as the tag pill
+ * top-left, status dot top-right (green only when the model
+ * is really on the device). The Download pill starts clipped
+ * below the card edge; the first tap shrinks the logo area
+ * and raises it, the second tap opens the detail below the
+ * row. Downloading/paused/failed cards stay revealed so
+ * their controls are never clipped away.
  */
 @Composable
 private fun CatalogCard(
@@ -1520,8 +1522,8 @@ private fun CatalogCard(
     entry: MobileCatalogEntry,
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
-    expanded: Boolean,
-    onToggleDetail: () -> Unit,
+    revealed: Boolean,
+    onTap: () -> Unit,
     onDownload: () -> Unit,
     onLoad: () -> Unit,
     onCancelDownload: () -> Unit,
@@ -1546,135 +1548,62 @@ private fun CatalogCard(
         ).joinToString(" · ")
     }
     val cardName = remember(entry.id) { catalogCardName(entry) }
-    val cardShape = RoundedCornerShape(12.dp)
     // Dark contrast, same fix as the connector cards: the soft
     // card is #2A2A2A and the plain surface / maker disc are
-    // #232323 / #2A2A2A, so the neutral pieces nearly vanished
-    // into the card. In dark they step up to surfaceVariant
-    // #3A3A3A; light keeps the white pieces on the #F7F7F7 card.
+    // #232323 / #2A2A2A, so the neutral disc nearly vanished
+    // into the card. In dark it steps up to surfaceVariant
+    // #3A3A3A; light keeps the white disc.
     val neutral = if (LocalVibeDark.current) {
         MaterialTheme.colorScheme.surfaceVariant
     } else {
         MaterialTheme.colorScheme.surface
     }
-    Surface(
-        shape = cardShape,
-        // Lighter than the Figma grey (user, 2026-12-13): the soft
-        // surface token (#F7F7F7 light / #2A2A2A dark) on the page.
-        color = kimiSoftSurfaceColor(),
-        // Flat like the component: no border, no shadow.
-        shadowElevation = 0.dp,
-        // Tap anywhere on the card toggles the detail, like a
-        // connector card; the pills inside keep their own taps.
-        modifier = modifier.clickable(onClick = onToggleDetail),
-    ) {
-        Box {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.fillMaxHeight().padding(15.dp),
-        ) {
-            Spacer(Modifier.height(12.dp))
-            // Maker logo centred on the neutral disc.
+    val active = download != null && download.status in listOf(
+        DownloadController.Status.RUNNING,
+        DownloadController.Status.QUEUED,
+        DownloadController.Status.IMPORTING,
+    )
+    val needsControls = active ||
+        download?.status == DownloadController.Status.PAUSED ||
+        (download?.status == DownloadController.Status.FAILED &&
+            !downloaded)
+    TenderCard(
+        revealed = revealed || needsControls,
+        onTap = onTap,
+        modifier = modifier,
+        tag = quant,
+        connected = downloaded,
+        dotDescription = stringResource(
+            if (downloaded) {
+                R.string.common_downloaded
+            } else {
+                R.string.common_not_downloaded
+            },
+        ),
+        tallAction = active,
+        logo = {
             if (maker != null) {
                 MakerDisc(
                     maker = maker,
-                    discSize = 64.dp,
-                    iconSize = 40.dp,
+                    discSize = 84.dp,
+                    iconSize = 52.dp,
                     discColor = neutral,
                 )
             } else {
                 FallbackMakerDisc(
-                    discSize = 64.dp,
-                    iconSize = 40.dp,
+                    discSize = 84.dp,
+                    iconSize = 52.dp,
                     discColor = neutral,
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = cardName,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Normal,
-                ),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            if (subtitle.isNotEmpty()) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Light,
-                    ),
-                    color = kimiMutedTextColor(),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            speedLine?.let { line ->
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = line,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Light,
-                    ),
-                    color = kimiMutedTextColor(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-            Spacer(Modifier.weight(1f))
-            // Quant-select pill: full width, neutral on the card,
-            // chevron down (up while the detail is open).
-            Surface(
-                onClick = onToggleDetail,
-                shape = CircleShape,
-                color = neutral,
-                border = BorderStroke(0.5.dp, hairlineColor()),
-                shadowElevation = 0.dp,
-                modifier = Modifier.fillMaxWidth().height(40.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 10.dp),
-                ) {
-                    Text(
-                        text = "GGUF · $quant",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontSize = 12.5.sp,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        painter = painterResource(
-                            R.drawable.ic_keyline_chevron_down,
-                        ),
-                        contentDescription = stringResource(R.string.hub_detail),
-                        tint = kimiMutedTextColor(),
-                        modifier = Modifier.size(14.dp)
-                            .graphicsLayer {
-                                rotationZ = if (expanded) 180f else 0f
-                            },
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            val active = download != null && download.status in listOf(
-                DownloadController.Status.RUNNING,
-                DownloadController.Status.QUEUED,
-                DownloadController.Status.IMPORTING,
-            )
-            when {
-                active && download != null -> {
+        },
+        title = cardName,
+        subtitle = subtitle,
+        extraLine = speedLine,
+    ) {
+        when {
+            active && download != null -> {
+                Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = stringResource(R.string.models_downloading),
@@ -1722,81 +1651,47 @@ private fun CatalogCard(
                         )
                     }
                 }
-                download?.status == DownloadController.Status.PAUSED -> {
-                    ModelsPillButton(
-                        label = stringResource(R.string.download_resume),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fill = MaterialTheme.colorScheme.primaryContainer,
-                        onClick = onResumeDownload,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                download?.status == DownloadController.Status.FAILED &&
-                    !downloaded -> {
-                    ModelsPillButton(
-                        label = stringResource(R.string.common_retry),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fill = MaterialTheme.colorScheme.primaryContainer,
-                        onClick = onDownload,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                downloaded -> {
-                    ModelsPillButton(
-                        label = stringResource(R.string.models_load),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        fill = MaterialTheme.colorScheme.primaryContainer,
-                        onClick = onLoad,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                else -> {
-                    ModelsPillButton(
-                        label = stringResource(R.string.common_download),
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        // Download takes the exact theme bubble
-                        // pastel (user, 2026-12-13) — never the
-                        // component's black.
-                        fill = MaterialTheme.colorScheme.primaryContainer,
-                        onClick = onDownload,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
             }
-        }
-        // Status dot, top-right corner: functional green when
-        // the model is on the device, muted grey when not.
-        // AbsoluteAlignment is truly absolute, so the dot stays
-        // on the right even in RTL locales where TopEnd (and
-        // BiasAlignment, which is start/end aware) flips it left.
-        val dotStatus = stringResource(
-            if (downloaded) {
-                R.string.common_downloaded
-            } else {
-                R.string.common_not_downloaded
-            },
-        )
-        Box(
-            modifier = Modifier
-                .align(AbsoluteAlignment.TopRight)
-                .padding(12.dp)
-                .size(10.dp)
-                .background(
-                    if (downloaded) {
-                        Color(0xFF2EAB66)
-                    } else {
-                        kimiMutedTextColor().copy(
-                            alpha = if (LocalVibeDark.current) {
-                                0.65f
-                            } else {
-                                0.45f
-                            },
-                        )
-                    },
-                    CircleShape,
+            download?.status == DownloadController.Status.PAUSED -> {
+                ModelsPillButton(
+                    label = stringResource(R.string.download_resume),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fill = MaterialTheme.colorScheme.primaryContainer,
+                    onClick = onResumeDownload,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                .semantics { contentDescription = dotStatus },
-        )
+            }
+            download?.status == DownloadController.Status.FAILED &&
+                !downloaded -> {
+                ModelsPillButton(
+                    label = stringResource(R.string.common_retry),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fill = MaterialTheme.colorScheme.primaryContainer,
+                    onClick = onDownload,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            downloaded -> {
+                ModelsPillButton(
+                    label = stringResource(R.string.models_load),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    fill = MaterialTheme.colorScheme.primaryContainer,
+                    onClick = onLoad,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            else -> {
+                ModelsPillButton(
+                    label = stringResource(R.string.common_download),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    // Download takes the exact theme bubble
+                    // pastel (user, 2026-12-13) — never the
+                    // component's black.
+                    fill = MaterialTheme.colorScheme.primaryContainer,
+                    onClick = onDownload,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
     }
 }

@@ -447,13 +447,17 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
   the base → the temperature-warning disc beside the chat menu
   button (added 2026-12-13 at the user's request; drawn lighter
   and softer than the component, flames overflowing the disc).
-- **tender-fireant-6** (by vinodjangid07) — product-card form:
-  tag pill top-left, size top-right, centred logo, name with small
-  params, full-width pill actions → the Models Catalog cards
-  (added 2026-12-13 at the user's request; card is lighter, the
-  Download pill takes the theme pastel, never the component's
-  black) and the Connectors cards (2026-12-14; centred logo,
-  status dot top corner, Connect pill in place of Download).
+- **tender-fireant-6** (by vinodjangid07) — product card with
+  its hover behaviour: fixed-height card, tag pill top-left,
+  centred logo in a tall image area that shrinks on hover
+  (170 → 120) while the full-width pill action, clipped below
+  the card edge at rest, rises into view (300 ms) → the Models
+  Catalog cards and the Connectors cards (2026-12-13/14 form,
+  behaviour 2026-12-15 at the user's request; touch has no
+  hover, so the first tap is the hover. Card colours are the
+  app's theme surfaces and the Download/Connect pill takes the
+  theme pastel, never the component's greenyellow/black;
+  status dot top-right is ours).
 - **gentle-cheetah-21** — blurred gradient blob inside a pill
   button → `VibePrimaryButton`.
 - **thin-hound-49** — hand-drawn scribble checkbox that overshoots

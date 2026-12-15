@@ -5,7 +5,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,15 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -73,11 +65,10 @@ import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.TenderCard
 import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.hairlineColor
-import com.vibelocal.app.ui.theme.kimiMutedTextColor
-import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 
 /**
  * Connectors (parity spec §2.10, route `/connectors`).
@@ -113,6 +104,11 @@ fun ConnectorsScreen(
     var deleting by remember { mutableStateOf<ConnectorServer?>(null) }
     var expandedTool by rememberSaveable { mutableStateOf<String?>(null) }
     var expandedServer by rememberSaveable { mutableStateOf<String?>(null) }
+    // The card currently revealed (the component's hover
+    // state): first tap raises its Connect pill, second
+    // tap toggles the detail below the row.
+    var revealedTool by rememberSaveable { mutableStateOf<String?>(null) }
+    var revealedServer by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Toggling Phone control on needs two grants in sequence:
     // POST_NOTIFICATIONS (approval while backgrounded) first,
@@ -290,13 +286,20 @@ fun ConnectorsScreen(
                                 ),
                                 actionFilled = !connected &&
                                     row.tool != DeviceTool.GMAIL,
+                                revealed = revealedTool == row.tool.name,
                                 onTap = {
-                                    expandedTool =
-                                        if (expandedTool == row.tool.name) {
-                                            null
-                                        } else {
-                                            row.tool.name
-                                        }
+                                    if (revealedTool != row.tool.name) {
+                                        revealedTool = row.tool.name
+                                    } else {
+                                        expandedTool =
+                                            if (expandedTool ==
+                                                row.tool.name
+                                            ) {
+                                                null
+                                            } else {
+                                                row.tool.name
+                                            }
+                                    }
                                 },
                                 onAction = {
                                     if (row.tool == DeviceTool.GMAIL) {
@@ -438,15 +441,21 @@ fun ConnectorsScreen(
                                         R.string.hub_detail,
                                     ),
                                     actionFilled = false,
+                                    revealed = revealedServer ==
+                                        server.id,
                                     onTap = {
-                                        expandedServer =
-                                            if (expandedServer ==
-                                                server.id
-                                            ) {
-                                                null
-                                            } else {
-                                                server.id
-                                            }
+                                        if (revealedServer != server.id) {
+                                            revealedServer = server.id
+                                        } else {
+                                            expandedServer =
+                                                if (expandedServer ==
+                                                    server.id
+                                                ) {
+                                                    null
+                                                } else {
+                                                    server.id
+                                                }
+                                        }
                                     },
                                     onAction = {
                                         expandedServer =
@@ -591,17 +600,16 @@ fun ConnectorsScreen(
 }
 
 /**
- * One connector card in the tender-fireant-6 form, matching the
- * Models Catalog cards: soft flat surface, 12 dp radius, 15 dp
- * padding, logo centred on a neutral disc, name and one muted
- * status line under it, full-width pill action at the bottom.
- * The status dot sits in the top-right corner — green only when the
- * connector is truly connected, grey otherwise — in the app's
- * functional status green / muted grey, never a theme colour,
- * so it reads the same in every theme. Connect takes the exact
- * theme bubble pastel with on-bubble text, like Download;
- * Disconnect stays neutral white on the soft card. No ripple
- * anywhere (app-wide NoIndication).
+ * One connector card: the tender-fireant-6 component with
+ * its hover behaviour (see TenderCard) — fixed 254 dp card,
+ * logo centred in the tall image area, name and one muted
+ * status line under it, status dot top-right (green only
+ * when truly connected, grey otherwise, functional colours
+ * in every theme). The Connect pill starts clipped below
+ * the card edge; the first tap shrinks the logo area and
+ * raises it, the second tap opens the detail below the row.
+ * Connect takes the exact theme bubble pastel with
+ * on-bubble text, like Download; Disconnect stays neutral.
  */
 @Composable
 private fun ConnectorCard(
@@ -611,6 +619,7 @@ private fun ConnectorCard(
     connected: Boolean,
     actionLabel: String,
     actionFilled: Boolean,
+    revealed: Boolean,
     onTap: () -> Unit,
     onAction: () -> Unit,
     modifier: Modifier = Modifier,
@@ -626,123 +635,63 @@ private fun ConnectorCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = kimiSoftSurfaceColor(),
-        shadowElevation = 0.dp,
-        modifier = modifier.clickable(onClick = onTap),
-    ) {
-        Box {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxHeight().padding(15.dp),
-            ) {
-                Spacer(Modifier.height(12.dp))
-                // Logo centred on the neutral disc, like the
-                // maker disc on catalog cards.
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(64.dp)
-                        .background(neutral, CircleShape)
-                        .border(0.5.dp, hairlineColor(), CircleShape),
-                ) {
-                    Icon(
-                        painter = painterResource(iconRes),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = status,
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Light,
-                    ),
-                    color = kimiMutedTextColor(),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                Spacer(Modifier.height(14.dp))
-                Spacer(Modifier.weight(1f))
-                Surface(
-                    onClick = onAction,
-                    shape = CircleShape,
-                    color = if (actionFilled) {
-                        MaterialTheme.colorScheme.primaryContainer
-                    } else {
-                        neutral
-                    },
-                    // Hairline always: in the black theme the
-                    // filled pill is #2C2C2E on the #2A2A2A
-                    // card (1.03:1) and its edge disappeared.
-                    border = BorderStroke(0.5.dp, hairlineColor()),
-                    shadowElevation = 0.dp,
-                    modifier = Modifier.fillMaxWidth().height(40.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = actionLabel,
-                            style = MaterialTheme.typography.bodyLarge
-                                .copy(
-                                    fontSize = 13.5.sp,
-                                    fontWeight = FontWeight.Normal,
-                                ),
-                            color = if (actionFilled) {
-                                MaterialTheme.colorScheme
-                                    .onPrimaryContainer
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-            // Status dot, top-right corner: functional green
-            // when connected, muted grey when not.
-            // AbsoluteAlignment is truly absolute, so the dot
-            // stays on the right even in RTL locales where
-            // TopEnd (and BiasAlignment, which is start/end
-            // aware) would flip it left.
+    TenderCard(
+        revealed = revealed,
+        onTap = onTap,
+        modifier = modifier,
+        connected = connected,
+        dotDescription = status,
+        logo = {
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .align(AbsoluteAlignment.TopRight)
-                    .padding(12.dp)
-                    .size(10.dp)
-                    .background(
-                        if (connected) {
-                            Color(0xFF2EAB66)
-                        } else {
-                            // Alpha per theme for ~3:1 on the
-                            // card: 0.65 dark, 0.85 light (0.45
-                            // light measured only ~1.75:1).
-                            kimiMutedTextColor().copy(
-                                alpha = if (LocalVibeDark.current) {
-                                    0.65f
-                                } else {
-                                    0.85f
-                                },
-                            )
-                        },
-                        CircleShape,
-                    )
-                    .semantics { contentDescription = status },
-            )
+                    .size(84.dp)
+                    .background(neutral, CircleShape)
+                    .border(0.5.dp, hairlineColor(), CircleShape),
+            ) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(48.dp),
+                )
+            }
+        },
+        title = title,
+        subtitle = status,
+    ) {
+        Surface(
+            onClick = onAction,
+            shape = CircleShape,
+            color = if (actionFilled) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                neutral
+            },
+            // Hairline always: in the black theme the
+            // filled pill is #2C2C2E on the #2A2A2A
+            // card (1.03:1) and its edge disappeared.
+            border = BorderStroke(0.5.dp, hairlineColor()),
+            shadowElevation = 0.dp,
+            modifier = Modifier.fillMaxWidth().height(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = actionLabel,
+                    style = MaterialTheme.typography.bodyLarge
+                        .copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                    color = if (actionFilled) {
+                        MaterialTheme.colorScheme
+                            .onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
