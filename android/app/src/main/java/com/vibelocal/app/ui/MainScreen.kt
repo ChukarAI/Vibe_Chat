@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.animation.core.tween
 import kotlin.math.abs
@@ -2178,12 +2179,18 @@ private fun StatusCell(
             contentAlignment = Alignment.Center,
         ) {
             if (value != null) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = kimiDrawerMutedTextColor(),
-                    modifier = Modifier.size(iconSize),
-                )
+                // key(): a changed iconRes (battery bars crossing
+                // a third, charging bolt) must remount the painter
+                // — at 25% the cell kept the stale two-bar icon
+                // beside the fresh number (user, 2026-12-15).
+                key(iconRes) {
+                    Icon(
+                        painter = painterResource(iconRes),
+                        contentDescription = null,
+                        tint = kimiDrawerMutedTextColor(),
+                        modifier = Modifier.size(iconSize),
+                    )
+                }
             }
         }
         Spacer(Modifier.height(2.dp))

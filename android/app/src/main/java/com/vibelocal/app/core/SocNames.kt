@@ -142,6 +142,105 @@ private val SOC_MARKETING_NAMES: Map<String, String> = mapOf(
     "m4_max" to "Apple M4 Max",
 )
 
+/**
+ * GPU that is part of each SoC above, keyed the same way.
+ * The GPU is silicon on the same die, so this is as certain
+ * as the marketing name — used only when the GLES renderer
+ * probe reports nothing (the Nothing Phone (2a) / MT6886
+ * card sat at "Not detected" that way, user 2026-12-15).
+ * Only mappings that are certain are included; a missing
+ * entry means unknown, never a guess. Core counts (MC4,
+ * MP7…) are omitted: the card shows the GPU model.
+ */
+private val SOC_GPU_NAMES: Map<String, String> = mapOf(
+    // MediaTek.
+    "mt6789" to "Mali-G57",
+    "mt6833" to "Mali-G57",
+    "mt6835" to "Mali-G57",
+    "mt6873" to "Mali-G57",
+    "mt6875" to "Mali-G57",
+    "mt6878" to "Mali-G615",
+    "mt6886" to "Mali-G610",
+    "mt6889" to "Mali-G77",
+    "mt6891" to "Mali-G77",
+    "mt6893" to "Mali-G77",
+    "mt6893z" to "Mali-G77",
+    "mt6895" to "Mali-G610",
+    "mt6895z" to "Mali-G610",
+    "mt6896" to "Mali-G610",
+    "mt6897" to "Mali-G615",
+    "mt6899" to "Mali-G720",
+    "mt6983" to "Mali-G710",
+    "mt6985" to "Immortalis-G715",
+    "mt6989" to "Immortalis-G720",
+    "mt6991" to "Immortalis-G925",
+    // Qualcomm.
+    "sm4350" to "Adreno 619",
+    "sm6375" to "Adreno 619",
+    "sm7125" to "Adreno 618",
+    "sm7250" to "Adreno 620",
+    "sm7325" to "Adreno 642L",
+    "sm7435" to "Adreno 710",
+    "sm7450" to "Adreno 644",
+    "sm7475" to "Adreno 725",
+    "sm7550" to "Adreno 720",
+    "sm7675" to "Adreno 732",
+    "sm8150" to "Adreno 640",
+    "sm8250" to "Adreno 650",
+    "sm8350" to "Adreno 660",
+    "sm8450" to "Adreno 730",
+    "sm8475" to "Adreno 730",
+    "sm8550" to "Adreno 740",
+    "sm8635" to "Adreno 735",
+    "sm8650" to "Adreno 750",
+    "sm8750" to "Adreno 830",
+    "sm8850" to "Adreno 840",
+    "kona" to "Adreno 650",
+    "lahaina" to "Adreno 660",
+    "waipio" to "Adreno 730",
+    "kalama" to "Adreno 740",
+    "pineapple" to "Adreno 750",
+    "sun" to "Adreno 830",
+    // Samsung Exynos.
+    "s5e3830" to "Mali-G52",
+    "s5e8535" to "Mali-G68",
+    "s5e8825" to "Mali-G68",
+    "s5e8835" to "Mali-G68",
+    "s5e8845" to "Xclipse 530",
+    "s5e8855" to "Xclipse 540",
+    "s5e9840" to "Mali-G78",
+    "s5e9925" to "Xclipse 920",
+    "s5e9945" to "Xclipse 940",
+    // Google Tensor.
+    "gs101" to "Mali-G78",
+    "whitechapel" to "Mali-G78",
+    "gs201" to "Mali-G710",
+    "cloudripper" to "Mali-G710",
+    "gs301" to "Immortalis-G715s",
+    "zuma" to "Immortalis-G715s",
+    "gs401" to "Mali-G715",
+    "zuma_pro" to "Mali-G715",
+    "zumapro" to "Mali-G715",
+)
+
+/**
+ * Certain GPU model for this device's SoC, or null when the
+ * SoC is not in the table. [model] is `Build.SOC_MODEL`
+ * (API 31+, may be null), [hardware] is `Build.HARDWARE`.
+ */
+fun gpuNameForSoc(model: String?, hardware: String?): String? {
+    val reported = listOfNotNull(model, hardware)
+        .map { it.trim() }
+        .filter { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+    for (raw in reported) {
+        val key = raw.lowercase().replace(' ', '_')
+        val gpu = SOC_GPU_NAMES[key]
+            ?: PART_NUMBER.find(key)?.value?.let { SOC_GPU_NAMES[it] }
+        if (gpu != null) return gpu
+    }
+    return null
+}
+
 /** Part-number token inside a reported value, e.g. "SM8550-AB" → "sm8550". */
 private val PART_NUMBER = Regex("""(mt\d{4}z?|sm\d{4}|s5e\d{4}|gs\d{3})""")
 

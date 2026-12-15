@@ -117,6 +117,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.ui.batteryIconRes
 import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.gpuNameForSoc
 import com.vibelocal.app.core.readGpuRenderer
 import com.vibelocal.app.core.SocMaker
 import com.vibelocal.app.core.socDisplayName
@@ -3153,12 +3154,16 @@ private fun HwSpecHeader(iconRes: Int, label: String) {
                 .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier.size(18.dp),
-            )
+            // key(): see StatusCell — battery bars must swap
+            // when the level crosses a third, never go stale.
+            key(iconRes) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         HwCardLabel(label)
@@ -3449,7 +3454,16 @@ private fun fallbackHardwareInfo(context: Context): HardwareInfo {
         batteryPercent = null,
         batteryDetail = null,
         batteryCharging = false,
-        gpuLabel = null,
+        // Static SoC table, no probe: the fallback grid
+        // already knows the GPU model (Mali-G610 on MT6886).
+        gpuLabel = gpuNameForSoc(
+            model = if (Build.VERSION.SDK_INT >= 31) {
+                Build.SOC_MODEL
+            } else {
+                null
+            },
+            hardware = Build.HARDWARE,
+        ),
         npuLabel = null,
         vulkanDetail = null,
         engines = "—",
