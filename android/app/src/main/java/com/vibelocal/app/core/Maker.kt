@@ -121,6 +121,12 @@ enum class Maker(val displayName: String) {
     SENSETIME("SenseTime"),
     XINGCHEN("XingChen AGI"),
     ZYPHRA("Zyphra"),
+    // Voltron (Akahsizrr's LFM3 finetune family, user
+    // 2026-12-15): no verified brand mark exists — the
+    // author's HF avatar is a personal photo, not a logo —
+    // so MakerIcon shows the generic robot for it, never an
+    // invented mark. The name still identifies the finetune.
+    VOLTRON("Voltron"),
 }
 
 // Precompiled: makerFromModelName runs per picker row / catalog
@@ -163,6 +169,9 @@ fun makerFromOrganization(organization: String?): Maker? {
         org.hasAny("davidau") -> Maker.DAVIDAU
         org.hasAny("openorca", "openaccess") -> Maker.OPENORCA
         org.hasAny("pygmalion") -> Maker.PYGMALION
+        // Voltron before bartowski: bartowski quantizes the
+        // Voltron GGUFs, but the finetune identity wins.
+        org.hasAny("voltron", "akahsizrr") -> Maker.VOLTRON
         org.hasAny("bartowski") -> Maker.BARTOWSKI
         org.hasAny("thebloke") -> Maker.THEBLOKE
         org.hasAny("kobold") -> Maker.KOBOLDAI
@@ -288,6 +297,7 @@ fun makerFromModelName(name: String?): Maker? {
         n.hasAny("infermatic") -> Maker.INFERMATIC
         n.hasAny("alignmentlab") -> Maker.ALIGNMENT_LAB
         n.hasAny("beaverai") -> Maker.BEAVERAI
+        n.hasAny("voltron", "akahsizrr") -> Maker.VOLTRON
         n.hasAny("bartowski") -> Maker.BARTOWSKI
         n.hasAny("thebloke") -> Maker.THEBLOKE
         n.hasAny("unsloth") -> Maker.UNSLOTH

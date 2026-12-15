@@ -119,7 +119,7 @@ import com.vibelocal.app.ui.common.topScrollFade
 
 /**
  * Hub (parity spec §2.3, routes `/hub/` + `/hub/$modelId`): the curated
- * mobile catalog FIRST (the 17 Android entries from the reference's
+ * mobile catalog FIRST (the 18 Android entries from the reference's
  * published `models/mobile.json`), with Hugging Face search as a
  * secondary "Search more on Hugging Face" section — never the other way
  * round. Below the catalog: models already on this device, downloads in

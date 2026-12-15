@@ -132,7 +132,10 @@ object ThinkingLevels {
         }
         if (metaFound.size >= 2) return metaFound.toList()
         val id = identity.lowercase().replace("-", "").replace("_", "").replace(" ", "")
-        if ("lfm3" in id && "enable_thinking" in lower) return LFM3_LEVELS
+        // Voltron is an LFM3-1.7B finetune (Akahsizrr) with
+        // the same template/switch, so it gets the same
+        // budget-realised level set as its base.
+        if (("lfm3" in id || "voltron" in id) && "enable_thinking" in lower) return LFM3_LEVELS
         if ("enable_thinking" in lower) return listOf("off", "on")
         // Budget variable or nothing declared: caller fallback.
         return emptyList()

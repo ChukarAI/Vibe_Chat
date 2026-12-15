@@ -6,7 +6,9 @@ import com.vibelocal.app.core.ModelCandidate
  * The reference's published mobile model catalog (Wave B2 resolution
  * of parity spec §8 Q1). Source: `models/mobile.json` in the
  * reference's upstream conf repo, HEAD `b3830c6`, fetched 2026-12-08:
- * 25 entries, 17 Android (all engine `llama`). The "13-model" figure
+ * 25 entries, 17 Android (all engine `llama`), plus
+ * Voltron-1.3 Mini added 2026-12-15 at the user's request
+ * (18 entries shown). The "13-model" figure
  * in older research matches no current source and is not used.
  *
  * CAVEAT: the reference's main clone contains NO loader for
@@ -175,6 +177,23 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("fast", "everyday"),
         isOnboarding = true,
+    ),
+    MobileCatalogEntry(
+        // Voltron-1.3 Mini: Akahsizrr's finetune of
+        // LiquidAI/LFM3-1.7B (huggingface.co/Akahsizrr/
+        // voltron-1.3-mini, safetensors only there); the GGUF
+        // is bartowski's imatrix Q4_K_M quant of it, size
+        // verified via the HF API 2026-12-15.
+        id = "bartowski/Akahsizrr_voltron-1.3-mini-GGUF/Akahsizrr_voltron-1.3-mini-Q4_K_M.gguf",
+        name = "Voltron-1.3 Mini",
+        description = "LFM3-1.7B finetune tuned for competition math, coding and reasoning.",
+        sizeBytes = 1297909312L,
+        mmprojId = null,
+        mmprojSizeBytes = null,
+        forceCpu = false,
+        supportsThinking = true,
+        badges = listOf("thinking"),
+        isOnboarding = false,
     ),
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_K_M.gguf",

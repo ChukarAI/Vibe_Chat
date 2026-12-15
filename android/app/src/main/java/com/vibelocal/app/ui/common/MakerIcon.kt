@@ -43,6 +43,13 @@ fun MakerIcon(
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
 ) {
+    // Voltron has no verified brand mark (the author's HF
+    // avatar is a personal photo): generic robot, never an
+    // invented logo.
+    if (maker == Maker.VOLTRON) {
+        FallbackMakerIcon(modifier = modifier, size = size)
+        return
+    }
     val res = when (maker) {
         Maker.CHUKARAI -> R.drawable.ic_maker_chukarai
         Maker.LIQUID_AI -> R.drawable.ic_maker_liquidai
@@ -147,6 +154,7 @@ fun MakerIcon(
         Maker.SENSETIME -> R.drawable.ic_maker_sensetime
         Maker.XINGCHEN -> R.drawable.ic_maker_xingchen
         Maker.ZYPHRA -> R.drawable.ic_maker_zyphra
+        Maker.VOLTRON -> R.drawable.ic_keyline_bot // unreachable, handled above
     }
     val needsLightBacking = maker in setOf(
         // PRISM_ML is not here: its dark mark carries a baked

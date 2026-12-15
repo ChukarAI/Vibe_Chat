@@ -323,6 +323,10 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   Sarvam AI (huggingface.co/sarvamai), SenseTime
   (huggingface.co/SenseTime), XingChen AGI
   (huggingface.co/XingChen-AGI), Zyphra (huggingface.co/zyphra).
+  Voltron (Akahsizrr's LFM3 finetune family, added
+  2026-12-15) has no verified brand mark — the author's
+  Hugging Face avatar is a personal photo — so it shows
+  the generic robot mark, never an invented logo.
   No mark is shown where no real logo could be verified
   (generated identicon/gravatar avatars do not count); those
   makers fall back to the generic robot mark.
