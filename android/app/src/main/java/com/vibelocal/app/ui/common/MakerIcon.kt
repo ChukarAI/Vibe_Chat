@@ -149,7 +149,10 @@ fun MakerIcon(
         Maker.ZYPHRA -> R.drawable.ic_maker_zyphra
     }
     val needsLightBacking = maker in setOf(
-        Maker.CHUKARAI, Maker.THINKING_MACHINES, Maker.PRISM_ML, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
+        // PRISM_ML is not here: its dark mark carries a baked
+        // thin white outline instead of the white circle
+        // (user, 2026-12-15), like the Liquid AI mark.
+        Maker.CHUKARAI, Maker.THINKING_MACHINES, Maker.OPENAI, Maker.WRITER, Maker.YI_01AI,
         Maker.UNDI95, Maker.APPLE, Maker.MOONSHOT_AI,
         // Dark marks whose baked white square was removed
         // 2026-12-12 (user: white square behind some logos).
