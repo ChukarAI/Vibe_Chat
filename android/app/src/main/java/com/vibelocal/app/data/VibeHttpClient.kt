@@ -149,8 +149,9 @@ class VibeHttpClient {
     suspend fun unload(base: String): Result<Unit> =
         postJson(base, "/api/unload", null).map { }
 
-    suspend fun vibebench(base: String, path: String, budgetSecs: Int): Result<VibeBenchResult> {
+    suspend fun vibebench(base: String, path: String, budgetSecs: Int, backend: String): Result<VibeBenchResult> {
         val body = JSONObject().put("path", path).put("budget_secs", budgetSecs)
+            .put("backend", backend)
         return postJson(base, "/api/vibemark", body)
             .mapCatching { VibeBenchResult.fromJson(it as JSONObject) }
     }

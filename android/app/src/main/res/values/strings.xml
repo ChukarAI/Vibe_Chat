@@ -128,6 +128,13 @@
     <string name="vb_no_models">No .gguf files found in the models folder. Download one from Scan &amp; Match.</string>
     <string name="vb_run">Run Vibe Bench</string>
     <string name="vb_budget_title">Run length</string>
+    <string name="vb_backend_title">Backend</string>
+    <string name="vb_backend_cpu">CPU</string>
+    <string name="vb_backend_vulkan">Vulkan</string>
+    <string name="vb_backend_npu">NPU</string>
+    <string name="vb_backend_vulkan_unavailable">Vulkan — not included in this build's engine</string>
+    <string name="vb_backend_npu_not_detected">NPU — no Hexagon NPU detected on this device</string>
+    <string name="vb_backend_npu_quant">NPU — quant %1$s is not supported on Hexagon (Q4_0/Q8_0/MXFP4/F32)</string>
     <string name="vb_budget_secs">%1$d s</string>
     <string name="vb_running">Benchmarking…</string>
     <string name="vb_results_title">Measured result</string>

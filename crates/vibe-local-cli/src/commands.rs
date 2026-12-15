@@ -85,6 +85,7 @@ pub fn bench(
     models_dir: &Path,
     budget_secs: u64,
     device: Option<&DeviceIdentity>,
+    backend_choice: Option<&str>,
 ) -> anyhow::Result<BenchOutcome> {
     let hw = HardwareProbe::scan();
     let path = resolve_target(target, models_dir, &hw)?;
@@ -101,8 +102,37 @@ pub fn bench(
         ),
     };
 
-    let backend = hw.preferred_backend.clone();
-    let ngl = if backend == "cpu" { 0 } else { 99 };
+    // Explicit backend choice from the benchmark selector
+    // (cpu|vulkan|npu); None keeps the pre-selector behaviour
+    // (preferred backend, Hexagon auto when detected+supported).
+    // An unavailable explicit choice is an error with the reason,
+    // never a silent run on another backend under its label.
+    let (backend, ngl, use_npu) = match backend_choice {
+        Some("cpu") => ("cpu".to_string(), 0, Some(false)),
+        Some("vulkan") => {
+            anyhow::ensure!(
+                hw.gpus.iter().any(|g| g.backend == "vulkan"),
+                "Vulkan is not available on this device/build;                  refusing to benchmark CPU under a Vulkan label"
+            );
+            ("vulkan".to_string(), 99, Some(false))
+        }
+        Some("npu") => {
+            anyhow::ensure!(
+                vibe_local_engine::hexagon::HEXAGON_QUANTS
+                    .contains(&info.quant.to_uppercase().as_str()),
+                "quant {} is not supported on the Hexagon NPU backend ({})",
+                info.quant,
+                vibe_local_engine::hexagon::HEXAGON_QUANTS.join("/")
+            );
+            ("hexagon".to_string(), 99, Some(true))
+        }
+        Some(other) => anyhow::bail!("unknown benchmark backend: {other}"),
+        None => {
+            let backend = hw.preferred_backend.clone();
+            let ngl = if backend == "cpu" { 0 } else { 99 };
+            (backend, ngl, None)
+        }
+    };
     engine.load(LoadRequest {
         path: path.to_string_lossy().into_owned(),
         backend: backend.clone(),
@@ -126,9 +156,26 @@ pub fn bench(
         flash_attn: None,
         cache_type_k: None,
         cache_type_v: None,
-        use_npu: None,
+        use_npu,
     })?;
+    // The backend that actually loaded, from engine status: an
+    // explicit NPU choice that fell back to CPU must not produce
+    // a CPU run labelled NPU, and an auto Hexagon run must not
+    // report the preferred-backend string ("cpu") either.
+    let loaded_status = engine.status().ok();
+    let actual_device = loaded_status.as_ref().and_then(|s| s.device.clone());
+    if backend_choice == Some("npu") && actual_device.as_deref() != Some("HTP0") {
+        let note = loaded_status
+            .as_ref()
+            .and_then(|s| s.device_note.clone())
+            .unwrap_or_else(|| "Hexagon NPU did not engage".into());
+        engine.unload();
+        anyhow::bail!("NPU benchmark unavailable: {note}");
+    }
     let mut result = engine.vibebench(budget_secs)?;
+    if actual_device.as_deref() == Some("HTP0") {
+        result.backend = "hexagon".into();
+    }
     // Capture the context window the run actually used (the locked
     // benchmark ctx, capped at the trained length) before unloading;
     // after unload status reports none, and reporting the locked
@@ -154,7 +201,7 @@ pub fn bench(
         )?;
         let hw_detail = serde_json::to_value(&hw)?;
         guard.insert_benchmark(
-            &result.model, "", &result.model, &info.quant, &profile, &backend,
+            &result.model, "", &result.model, &info.quant, &profile, &result.backend,
             "hardware_throughput",
             (result.decode_tps / 60.0).min(1.0),
             &json!({"prefill_tps": result.prefill_tps, "decode_tps": result.decode_tps, "hardware": hw_detail}),
@@ -162,7 +209,7 @@ pub fn bench(
         )?;
         let latency_score = (1.0 - (result.ttft_ms / 2000.0)).clamp(0.0, 1.0);
         guard.insert_benchmark(
-            &result.model, "", &result.model, &info.quant, &profile, &backend,
+            &result.model, "", &result.model, &info.quant, &profile, &result.backend,
             "latency_thermal_efficiency",
             latency_score,
             &json!({"ttft_ms": result.ttft_ms, "peak_ram_mb": result.peak_ram_mb, "hardware": hw_detail}),

@@ -69,6 +69,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibelocal.app.R
+import com.vibelocal.app.core.BenchmarkBackend
+import com.vibelocal.app.core.BenchmarkBackendOption
+import com.vibelocal.app.core.BenchmarkBackendUnavailable
 import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreBarScale
@@ -148,6 +151,31 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                     enabled = !state.running,
                     onTier = vm::setTier,
                 )
+            }
+        }
+
+        item {
+            SectionCard(title = stringResource(R.string.vb_backend_title)) {
+                BackendSegmented(
+                    options = state.backendOptions,
+                    backend = state.backend,
+                    enabled = !state.running,
+                    onBackend = vm::setBackend,
+                )
+                state.backendOptions
+                    .filter { !it.available }
+                    .forEach { option ->
+                        Text(
+                            text = backendUnavailableText(
+                                option,
+                                state.models
+                                    .firstOrNull { it.path == state.selectedPath }
+                                    ?.let { parseModelDisplayName(it.name).quant },
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
             }
         }
 
@@ -826,6 +854,124 @@ private fun ResultCard(result: VibeBenchResult) {
         KeyValueRow(stringResource(R.string.vb_provenance), result.provenance)
     }
 }
+/** Reason line for a disabled backend segment, in plain words. */
+@Composable
+private fun backendUnavailableText(
+    option: BenchmarkBackendOption,
+    quant: String?,
+): String = when (option.unavailable) {
+    BenchmarkBackendUnavailable.VULKAN_NOT_IN_BUILD ->
+        stringResource(R.string.vb_backend_vulkan_unavailable)
+    BenchmarkBackendUnavailable.NPU_NOT_DETECTED ->
+        stringResource(R.string.vb_backend_npu_not_detected)
+    BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED ->
+        stringResource(R.string.vb_backend_npu_quant, quant ?: "—")
+    null -> ""
+}
+
+/**
+ * Backend segmented control, same track/pill as Run length.
+ * Unavailable backends stay visible but disabled and muted —
+ * hiding them would leave the user guessing whether the phone
+ * or the app lacks the path; the reason lines under the track
+ * say which.
+ */
+@Composable
+private fun BackendSegmented(
+    options: List<BenchmarkBackendOption>,
+    backend: BenchmarkBackend,
+    enabled: Boolean,
+    onBackend: (BenchmarkBackend) -> Unit,
+) {
+    if (options.isEmpty()) return
+    val reduced = rememberReducedMotion()
+    val indicator by animateFloatAsState(
+        targetValue = options.indexOfFirst { it.backend == backend }
+            .coerceAtLeast(0).toFloat(),
+        animationSpec = if (reduced) snap() else tween(
+            500,
+            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
+        ),
+        label = "backendIndicator",
+    )
+    val glider = MaterialTheme.colorScheme.primaryContainer
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(kimiSoftSurfaceColor()),
+    ) {
+        val segmentWidth = (maxWidth - 8.dp) / options.size
+        Box(
+            modifier = Modifier
+                .offset(x = 4.dp + segmentWidth * indicator, y = 4.dp)
+                .width(segmentWidth)
+                .height(36.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = RoundedCornerShape(12.dp),
+                    ambientColor = glider,
+                    spotColor = glider,
+                )
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(lerp(glider, Color.White, 0.16f), glider),
+                    ),
+                ),
+        )
+        Row(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+            options.forEach { option ->
+                val selected = backend == option.backend
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(12.dp))
+                        .selectable(
+                            selected = selected,
+                            enabled = enabled && option.available,
+                            role = Role.RadioButton,
+                            onClick = { onBackend(option.backend) },
+                            indication = null,
+                            interactionSource = remember {
+                                MutableInteractionSource()
+                            },
+                        ),
+                ) {
+                    Text(
+                        text = stringResource(
+                            when (option.backend) {
+                                BenchmarkBackend.CPU -> R.string.vb_backend_cpu
+                                BenchmarkBackend.VULKAN -> R.string.vb_backend_vulkan
+                                BenchmarkBackend.NPU -> R.string.vb_backend_npu
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Normal
+                            else FontWeight.Light,
+                        ),
+                        color = animateColorAsState(
+                            targetValue = when {
+                                selected ->
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                option.available -> kimiMutedTextColor()
+                                else -> kimiMutedTextColor().copy(alpha = 0.45f)
+                            },
+                            animationSpec = if (reduced) snap() else tween(300),
+                            label = "backendLabel",
+                        ).value,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
 /**
  * Run-length segmented control dressed exactly like the Models
  * Catalog / Installed / Remote control (user, 2026-12-14): soft

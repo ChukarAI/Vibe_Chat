@@ -1051,11 +1051,21 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         .as_str()
         .map(str::to_string)
         .or_else(|| status.loaded_model.clone());
+    // Explicit backend choice from the benchmark selector
+    // (cpu|vulkan|npu); absent keeps the resident/preferred path.
+    let choice = value["backend"].as_str();
     if let Some(path) = target {
+        let resident_matches = match choice {
+            Some("cpu") => status.device.as_deref() != Some("HTP0") && status.backend == "cpu",
+            Some("vulkan") => status.backend == "vulkan",
+            Some("npu") => status.device.as_deref() == Some("HTP0"),
+            _ => true,
+        };
         let resident_locked = status.loaded_model.as_deref() == Some(path.as_str())
-            && status.context_tokens == Some(BENCHMARK_CTX_SIZE);
+            && status.context_tokens == Some(BENCHMARK_CTX_SIZE)
+            && resident_matches;
         if !resident_locked {
-            let req = if value["path"].as_str().is_some() {
+            let mut req = if value["path"].as_str().is_some() {
                 LoadRequest::from_json_value(&value)
             } else {
                 // No path: benchmark the resident model on its own
@@ -1066,11 +1076,48 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
                     "path": path, "backend": backend, "ngl": ngl,
                 }))
             };
+            match choice {
+                Some("cpu") => {
+                    req.backend = "cpu".into();
+                    req.ngl = 0;
+                    req.use_npu = Some(false);
+                }
+                Some("vulkan") => {
+                    req.backend = "vulkan".into();
+                    req.ngl = 99;
+                    req.use_npu = Some(false);
+                }
+                Some("npu") => {
+                    req.backend = "hexagon".into();
+                    req.ngl = 99;
+                    req.use_npu = Some(true);
+                }
+                Some(other) => {
+                    return Ok(err_json(
+                        400,
+                        &format!("unknown benchmark backend: {other}"),
+                    ));
+                }
+                None => {}
+            }
             state.config.engine.load(lock_benchmark_ctx(req))?;
         }
     }
+    // Actual loaded device decides the reported backend; an
+    // explicit NPU choice that fell back to CPU is an error,
+    // never a CPU run labelled NPU.
+    let loaded = state.config.engine.status()?;
+    if choice == Some("npu") && loaded.device.as_deref() != Some("HTP0") {
+        let note = loaded
+            .device_note
+            .unwrap_or_else(|| "Hexagon NPU did not engage".into());
+        return Ok(err_json(400, &format!("NPU benchmark unavailable: {note}")));
+    }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
-    let result = state.config.engine.vibebench(budget)?;
+    let mut result = state.config.engine.vibebench(budget)?;
+    if loaded.device.as_deref() == Some("HTP0") {
+        result.backend = "hexagon".into();
+    }
     let db = state.config.db.lock().unwrap();
     db.insert_vibebench(
         &result.model,

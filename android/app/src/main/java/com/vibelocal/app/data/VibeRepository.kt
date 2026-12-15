@@ -417,7 +417,11 @@ class VibeRepository(
      */
     data class VibeBenchOutcome(val result: VibeBenchResult, val entryJson: String?)
 
-    suspend fun runVibeBench(path: String, budgetSecs: Int): Result<VibeBenchOutcome> =
+    suspend fun runVibeBench(
+        path: String,
+        budgetSecs: Int,
+        backend: com.vibelocal.app.core.BenchmarkBackend,
+    ): Result<VibeBenchOutcome> =
         withGenerationActive { withContext(Dispatchers.IO) {
             val result = if (nativeAvailable) {
                 bridgeToResult(
@@ -426,6 +430,7 @@ class VibeRepository(
                         budgetSecs,
                         DeviceProfile.profileId,
                         DeviceProfile.deviceLabel,
+                        backend.wire,
                     ),
                 ) { raw ->
                     // The native call returns {"vibemark": {...}, "entry": {...}}.
@@ -436,7 +441,7 @@ class VibeRepository(
                     )
                 }
             } else {
-                http.vibebench(prepareHttp(), path, budgetSecs)
+                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire)
                     .map { VibeBenchOutcome(it, null) }
             }
             if (result.isSuccess) _modelLoaded.value = true

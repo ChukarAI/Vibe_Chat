@@ -123,6 +123,7 @@ fn api_vibebench(
     path: &str,
     budget_secs: u64,
     device: Option<commands::DeviceIdentity>,
+    backend: Option<String>,
     data_dir: Option<String>,
 ) -> Value {
     wrap(with_state(data_dir, |s| {
@@ -134,6 +135,7 @@ fn api_vibebench(
             &models_dir,
             budget_secs,
             device.as_ref(),
+            backend.as_deref(),
         )?;
         Ok(json!({"vibemark": outcome.result, "entry": outcome.entry}))
     }))
@@ -574,9 +576,11 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
     budget_secs: jint,
     profile: JString,
     device: JString,
+    backend: JString,
 ) -> jstring {
     let path = jstr(&mut env, &path);
     let budget = budget_secs.max(5) as u64;
+    let backend = jstr(&mut env, &backend);
     // The phone passes its measured device identity (android.os.Build);
     // the run is recorded under the real device, never a reference profile.
     let identity = commands::DeviceIdentity {
@@ -584,7 +588,7 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
         device: jstr(&mut env, &device),
     };
     guarded(&mut env, move || {
-        api_vibebench(&path, budget, Some(identity), None)
+        api_vibebench(&path, budget, Some(identity), Some(backend), None)
     })
 }
 
@@ -1113,6 +1117,7 @@ pub unsafe extern "C" fn vibe_local_vibemark(path: *const c_char, budget_secs: u
     to_c_string(api_vibebench(
         &path,
         u64::from(budget_secs.max(5)),
+        None,
         None,
         None,
     ))

@@ -19,7 +19,13 @@ import com.vibelocal.app.core.BenchmarkConditions
 import com.vibelocal.app.core.BenchmarkConfig
 import com.vibelocal.app.core.BenchmarkModelIdentity
 import com.vibelocal.app.core.BenchmarkResults
+import com.vibelocal.app.core.BenchmarkBackend
+import com.vibelocal.app.core.BenchmarkBackendOption
 import com.vibelocal.app.core.BenchmarkTier
+import com.vibelocal.app.core.benchmarkBackendOptions
+import com.vibelocal.app.core.defaultBenchmarkBackend
+import com.vibelocal.app.core.detectNpuLabel
+import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.core.DeviceBenchmarkPayload
 import com.vibelocal.app.core.DeviceIdentity
 import com.vibelocal.app.core.DeviceScore
@@ -58,6 +64,13 @@ data class VibeBenchUiState(
     val history: List<VibeBenchRecord> = emptyList(),
     val hardwareSummary: String? = null,
     val tier: BenchmarkTier = BenchmarkTier.STANDARD,
+    /** Backend the next run loads on; defaults to the pre-selector
+     *  behaviour (Hexagon NPU when detected + supported quant +
+     *  Settings toggle on, CPU otherwise). */
+    val backend: BenchmarkBackend = BenchmarkBackend.CPU,
+    /** CPU/Vulkan/NPU availability for the selected model, with
+     *  the honest reason for each unavailable one. */
+    val backendOptions: List<BenchmarkBackendOption> = emptyList(),
     /** Exact payload v2 JSON shown to the user before submission. */
     val payloadPreview: String? = null,
     /** Why [payloadPreview] is absent for a finished run (unknown
@@ -94,6 +107,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshModels()
+        refreshBackendOptions(initial = true)
         refreshHistory()
         viewModelScope.launch {
             hardware = container.repository.scanHardware().getOrNull()
@@ -138,6 +152,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         // header (organization metadata), exactly like the chat
         // picker. A file that cannot be inspected stays absent
         // and the row falls back to the name / robot mark.
+        refreshBackendOptions()
         makersJob?.cancel()
         makersJob = viewModelScope.launch {
             val makers = mutableMapOf<String, String?>()
@@ -167,6 +182,42 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun select(path: String) {
         _state.update { it.copy(selectedPath = path) }
+        refreshBackendOptions()
+    }
+
+    fun setBackend(backend: BenchmarkBackend) {
+        _state.update { state ->
+            val option = state.backendOptions.firstOrNull { it.backend == backend }
+            if (option?.available == true) state.copy(backend = backend) else state
+        }
+    }
+
+    /**
+     * Recompute backend availability for the selected model. A
+     * selection that just became unavailable (e.g. NPU picked,
+     * then a Q4_K_M model chosen) falls back to the default
+     * instead of running on a backend the screen calls disabled.
+     */
+    private fun refreshBackendOptions(initial: Boolean = false) {
+        val state = _state.value
+        val selected = state.models.firstOrNull { it.path == state.selectedPath }
+        val quant = selected?.let { parseModelDisplayName(it.name).quant }
+        val options = benchmarkBackendOptions(
+            npuDetected = runCatching { detectNpuLabel() }.getOrNull() != null,
+            quant = quant,
+        )
+        _state.update { current ->
+            val keep = !initial &&
+                options.firstOrNull { it.backend == current.backend }?.available == true
+            current.copy(
+                backendOptions = options,
+                backend = if (keep) {
+                    current.backend
+                } else {
+                    defaultBenchmarkBackend(options, container.prefs.npuEnabled)
+                },
+            )
+        }
     }
 
     /** Run length (15/30/60s). Longer runs are more stable; the engine
@@ -318,8 +369,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     ctxSize = result.ctxSize,
                     kvCacheQuant = null,
                     flashAttn = null,
-                    npuAvailable = false,
-                    offloadFraction = null,
+                    npuAvailable = runCatching { detectNpuLabel() }.getOrNull() != null,
+                    // Hexagon loads offload every layer (ngl 99);
+                    // CPU/Vulkan report no fraction rather than a
+                    // guessed partial number.
+                    offloadFraction = if (result.backend == "hexagon") 1.0 else null,
                 ),
                 model = BenchmarkModelIdentity(
                     modelId = entryString("model_id"),
@@ -376,7 +430,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
             container.idleTimer.touch()
-            val result = container.repository.runVibeBench(path, s.budgetSecs)
+            val result = container.repository.runVibeBench(path, s.budgetSecs, s.backend)
             ticker.cancel()
             result.fold(
                 onSuccess = { outcome ->
