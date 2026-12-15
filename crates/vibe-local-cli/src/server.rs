@@ -1025,11 +1025,60 @@ trait ThroughputBackend {
     fn thr_throughput_backend(&self) -> String;
 }
 
-/// Force the locked benchmark ctx onto a load request, whatever
-/// ctx the caller (or a chat load) asked for.
-fn lock_benchmark_ctx(mut req: LoadRequest) -> LoadRequest {
-    req.ctx = BENCHMARK_CTX_SIZE;
-    req
+/// The ONLY load request a benchmark run may use: locked ctx,
+/// explicit backend/ngl/use_npu, and every other field at its
+/// clean default. Caller-supplied draft/mmproj/threads/batch/
+/// flash-attn/cache/mlock/mmap/embedding/backend_kind fields are
+/// never read, so they cannot contaminate a comparable run; a
+/// resident chat load is never reused either (its config is
+/// unknowable from status), every run reloads clean.
+fn benchmark_load_request(
+    path: &str,
+    backend: &str,
+    ngl: u32,
+    use_npu: Option<bool>,
+) -> LoadRequest {
+    LoadRequest {
+        path: path.to_string(),
+        backend: backend.to_string(),
+        ngl,
+        ctx: BENCHMARK_CTX_SIZE,
+        draft_model_path: None,
+        draft_ngl: None,
+        draft_max: None,
+        mmproj_path: None,
+        embedding: false,
+        pooling: None,
+        backend_kind: None,
+        n_batch: None,
+        n_ubatch: None,
+        n_threads: None,
+        use_mlock: None,
+        use_mmap: None,
+        flash_attn: None,
+        cache_type_k: None,
+        cache_type_v: None,
+        use_npu,
+    }
+}
+
+/// Validate the benchmark selector value. Absent/null = no
+/// choice; cpu|vulkan|npu (normalized) = explicit choice;
+/// anything else — unknown string, empty string, wrong type — is
+/// an error the route turns into a 400 BEFORE touching the
+/// engine, resident model or not.
+fn benchmark_choice(value: &serde_json::Value) -> Result<Option<String>, String> {
+    match value.get("backend") {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(raw)) => {
+            let normalized = raw.trim().to_ascii_lowercase();
+            match normalized.as_str() {
+                "cpu" | "vulkan" | "npu" => Ok(Some(normalized)),
+                _ => Err(format!("unknown benchmark backend: {raw}")),
+            }
+        }
+        Some(other) => Err(format!("unknown benchmark backend: {other}")),
+    }
 }
 
 /// Body of POST /api/vibemark, split out so the 409 concurrency guard can
@@ -1041,93 +1090,124 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     } else {
         serde_json::from_str(&body)?
     };
-    // Locked benchmark ctx: a run never inherits the caller's ctx
-    // field or the context a resident model was loaded with for
-    // chat. Reload whenever the resident model is not already at
-    // the locked window (a shorter-trained model reloads each run
-    // and honestly reports its capped window).
+    // Unknown backend is a 400 always — even when a resident
+    // model could have been reused, even with no model at all.
+    let choice = match benchmark_choice(&value) {
+        Ok(choice) => choice,
+        Err(e) => return Ok(err_json(400, &e)),
+    };
     let status = state.config.engine.status()?;
     let target = value["path"]
         .as_str()
         .map(str::to_string)
         .or_else(|| status.loaded_model.clone());
-    // Explicit backend choice from the benchmark selector
-    // (cpu|vulkan|npu); absent keeps the resident/preferred path.
-    let choice = value["backend"].as_str();
-    if let Some(path) = target {
-        let resident_matches = match choice {
-            Some("cpu") => status.device.as_deref() != Some("HTP0") && status.backend == "cpu",
-            Some("vulkan") => status.device.as_deref() == Some("Vulkan"),
-            Some("npu") => status.device.as_deref() == Some("HTP0"),
-            _ => true,
-        };
-        let resident_locked = status.loaded_model.as_deref() == Some(path.as_str())
-            && status.context_tokens == Some(BENCHMARK_CTX_SIZE)
-            && resident_matches;
-        if !resident_locked {
-            let mut req = if value["path"].as_str().is_some() {
-                LoadRequest::from_json_value(&value)
-            } else {
-                // No path: benchmark the resident model on its own
-                // backend, just reloaded at the locked ctx.
-                let backend = status.backend.clone();
-                let ngl = if backend == "cpu" { 0 } else { 99 };
-                LoadRequest::from_json_value(&json!({
-                    "path": path, "backend": backend, "ngl": ngl,
-                }))
-            };
-            match choice {
-                Some("cpu") => {
-                    req.backend = "cpu".into();
-                    req.ngl = 0;
-                    req.use_npu = Some(false);
-                }
-                Some("vulkan") => {
-                    req.backend = "vulkan".into();
-                    req.ngl = 99;
-                    req.use_npu = Some(false);
-                }
-                Some("npu") => {
-                    req.backend = "hexagon".into();
-                    req.ngl = 99;
-                    req.use_npu = Some(true);
-                }
-                Some(other) => {
-                    return Ok(err_json(
-                        400,
-                        &format!("unknown benchmark backend: {other}"),
-                    ));
-                }
-                None => {}
-            }
-            state.config.engine.load(lock_benchmark_ctx(req))?;
-        }
-    }
-    // Actual loaded device decides the reported backend; an
-    // explicit NPU choice that fell back to CPU is an error,
-    // never a CPU run labelled NPU.
-    let loaded = state.config.engine.status()?;
-    if choice == Some("vulkan") && loaded.device.as_deref() != Some("Vulkan") {
-        let note = loaded
-            .device_note
-            .unwrap_or_else(|| "Vulkan did not engage".into());
+    let Some(path) = target else {
         return Ok(err_json(
             400,
-            &format!("Vulkan benchmark unavailable: {note}"),
+            "no model loaded; provide a path to benchmark",
+        ));
+    };
+    // Explicit choice from the benchmark selector (cpu|vulkan|npu);
+    // absent derives the backend the resident model actually runs
+    // on (or auto when nothing is resident), then reloads it
+    // clean — resident reuse is never assumed comparable.
+    let (backend, ngl, use_npu): (&str, u32, Option<bool>) = match choice.as_deref() {
+        Some("cpu") => ("cpu", 0, Some(false)),
+        Some("vulkan") => ("vulkan", 99, Some(false)),
+        Some("npu") => ("hexagon", 99, Some(true)),
+        _ if status.loaded_model.is_none() => ("", 0, None),
+        _ if status.device.as_deref() == Some("HTP0") || status.backend == "hexagon" => {
+            ("hexagon", 99, Some(true))
+        }
+        _ if status.device.as_deref() == Some("Vulkan") || status.backend == "vulkan" => {
+            ("vulkan", 99, Some(false))
+        }
+        _ if status.backend == "cuda" => ("cuda", 99, Some(false)),
+        _ if status.backend == "metal" => ("metal", 99, Some(false)),
+        // cpu, bitnet (auto-routed by model), anything else: clean
+        // explicit CPU, NPU off.
+        _ => ("cpu", 0, Some(false)),
+    };
+    state
+        .config
+        .engine
+        .load(benchmark_load_request(&path, backend, ngl, use_npu))?;
+    // Actual loaded device decides the reported backend; an
+    // explicit choice that fell back to CPU is a 400 (and unloads,
+    // like the native bench), never a CPU run under its label.
+    // The builtin micro-eval is never benchmarkable.
+    let loaded = state.config.engine.status()?;
+    if loaded.engine == "builtin-microeval" {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "benchmark unavailable: no llama-server binary, only the builtin \
+                 micro-eval fallback loaded{}; refusing to benchmark it as {}",
+                loaded
+                    .device_note
+                    .as_deref()
+                    .map(|n| format!(" ({n})"))
+                    .unwrap_or_default(),
+                choice.as_deref().unwrap_or("cpu")
+            ),
         ));
     }
-    if choice == Some("npu") && loaded.device.as_deref() != Some("HTP0") {
-        let note = loaded
-            .device_note
-            .unwrap_or_else(|| "Hexagon NPU did not engage".into());
-        return Ok(err_json(400, &format!("NPU benchmark unavailable: {note}")));
+    if choice.as_deref() == Some("cpu") && loaded.device.as_deref() != Some("CPU") {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "CPU benchmark unavailable: loaded on {} instead{}",
+                loaded.device.as_deref().unwrap_or("unknown device"),
+                loaded
+                    .device_note
+                    .as_deref()
+                    .map(|n| format!(" ({n})"))
+                    .unwrap_or_default()
+            ),
+        ));
+    }
+    if choice.as_deref() == Some("vulkan") && loaded.device.as_deref() != Some("Vulkan") {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "Vulkan benchmark unavailable: {}",
+                loaded
+                    .device_note
+                    .unwrap_or_else(|| "Vulkan did not engage".into())
+            ),
+        ));
+    }
+    if choice.as_deref() == Some("npu") && loaded.device.as_deref() != Some("HTP0") {
+        state.config.engine.unload();
+        return Ok(err_json(
+            400,
+            &format!(
+                "NPU benchmark unavailable: {}",
+                loaded
+                    .device_note
+                    .unwrap_or_else(|| "Hexagon NPU did not engage".into())
+            ),
+        ));
     }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
-    let mut result = state.config.engine.vibebench(budget)?;
+    let mut result = match state.config.engine.vibebench(budget) {
+        Ok(result) => result,
+        Err(e) => {
+            state.config.engine.unload();
+            return Err(e);
+        }
+    };
     match loaded.device.as_deref() {
         Some("HTP0") => result.backend = "hexagon".into(),
         Some("Vulkan") => result.backend = "vulkan".into(),
-        Some("CPU") => result.backend = "cpu".into(),
+        Some("CPU") if result.engine != "bitnet-server" => result.backend = "cpu".into(),
+        Some(dev) if dev.starts_with("CUDA") => result.backend = "cuda".into(),
+        Some(dev) if dev.starts_with("MTL") || dev.starts_with("Metal") => {
+            result.backend = "metal".into()
+        }
         _ => {}
     }
     let db = state.config.db.lock().unwrap();
@@ -1370,26 +1450,78 @@ mod tests {
     use vibe_local_engine::EngineConfig;
 
     #[test]
-    fn benchmark_load_ctx_is_locked() {
-        // Inherited chat ctx and the auto pick (0) both become the
-        // locked benchmark window; other fields pass through.
-        for ctx in [0, 4096, 16384] {
-            let req = lock_benchmark_ctx(LoadRequest::from_json_value(&json!({
-                "path": "m.gguf", "backend": "vulkan", "ngl": 99, "ctx": ctx,
-            })));
-            assert_eq!(req.ctx, BENCHMARK_CTX_SIZE);
-            assert_eq!(req.ctx, 8192);
-            assert_eq!(req.backend, "vulkan");
-            assert_eq!(req.ngl, 99);
+    fn benchmark_load_request_is_clean_and_locked() {
+        // The only request a bench run may load with: locked ctx,
+        // explicit backend/ngl/use_npu, everything else clean —
+        // no caller draft/threads/batch/etc. can ride along.
+        let req = benchmark_load_request("m.gguf", "vulkan", 99, Some(false));
+        assert_eq!(req.ctx, BENCHMARK_CTX_SIZE);
+        assert_eq!(req.ctx, 8192);
+        assert_eq!(req.backend, "vulkan");
+        assert_eq!(req.ngl, 99);
+        assert_eq!(req.use_npu, Some(false));
+        assert!(req.draft_model_path.is_none());
+        assert!(req.draft_ngl.is_none());
+        assert!(req.draft_max.is_none());
+        assert!(req.mmproj_path.is_none());
+        assert!(!req.embedding);
+        assert!(req.pooling.is_none());
+        assert!(req.backend_kind.is_none());
+        assert!(req.n_batch.is_none());
+        assert!(req.n_ubatch.is_none());
+        assert!(req.n_threads.is_none());
+        assert!(req.use_mlock.is_none());
+        assert!(req.use_mmap.is_none());
+        assert!(req.flash_attn.is_none());
+        assert!(req.cache_type_k.is_none());
+        assert!(req.cache_type_v.is_none());
+    }
+
+    #[test]
+    fn benchmark_choice_validation() {
+        assert_eq!(benchmark_choice(&json!({})).unwrap(), None);
+        assert_eq!(benchmark_choice(&json!({"backend": null})).unwrap(), None);
+        assert_eq!(
+            benchmark_choice(&json!({"backend": " CPU "})).unwrap(),
+            Some("cpu".to_string())
+        );
+        assert_eq!(
+            benchmark_choice(&json!({"backend": "Vulkan"})).unwrap(),
+            Some("vulkan".to_string())
+        );
+        assert_eq!(
+            benchmark_choice(&json!({"backend": "npu"})).unwrap(),
+            Some("npu".to_string())
+        );
+        for bad in [
+            json!({"backend": "opencl"}),
+            json!({"backend": ""}),
+            json!({"backend": "hexagon"}),
+            json!({"backend": 42}),
+            json!({"backend": true}),
+        ] {
+            assert!(benchmark_choice(&bad).is_err(), "{bad}");
         }
     }
 
     fn test_state(lan: bool, token: Option<&str>) -> (Arc<ServerHandle>, String) {
+        test_state_with_engine(
+            lan,
+            token,
+            EngineConfig {
+                internal_port: 20198,
+                ..Default::default()
+            },
+        )
+    }
+
+    fn test_state_with_engine(
+        lan: bool,
+        token: Option<&str>,
+        engine_config: EngineConfig,
+    ) -> (Arc<ServerHandle>, String) {
         let db = Db::open_in_memory().unwrap().shared();
-        let engine = Engine::start(EngineConfig {
-            internal_port: 20198,
-            ..Default::default()
-        });
+        let engine = Engine::start(engine_config);
         let config = ServerConfig {
             port: 0,
             lan,
@@ -1760,64 +1892,177 @@ mod tests {
         assert!(matches!(err, ureq::Error::Status(400, _)));
     }
 
+    /// Fake llama-server for bench tests: slow health (holds the
+    /// engine worker during load), instant timed completions.
+    #[cfg(unix)]
+    fn fake_bench_server(dir: &std::path::Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("fake-llama-server");
+        std::fs::write(
+            &path,
+            "#!/usr/bin/env python3\n\
+             import sys, json, time\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       time.sleep(1.5)\n\
+             \x20       body = b'{\"status\":\"ok\"}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       n = int(self.headers.get('Content-Length', 0)); raw = self.rfile.read(n)\n\
+             \x20       try:\n\
+             \x20           req = json.loads(raw or b'{}')\n\
+             \x20       except Exception:\n\
+             \x20           req = {}\n\
+             \x20       if req.get('stream'):\n\
+             \x20           body = b'data: {\"content\":\"hello world\",\"stop\":false}\\n\\ndata: {\"content\":\"\",\"stop\":true}\\n\\n'\n\
+             \x20           self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return\n\
+             \x20       body = json.dumps({'content': 'hello world again', 'timings': {'prompt_n': 200, 'prompt_ms': 100.0, 'predicted_n': 32, 'predicted_ms': 1000.0}}).encode()\n\
+             \x20       self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    fn synthetic_gguf_path(dir: &std::path::Path, name: &str) -> String {
+        let path = dir.join(name);
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&vibe_local_core::gguf::GGUF_MAGIC.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"general.architecture";
+        bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(key);
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        let val = b"llama";
+        bytes.extend_from_slice(&(val.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(val);
+        std::fs::write(&path, bytes).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    fn post_status(url: String, body: serde_json::Value, secs: u64) -> (u16, serde_json::Value) {
+        let result = ureq::post(&url)
+            .set("Content-Type", "application/json")
+            .timeout(Duration::from_secs(secs))
+            .send_json(body);
+        let resp = match result {
+            Ok(resp) => resp,
+            Err(ureq::Error::Status(_, resp)) => resp,
+            Err(e) => panic!("request to {url} failed: {e}"),
+        };
+        let code = resp.status();
+        (code, resp.into_json().unwrap_or(json!({})))
+    }
+
+    #[test]
+    fn vibebench_unknown_backend_400_and_builtin_cpu_rejected() {
+        if vibe_local_engine::supervisor::find_llama_server(None, None).is_some() {
+            return; // synthetic GGUF only loads in builtin mode
+        }
+        let (_h, base) = test_state(false, None);
+        let dir = tempfile::tempdir().unwrap();
+        let path = synthetic_gguf_path(dir.path(), "tiny-Q4_K_M.gguf");
+        let post = |body: serde_json::Value| post_status(format!("{base}/api/vibemark"), body, 30);
+        // Unknown backend: 400 with no model resident...
+        for bad in [
+            json!({"backend": "opencl"}),
+            json!({"backend": ""}),
+            json!({"backend": 42}),
+            json!({"path": path, "backend": "gpu"}),
+        ] {
+            let (code, v) = post(bad.clone());
+            assert_eq!(code, 400, "{bad}: {v}");
+            assert!(
+                v["error"]
+                    .as_str()
+                    .unwrap_or("")
+                    .contains("unknown benchmark backend"),
+                "{v}"
+            );
+        }
+        // ...and with a resident model, without touching it.
+        let (code, _) = post_status(
+            format!("{base}/api/load"),
+            json!({"path": path, "backend": "cpu"}),
+            30,
+        );
+        assert_eq!(code, 200);
+        let (code, _) = post(json!({"backend": "opencl"}));
+        assert_eq!(code, 400);
+        let st: serde_json::Value = get(&format!("{base}/api/status")).into_json().unwrap();
+        assert_eq!(
+            st["loaded_model"].as_str(),
+            Some(path.as_str()),
+            "unknown backend must not disturb the resident model"
+        );
+        // Explicit CPU bench on the builtin micro-eval: 400, and
+        // unloaded like the native bench. Caller injection fields
+        // (draft/threads/ctx) are ignored on the clean reload.
+        let (code, v) = post(json!({
+            "path": path, "backend": "cpu", "budget_secs": 5,
+            "ctx": 16384, "n_threads": 1,
+            "draft_model_path": "/nonexistent/draft.gguf", "draft_ngl": 99,
+            "n_batch": 4096, "flash_attn": "on", "use_mlock": true,
+        }));
+        assert_eq!(code, 400, "{v}");
+        assert!(v["error"].as_str().unwrap_or("").contains("builtin"), "{v}");
+        let st: serde_json::Value = get(&format!("{base}/api/status")).into_json().unwrap();
+        assert!(
+            st["loaded_model"].is_null(),
+            "fallback refusal unloads like native: {st}"
+        );
+        // Vulkan choice with no Vulkan binary: 400 + unloaded,
+        // never a CPU run labelled Vulkan.
+        let (code, v) = post(json!({"path": path, "backend": "vulkan", "budget_secs": 5}));
+        assert_eq!(code, 400, "{v}");
+        assert!(v["error"].as_str().unwrap_or("").contains("Vulkan"), "{v}");
+        let st: serde_json::Value = get(&format!("{base}/api/status")).into_json().unwrap();
+        assert!(st["loaded_model"].is_null(), "{st}");
+    }
+
+    #[cfg(unix)]
     #[test]
     fn prewarm_and_vibebench_concurrency_guards() {
-        let (_h, base) = test_state(false, None);
-        if vibe_local_engine::supervisor::find_llama_server(None, None).is_some() {
-            return; // synthetic GGUFs only load in builtin mode
-        }
         let dir = tempfile::tempdir().unwrap();
-        let mut paths = Vec::new();
-        for name in ["a-Q4_K_M.gguf", "b-Q4_K_M.gguf"] {
-            let path = dir.path().join(name);
-            let mut bytes = Vec::new();
-            bytes.extend_from_slice(&vibe_local_core::gguf::GGUF_MAGIC.to_le_bytes());
-            bytes.extend_from_slice(&3u32.to_le_bytes());
-            bytes.extend_from_slice(&0u64.to_le_bytes());
-            bytes.extend_from_slice(&1u64.to_le_bytes());
-            let key = b"general.architecture";
-            bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
-            bytes.extend_from_slice(key);
-            bytes.extend_from_slice(&8u32.to_le_bytes());
-            let val = b"llama";
-            bytes.extend_from_slice(&(val.len() as u64).to_le_bytes());
-            bytes.extend_from_slice(val);
-            std::fs::write(&path, bytes).unwrap();
-            paths.push(path.to_string_lossy().into_owned());
-        }
-        // Reduce ureq results to (status, body) so thread closures never
-        // return the large ureq::Error variant.
-        fn post_status(
-            url: String,
-            body: serde_json::Value,
-            secs: u64,
-        ) -> (u16, serde_json::Value) {
-            let result = ureq::post(&url)
-                .set("Content-Type", "application/json")
-                .timeout(Duration::from_secs(secs))
-                .send_json(body);
-            let resp = match result {
-                Ok(resp) => resp,
-                Err(ureq::Error::Status(_, resp)) => resp,
-                Err(e) => panic!("request to {url} failed: {e}"),
-            };
-            let code = resp.status();
-            (code, resp.into_json().unwrap_or(json!({})))
-        }
+        let fake = fake_bench_server(dir.path());
+        let (_h, base) = test_state_with_engine(
+            false,
+            None,
+            EngineConfig {
+                llama_server_path: Some(fake),
+                internal_port: 20233,
+                ..Default::default()
+            },
+        );
+        let paths = [
+            synthetic_gguf_path(dir.path(), "a-Q4_K_M.gguf"),
+            synthetic_gguf_path(dir.path(), "b-Q4_K_M.gguf"),
+        ];
         let post_json =
             |path: &str, body: serde_json::Value| post_status(format!("{base}{path}"), body, 30);
         // path is required.
         assert_eq!(post_json("/api/prewarm", json!({})).0, 400);
-        // Hold the engine worker with a Vibe Bench run (~6s builtin budget).
+        // Hold the engine worker with a real (fake-server) Vibe
+        // Bench run: clean reload at locked ctx, caller injection
+        // fields ignored. Budget 5s + slow health holds ~7s.
         let base2 = base.clone();
         let pa = paths[0].clone();
         let mark = std::thread::spawn(move || {
             post_status(
                 format!("{base2}/api/vibemark"),
-                json!({"path": pa, "budget_secs": 6}),
+                json!({
+                    "path": pa, "backend": "cpu", "budget_secs": 5,
+                    "ctx": 16384, "n_threads": 1,
+                    "draft_model_path": "/nonexistent/draft.gguf",
+                }),
                 60,
             )
-            .0
         });
         std::thread::sleep(Duration::from_millis(1000));
         // Concurrent Vibe Bench -> 409.
@@ -1847,8 +2092,16 @@ mod tests {
         }
         assert_eq!(accepted, 1, "expected exactly one 202");
         assert_eq!(rejected, 1, "expected exactly one 409");
-        // First Vibe Bench completes normally.
-        assert_eq!(mark.join().unwrap(), 200);
+        // First Vibe Bench completes normally on the clean config.
+        let (code, result) = mark.join().unwrap();
+        assert_eq!(code, 200, "{result}");
+        assert_eq!(result["backend"], "cpu");
+        assert_eq!(result["engine"], "llama-server");
+        // Locked ctx (8192), capped at the synthetic model's
+        // trained length — never the caller's injected 16384.
+        let ctx_size = result["ctx_size"].as_u64().expect("ctx_size reported");
+        assert!(ctx_size <= u64::from(BENCHMARK_CTX_SIZE), "{result}");
+        assert_ne!(ctx_size, 16384);
         // Background prewarm settles; repeating it reports already_loaded.
         let deadline = std::time::Instant::now() + Duration::from_secs(15);
         loop {

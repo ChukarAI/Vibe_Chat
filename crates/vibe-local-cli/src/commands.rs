@@ -103,16 +103,19 @@ pub fn bench(
     };
 
     // Explicit backend choice from the benchmark selector
-    // (cpu|vulkan|npu); None keeps the pre-selector behaviour
-    // (preferred backend, Hexagon auto when detected+supported).
-    // An unavailable explicit choice is an error with the reason,
-    // never a silent run on another backend under its label.
-    let (backend, ngl, use_npu) = match backend_choice {
+    // (cpu|vulkan|npu, normalized); None keeps the pre-selector
+    // behaviour (preferred backend, Hexagon auto when
+    // detected+supported). An unavailable or unknown explicit
+    // choice is an error with the reason, never a silent run on
+    // another backend under its label.
+    let choice = backend_choice.map(|c| c.trim().to_ascii_lowercase());
+    let (backend, ngl, use_npu) = match choice.as_deref() {
         Some("cpu") => ("cpu".to_string(), 0, Some(false)),
         Some("vulkan") => {
             anyhow::ensure!(
                 hw.gpus.iter().any(|g| g.backend == "vulkan") || cfg!(target_os = "android"),
-                "Vulkan is not available on this device/build;                  refusing to benchmark CPU under a Vulkan label"
+                "Vulkan is not available on this device/build; \
+                 refusing to benchmark CPU under a Vulkan label"
             );
             ("vulkan".to_string(), 99, Some(false))
         }
@@ -127,11 +130,13 @@ pub fn bench(
             ("hexagon".to_string(), 99, Some(true))
         }
         Some(other) => anyhow::bail!("unknown benchmark backend: {other}"),
-        None => {
-            let backend = hw.preferred_backend.clone();
-            let ngl = if backend == "cpu" { 0 } else { 99 };
-            (backend, ngl, None)
-        }
+        None => match hw.preferred_backend.as_str() {
+            // Auto: empty backend keeps Hexagon auto-routing
+            // alive (explicit "cpu" would forbid the NPU).
+            "cpu" => (String::new(), 0, None),
+            "vulkan" | "cuda" | "metal" => (hw.preferred_backend.clone(), 99, Some(false)),
+            other => anyhow::bail!("unknown preferred backend: {other}"),
+        },
     };
     engine.load(LoadRequest {
         path: path.to_string_lossy().into_owned(),
@@ -159,33 +164,69 @@ pub fn bench(
         use_npu,
     })?;
     // The backend that actually loaded, from engine status: an
-    // explicit NPU choice that fell back to CPU must not produce
-    // a CPU run labelled NPU, and an auto Hexagon run must not
-    // report the preferred-backend string ("cpu") either.
+    // explicit choice that fell back must not produce a run
+    // labelled with the requested backend, an auto Hexagon run
+    // must not report the preferred-backend string ("cpu"), and
+    // the builtin micro-eval is never benchmarkable — a CPU
+    // benchmark without a llama-server binary is an error, not a
+    // submittable CPU score. Every refusal unloads first.
     let loaded_status = engine.status().ok();
     let actual_device = loaded_status.as_ref().and_then(|s| s.device.clone());
-    if backend_choice == Some("vulkan") && actual_device.as_deref() != Some("Vulkan") {
-        let note = loaded_status
-            .as_ref()
-            .and_then(|s| s.device_note.clone())
-            .unwrap_or_else(|| "Vulkan did not engage".into());
+    let loaded_engine = loaded_status.as_ref().map(|s| s.engine.clone());
+    let device_note = loaded_status.as_ref().and_then(|s| s.device_note.clone());
+    if loaded_engine.as_deref() == Some("builtin-microeval") {
         engine.unload();
-        anyhow::bail!("Vulkan benchmark unavailable: {note}");
+        anyhow::bail!(
+            "benchmark unavailable: no llama-server binary, only the builtin \
+             micro-eval fallback loaded{}; refusing to benchmark it as {}",
+            device_note
+                .as_deref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default(),
+            choice.as_deref().unwrap_or("cpu")
+        );
     }
-    if backend_choice == Some("npu") && actual_device.as_deref() != Some("HTP0") {
-        let note = loaded_status
-            .as_ref()
-            .and_then(|s| s.device_note.clone())
-            .unwrap_or_else(|| "Hexagon NPU did not engage".into());
+    if choice.as_deref() == Some("cpu") && actual_device.as_deref() != Some("CPU") {
         engine.unload();
-        anyhow::bail!("NPU benchmark unavailable: {note}");
+        anyhow::bail!(
+            "CPU benchmark unavailable: loaded on {} instead{}",
+            actual_device.as_deref().unwrap_or("unknown device"),
+            device_note
+                .as_deref()
+                .map(|n| format!(" ({n})"))
+                .unwrap_or_default()
+        );
     }
-    let mut result = engine.vibebench(budget_secs)?;
+    if choice.as_deref() == Some("vulkan") && actual_device.as_deref() != Some("Vulkan") {
+        engine.unload();
+        anyhow::bail!(
+            "Vulkan benchmark unavailable: {}",
+            device_note.unwrap_or_else(|| "Vulkan did not engage".into())
+        );
+    }
+    if choice.as_deref() == Some("npu") && actual_device.as_deref() != Some("HTP0") {
+        engine.unload();
+        anyhow::bail!(
+            "NPU benchmark unavailable: {}",
+            device_note.unwrap_or_else(|| "Hexagon NPU did not engage".into())
+        );
+    }
+    let mut result = match engine.vibebench(budget_secs) {
+        Ok(result) => result,
+        Err(e) => {
+            engine.unload();
+            return Err(e);
+        }
+    };
     // Payload backend is what actually ran, from engine status.
     match actual_device.as_deref() {
         Some("HTP0") => result.backend = "hexagon".into(),
         Some("Vulkan") => result.backend = "vulkan".into(),
-        Some("CPU") => result.backend = "cpu".into(),
+        Some("CPU") if result.engine != "bitnet-server" => result.backend = "cpu".into(),
+        Some(dev) if dev.starts_with("CUDA") => result.backend = "cuda".into(),
+        Some(dev) if dev.starts_with("MTL") || dev.starts_with("Metal") => {
+            result.backend = "metal".into()
+        }
         _ => {}
     }
     // Capture the context window the run actually used (the locked
@@ -617,6 +658,11 @@ pub fn resolve_lan_token(db: &SharedDb, explicit: Option<String>) -> anyhow::Res
 pub fn engine_config(idle_secs: u64) -> EngineConfig {
     EngineConfig {
         llama_server_path: std::env::var("VIBE_LLAMA_SERVER").ok().map(PathBuf::from),
+        // Distinct from the CPU path on purpose: a Vulkan load
+        // must never silently spawn the CPU binary.
+        vulkan_llama_server_path: std::env::var("VIBE_LLAMA_SERVER_VULKAN")
+            .ok()
+            .map(PathBuf::from),
         bitnet_server_path: std::env::var("VIBE_BITNET_SERVER").ok().map(PathBuf::from),
         // Desktop CLI has no Android nativeLibraryDir; the JNI layer sets
         // this field after calling engine_config.
@@ -759,5 +805,81 @@ mod tests {
         assert_eq!(truncate("éééé", 2), "é…");
         assert_eq!(truncate("abc", 0), "…");
         assert_eq!(truncate("", 5), "");
+    }
+
+    #[test]
+    fn bench_cpu_builtin_microeval_rejected_and_unloaded() {
+        if vibe_local_engine::supervisor::find_llama_server(None, None).is_some() {
+            return; // real binary present; builtin path not exercised
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = dir.path().join("tiny-Q4_K_M.gguf");
+        std::fs::write(&model_path, minimal_gguf()).unwrap();
+        let db = Db::open_in_memory().unwrap().shared();
+        let engine = Engine::start(EngineConfig {
+            internal_port: 20231,
+            ..Default::default()
+        });
+        // Explicit CPU with only the builtin micro-eval available:
+        // an error, never a submittable CPU result, and unloaded.
+        let err = bench(
+            &db,
+            &engine,
+            model_path.to_str().unwrap(),
+            dir.path(),
+            5,
+            None,
+            Some("cpu"),
+        )
+        .err()
+        .expect("builtin CPU bench must be rejected");
+        assert!(err.to_string().contains("builtin"), "{err}");
+        assert!(engine.status().unwrap().loaded_model.is_none());
+        // No-choice bench rejects the builtin too.
+        let err = bench(
+            &db,
+            &engine,
+            model_path.to_str().unwrap(),
+            dir.path(),
+            5,
+            None,
+            None,
+        )
+        .err()
+        .expect("builtin auto bench must be rejected");
+        assert!(err.to_string().contains("builtin"), "{err}");
+        assert!(engine.status().unwrap().loaded_model.is_none());
+        engine.shutdown();
+    }
+
+    #[test]
+    fn bench_unknown_backend_rejected() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = dir.path().join("tiny-Q4_K_M.gguf");
+        std::fs::write(&model_path, minimal_gguf()).unwrap();
+        let db = Db::open_in_memory().unwrap().shared();
+        let engine = Engine::start(EngineConfig {
+            internal_port: 20232,
+            ..Default::default()
+        });
+        for choice in ["opencl", "", "gpu", "hexagon"] {
+            let err = bench(
+                &db,
+                &engine,
+                model_path.to_str().unwrap(),
+                dir.path(),
+                5,
+                None,
+                Some(choice),
+            )
+            .err()
+            .expect("unknown bench backend must be rejected");
+            assert!(
+                err.to_string().contains("unknown benchmark backend"),
+                "{choice}: {err}"
+            );
+        }
+        assert!(engine.status().unwrap().loaded_model.is_none());
+        engine.shutdown();
     }
 }

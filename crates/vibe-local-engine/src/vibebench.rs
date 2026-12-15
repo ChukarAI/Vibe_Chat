@@ -146,7 +146,11 @@ where
         provenance: "measured".into(),
         decode_tokens,
         prefill_tokens: prefill.prompt_tokens,
-        complete: decode_tokens >= 32 && prefill.prompt_tokens >= 128,
+        // Submittable only from real inference: a builtin-microeval
+        // run is never complete, however many tokens it timed.
+        complete: engine != "builtin-microeval"
+            && decode_tokens >= 32
+            && prefill.prompt_tokens >= 128,
         ctx_size: None,
     })
 }
@@ -188,6 +192,10 @@ mod tests {
         assert!(result.ttft_ms > 0.0);
         assert_eq!(result.peak_ram_mb, 123.0);
         assert_eq!(result.provenance, "measured");
+        assert!(
+            !result.complete,
+            "builtin-microeval numbers are never submittable"
+        );
         assert!(
             result.duration_s <= 8.0,
             "budget overrun: {}",

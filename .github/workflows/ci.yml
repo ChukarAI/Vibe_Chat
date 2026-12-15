@@ -135,6 +135,21 @@ jobs:
           test -f android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so || { echo "libllama_server_vulkan.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libvibe_local_jni.so || { echo "libvibe_local_jni.so missing after cargo-ndk"; exit 1; }
           ls -la android/app/src/main/jniLibs/arm64-v8a/
+          # The committed Vulkan binary must really link Vulkan and
+          # be 16K-page aligned (Android 15+ 16K devices refuse to
+          # load 4K-aligned LOAD segments). A stale/wrong artifact
+          # fails here instead of shipping.
+          readelf -d android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so | grep -q 'NEEDED.*libvulkan\.so' || { echo "libllama_server_vulkan.so has no libvulkan.so NEEDED entry"; exit 1; }
+          python3 - android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so <<'EOF'
+          import subprocess, sys
+          out = subprocess.check_output(["readelf", "-lW", sys.argv[1]], text=True)
+          loads = [line.split() for line in out.splitlines() if line.strip().startswith("LOAD")]
+          assert loads, "no LOAD segments"
+          for seg in loads:
+              align = int(seg[-1], 16)
+              assert align >= 16384, f"LOAD segment align {seg[-1]} < 16K (16384)"
+          print(f"16K alignment ok: {len(loads)} LOAD segments")
+          EOF
 
       - name: Assemble debug APK
         working-directory: android
@@ -372,6 +387,8 @@ jobs:
             -DGGML_OPENMP=OFF \
             -DGGML_VULKAN=ON \
             -DGGML_OPENCL=OFF \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
             -DVulkan_INCLUDE_DIR="$SYSROOT/usr/include" \
             -DVulkan_LIBRARY="$SYSROOT/usr/lib/aarch64-linux-android/28/libvulkan.so" \
             -DVulkan_GLSLC_EXECUTABLE="$ANDROID_NDK_HOME/shader-tools/linux-x86_64/glslc" \
@@ -383,8 +400,24 @@ jobs:
           cp vulkan-build/bin/llama-server vulkan-out/libllama_server_vulkan.so
           chmod 755 vulkan-out/libllama_server_vulkan.so
           file vulkan-out/libllama_server_vulkan.so
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-            -d vulkan-out/libllama_server_vulkan.so | grep NEEDED || true
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$READELF" -d vulkan-out/libllama_server_vulkan.so | grep NEEDED
+          # Assertions, not just logs: the artifact must link
+          # libvulkan.so and every LOAD segment must be 16K-page
+          # aligned (the -z max-page-size flags above; without
+          # them the binary is 4K-aligned and will not load on
+          # 16K-page devices).
+          "$READELF" -d vulkan-out/libllama_server_vulkan.so | grep -q 'NEEDED.*libvulkan\.so' || { echo "libllama_server_vulkan.so has no libvulkan.so NEEDED entry"; exit 1; }
+          python3 - "$READELF" vulkan-out/libllama_server_vulkan.so <<'EOF'
+          import subprocess, sys
+          out = subprocess.check_output([sys.argv[1], "-lW", sys.argv[2]], text=True)
+          loads = [line.split() for line in out.splitlines() if line.strip().startswith("LOAD")]
+          assert loads, "no LOAD segments"
+          for seg in loads:
+              align = int(seg[-1], 16)
+              assert align >= 16384, f"LOAD segment align {seg[-1]} < 16K (16384)"
+          print(f"16K alignment ok: {len(loads)} LOAD segments")
+          EOF
           ls -la vulkan-out/
 
       - name: Upload Vulkan server

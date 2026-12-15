@@ -101,6 +101,10 @@ const COMMAND_CHANNEL_CAPACITY: usize = 16;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoadRequest {
     pub path: String,
+    /// Requested backend: "" (omitted) = auto, else one of
+    /// [`LOAD_BACKENDS`]. Normalized/validated in `load_model`;
+    /// the stored loaded request always carries the backend that
+    /// actually ran.
     #[serde(default = "default_backend")]
     pub backend: String,
     #[serde(default = "default_ngl")]
@@ -180,6 +184,34 @@ pub struct LoadRequest {
     pub use_npu: Option<bool>,
 }
 
+/// Load backends the engine can actually route. Anything else is a
+/// configuration error, never a silent CPU run under the requested
+/// label: an unknown string (typo, "opencl", "bitnet" — bitnet is a
+/// `backend_kind`, not a load backend) must fail the load honestly.
+/// "npu" is the benchmark selector's name for the Hexagon path and
+/// normalizes to "hexagon".
+pub const LOAD_BACKENDS: &[&str] = &["cpu", "vulkan", "cuda", "metal", "hexagon", "npu"];
+
+/// Normalize a requested load backend: trim + lowercase, map the
+/// "npu" alias to "hexagon", reject everything not in
+/// [`LOAD_BACKENDS`]. The empty string is the unspecified/auto
+/// request (the serde default when the caller omits `backend`):
+/// it normalizes to "cpu" as the stored label, but
+/// [`LoadRequest::normalized`] keeps it distinct from an explicit
+/// "cpu" — auto may still engage the Hexagon NPU per the Settings
+/// toggle, explicit cpu never does.
+pub fn normalize_backend(raw: &str) -> anyhow::Result<String> {
+    let normalized = raw.trim().to_ascii_lowercase();
+    match normalized.as_str() {
+        "" => Ok("cpu".into()),
+        "cpu" | "vulkan" | "cuda" | "metal" | "hexagon" => Ok(normalized),
+        "npu" => Ok("hexagon".into()),
+        _ => anyhow::bail!(
+            "unknown backend {raw:?}: expected one of cpu|vulkan|cuda|metal|hexagon|npu"
+        ),
+    }
+}
+
 /// Cache types llama.cpp accepts for `--cache-type-k` / `--cache-type-v`.
 pub const CACHE_TYPES: &[&str] = &["f32", "f16", "bf16", "q8_0", "q4_0", "q4_1", "iq4_nl"];
 /// Flash-attention modes llama-server accepts for `--flash-attn`.
@@ -193,6 +225,7 @@ impl LoadRequest {
     /// spawned, so every load path (JNI, CLI `/api/load`, prewarm,
     /// Vibe Bench) gets the same check. Absent fields are always valid.
     pub fn validate(&self) -> anyhow::Result<()> {
+        normalize_backend(&self.backend)?;
         if let Some(n) = self.n_batch {
             anyhow::ensure!((1..=4096).contains(&n), "n_batch must be 1..=4096, got {n}");
         }
@@ -237,6 +270,59 @@ impl LoadRequest {
         Ok(())
     }
 
+    /// The request as the engine will actually run it, with the
+    /// backend normalized and cross-field honesty applied. The
+    /// stored `LoadedModel.req` is always an effective request (or a
+    /// fallback's effective request), so status/chat/bench report
+    /// what ran, not what was asked for:
+    /// - explicit "cpu" never touches the NPU and never offloads
+    ///   (main or draft), whatever `use_npu`/`ngl` the caller also
+    ///   sent;
+    /// - unspecified ("", the omitted-field default) is auto: the
+    ///   stored label starts as "cpu", `use_npu`/`ngl` stand, and
+    ///   Hexagon routing may still engage the NPU (the stored
+    ///   request is then rewritten to "hexagon" — see load_model);
+    /// - "vulkan"/"cuda"/"metal" never route to the Hexagon NPU;
+    /// - "hexagon"/"npu" is an explicit NPU choice and enables it
+    ///   (the Settings toggle only governs the unchosen default).
+    pub fn normalized(&self) -> anyhow::Result<LoadRequest> {
+        let explicit = self.backend.trim().to_ascii_lowercase();
+        let mut req = self.clone();
+        req.backend = normalize_backend(&self.backend)?;
+        match explicit.as_str() {
+            "" => {}
+            "cpu" => {
+                req.ngl = 0;
+                if req.draft_model_path.is_some() {
+                    req.draft_ngl = Some(0);
+                }
+                req.use_npu = Some(false);
+            }
+            "hexagon" | "npu" => {
+                req.use_npu = Some(true);
+            }
+            _ => {
+                req.use_npu = Some(false);
+            }
+        }
+        Ok(req)
+    }
+
+    /// The effective CPU request for an honest fallback (Vulkan /
+    /// Hexagon load failed, or no llama-server binary at all):
+    /// backend cpu, no offload, no NPU. Stored as-is so status
+    /// reports CPU, never the backend that failed to engage.
+    pub fn cpu_fallback(&self) -> LoadRequest {
+        let mut req = self.clone();
+        req.backend = "cpu".into();
+        req.ngl = 0;
+        if req.draft_model_path.is_some() {
+            req.draft_ngl = Some(0);
+        }
+        req.use_npu = Some(false);
+        req
+    }
+
     /// Lenient construction from a JSON object, for the CLI routes that
     /// build a request field-by-field (Vibe Bench, prewarm): absent fields
     /// take the serde defaults and wrong-typed fields fall back to the
@@ -246,7 +332,7 @@ impl LoadRequest {
     pub fn from_json_value(value: &serde_json::Value) -> LoadRequest {
         LoadRequest {
             path: value["path"].as_str().unwrap_or("").to_string(),
-            backend: value["backend"].as_str().unwrap_or("cpu").to_string(),
+            backend: value["backend"].as_str().unwrap_or("").to_string(),
             ngl: value["ngl"].as_u64().unwrap_or(0) as u32,
             ctx: value["ctx"].as_u64().unwrap_or(0) as u32,
             draft_model_path: value["draft_model_path"].as_str().map(String::from),
@@ -277,7 +363,9 @@ fn is_false(v: &bool) -> bool {
 }
 
 fn default_backend() -> String {
-    "cpu".into()
+    // Unspecified/auto, distinct from an explicit "cpu" (see
+    // LoadRequest::normalized).
+    String::new()
 }
 fn default_ngl() -> u32 {
     0
@@ -1116,8 +1204,10 @@ pub struct EngineStatus {
     /// context-usage bar in the chat more menu measures against.
     #[serde(default)]
     pub context_tokens: Option<u32>,
-    /// Compute device the loaded model runs on: "HTP0" (Snapdragon
-    /// Hexagon NPU) or "CPU". None when no model is loaded.
+    /// Compute device the loaded model actually runs on: "HTP0"
+    /// (Snapdragon Hexagon NPU), "Vulkan" (engagement proven from
+    /// the server log), "CUDA0"/"MTL0" likewise, or "CPU". None
+    /// when no model is loaded. `backend` mirrors this device.
     #[serde(default)]
     pub device: Option<String>,
     /// Why the NPU was not used although Hexagon hardware was
@@ -1174,6 +1264,14 @@ enum EngineCommand {
 
 pub struct EngineConfig {
     pub llama_server_path: Option<PathBuf>,
+    /// Explicit Vulkan-build llama-server path. Deliberately
+    /// distinct from `llama_server_path`: a Vulkan load must never
+    /// silently spawn the CPU explicit/PATH binary and call the
+    /// result Vulkan. Resolution: this path >
+    /// `VIBE_LLAMA_SERVER_VULKAN` env > packaged
+    /// `nativeLibraryDir/libllama_server_vulkan.so`. Nothing else —
+    /// no PATH, no CPU binary (see `find_vulkan_llama_server`).
+    pub vulkan_llama_server_path: Option<PathBuf>,
     /// Explicit bitnet.cpp sidecar path. Resolution mirrors llama:
     /// explicit > `VIBE_BITNET_SERVER` env > packaged
     /// `nativeLibraryDir/libbitnet_server.so` > `PATH`.
@@ -1192,6 +1290,7 @@ impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: None,
             android_lib_dir: None,
             internal_port: DEFAULT_INTERNAL_PORT,
@@ -1221,7 +1320,10 @@ pub struct Engine {
 /// silence on the phone (user report 2026-12-12: "جواب نمیده").
 type StderrTail = Arc<Mutex<VecDeque<String>>>;
 
-const STDERR_TAIL_LINES: usize = 40;
+/// Deep enough that the load-time device/offload lines (the Vulkan
+/// engagement proof) survive the rest of llama-server's startup
+/// logging; 40 lines could push them out before health returned.
+const STDERR_TAIL_LINES: usize = 256;
 
 /// Drain `child`'s stderr into a rolling tail on a background
 /// thread (also keeps the pipe from filling and blocking the
@@ -1298,7 +1400,103 @@ fn stderr_tail_text(tail: &StderrTail) -> String {
     }
 }
 
+/// Proof from llama-server's own stderr that a GPU device actually
+/// engaged: the device it says it is using, and how many layers it
+/// offloaded there. A healthy /health alone proves nothing — a
+/// CPU-only binary (or a Vulkan binary that found no usable
+/// device) also becomes healthy, on CPU.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DeviceEngagement {
+    /// Device name as logged, e.g. "Vulkan0".
+    device: String,
+    /// Layers offloaded to that device (must be > 0 to count).
+    offloaded_layers: u32,
+}
+
+/// Parse device engagement for `device_prefix` (e.g. "Vulkan") out
+/// of llama-server stderr lines. Pinned llama.cpp logs, during load:
+///   `llama_model_load_from_file_impl: using device Vulkan0 (...) - N MiB free`
+///   `load_tensors: offloaded 29/29 layers to GPU`
+/// Older builds log the same facts with `llm_load_tensors:` /
+/// `llama_model_loader:` prefixes; match on the stable substrings.
+/// Both facts are required: "using device" with 0 offloaded layers
+/// is a CPU run with a GPU attached, and offload lines without a
+/// named device do not say WHICH backend ran.
+fn parse_device_engagement<'a>(
+    lines: impl IntoIterator<Item = &'a str>,
+    device_prefix: &str,
+) -> Option<DeviceEngagement> {
+    let mut device: Option<String> = None;
+    let mut offloaded: Option<u32> = None;
+    for line in lines {
+        if let Some(rest) = line.split("using device ").nth(1) {
+            let name = rest
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .trim_matches(|c: char| !c.is_ascii_alphanumeric());
+            if name.starts_with(device_prefix)
+                && name[device_prefix.len()..]
+                    .chars()
+                    .all(|c| c.is_ascii_digit())
+                && name.len() > device_prefix.len()
+            {
+                device = Some(name.to_string());
+            }
+        }
+        if let Some(rest) = line.split("offloaded ").nth(1)
+            && let Some((n, _)) = rest.split_once('/')
+            && let Ok(n) = n.trim().parse::<u32>()
+            && rest.contains("layers to GPU")
+        {
+            offloaded = Some(n);
+        }
+    }
+    match (device, offloaded) {
+        (Some(device), Some(offloaded_layers)) if offloaded_layers > 0 => Some(DeviceEngagement {
+            device,
+            offloaded_layers,
+        }),
+        _ => None,
+    }
+}
+
+/// Snapshot the stderr tail as owned lines.
+fn stderr_tail_lines(tail: &StderrTail) -> Vec<String> {
+    tail.lock()
+        .map(|buf| buf.iter().cloned().collect())
+        .unwrap_or_default()
+}
+
+/// Wait briefly for the engagement proof to reach the stderr tail.
+/// The load logs precede the healthy /health, but the drain thread
+/// can lag the health response by a scheduling quantum; poll for
+/// up to `timeout` before declaring the device did not engage.
+fn wait_for_engagement(
+    tail: &StderrTail,
+    device_prefix: &str,
+    timeout: Duration,
+) -> Option<DeviceEngagement> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let lines = stderr_tail_lines(tail);
+        if let Some(engagement) =
+            parse_device_engagement(lines.iter().map(String::as_str), device_prefix)
+        {
+            return Some(engagement);
+        }
+        if Instant::now() >= deadline || load_cancelled() {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 struct LoadedModel {
+    /// The EFFECTIVE request that actually spawned (backend/ngl/
+    /// use_npu after normalization and any honest fallback), never
+    /// the raw caller request — status, chat replies and bench
+    /// results read the backend from here.
     req: LoadRequest,
     child: Option<Child>,
     /// Last stderr lines of the sidecar server (llama/bitnet), kept
@@ -1637,16 +1835,6 @@ pub fn find_llama_server(
     explicit: Option<&PathBuf>,
     android_lib_dir: Option<&Path>,
 ) -> Option<PathBuf> {
-    find_llama_server_lib(explicit, android_lib_dir, LLAMA_SERVER_ANDROID_LIB)
-}
-
-/// Like [`find_llama_server`] but for a specific packaged Android
-/// library name (the Vulkan build). Explicit path / env still win.
-pub fn find_llama_server_lib(
-    explicit: Option<&PathBuf>,
-    android_lib_dir: Option<&Path>,
-    android_lib: &str,
-) -> Option<PathBuf> {
     if let Some(p) = explicit
         && p.is_file()
     {
@@ -1659,7 +1847,7 @@ pub fn find_llama_server_lib(
         }
     }
     if let Some(dir) = android_lib_dir {
-        let lib = dir.join(android_lib);
+        let lib = dir.join(LLAMA_SERVER_ANDROID_LIB);
         if lib.is_file() {
             return Some(lib);
         }
@@ -1684,6 +1872,42 @@ pub fn find_llama_server_lib(
     ]
     .into_iter()
     .find(|candidate| candidate.is_file())
+}
+
+/// Env var naming an explicit Vulkan-build llama-server, distinct
+/// from `VIBE_LLAMA_SERVER` (the CPU/Hexagon binary).
+pub const VULKAN_LLAMA_SERVER_ENV: &str = "VIBE_LLAMA_SERVER_VULKAN";
+
+/// Locate the Vulkan-build llama-server: explicit Vulkan path >
+/// `VIBE_LLAMA_SERVER_VULKAN` env > Android packaged
+/// `libllama_server_vulkan.so`. Deliberately NO fallthrough to the
+/// CPU explicit path, `VIBE_LLAMA_SERVER`, PATH or local build
+/// dirs: those binaries may have no Vulkan backend compiled in,
+/// and spawning one for a Vulkan load would measure CPU under a
+/// Vulkan label. None = Vulkan is unavailable; the caller falls
+/// back to CPU honestly (chat) or refuses (benchmark).
+pub fn find_vulkan_llama_server(
+    explicit_vulkan: Option<&PathBuf>,
+    android_lib_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(p) = explicit_vulkan
+        && p.is_file()
+    {
+        return Some(p.clone());
+    }
+    if let Ok(p) = std::env::var(VULKAN_LLAMA_SERVER_ENV) {
+        let path = PathBuf::from(p);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    if let Some(dir) = android_lib_dir {
+        let lib = dir.join(LLAMA_SERVER_VULKAN_ANDROID_LIB);
+        if lib.is_file() {
+            return Some(lib);
+        }
+    }
+    None
 }
 
 /// Best-effort: make sure `path` is executable before spawning it.
@@ -2071,7 +2295,10 @@ fn load_model(
     let kind = req
         .backend_kind
         .unwrap_or_else(|| crate::bitnet::route_backend(&info, &path));
-    let mut req = req.clone();
+    // Normalize/validate the backend before anything routes on it:
+    // unknown strings fail here, explicit cpu can no longer reach
+    // the NPU, and every stored request below is effective.
+    let mut req = req.normalized()?;
     if req.ctx == 0 {
         req.ctx = auto_context(
             &info,
@@ -2105,94 +2332,172 @@ fn load_model(
         return Ok(model);
     }
 
+    // Vulkan routing FIRST, before the CPU binary is even looked
+    // up: an explicit backend="vulkan" load (chat backend override
+    // or the benchmark selector) spawns the Vulkan binary with
+    // --device Vulkan0, and spawn verifies from stderr that the
+    // device engaged and layers offloaded — a healthy CPU run is
+    // a failure here, not a Vulkan result. If Vulkan cannot engage
+    // (binary not packaged, no usable device/driver, no offload),
+    // fall back honestly: CPU binary if present, else the builtin
+    // micro-eval, with the reason in device_note and the stored
+    // request rewritten to the CPU request that actually ran.
+    // Chat keeps working; the benchmark layer refuses to label
+    // that run Vulkan (it checks status.device/backend). A missing
+    // CPU binary must not pre-empt this: Vulkan present + CPU
+    // absent still routes to Vulkan.
+    if req.backend == "vulkan" {
+        let attempt = match find_vulkan_llama_server(
+            config.vulkan_llama_server_path.as_ref(),
+            config.android_lib_dir.as_deref(),
+        ) {
+            Some(vb) => spawn_llama_server(&req, config, &vb, SpawnDevice::Vulkan, on_stage),
+            None => Err(anyhow::anyhow!(
+                "Vulkan llama-server binary not packaged/configured \
+                 (no packaged {LLAMA_SERVER_VULKAN_ANDROID_LIB}, no explicit \
+                 Vulkan path/{VULKAN_LLAMA_SERVER_ENV}); refusing to spawn \
+                 the CPU binary under a Vulkan label"
+            )),
+        };
+        match attempt {
+            Ok((child, stderr_tail, effective, _engagement)) => {
+                emit_stage(on_stage, "ready");
+                return Ok(LoadedModel {
+                    req: effective,
+                    child: Some(child),
+                    stderr_tail: Some(stderr_tail),
+                    device: Some("Vulkan".into()),
+                    device_note: None,
+                    engine: "llama-server".into(),
+                    last_activity: Instant::now(),
+                });
+            }
+            Err(e) if load_cancelled() => return Err(e),
+            Err(e) => {
+                eprintln!("[vibe-engine] Vulkan load failed, CPU fallback: {e}");
+                let cpu_req = req.cpu_fallback();
+                return load_cpu_fallback(
+                    cpu_req,
+                    config,
+                    on_stage,
+                    format!("Vulkan load failed ({e}); running on CPU"),
+                );
+            }
+        }
+    }
+
     let Some(binary) = find_llama_server(
         config.llama_server_path.as_ref(),
         config.android_lib_dir.as_deref(),
     ) else {
-        // Builtin fallback: no weights to load, ready at once.
+        // Builtin fallback: no weights to load, ready at once. The
+        // stored request is the CPU request the micro-eval actually
+        // is; a non-CPU request that lands here says so in the note
+        // instead of keeping its label.
+        let note = (req.backend != "cpu").then(|| {
+            format!(
+                "{} load unavailable (no llama-server binary); running on CPU (builtin micro-eval)",
+                req.backend
+            )
+        });
         emit_stage(on_stage, "ready");
         return Ok(LoadedModel {
-            req,
+            req: req.cpu_fallback(),
             child: None,
             stderr_tail: None,
             device: Some("CPU".into()),
-            device_note: None,
+            device_note: note,
             engine: "builtin-microeval".into(),
             last_activity: Instant::now(),
         });
     };
 
-    // Vulkan routing: an explicit backend="vulkan" load (chat
-    // backend override or the benchmark selector) spawns the
-    // Vulkan-packaged binary with full offload. If it cannot start
-    // (no usable Vulkan device/driver), fall back to the unchanged
-    // CPU binary with the reason in device_note — chat keeps
-    // working, and the benchmark layer refuses to label that CPU
-    // run as Vulkan (it checks status.device).
-    if req.backend == "vulkan" {
-        let vulkan_binary = find_llama_server_lib(
-            config.llama_server_path.as_ref(),
-            config.android_lib_dir.as_deref(),
-            LLAMA_SERVER_VULKAN_ANDROID_LIB,
-        );
-        let attempt = match &vulkan_binary {
-            Some(vb) => spawn_llama_server(&req, config, vb, false, true, on_stage),
-            None => Err(anyhow::anyhow!("Vulkan llama-server binary not packaged")),
-        };
-        let ((child, stderr_tail), device, device_note) = match attempt {
-            Ok(child) => (child, Some("Vulkan".to_string()), None),
-            Err(e) if load_cancelled() => return Err(e),
-            Err(e) => {
-                eprintln!("[vibe-engine] Vulkan load failed, CPU fallback: {e}");
-                let note = format!("Vulkan load failed ({e}); running on CPU");
-                let mut cpu_req = req.clone();
-                cpu_req.backend = "cpu".into();
-                cpu_req.ngl = 0;
-                let child = spawn_llama_server(&cpu_req, config, &binary, false, false, on_stage)?;
-                (child, Some("CPU".to_string()), Some(note))
-            }
-        };
-        emit_stage(on_stage, "ready");
-        return Ok(LoadedModel {
-            req,
-            child: Some(child),
-            stderr_tail: Some(stderr_tail),
-            device,
-            device_note,
-            engine: "llama-server".into(),
-            last_activity: Instant::now(),
-        });
-    }
-
-    // Snapdragon Hexagon NPU routing: detected + enabled + supported
-    // quant + packaged HTP libs -> --device HTP0. Anything else is CPU
-    // with the reason in status when hardware was detected. No
-    // detection (e.g. MediaTek) = CPU unchanged, no note.
+    // Snapdragon Hexagon NPU routing: detected + enabled +
+    // supported quant + packaged HTP libs -> --device HTP0.
+    // Anything else is CPU with the reason in status when hardware
+    // was detected. No detection (e.g. MediaTek) = CPU unchanged,
+    // no note. Explicit cpu/vulkan/cuda/metal arrive here with
+    // use_npu already forced off by normalization, so they can
+    // never engage the NPU; auto ("") and explicit hexagon can.
     let hexagon = crate::hexagon::detect(config.android_lib_dir.as_deref());
     let decision = crate::hexagon::decide(req.use_npu.unwrap_or(true), &hexagon, &info.quant);
-    let ((child, stderr_tail), device, device_note) = match decision {
+    let (child, stderr_tail, mut effective, engagement, device, device_note) = match decision {
         crate::hexagon::NpuDecision::UseHexagon => {
-            match spawn_llama_server(&req, config, &binary, true, false, on_stage) {
-                Ok(child) => (child, Some("HTP0".to_string()), None),
+            match spawn_llama_server(&req, config, &binary, SpawnDevice::Hexagon, on_stage) {
+                Ok((child, tail, mut effective, engagement)) => {
+                    // The stored backend is what engaged, even when
+                    // the request was auto ("cpu" label).
+                    effective.backend = "hexagon".into();
+                    (
+                        child,
+                        tail,
+                        effective,
+                        engagement,
+                        Some("HTP0".to_string()),
+                        None,
+                    )
+                }
                 Err(e) if load_cancelled() => return Err(e),
                 Err(e) => {
                     // Honest CPU fallback: the reason stays visible
-                    // in engine status, never a silent pretend.
+                    // in engine status, never a silent pretend, and
+                    // the stored request is the CPU one that ran.
                     eprintln!("[vibe-engine] Hexagon NPU load failed, CPU fallback: {e}");
                     let note = format!("{} load failed ({e}); running on CPU", hexagon.label());
-                    let child = spawn_llama_server(&req, config, &binary, false, false, on_stage)?;
-                    (child, Some("CPU".to_string()), Some(note))
+                    let cpu_req = req.cpu_fallback();
+                    let (child, tail, effective, engagement) =
+                        spawn_llama_server(&cpu_req, config, &binary, SpawnDevice::Cpu, on_stage)?;
+                    (
+                        child,
+                        tail,
+                        effective,
+                        engagement,
+                        Some("CPU".to_string()),
+                        Some(note),
+                    )
                 }
             }
         }
         crate::hexagon::NpuDecision::UseCpu { note } => {
-            let child = spawn_llama_server(&req, config, &binary, false, false, on_stage)?;
-            (child, Some("CPU".to_string()), note)
+            let (child, tail, effective, engagement) =
+                spawn_llama_server(&req, config, &binary, SpawnDevice::Cpu, on_stage)?;
+            (
+                child,
+                tail,
+                effective,
+                engagement,
+                Some("CPU".to_string()),
+                note,
+            )
         }
+    };
+    // CUDA/Metal honesty: those loads spawn the regular binary and
+    // rely on it having the backend compiled in. Only stderr proof
+    // (using device CUDA0/MTL0 + layers offloaded) keeps the label;
+    // without it the process is running on CPU and the stored
+    // request/device say CPU, with the reason in the note. (No
+    // respawn needed: -ngl was ignored or partially applied by a
+    // binary without the device, and the relabel describes the
+    // run that exists.)
+    let (device, device_note) = if matches!(effective.backend.as_str(), "cuda" | "metal") {
+        match &engagement {
+            Some(eng) => (Some(eng.device.clone()), device_note),
+            None => {
+                let note = format!(
+                    "{} did not engage (no device/offload in llama-server log); running on CPU",
+                    effective.backend
+                );
+                eprintln!("[vibe-engine] {note}");
+                effective = effective.cpu_fallback();
+                (Some("CPU".to_string()), Some(note))
+            }
+        }
+    } else {
+        (device, device_note)
     };
     emit_stage(on_stage, "ready");
     Ok(LoadedModel {
-        req,
+        req: effective,
         child: Some(child),
         stderr_tail: Some(stderr_tail),
         device,
@@ -2202,46 +2507,125 @@ fn load_model(
     })
 }
 
-/// Spawn llama-server (CPU, or Hexagon NPU with `--device HTP0`) and
-/// poll /health until the model is resident. Hexagon behaves as a
-/// GPU device for `-ngl`, so an unset ngl becomes full offload; the
-/// HTP kernel libraries are found by FastRPC via ADSP_LIBRARY_PATH
-/// pointing at the app's nativeLibraryDir.
+/// Spawn the honest CPU fallback for a failed Vulkan load: the CPU
+/// binary when one resolves, else the builtin micro-eval (labeled
+/// as such, with the Vulkan failure still in the note). The stored
+/// request is `cpu_req`, the request that actually ran.
+fn load_cpu_fallback(
+    cpu_req: LoadRequest,
+    config: &EngineConfig,
+    on_stage: Option<&LoadStageCallback>,
+    note: String,
+) -> anyhow::Result<LoadedModel> {
+    match find_llama_server(
+        config.llama_server_path.as_ref(),
+        config.android_lib_dir.as_deref(),
+    ) {
+        Some(binary) => {
+            let (child, stderr_tail, effective, _engagement) =
+                spawn_llama_server(&cpu_req, config, &binary, SpawnDevice::Cpu, on_stage)?;
+            emit_stage(on_stage, "ready");
+            Ok(LoadedModel {
+                req: effective,
+                child: Some(child),
+                stderr_tail: Some(stderr_tail),
+                device: Some("CPU".into()),
+                device_note: Some(note),
+                engine: "llama-server".into(),
+                last_activity: Instant::now(),
+            })
+        }
+        None => {
+            emit_stage(on_stage, "ready");
+            Ok(LoadedModel {
+                req: cpu_req,
+                child: None,
+                stderr_tail: None,
+                device: Some("CPU".into()),
+                device_note: Some(format!(
+                    "{note} (builtin micro-eval; no llama-server binary)"
+                )),
+                engine: "builtin-microeval".into(),
+                last_activity: Instant::now(),
+            })
+        }
+    }
+}
+
+/// Which compute device a llama-server spawn must engage. Vulkan
+/// and Hexagon get an explicit `--device` (an absent device makes
+/// llama.cpp exit at startup instead of silently running CPU);
+/// Cpu spawns get no device argument and GPU visibility hidden.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpawnDevice {
+    Cpu,
+    Hexagon,
+    Vulkan,
+}
+
+/// Spawn llama-server and poll /health until the model is
+/// resident. Returns the child, its stderr tail, the EFFECTIVE
+/// request that was spawned (ngl bumped to full offload for
+/// Hexagon/Vulkan when unset), and the stderr engagement proof
+/// for GPU backends.
+///
+/// Health is not engagement: for Vulkan this fails (killing the
+/// child) unless stderr proves `using device Vulkan0` plus
+/// layers offloaded, so the caller can fall back honestly instead
+/// of labeling a CPU run Vulkan. For cuda/metal the proof is
+/// returned for the caller to relabel on absence. Hexagon relies
+/// on `--device HTP0` failing loudly when the device is absent
+/// (on-device log format is unverified, so no parse gate there).
 fn spawn_llama_server(
     req: &LoadRequest,
     config: &EngineConfig,
     binary: &Path,
-    use_hexagon: bool,
-    use_vulkan: bool,
+    device: SpawnDevice,
     on_stage: Option<&LoadStageCallback>,
-) -> anyhow::Result<(Child, StderrTail)> {
+) -> anyhow::Result<(Child, StderrTail, LoadRequest, Option<DeviceEngagement>)> {
     emit_stage(on_stage, "starting");
     #[cfg(unix)]
     ensure_executable(binary);
     let mut effective = req.clone();
-    if (use_hexagon || use_vulkan) && effective.ngl == 0 {
+    if device != SpawnDevice::Cpu && effective.ngl == 0 {
         effective.ngl = 99;
     }
     let mut cmd = Command::new(binary);
     for arg in server_args(&effective, config.internal_port, host_cores()) {
         cmd.arg(arg);
     }
-    if use_hexagon {
-        cmd.arg("--device").arg("HTP0");
-        if let Some(dir) = &config.android_lib_dir {
-            cmd.env("ADSP_LIBRARY_PATH", dir);
+    match device {
+        SpawnDevice::Hexagon => {
+            cmd.arg("--device").arg("HTP0");
+            if let Some(dir) = &config.android_lib_dir {
+                cmd.env("ADSP_LIBRARY_PATH", dir);
+            }
         }
+        SpawnDevice::Vulkan => {
+            cmd.arg("--device").arg("Vulkan0");
+        }
+        SpawnDevice::Cpu => {}
     }
+    // Ambient LLAMA_ARG_DEVICE must never pick a device for us:
+    // the explicit --device above (or its absence) is the choice.
+    cmd.env_remove("LLAMA_ARG_DEVICE");
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
-    match req.backend.as_str() {
-        "cuda" => {
-            cmd.env("CUDA_VISIBLE_DEVICES", "0");
+    // GPU visibility per backend. The Vulkan knob is
+    // GGML_VK_VISIBLE_DEVICES (there is no GGML_VK_DEVICE in
+    // ggml); empty hides every Vulkan device from CPU/CUDA loads
+    // so a draft or stray offload cannot wander onto the GPU.
+    match (device, effective.backend.as_str()) {
+        (SpawnDevice::Vulkan, _) => {
+            cmd.env("GGML_VK_VISIBLE_DEVICES", "0");
+            cmd.env("CUDA_VISIBLE_DEVICES", "");
         }
-        "vulkan" => {
-            cmd.env("GGML_VK_DEVICE", "0");
+        (_, "cuda") => {
+            cmd.env("CUDA_VISIBLE_DEVICES", "0");
+            cmd.env("GGML_VK_VISIBLE_DEVICES", "");
         }
         _ => {
             cmd.env("CUDA_VISIBLE_DEVICES", "");
+            cmd.env("GGML_VK_VISIBLE_DEVICES", "");
         }
     }
     let mut child = cmd
@@ -2284,7 +2668,37 @@ fn spawn_llama_server(
             stderr_tail_text(&stderr_tail)
         );
     }
-    Ok((child, stderr_tail))
+    // Engagement proof from the server's own log (see
+    // parse_device_engagement). Vulkan without proof is a failed
+    // load: kill the healthy-but-CPU child so the caller falls
+    // back instead of reporting Vulkan.
+    let engagement = match device {
+        SpawnDevice::Vulkan => {
+            match wait_for_engagement(&stderr_tail, "Vulkan", Duration::from_secs(2)) {
+                Some(engagement) => Some(engagement),
+                None => {
+                    let tail = stderr_tail_text(&stderr_tail);
+                    kill_child_bounded(child);
+                    if load_cancelled() {
+                        anyhow::bail!(LOAD_CANCELLED_MSG);
+                    }
+                    anyhow::bail!(
+                        "Vulkan did not engage: llama-server became healthy \
+                         without using device Vulkan0 and offloading layers{tail}"
+                    );
+                }
+            }
+        }
+        SpawnDevice::Cpu if effective.backend == "cuda" && effective.ngl > 0 => {
+            wait_for_engagement(&stderr_tail, "CUDA", Duration::from_secs(1))
+        }
+        SpawnDevice::Cpu if effective.backend == "metal" && effective.ngl > 0 => {
+            wait_for_engagement(&stderr_tail, "MTL", Duration::from_millis(500))
+                .or_else(|| wait_for_engagement(&stderr_tail, "Metal", Duration::from_millis(500)))
+        }
+        _ => None,
+    };
+    Ok((child, stderr_tail, effective, engagement))
 }
 
 /// Load a BitNet model on the bitnet.cpp sidecar. Same spawn/health
@@ -3061,13 +3475,34 @@ fn run_vibebench(
     micro: &MicroEval,
     port: u16,
 ) -> anyhow::Result<VibeBenchResult> {
+    // A benchmark number must come from real inference. The
+    // builtin micro-eval is a deterministic stand-in for chat when
+    // no llama-server binary exists; timing it and labeling the
+    // result CPU (or anything else) would fabricate a submittable
+    // device score. Refuse, whatever backend was requested.
+    anyhow::ensure!(
+        model.engine != "builtin-microeval",
+        "benchmark unavailable: no llama-server binary, only the builtin \\
+         micro-eval fallback is loaded; refusing to benchmark it as {}",
+        model.req.backend
+    );
     let model_name = std::path::Path::new(&model.req.path)
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| model.req.path.clone());
     let pid = model.child.as_ref().map(|c| c.id());
     let engine = model.engine.clone();
-    let backend = model.req.backend.clone();
+    // Backend from the device that actually engaged (the stored
+    // request is already effective; this keeps the result honest
+    // even if a future routing path forgets to rewrite it).
+    let backend = match model.device.as_deref() {
+        Some("HTP0") => "hexagon".to_string(),
+        Some("Vulkan") => "vulkan".to_string(),
+        Some("CPU") if engine != "bitnet-server" => "cpu".to_string(),
+        Some(dev) if dev.starts_with("CUDA") => "cuda".to_string(),
+        Some(dev) if dev.starts_with("MTL") || dev.starts_with("Metal") => "metal".to_string(),
+        _ => model.req.backend.clone(),
+    };
     let sampler = move || -> Option<f64> {
         match pid {
             Some(pid) => util::process_rss_mb(pid),
@@ -3117,6 +3552,7 @@ mod tests {
         let engine = Engine::start(EngineConfig {
             // Force builtin mode even if llama-server exists on PATH.
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: None,
             android_lib_dir: None,
             internal_port: 20199,
@@ -4038,6 +4474,7 @@ mod tests {
         let model_path = synthetic_gguf(dir.path(), "ggml-model-i2_s.gguf", "bitnet");
         let engine = Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: Some(dir.path().join("no-such-bitnet-server")),
             android_lib_dir: Some(dir.path().join("no-lib-dir")),
             internal_port: 20197,
@@ -4109,6 +4546,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: Some(fake),
             android_lib_dir: None,
             internal_port: 20196,
@@ -4161,6 +4599,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Arc::new(Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: Some(fake),
             android_lib_dir: None,
             internal_port: 20203,
@@ -4200,6 +4639,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Arc::new(Engine::start(EngineConfig {
             llama_server_path: Some(fake),
+            vulkan_llama_server_path: None,
             bitnet_server_path: None,
             android_lib_dir: None,
             internal_port: 20195,
@@ -4256,6 +4696,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: Some(fake),
             android_lib_dir: None,
             internal_port: 20201,
@@ -4306,6 +4747,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: Some(fake),
             android_lib_dir: None,
             internal_port: port,
@@ -4538,6 +4980,7 @@ mod tests {
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
         let engine = Engine::start(EngineConfig {
             llama_server_path: Some(fake),
+            vulkan_llama_server_path: None,
             bitnet_server_path: None,
             android_lib_dir: None,
             internal_port: port,
@@ -4755,6 +5198,7 @@ mod tests {
         let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
         let engine = Engine::start(EngineConfig {
             llama_server_path: None,
+            vulkan_llama_server_path: None,
             bitnet_server_path: None,
             android_lib_dir: None,
             internal_port: 20214,
@@ -4866,7 +5310,10 @@ mod tests {
     fn load_request_serde_defaults() {
         let req: LoadRequest = serde_json::from_str(r#"{"path":"m.gguf"}"#).unwrap();
         assert_eq!(req.ctx, 0, "omitted ctx must mean auto-size");
-        assert_eq!(req.backend, "cpu");
+        assert_eq!(
+            req.backend, "",
+            "omitted backend must mean auto, not explicit cpu"
+        );
         assert!(req.draft_model_path.is_none());
         let full: LoadRequest = serde_json::from_str(
             r#"{"path":"m.gguf","ctx":8192,"draft_model_path":"d.gguf","draft_ngl":99,"draft_max":16}"#,
@@ -5452,5 +5899,496 @@ mod tests {
                 0
             );
         }
+    }
+
+    #[test]
+    fn normalize_backend_cases() {
+        assert_eq!(
+            normalize_backend("").unwrap(),
+            "cpu",
+            "omitted = auto/cpu label"
+        );
+        assert_eq!(normalize_backend(" CPU ").unwrap(), "cpu");
+        assert_eq!(normalize_backend("Vulkan").unwrap(), "vulkan");
+        assert_eq!(normalize_backend("cuda").unwrap(), "cuda");
+        assert_eq!(normalize_backend("metal").unwrap(), "metal");
+        assert_eq!(normalize_backend("hexagon").unwrap(), "hexagon");
+        assert_eq!(normalize_backend("npu").unwrap(), "hexagon");
+        for bad in ["opencl", "bitnet", "gpu", "cpu2", "vulkan0", "htp"] {
+            let err = normalize_backend(bad).unwrap_err();
+            assert!(err.to_string().contains("unknown backend"), "{bad}: {err}");
+        }
+    }
+
+    #[test]
+    fn normalized_explicit_cpu_never_npu_or_offload() {
+        let mut req = req_for(8192, 99, "cpu");
+        req.use_npu = Some(true);
+        req.draft_model_path = Some("draft.gguf".into());
+        req.draft_ngl = Some(99);
+        let normalized = req.normalized().unwrap();
+        assert_eq!(normalized.backend, "cpu");
+        assert_eq!(normalized.ngl, 0);
+        assert_eq!(normalized.draft_ngl, Some(0));
+        assert_eq!(normalized.use_npu, Some(false));
+
+        // Auto ("") preserves the toggle/ngl so Hexagon can engage.
+        let mut auto = req_for(8192, 99, "");
+        auto.use_npu = Some(true);
+        let normalized = auto.normalized().unwrap();
+        assert_eq!(normalized.backend, "cpu");
+        assert_eq!(normalized.ngl, 99);
+        assert_eq!(normalized.use_npu, Some(true));
+
+        // GPU backends never route to the NPU; explicit NPU enables it.
+        for backend in ["vulkan", "cuda", "metal"] {
+            let mut req = req_for(8192, 99, backend);
+            req.use_npu = Some(true);
+            assert_eq!(req.normalized().unwrap().use_npu, Some(false), "{backend}");
+        }
+        for backend in ["hexagon", "npu"] {
+            let mut req = req_for(8192, 99, backend);
+            req.use_npu = Some(false);
+            let normalized = req.normalized().unwrap();
+            assert_eq!(normalized.backend, "hexagon", "{backend}");
+            assert_eq!(normalized.use_npu, Some(true), "{backend}");
+        }
+        assert!(req_for(8192, 0, "opencl").normalized().is_err());
+        assert!(req_for(8192, 0, "opencl").validate().is_err());
+    }
+
+    #[test]
+    fn cpu_fallback_request_is_effective_cpu() {
+        let mut req = req_for(8192, 99, "vulkan");
+        req.draft_model_path = Some("draft.gguf".into());
+        req.draft_ngl = Some(99);
+        req.use_npu = Some(true);
+        let fallback = req.cpu_fallback();
+        assert_eq!(fallback.backend, "cpu");
+        assert_eq!(fallback.ngl, 0);
+        assert_eq!(fallback.draft_ngl, Some(0));
+        assert_eq!(fallback.use_npu, Some(false));
+        assert_eq!(fallback.ctx, 8192, "ctx survives the fallback");
+    }
+
+    #[test]
+    fn parse_device_engagement_requires_device_and_offload() {
+        // Pinned llama.cpp load log shape.
+        let engaged = [
+            "llama_model_load_from_file_impl: using device Vulkan0 (Mali-G610) (unknown id) - 8192 MiB free",
+            "load_tensors: offloading output layer to GPU",
+            "load_tensors: offloaded 29/29 layers to GPU",
+            "load_tensors:        Vulkan0 model buffer size =  1024.00 MiB",
+        ];
+        let parsed = parse_device_engagement(engaged, "Vulkan").unwrap();
+        assert_eq!(parsed.device, "Vulkan0");
+        assert_eq!(parsed.offloaded_layers, 29);
+
+        // Healthy but CPU: no device line, no offload line.
+        assert_eq!(
+            parse_device_engagement(["main: server is listening"], "Vulkan"),
+            None
+        );
+        // Device attached but nothing offloaded is a CPU run.
+        assert_eq!(
+            parse_device_engagement(
+                [
+                    "using device Vulkan0 (Mali) - 8192 MiB free",
+                    "load_tensors: offloaded 0/29 layers to GPU",
+                ],
+                "Vulkan"
+            ),
+            None
+        );
+        // Offload without a named device does not say which backend ran.
+        assert_eq!(
+            parse_device_engagement(["load_tensors: offloaded 29/29 layers to GPU"], "Vulkan"),
+            None
+        );
+        // Another backend's device is not Vulkan engagement.
+        assert_eq!(
+            parse_device_engagement(
+                [
+                    "using device CUDA0 (RTX) - 8192 MiB free",
+                    "load_tensors: offloaded 29/29 layers to GPU",
+                ],
+                "Vulkan"
+            ),
+            None
+        );
+        // Timestamped log prefix still parses; CUDA prefix works too.
+        let parsed = parse_device_engagement(
+            [
+                "0.00.001.234 I llama_model_load: using device CUDA0 (RTX 4060) - 8192 MiB free",
+                "0.00.002.000 I llm_load_tensors: offloaded 33/33 layers to GPU",
+            ],
+            "CUDA",
+        )
+        .unwrap();
+        assert_eq!(parsed.device, "CUDA0");
+        assert_eq!(parsed.offloaded_layers, 33);
+    }
+
+    #[test]
+    fn find_vulkan_llama_server_never_uses_cpu_binary() {
+        if std::env::var_os(VULKAN_LLAMA_SERVER_ENV).is_some() {
+            return; // ambient explicit Vulkan path would win
+        }
+        let dir = tempfile::tempdir().unwrap();
+        // Only the CPU packaged binary present: Vulkan is unavailable,
+        // never a silent spawn of the CPU binary.
+        std::fs::write(dir.path().join(LLAMA_SERVER_ANDROID_LIB), b"fake").unwrap();
+        assert_eq!(find_vulkan_llama_server(None, Some(dir.path())), None);
+        // Packaged Vulkan lib is found.
+        let vulkan_lib = dir.path().join(LLAMA_SERVER_VULKAN_ANDROID_LIB);
+        std::fs::write(&vulkan_lib, b"fake").unwrap();
+        assert_eq!(
+            find_vulkan_llama_server(None, Some(dir.path())),
+            Some(vulkan_lib)
+        );
+        // An explicit distinct Vulkan path wins over the packaged lib.
+        let explicit = dir.path().join("my-vulkan-server");
+        std::fs::write(&explicit, b"fake").unwrap();
+        assert_eq!(
+            find_vulkan_llama_server(Some(&explicit), Some(dir.path())),
+            Some(explicit)
+        );
+        // No lib dir, no explicit path: unavailable (no PATH fallthrough).
+        assert_eq!(find_vulkan_llama_server(None, None), None);
+    }
+
+    /// Fake llama-server: records argv/env as JSON lines, prints
+    /// the given stderr lines, then serves /health + /completion.
+    #[cfg(unix)]
+    fn fake_llama_server(dir: &Path, name: &str, stderr_lines: &[&str]) -> (PathBuf, PathBuf) {
+        use std::os::unix::fs::PermissionsExt;
+        let record = dir.join(format!("{name}.record.jsonl"));
+        let lines_json = serde_json::to_string(stderr_lines).unwrap();
+        let script = format!(
+            "#!/usr/bin/env python3\n\
+             import sys, os, json\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             record = {record:?}\n\
+             with open(record, 'a') as f:\n\
+             \x20   f.write(json.dumps({{'argv': sys.argv[1:], 'env': {{k: os.environ.get(k) for k in ['GGML_VK_VISIBLE_DEVICES', 'CUDA_VISIBLE_DEVICES', 'LLAMA_ARG_DEVICE', 'GGML_VK_DEVICE']}}}}) + '\\n')\n\
+             for line in {lines_json}:\n\
+             \x20   print(line, file=sys.stderr, flush=True)\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       body = b'{{\"status\":\"ok\"}}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       n = int(self.headers.get('Content-Length', 0)); raw = self.rfile.read(n)\n\
+             \x20       try:\n\
+             \x20           req = json.loads(raw or b'{{}}')\n\
+             \x20       except Exception:\n\
+             \x20           req = {{}}\n\
+             \x20       if req.get('stream'):\n\
+             \x20           body = b'data: {{\"content\":\"hello world\",\"stop\":false}}\\n\\ndata: {{\"content\":\"\",\"stop\":true}}\\n\\n'\n\
+             \x20           self.send_response(200); self.send_header('Content-Type', 'text/event-stream'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body); return\n\
+             \x20       body = json.dumps({{'content': 'hello world again', 'timings': {{'prompt_n': 200, 'prompt_ms': 100.0, 'predicted_n': 32, 'predicted_ms': 1000.0}}}}).encode()\n\
+             \x20       self.send_response(200); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)\n\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n",
+            record = record.to_string_lossy(),
+        );
+        let path = dir.join(name);
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (path, record)
+    }
+
+    #[cfg(unix)]
+    fn last_spawn_record(record: &Path) -> serde_json::Value {
+        let text = std::fs::read_to_string(record)
+            .unwrap_or_else(|e| panic!("spawn record {}: {e}", record.display()));
+        let last = text.lines().last().expect("at least one spawn recorded");
+        serde_json::from_str(last).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn engine_with(
+        cpu: Option<PathBuf>,
+        vulkan: Option<PathBuf>,
+        lib_dir: Option<PathBuf>,
+        port: u16,
+    ) -> Arc<Engine> {
+        Engine::start(EngineConfig {
+            llama_server_path: cpu,
+            vulkan_llama_server_path: vulkan,
+            bitnet_server_path: None,
+            android_lib_dir: lib_dir,
+            internal_port: port,
+            idle_secs: 300,
+        })
+    }
+
+    const VULKAN_ENGAGED_LOG: &[&str] = &[
+        "llama_model_load_from_file_impl: using device Vulkan0 (Mali-G610) (unknown id) - 8192 MiB free",
+        "load_tensors: offloaded 29/29 layers to GPU",
+    ];
+
+    #[cfg(unix)]
+    #[test]
+    fn vulkan_load_engages_with_explicit_device_and_env() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (vulkan, record) = fake_llama_server(dir.path(), "llama-vulkan", VULKAN_ENGAGED_LOG);
+        let engine = engine_with(None, Some(vulkan), None, 20221);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "vulkan")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "vulkan");
+        assert_eq!(status.device.as_deref(), Some("Vulkan"));
+        assert_eq!(status.engine, "llama-server");
+        assert!(status.device_note.is_none());
+        let spawn = last_spawn_record(&record);
+        let argv: Vec<&str> = spawn["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        let device_at = argv
+            .iter()
+            .position(|a| *a == "--device")
+            .expect("--device passed");
+        assert_eq!(argv[device_at + 1], "Vulkan0");
+        assert_eq!(spawn["env"]["GGML_VK_VISIBLE_DEVICES"], "0");
+        assert_eq!(spawn["env"]["CUDA_VISIBLE_DEVICES"], "");
+        assert!(spawn["env"]["LLAMA_ARG_DEVICE"].is_null());
+        assert!(
+            spawn["env"]["GGML_VK_DEVICE"].is_null(),
+            "no bogus env knob"
+        );
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vulkan_healthy_without_engagement_falls_back_to_cpu() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        // Vulkan binary becomes healthy but logs a CPU run.
+        let (vulkan, vulkan_record) = fake_llama_server(
+            dir.path(),
+            "llama-vulkan",
+            &["load_tensors: offloaded 0/29 layers to GPU"],
+        );
+        let (cpu, cpu_record) = fake_llama_server(dir.path(), "llama-cpu", &[]);
+        let engine = engine_with(Some(cpu), Some(vulkan), None, 20222);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "vulkan")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "cpu", "stored request is the CPU fallback");
+        assert_eq!(status.device.as_deref(), Some("CPU"));
+        let note = status.device_note.expect("fallback reason visible");
+        assert!(note.contains("Vulkan did not engage"), "{note}");
+        // The Vulkan spawn was attempted with the explicit device;
+        // the CPU fallback spawn has no device and hides GPUs.
+        let vulkan_spawn = last_spawn_record(&vulkan_record);
+        assert!(
+            vulkan_spawn["argv"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "Vulkan0")
+        );
+        let cpu_spawn = last_spawn_record(&cpu_record);
+        assert!(
+            !cpu_spawn["argv"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|a| a == "--device")
+        );
+        assert_eq!(cpu_spawn["env"]["GGML_VK_VISIBLE_DEVICES"], "");
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vulkan_binary_missing_falls_back_honestly() {
+        if std::env::var_os(VULKAN_LLAMA_SERVER_ENV).is_some() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (cpu, _record) = fake_llama_server(dir.path(), "llama-cpu", &[]);
+        // Empty lib dir: no packaged Vulkan lib. The CPU explicit
+        // path must not be reused as the Vulkan binary.
+        let engine = engine_with(Some(cpu), None, Some(dir.path().to_path_buf()), 20223);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "vulkan")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "cpu");
+        assert_eq!(status.device.as_deref(), Some("CPU"));
+        let note = status.device_note.expect("fallback reason visible");
+        assert!(note.contains("not packaged"), "{note}");
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cpu_missing_vulkan_present_routes_to_vulkan() {
+        if find_llama_server(None, None).is_some()
+            || std::env::var_os(VULKAN_LLAMA_SERVER_ENV).is_some()
+        {
+            return; // ambient CPU binary would make "CPU missing" false
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (vulkan, _record) = fake_llama_server(dir.path(), "llama-vulkan", VULKAN_ENGAGED_LOG);
+        let engine = engine_with(None, Some(vulkan), Some(dir.path().to_path_buf()), 20224);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "vulkan")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.engine, "llama-server", "not the builtin micro-eval");
+        assert_eq!(status.backend, "vulkan");
+        assert_eq!(status.device.as_deref(), Some("Vulkan"));
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explicit_cpu_load_spawns_no_device_no_offload() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (cpu, record) = fake_llama_server(dir.path(), "llama-cpu", &[]);
+        let engine = engine_with(Some(cpu), None, None, 20225);
+        let mut req = req_for(8192, 99, "cpu");
+        req.path = model_path.to_string_lossy().into_owned();
+        req.use_npu = Some(true);
+        engine.load(req).unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "cpu");
+        assert_eq!(status.device.as_deref(), Some("CPU"));
+        let spawn = last_spawn_record(&record);
+        let argv: Vec<&str> = spawn["argv"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a.as_str().unwrap())
+            .collect();
+        assert!(!argv.contains(&"--device"), "explicit cpu: {argv:?}");
+        let ngl_at = argv.iter().position(|a| *a == "-ngl").expect("-ngl passed");
+        assert_eq!(argv[ngl_at + 1], "0", "explicit cpu never offloads");
+        assert_eq!(spawn["env"]["GGML_VK_VISIBLE_DEVICES"], "");
+        assert_eq!(spawn["env"]["CUDA_VISIBLE_DEVICES"], "");
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cuda_without_engagement_relabels_cpu() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (cpu, _record) = fake_llama_server(dir.path(), "llama-cpu", &[]);
+        let engine = engine_with(Some(cpu), None, None, 20226);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "cuda")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "cpu");
+        assert_eq!(status.device.as_deref(), Some("CPU"));
+        assert!(
+            status
+                .device_note
+                .as_deref()
+                .unwrap_or("")
+                .contains("cuda did not engage"),
+            "{:?}",
+            status.device_note
+        );
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cuda_with_engagement_keeps_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let (cuda, _record) = fake_llama_server(
+            dir.path(),
+            "llama-cuda",
+            &[
+                "llama_model_load_from_file_impl: using device CUDA0 (RTX 4060) - 8192 MiB free",
+                "load_tensors: offloaded 33/33 layers to GPU",
+            ],
+        );
+        let engine = engine_with(Some(cuda), None, None, 20227);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "cuda")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "cuda");
+        assert_eq!(status.device.as_deref(), Some("CUDA0"));
+        engine.shutdown();
+    }
+
+    #[test]
+    fn unknown_backend_load_fails() {
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let engine = Engine::start(EngineConfig {
+            internal_port: 20228,
+            ..Default::default()
+        });
+        let err = engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 0, "opencl")
+            })
+            .unwrap_err();
+        assert!(err.to_string().contains("unknown backend"), "{err}");
+        assert!(engine.status().unwrap().loaded_model.is_none());
+        engine.shutdown();
+    }
+
+    #[test]
+    fn builtin_microeval_benchmark_rejected() {
+        if find_llama_server(None, None).is_some() {
+            return; // real binary present; builtin path not exercised
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let engine = Engine::start(EngineConfig {
+            internal_port: 20229,
+            ..Default::default()
+        });
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 0, "cpu")
+            })
+            .unwrap();
+        assert_eq!(engine.status().unwrap().engine, "builtin-microeval");
+        let err = engine.vibebench(5).unwrap_err();
+        assert!(err.to_string().contains("builtin"), "{err}");
+        assert!(err.to_string().contains("refusing to benchmark"), "{err}");
+        engine.shutdown();
     }
 }
