@@ -143,7 +143,11 @@
     <string name="vb_submitting">Submitting…</string>
     <string name="vb_submitted">Submitted. Thank you!</string>
     <string name="vb_device_score">Device Score</string>
-    <string name="vb_device_score_unavailable">Device Score appears here once the server returns it; it is never estimated offline.</string>
+    <string name="vb_run_score">Run Score</string>
+    <string name="vb_speed_score">Speed Score</string>
+    <string name="vb_device_score_note">Locked reference config · Standard · ctx 8192 · LFM3-1.7B Q4_K_M</string>
+    <string name="vb_run_score_note">This model and quant only · not comparable across models</string>
+    <string name="vb_device_score_unavailable">Your score appears here once the server returns it; it is never estimated offline.</string>
     <string name="vb_score_components">Components</string>
     <string name="vb_score_raw">Measured</string>
     <string name="vb_score_points">%1$s pts</string>

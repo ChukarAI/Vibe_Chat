@@ -336,13 +336,53 @@ data class DeviceScore(
     /** Small print under the big number; v1 is the current formula. */
     val versionLabel: String get() = "Score v${version ?: 1}"
 
+    /** Card title follows the server's score_kind, never assumed. */
     val kindLabel: String?
         get() = when (kind?.trim()?.lowercase()) {
-            "device" -> "Device score"
-            "run" -> "Run score"
+            "device" -> "Device Score"
+            "run" -> "Run Score"
             else -> kind?.trim()?.takeIf { it.isNotEmpty() }
-                ?.replaceFirstChar { it.uppercase() }?.plus(" score")
+                ?.replaceFirstChar { it.uppercase() }?.plus(" Score")
         }
+
+    val isDeviceKind: Boolean get() = kind?.trim()?.lowercase() == "device"
+    val isRunKind: Boolean get() = kind?.trim()?.lowercase() == "run"
+}
+
+/**
+ * Fixed bar anchors (points) for score components, so bars are
+ * comparable across runs instead of rescaling to the largest
+ * component. The anchor fills [ANCHOR_ZONE] of the track; points
+ * beyond it spill into the remaining overflow lane, approaching
+ * its end asymptotically (1 - anchor/score) — the score is
+ * unbounded, so no bar length ever implies a cap.
+ */
+object DeviceScoreBarScale {
+    const val ANCHOR_ZONE = 0.85f
+
+    data class Fill(val main: Float, val overflow: Float)
+
+    fun anchorFor(key: String, label: String): Double? {
+        val id = (key + " " + label).lowercase().replace(Regex("[^a-z]"), "")
+        return when {
+            "decode" in id -> 5000.0
+            "prefill" in id -> 3000.0
+            "ttft" in id || "firsttoken" in id -> 2000.0
+            else -> null
+        }
+    }
+
+    fun fill(key: String, label: String, score: Double): Fill? {
+        val anchor = anchorFor(key, label) ?: return null
+        val value = score.coerceAtLeast(0.0)
+        val main = (value / anchor).coerceAtMost(1.0) * ANCHOR_ZONE
+        val overflow = if (value > anchor) {
+            (1.0 - anchor / value) * (1.0f - ANCHOR_ZONE)
+        } else {
+            0.0
+        }
+        return Fill(main.toFloat(), overflow.toFloat())
+    }
 }
 
 /**
@@ -519,7 +559,7 @@ data class DeviceSpeedStat(
         if (!estimated) {
             deviceScore?.let { score ->
                 parts += buildString {
-                    append(score.kindLabel ?: "Device Score")
+                    append(score.kindLabel ?: "Speed Score")
                     append(' ').append(score.formattedScore)
                     score.speedLabel?.let { append(" · ").append(it) }
                 }

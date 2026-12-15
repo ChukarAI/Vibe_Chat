@@ -55,6 +55,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.res.painterResource
@@ -70,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.vibelocal.app.R
 import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.DeviceScore
+import com.vibelocal.app.core.DeviceScoreBarScale
 import com.vibelocal.app.core.DeviceScoreComponent
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
@@ -601,16 +603,26 @@ private fun ModelRow(
 }
 
 /**
- * AnTuTu-style Device Score: one big server number, its kind
- * (device aggregate vs this run) and speed label, the component
- * breakdown with bars, and the raw measured numbers underneath.
+ * AnTuTu-style score card: one big server number under a title
+ * that follows score_kind — Device Score only for the locked
+ * reference config, Run Score for a single model/quant — plus
+ * the server's speed label, the component breakdown with
+ * fixed-anchor bars, and the raw measured numbers underneath.
  * Score version stays small print. Nothing here is computed in
  * the app — components/labels are the server's, raw rows fall
  * back to this run's own measured result only.
  */
 @Composable
 private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
-    SectionCard(title = stringResource(R.string.vb_device_score)) {
+    SectionCard(
+        title = stringResource(
+            when {
+                score.isDeviceKind -> R.string.vb_device_score
+                score.isRunKind -> R.string.vb_run_score
+                else -> R.string.vb_speed_score
+            },
+        ),
+    ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -625,12 +637,20 @@ private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                score.kindLabel?.let { ScoreChip(it) }
-                score.speedLabel?.let { ScoreChip(it) }
+            score.speedLabel?.let { ScoreChip(it) }
+            when {
+                score.isDeviceKind -> Text(
+                    text = stringResource(R.string.vb_device_score_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                score.isRunKind -> Text(
+                    text = stringResource(R.string.vb_run_score_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
             Text(
                 text = score.versionLabel,
@@ -645,10 +665,8 @@ private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            val maxComponent = score.components.mapNotNull { it.score }
-                .maxOrNull()?.takeIf { it > 0 } ?: 1.0
             score.components.forEach { component ->
-                ScoreComponentRow(component, maxComponent)
+                ScoreComponentRow(component)
             }
         }
         val rawRows = score.raw.ifEmpty {
@@ -694,7 +712,7 @@ private fun ScoreChip(text: String) {
 }
 
 @Composable
-private fun ScoreComponentRow(component: DeviceScoreComponent, maxScore: Double) {
+private fun ScoreComponentRow(component: DeviceScoreComponent) {
     Column(
         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -731,20 +749,50 @@ private fun ScoreComponentRow(component: DeviceScoreComponent, maxScore: Double)
             }
         }
         component.score?.let { value ->
-            Box(
+            // Fixed anchor per component (decode 5000, prefill
+            // 3000, ttft 2000 pts): the tick marks the anchor and
+            // points beyond it spill into the lighter overflow
+            // lane, so a full-looking bar never implies a cap.
+            val fill = DeviceScoreBarScale.fill(component.key, component.label, value)
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(50))
                     .background(kimiSoftSurfaceColor()),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth((value / maxScore).toFloat().coerceIn(0f, 1f))
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(50))
-                        .background(MaterialTheme.colorScheme.primary),
-                )
+                if (fill != null) {
+                    Box(
+                        modifier = Modifier
+                            .width(maxWidth * fill.main)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                    if (fill.overflow > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .offset(x = maxWidth * DeviceScoreBarScale.ANCHOR_ZONE)
+                                .width(maxWidth * fill.overflow)
+                                .fillMaxHeight()
+                                .background(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                ),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .offset(
+                                x = maxWidth * DeviceScoreBarScale.ANCHOR_ZONE - 1.dp,
+                            )
+                            .width(2.dp)
+                            .fillMaxHeight()
+                            .background(
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                                    .copy(alpha = 0.35f),
+                            ),
+                    )
+                }
             }
         }
     }

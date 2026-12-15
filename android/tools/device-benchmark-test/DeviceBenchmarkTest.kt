@@ -200,7 +200,7 @@ fun main(args: Array<String>) {
     )
     check("score parsed", score != null && score.formattedScore == "12,346")
     check("score version small print", score?.versionLabel == "Score v1")
-    check("score kind run label", score?.kindLabel == "Run score")
+    check("score kind run label", score?.kindLabel == "Run Score" && score.isRunKind && !score.isDeviceKind)
     check("score speed label from server", score?.speedLabel == "Fast")
     check("score components", score?.components?.size == 3 &&
         score.components.first().rawValue == 7.1)
@@ -213,10 +213,29 @@ fun main(args: Array<String>) {
             ),
         ),
     )
-    check("device kind + list components", deviceScore?.kindLabel == "Device score" &&
+    check("device kind + list components", deviceScore?.kindLabel == "Device Score" && deviceScore.isDeviceKind &&
         deviceScore.components.single().label == "Decode" &&
         deviceScore.components.single().rawUnit == "tok/s")
     check("plain number score", DeviceScoreParser.parse(5000)?.formattedScore == "5,000")
+    // Fixed bar anchors: decode 5000, prefill 3000, ttft 2000 pts
+    // fill the anchor zone; beyond it spills into the overflow
+    // lane asymptotically, never implying a cap.
+    val half = DeviceScoreBarScale.fill("decode", "Decode", 2500.0)
+    check("bar half anchor", half != null &&
+        kotlin.math.abs(half.main - 0.425f) < 0.001f && half.overflow == 0f)
+    val atAnchor = DeviceScoreBarScale.fill("prefill", "Prefill", 3000.0)
+    check("bar at anchor", atAnchor != null &&
+        kotlin.math.abs(atAnchor.main - DeviceScoreBarScale.ANCHOR_ZONE) < 0.001f &&
+        atAnchor.overflow == 0f)
+    val over = DeviceScoreBarScale.fill("ttft", "Time to first token", 4000.0)
+    check("bar overflow lane", over != null &&
+        kotlin.math.abs(over.main - DeviceScoreBarScale.ANCHOR_ZONE) < 0.001f &&
+        kotlin.math.abs(over.overflow - 0.075f) < 0.001f)
+    val farOver = DeviceScoreBarScale.fill("decode", "Decode", 50000.0)
+    check("bar overflow unbounded", farOver != null &&
+        farOver.overflow > (over?.overflow ?: 0f) &&
+        farOver.main + farOver.overflow < 1f)
+    check("bar unknown component", DeviceScoreBarScale.fill("peak_ram", "Peak RAM", 900.0) == null)
     check("absent score stays absent", DeviceScoreParser.parse(null) == null &&
         DeviceScoreParser.parse(mapOf("kind" to "run")) == null &&
         DeviceScoreParser.parse(-3) == null)
@@ -225,7 +244,7 @@ fun main(args: Array<String>) {
         samples = 12, estimated = false, deviceScore = deviceScore,
     )
     check("matrix row score line", scoreOnly.displayLine("Nothing Phone (2a)")
-        .contains("Device score 9,876"))
+        .contains("Device Score 9,876"))
     check("estimated row hides score",
         !scoreOnly.copy(estimated = true).displayLine("Nothing Phone (2a)")
             .contains("9,876"))
