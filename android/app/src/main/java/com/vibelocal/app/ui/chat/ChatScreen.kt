@@ -1412,7 +1412,8 @@ fun ChatScreen(
         // and once it reaches zero the cap resets to zero.
         val imeFreeze = remember { ImeFreeze() }
         Column(
-            modifier = Modifier.fillMaxSize().chatImePadding(drawerOpen, imeFreeze),
+            modifier = Modifier.fillMaxSize()
+                .chatImePadding(WindowInsets.ime, drawerOpen, imeFreeze),
         ) {
             // Home top bar, copied from the Kimi reference: hamburger
             // disc, then a COMPACT model pill left-aligned next to it
@@ -7575,9 +7576,13 @@ private class ImeFreeze {
  * Read in the layout phase only — keyboard animation frames
  * relayout this column, they do not recompose the chat.
  */
-private fun Modifier.chatImePadding(drawerOpen: Boolean, freeze: ImeFreeze): Modifier =
+private fun Modifier.chatImePadding(
+    imeInsets: WindowInsets,
+    drawerOpen: Boolean,
+    freeze: ImeFreeze,
+): Modifier =
     layout { measurable, constraints ->
-        val imePx = WindowInsets.ime.getBottom(this)
+        val imePx = imeInsets.getBottom(this)
         val effectivePx = if (!drawerOpen) {
             freeze.capPx = null
             imePx
