@@ -129,6 +129,9 @@ class VibeHttpClient {
         flashAttn: String? = null,
         cacheTypeK: String? = null,
         cacheTypeV: String? = null,
+        draftPath: String? = null,
+        draftMax: Int? = null,
+        draftBackend: String? = null,
     ): Result<Unit> {
         val body = JSONObject()
             .put("path", path)
@@ -169,6 +172,11 @@ class VibeHttpClient {
             .put("backend", backend)
         gpuOffloadFraction?.let { body.put("gpu_offload_fraction", it) }
         nThreads?.let { body.put("n_threads", it) }
+        if (!draftPath.isNullOrBlank() && draftMax != null) {
+            body.put("draft_path", draftPath)
+            body.put("draft_max", draftMax)
+            draftBackend?.let { body.put("draft_backend", it) }
+        }
         return postJson(base, "/api/vibemark", body)
             .mapCatching { VibeBenchResult.fromJson(it as JSONObject) }
     }

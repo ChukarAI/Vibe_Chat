@@ -346,6 +346,8 @@ class VibeRepository(
                 nBatch = nBatch, nUbatch = nUbatch, nThreads = nThreads,
                 useMlock = useMlock, useMmap = useMmap, flashAttn = flashAttn,
                 cacheTypeK = cacheTypeK, cacheTypeV = cacheTypeV,
+                draftPath = draftModelPath, draftMax = draftMax,
+                draftBackend = draftBackend,
             )
             if (loaded.isSuccess) {
                 _modelLoaded.value = true
