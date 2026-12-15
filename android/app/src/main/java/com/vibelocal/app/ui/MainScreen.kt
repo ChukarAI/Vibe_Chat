@@ -182,8 +182,8 @@ import kotlinx.coroutines.launch
  * bar — the reference has none, and the old 5-tab bar (whose "Leaderboard"
  * label wrapped at 390 px) is deleted. The drawer is the primary nav.
  *
- * The drawer itself holds three menu items (redesign): Models, Skills,
- * Connectors — plus New Chat and the live status strip at the top, the
+ * The drawer itself holds four menu items (redesign): Models, Skills,
+ * Connectors, Benchmark — plus New Chat and the live status strip at the top, the
  * Projects and Chat history sections below them, and the chat search
  * bar + Settings pinned at the bottom. Every other destination moved
  * into Settings as a grouped-card row, so all 35 PARITY routes stay
@@ -295,7 +295,7 @@ fun MainScreen() {
     // Chat itself.
     var backTarget by rememberSaveable { mutableStateOf<VibeDestination?>(null) }
     // Whether that back step also reopens the drawer: a section
-    // opened FROM the left menu (Skills, Models, Connectors,
+    // opened FROM the left menu (Skills, Models, Connectors, Benchmark,
     // Settings, a project) backs to the menu itself, not straight
     // to the main chat — going to Chat from there is the user's
     // own manual step (close the drawer / pick a chat), user
@@ -1023,7 +1023,7 @@ private fun SafetyBanners(container: AppContainer) {
  * ONE row — the Temporary chat disc on the LEFT, the same height
  * as the New chat capsule beside it (his correction; no account,
  * no logo, no name) — the live status stats directly below, then
- * three menu items — Models, Skills, Connectors — the Workspace
+ * four menu items — Models, Skills, Connectors, Benchmark — the Workspace
  * section (collapsible, chevron after the label) and the Chat
  * history section. Bottom (pinned, not scrolling): the white
  * Search pill + Settings disc.
@@ -1100,6 +1100,9 @@ private fun DrawerContent(
         VibeDestination.HUB to R.string.drawer_models,
         VibeDestination.SKILLS to R.string.tab_skills,
         VibeDestination.CONNECTORS to R.string.tab_connectors,
+        // Benchmark also lives in Settings; the user asked for it
+        // here too, under Connectors (2026-12-15).
+        VibeDestination.VIBEBENCH to R.string.settings_section_benchmark,
     )
     // Section collapse state, COLLAPSED by default, survives rotation.
     // Both sections open only on tap — no chevron is drawn on either
@@ -1163,11 +1166,11 @@ private fun DrawerContent(
     // Index of the Chat history header in the drawer LazyColumn, so
     // the bottom search field can scroll the list into view when it
     // takes focus. Counted from the top: top row (1) + status
-    // strip (1) + menu rows (4: Models, Skills,
-    // Connectors, Workspace) + the Workspace section — New workspace
+    // strip (1) + menu rows (5: Models, Skills,
+    // Connectors, Benchmark, Workspace) + the Workspace section — New workspace
     // row (1) + project rows, or the empty line (1) — when expanded.
     val chatHeaderIndex = remember(projectsAnimation.rendered, projects.size) {
-        var index = 1 + 1 + 4
+        var index = 1 + 1 + 5
         if (projectsAnimation.rendered) {
             index += 1 + if (projects.isEmpty()) 1 else projects.size
         }
