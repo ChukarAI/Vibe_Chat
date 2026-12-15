@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -28,10 +30,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,9 +44,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.R
@@ -426,52 +422,73 @@ fun PalColorDot(colorHex: String, modifier: Modifier = Modifier) {
  * fix it in every section). Content scrolling under the top edge
  * melts into the page background instead of being clipped
  * mid-line, the same treatment Settings and the chat list
- * already had. Attach to the LazyColumn / verticalScroll
- * modifier itself: nested-scroll consumption tracks how far the
- * page has scrolled, so at rest the fade is fully transparent
- * and the first row is untouched, and strength grows with the
- * scroll over the fade's own height — no pop on the first pixel.
- * The gradient melts to the same colour at zero alpha, never
+ * already had. At rest the fade is fully transparent and the
+ * first row is untouched; strength grows with the scroll over
+ * the fade's own height — no pop on the first pixel. The
+ * gradient melts to the same colour at zero alpha, never
  * transparent black (which would darken the tail).
+ *
+ * The offset comes from the scroll state itself, read in the
+ * draw phase, never from accumulated nested-scroll deltas:
+ * deltas desync on programmatic scrolls, restored positions
+ * and content shrinking under a scrolled list (the fade then
+ * stayed washed over the first row at the top, or never
+ * appeared). The state is the absolute truth in all three,
+ * and the offset is bounded by the fade height — past that
+ * the alpha is saturated anyway.
+ *
+ * [background] must be the colour actually behind the list:
+ * the page background by default, the sheet/dialog/card
+ * container colour for a list nested inside one.
  */
 @Composable
 fun Modifier.topScrollFade(
+    lazyListState: LazyListState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier {
-    var offsetPx by remember { mutableFloatStateOf(0f) }
-    val connection = remember {
-        object : NestedScrollConnection {
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                // Finger up (content moving up) consumes negative y.
-                offsetPx = (offsetPx - consumed.y).coerceAtLeast(0f)
-                return Offset.Zero
-            }
-        }
+): Modifier = topScrollFadePx(background, height) { heightPx ->
+    if (lazyListState.firstVisibleItemIndex > 0) {
+        heightPx
+    } else {
+        lazyListState.firstVisibleItemScrollOffset
+            .toFloat()
+            .coerceIn(0f, heightPx)
     }
-    return this
-        .nestedScroll(connection)
-        .drawWithContent {
-            drawContent()
-            val heightPx = height.toPx()
-            val alpha = (offsetPx / heightPx).coerceIn(0f, 1f)
-            if (alpha > 0.003f) {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to background.copy(alpha = alpha),
-                        0.55f to background.copy(alpha = alpha * 0.72f),
-                        1f to background.copy(alpha = 0f),
-                        startY = 0f,
-                        endY = heightPx,
-                    ),
-                    size = androidx.compose.ui.geometry.Size(size.width, heightPx),
-                )
-            }
-        }
+}
+
+@Composable
+fun Modifier.topScrollFade(
+    scrollState: ScrollState,
+    background: Color = MaterialTheme.colorScheme.background,
+    height: Dp = 40.dp,
+): Modifier = topScrollFadePx(background, height) { heightPx ->
+    scrollState.value.toFloat().coerceIn(0f, heightPx)
+}
+
+private fun Modifier.topScrollFadePx(
+    background: Color,
+    height: Dp,
+    // Scroll offset in px, bounded by the fade height passed in.
+    // Read inside drawWithContent so scrolling invalidates only
+    // the draw, never recomposition.
+    offsetPx: (heightPx: Float) -> Float,
+): Modifier = drawWithContent {
+    drawContent()
+    val heightPx = height.toPx()
+    if (heightPx <= 0f) return@drawWithContent
+    val alpha = (offsetPx(heightPx) / heightPx).coerceIn(0f, 1f)
+    if (alpha > 0.003f) {
+        drawRect(
+            brush = Brush.verticalGradient(
+                0f to background.copy(alpha = alpha),
+                0.55f to background.copy(alpha = alpha * 0.72f),
+                1f to background.copy(alpha = 0f),
+                startY = 0f,
+                endY = heightPx,
+            ),
+            size = androidx.compose.ui.geometry.Size(size.width, heightPx),
+        )
+    }
 }
 
 /**

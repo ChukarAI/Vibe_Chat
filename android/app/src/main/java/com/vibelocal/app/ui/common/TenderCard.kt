@@ -7,6 +7,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -22,19 +23,30 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.vibelocal.app.R
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.kimiMutedTextColor
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
@@ -61,9 +73,18 @@ import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
  * never the component's greenyellow/black. The status dot
  * stays top-right, green only when truly connected/on-device.
  *
- * While unrevealed the clipped action cannot be tapped or
- * reached by TalkBack — the peek invites the revealing tap,
- * it never fires Download/Connect by accident.
+ * While unrevealed the clipped action cannot be tapped,
+ * focused, or reached by TalkBack — the peek invites the
+ * revealing tap, it never fires Download/Connect by accident.
+ * The card itself announces the reveal state and what the
+ * next activation does (show actions, then show details).
+ *
+ * The fixed 254 dp height is the component's at font scale 1
+ * with no [extraLine]. An extra line (the Models speed line,
+ * up to two lines) and a larger system font scale grow the
+ * card by exactly the extra text height instead of squeezing
+ * or clipping the revealed action — at the default scale
+ * with no extra line nothing moves.
  */
 private val CssEase = CubicBezierEasing(0.25f, 0.1f, 0.25f, 1f)
 
@@ -92,8 +113,23 @@ fun TenderCard(
         animationSpec = spec,
         label = "tenderCardReveal",
     )
+    // Text growth over the component's fixed height: the
+    // title (21 sp line) + subtitle (17 sp line) block scales
+    // with the system font scale, and extraLine adds its own
+    // measured height (spacer included). extraLine starts at
+    // its two-line maximum so the common wrapped speed line
+    // never jumps; onTextLayout below settles it to the real
+    // height when it fits on one line.
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
+    var extraLineHeightDp by remember(extraLine, fontScale) {
+        mutableFloatStateOf(2f + 34f * fontScale)
+    }
+    val textGrowthDp = (fontScale - 1f).coerceAtLeast(0f) * 38f +
+        if (extraLine.isNullOrEmpty()) 0f else extraLineHeightDp
     val cardHeight by animateDpAsState(
-        targetValue = if (tallAction) 292.dp else 254.dp,
+        targetValue = (if (tallAction) 292.dp else 254.dp) +
+            textGrowthDp.dp,
         animationSpec = if (reduced) snap() else tween(300, easing = CssEase),
         label = "tenderCardHeight",
     )
@@ -106,13 +142,37 @@ fun TenderCard(
     } else {
         MaterialTheme.colorScheme.surface
     }
+    val revealStateDescription = stringResource(
+        if (revealed) {
+            R.string.tender_card_actions_shown
+        } else {
+            R.string.tender_card_actions_hidden
+        },
+    )
+    val tapLabel = stringResource(
+        if (revealed) {
+            R.string.tender_card_show_details
+        } else {
+            R.string.tender_card_show_actions
+        },
+    )
     Surface(
         shape = RoundedCornerShape(10.dp),
         color = lerp(resting, hovered, progress),
         shadowElevation = 0.dp,
         modifier = modifier
             .height(cardHeight)
-            .clickable(onClick = onTap),
+            .clickable(
+                onClickLabel = tapLabel,
+                role = Role.Button,
+                onClick = onTap,
+            )
+            // Inside the clickable so its merged semantics node
+            // carries title + subtitle + reveal state as one
+            // TalkBack stop, not a separate state-only node.
+            .semantics {
+                stateDescription = revealStateDescription
+            },
     ) {
         Box {
             Column(
@@ -167,6 +227,16 @@ fun TenderCard(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
+                        onTextLayout = { layout ->
+                            val measuredDp =
+                                layout.size.height / density.density + 2f
+                            if (kotlin.math.abs(
+                                    measuredDp - extraLineHeightDp,
+                                ) > 0.5f
+                            ) {
+                                extraLineHeightDp = measuredDp
+                            }
+                        },
                     )
                 }
                 // .card-btn margin-top: 10 -> 0 on hover; at rest
@@ -179,17 +249,34 @@ fun TenderCard(
                         modifier = if (revealed) {
                             Modifier
                         } else {
-                            Modifier.clearAndSetSemantics { }
+                            // Hidden means hidden: no semantics
+                            // for TalkBack and no focus target
+                            // for keyboard / switch access, so
+                            // the clipped action can never be
+                            // activated unseen. focusGroup makes
+                            // canFocus=false cover the action's
+                            // own clickable inside.
+                            Modifier
+                                .clearAndSetSemantics { }
+                                .focusProperties { canFocus = false }
+                                .focusGroup()
                         },
                     ) {
                         action()
                     }
                     if (!revealed) {
-                        // The peek reveals, never fires.
+                        // The peek reveals, never fires. A raw
+                        // tap detector, not a clickable: the
+                        // card above already carries the one
+                        // labelled activation, and a second
+                        // unlabelled clickable node here only
+                        // confused TalkBack traversal.
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
-                                .clickable(onClick = onTap),
+                                .pointerInput(onTap) {
+                                    detectTapGestures { onTap() }
+                                },
                         )
                     }
                 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.CircularProgressIndicator
@@ -110,8 +111,10 @@ import com.vibelocal.app.ui.common.topScrollFade
 fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (String) -> Unit = {}) {
     val state by vm.state.collectAsStateWithLifecycle()
 
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize().topScrollFade(),
+        state = listState,
+        modifier = Modifier.fillMaxSize().topScrollFade(listState),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

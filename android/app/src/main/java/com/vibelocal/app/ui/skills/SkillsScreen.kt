@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -157,9 +158,11 @@ fun SkillsScreen(
         if (state.skills.isEmpty()) {
             EmptyHint(stringResource(R.string.skills_empty))
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.weight(1f).topScrollFade().padding(top = 8.dp),
+                modifier = Modifier.weight(1f).topScrollFade(listState).padding(top = 8.dp),
             ) {
                 items(state.skills, key = { it.id }) { skill ->
                     SectionCard(title = skill.name) {
@@ -499,11 +502,18 @@ private fun WorkspaceBrowser(
             // Lazy: a workspace directory is unbounded, and the
             // old Column+verticalScroll composed and measured
             // every entry up front for a 320 dp viewport.
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 320.dp)
-                    .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh),
+                    // Inside a SectionCard: fade to the card's
+                    // surface, not a dialog container colour.
+                    .topScrollFade(
+                        listState,
+                        background = MaterialTheme.colorScheme.surface,
+                    ),
             ) {
                 items(
                     browser.entries,
@@ -588,14 +598,19 @@ private fun WorkspaceFileDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                val scrollState = rememberScrollState()
                 Text(
                     text = shown,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(max = 320.dp)
-                        .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .verticalScroll(rememberScrollState()),
+                        .topScrollFade(
+                            scrollState,
+                            background = MaterialTheme.colorScheme
+                                .surfaceContainerHigh,
+                        )
+                        .verticalScroll(scrollState),
                 )
             }
         },

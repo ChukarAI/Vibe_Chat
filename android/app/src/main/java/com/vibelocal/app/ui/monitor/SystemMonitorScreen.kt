@@ -47,11 +47,12 @@ fun SystemMonitorScreen(
         onDispose { viewModel.setVisible("monitor", false) }
     }
     val permissionNeeded = stringResource(R.string.monitor_permission_needed)
+    val scrollState = rememberScrollState()
     Column(
         modifier = modifier
             .fillMaxSize()
-            .topScrollFade()
-            .verticalScroll(rememberScrollState())
+            .topScrollFade(scrollState)
+            .verticalScroll(scrollState)
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

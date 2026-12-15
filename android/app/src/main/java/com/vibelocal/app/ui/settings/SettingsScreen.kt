@@ -546,6 +546,16 @@ private fun SettingsSearchPill(
  * is tracked from nested-scroll consumption at the container —
  * no page needs to report its own scroll position. At rest the
  * fade is fully transparent and the first card is untouched.
+ *
+ * Accumulated deltas can desync when content shrinks under a
+ * scrolled page (the list clamps without dispatching), so the
+ * boundary signals resync it: unconsumed downward movement
+ * means the page is at its top (offset 0, whatever the
+ * accumulator believed), unconsumed upward movement means it
+ * is scrolled to the bottom (fade saturated). The offset is
+ * bounded so a long session cannot accumulate float debt.
+ * Everywhere a single list owns the fade, topScrollFade reads
+ * the scroll state directly instead — exact, no resync needed.
  */
 private class SettingsScrollFade {
     // Scroll distance in px, as state so the fade strength
@@ -562,8 +572,21 @@ private class SettingsScrollFade {
             available: Offset,
             source: NestedScrollSource,
         ): Offset {
-            // Finger up (content moving up) consumes negative y.
-            offsetPx = (offsetPx - consumed.y).coerceAtLeast(0f)
+            offsetPx = when {
+                // Downward movement the page could not consume:
+                // it is at the top, even if a content shrink
+                // left the accumulator believing otherwise.
+                available.y > 0.5f -> 0f
+                // Upward movement it could not consume: at the
+                // bottom, so the fade is certainly saturated
+                // (the band is 36 dp, well under this bound).
+                available.y < -0.5f ->
+                    maxOf(offsetPx, 400f)
+                // Finger up (content moving up) consumes
+                // negative y.
+                else -> (offsetPx - consumed.y)
+                    .coerceIn(0f, 100_000f)
+            }
             return Offset.Zero
         }
     }
@@ -689,6 +712,10 @@ private fun SettingsSubPage(
                 SettingsPage.PROFILE -> ProfilePage()
                 SettingsPage.ASSISTANT -> AssistantListContent(
                     onStartChat = onStartAssistantChat,
+                    // The Settings fade above covers this list;
+                    // its own fade would double up and melt to
+                    // the wrong (app background) colour.
+                    showTopFade = false,
                 )
                 SettingsPage.GENERAL -> GeneralPage(state, viewModel)
                 SettingsPage.PROVIDERS ->

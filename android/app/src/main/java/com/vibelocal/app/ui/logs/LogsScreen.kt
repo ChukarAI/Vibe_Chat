@@ -135,7 +135,7 @@ fun AppLogList(
     }
     LazyColumn(
         state = listState,
-        modifier = modifier.fillMaxWidth().topScrollFade(),
+        modifier = modifier.fillMaxWidth().topScrollFade(listState),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         itemsIndexed(lines) { _, line ->

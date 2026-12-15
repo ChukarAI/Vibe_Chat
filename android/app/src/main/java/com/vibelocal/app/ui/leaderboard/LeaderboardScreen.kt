@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -109,8 +110,10 @@ fun LeaderboardScreen(vm: LeaderboardViewModel, onBack: () -> Unit) {
             }
         }
 
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.weight(1f).topScrollFade(),
+            state = listState,
+            modifier = Modifier.weight(1f).topScrollFade(listState),
             contentPadding = PaddingValues(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -96,8 +97,10 @@ fun ProjectsScreen(
 
     val selected = state.projects.firstOrNull { it.id == selectedId }
     if (selected == null) {
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
+            state = listState,
+            modifier = modifier.fillMaxSize().topScrollFade(listState).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
@@ -263,8 +266,10 @@ private fun ProjectDetail(
 
     val projectSessions = sessions.filter { it.id in project.threadIds }
 
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

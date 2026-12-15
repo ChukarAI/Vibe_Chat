@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -138,8 +139,10 @@ private fun ApiOverview(
         }
         else -> stringResource(R.string.api_status_stopped)
     }
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade(),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -275,8 +278,10 @@ private fun ApiActivity(
         } else if (shown.isEmpty()) {
             EmptyHint(stringResource(R.string.api_activity_no_match))
         } else {
+            val listState = rememberLazyListState()
             LazyColumn(
-                modifier = Modifier.weight(1f).topScrollFade(),
+                state = listState,
+                modifier = Modifier.weight(1f).topScrollFade(listState),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(shown, key = { it.id }) { entry ->
@@ -380,8 +385,10 @@ private fun ApiConnections(
     modifier: Modifier = Modifier,
 ) {
     val lan = state.lanState
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade(),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -442,8 +449,10 @@ private fun ApiConnections(
 
 @Composable
 private fun ApiCurrentModel(state: ApiServerUiState, modifier: Modifier = Modifier) {
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade(),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

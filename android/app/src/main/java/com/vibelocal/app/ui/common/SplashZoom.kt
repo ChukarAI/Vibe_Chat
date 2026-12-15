@@ -16,6 +16,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -56,7 +58,25 @@ fun SplashZoom(play: Boolean, content: @Composable () -> Unit) {
     val reduced = rememberReducedMotion()
     var finished by remember { mutableStateOf(!play || reduced) }
     Box(Modifier.fillMaxSize()) {
-        content()
+        // While the overlay covers the app, the content under
+        // it is invisible: keep it out of the accessibility
+        // tree and out of focus order too, not just pointer-
+        // blocked — TalkBack could otherwise explore and
+        // activate UI the user cannot see yet. Both restore
+        // the moment the splash finishes.
+        Box(
+            modifier = if (finished) {
+                Modifier.fillMaxSize()
+            } else {
+                Modifier
+                    .fillMaxSize()
+                    .clearAndSetSemantics { }
+                    .focusProperties { canFocus = false }
+                    .focusGroup()
+            },
+        ) {
+            content()
+        }
         if (!finished) {
             SplashOverlay(onFinished = { finished = true })
         }

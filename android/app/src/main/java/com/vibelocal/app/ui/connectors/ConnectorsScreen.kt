@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.AlertDialog
@@ -106,7 +107,9 @@ fun ConnectorsScreen(
     var expandedServer by rememberSaveable { mutableStateOf<String?>(null) }
     // The card currently revealed (the component's hover
     // state): first tap raises its Connect pill, second
-    // tap toggles the detail below the row.
+    // tap toggles the detail below the row. One revealed card
+    // across BOTH grids — revealing a server collapses the
+    // tool card and vice versa, like one hovered card.
     var revealedTool by rememberSaveable { mutableStateOf<String?>(null) }
     var revealedServer by rememberSaveable { mutableStateOf<String?>(null) }
 
@@ -234,9 +237,11 @@ fun ConnectorsScreen(
             title = stringResource(R.string.connectors_title),
             onBack = onBack,
         )
+        val listState = rememberLazyListState()
         LazyColumn(
+            state = listState,
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).topScrollFade().padding(top = 4.dp),
+            modifier = Modifier.weight(1f).topScrollFade(listState).padding(top = 4.dp),
         ) {
             item {
                 Text(
@@ -290,6 +295,7 @@ fun ConnectorsScreen(
                                 onTap = {
                                     if (revealedTool != row.tool.name) {
                                         revealedTool = row.tool.name
+                                        revealedServer = null
                                     } else {
                                         expandedTool =
                                             if (expandedTool ==
@@ -446,6 +452,7 @@ fun ConnectorsScreen(
                                     onTap = {
                                         if (revealedServer != server.id) {
                                             revealedServer = server.id
+                                            revealedTool = null
                                         } else {
                                             expandedServer =
                                                 if (expandedServer ==

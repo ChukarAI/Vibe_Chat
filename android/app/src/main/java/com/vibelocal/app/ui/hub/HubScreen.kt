@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -56,6 +57,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -251,8 +253,36 @@ fun HubScreen(
         tagFilter == null || tagFilter in entry.badges
     }
 
+    // A download that finishes collapses its card back to the
+    // resting form (green dot, clipped Load pill) instead of
+    // staying revealed forever because the tap that started
+    // it also revealed it. Each finished filename collapses
+    // once: revealing the card again afterwards to Load is
+    // the user's choice and stays.
+    val collapsedDownloads = remember { mutableSetOf<String>() }
+    LaunchedEffect(state.downloads) {
+        for (download in state.downloads) {
+            if (download.status !=
+                DownloadController.Status.DONE
+            ) {
+                continue
+            }
+            if (!collapsedDownloads.add(download.filename)) {
+                continue
+            }
+            val entry = MOBILE_CATALOG_ANDROID.firstOrNull {
+                it.filename == download.filename
+            }
+            if (entry != null && revealedCatalogId == entry.id) {
+                revealedCatalogId = null
+            }
+        }
+    }
+
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade().padding(horizontal = 16.dp),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState).padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
     ) {
         item {

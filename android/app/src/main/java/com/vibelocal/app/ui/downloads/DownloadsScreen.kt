@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -83,8 +84,10 @@ fun DownloadsScreen(
             state.downloads.none { it.filename == record.id }
     }
 
+    val listState = rememberLazyListState()
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade().padding(12.dp),
+        state = listState,
+        modifier = modifier.fillMaxSize().topScrollFade(listState).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {

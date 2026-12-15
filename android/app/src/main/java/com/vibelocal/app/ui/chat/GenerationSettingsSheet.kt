@@ -86,11 +86,15 @@ fun GenerationSettingsSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
+        val scrollState = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerLow)
-                .verticalScroll(rememberScrollState())
+                .topScrollFade(
+                    scrollState,
+                    background = MaterialTheme.colorScheme.surfaceContainerLow,
+                )
+                .verticalScroll(scrollState)
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

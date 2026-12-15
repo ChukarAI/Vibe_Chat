@@ -1149,7 +1149,7 @@ private fun DrawerContent(
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
-                .topScrollFade(background = sidebarBackground())
+                .topScrollFade(drawerListState, background = sidebarBackground())
                 // 24 dp side padding, measured from the Kimi drawer
                 // reference: icon glyphs start x~57 px, labels
                 // x~118 px on a 920 px (411 dp) shot = 25.5/53 dp —

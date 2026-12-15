@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -90,14 +91,29 @@ fun AssistantListContent(
     onStartChat: (Pal) -> Unit,
     modifier: Modifier = Modifier,
     header: (@Composable () -> Unit)? = null,
+    // Settings hosts this same list on its grey page under its
+    // own top fade, so it passes false: no second fade, and
+    // never a fade to the app background over the Settings
+    // page colour.
+    showTopFade: Boolean = true,
     viewModel: PalsViewModel = viewModel(factory = PalsViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var deletePal by remember { mutableStateOf<Pal?>(null) }
     val copySuffix = stringResource(R.string.pals_copy_name, "%s")
+    val listState = rememberLazyListState()
 
     LazyColumn(
-        modifier = modifier.fillMaxSize().topScrollFade(),
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (showTopFade) {
+                    Modifier.topScrollFade(listState)
+                } else {
+                    Modifier
+                },
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (header != null) {
@@ -470,9 +486,16 @@ private fun PalEditorSheet(
             )
         },
         text = {
+            val scrollState = rememberScrollState()
             Column(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.topScrollFade(background = MaterialTheme.colorScheme.surfaceContainerHigh).verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .topScrollFade(
+                        scrollState,
+                        background = MaterialTheme.colorScheme
+                            .surfaceContainerHigh,
+                    )
+                    .verticalScroll(scrollState),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     AssistantDisc(

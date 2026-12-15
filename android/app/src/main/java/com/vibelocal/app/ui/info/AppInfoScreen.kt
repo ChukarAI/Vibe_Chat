@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -153,8 +154,10 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .height(420.dp)
                 .align(Alignment.TopCenter),
         )
+        val listState = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.fillMaxSize().topScrollFade(),
+            state = listState,
+            modifier = Modifier.fillMaxSize().topScrollFade(listState),
             contentPadding = PaddingValues(
                 start = 24.dp,
                 end = 24.dp,

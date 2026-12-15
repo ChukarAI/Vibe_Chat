@@ -31,6 +31,10 @@
     <string name="common_error">Error</string>
     <string name="common_unknown_error">Unknown error</string>
     <string name="common_not_available">n/a</string>
+    <string name="tender_card_show_actions">Show actions</string>
+    <string name="tender_card_show_details">Show details</string>
+    <string name="tender_card_actions_shown">Actions shown</string>
+    <string name="tender_card_actions_hidden">Actions hidden</string>
 
     <!-- Units -->
     <string name="units_mb">%1$d MB</string>

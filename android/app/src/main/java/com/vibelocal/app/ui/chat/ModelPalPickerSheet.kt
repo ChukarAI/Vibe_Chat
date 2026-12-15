@@ -63,6 +63,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -75,6 +76,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -318,12 +320,16 @@ fun ModelPalPickerSheet(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 0.dp,
         ) {
+            val pickerScrollState = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .nestedScroll(swipeDismiss)
-                    .topScrollFade(background = MaterialTheme.colorScheme.surface)
-                    .verticalScroll(rememberScrollState())
+                    .topScrollFade(
+                        pickerScrollState,
+                        background = MaterialTheme.colorScheme.surface,
+                    )
+                    .verticalScroll(pickerScrollState)
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.
                     // Top 24 / bottom 28 dp (breathing-space step
@@ -576,12 +582,26 @@ fun ModelPalPickerSheet(
                             // the slot, with the shadow and the
                             // pop overshoot inside the layer.
                             val discRoom = 16.dp
+                            // TopEnd is the left edge in RTL, so
+                            // the room compensation flips sign
+                            // there — a fixed +x pushed the disc
+                            // 16 dp in from the row's action slot
+                            // instead of onto it.
+                            val discRoomSign =
+                                if (LocalLayoutDirection.current ==
+                                    LayoutDirection.Rtl
+                                ) {
+                                    -1
+                                } else {
+                                    1
+                                }
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .offset {
                                         IntOffset(
-                                            x = discRoom.roundToPx(),
+                                            x = discRoomSign *
+                                                discRoom.roundToPx(),
                                             y = (
                                                 gliderYState.value +
                                                     gliderHState.value / 2f -

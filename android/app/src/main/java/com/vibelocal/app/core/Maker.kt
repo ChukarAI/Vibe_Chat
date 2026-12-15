@@ -409,6 +409,16 @@ fun makerFromModelName(name: String?): Maker? {
     }
 }
 
-/** Organization metadata first, family name second, else null. */
-fun makerForModel(organization: String?, modelName: String?): Maker? =
-    makerFromOrganization(organization) ?: makerFromModelName(modelName)
+/**
+ * Organization metadata first, family name second, else null —
+ * with one override: a Voltron finetune keeps its identity even
+ * when the GGUF organization names the base maker (LiquidAI) or
+ * the quantizer (bartowski), which is how the shipped Voltron
+ * GGUF is actually tagged. The finetune name in the file is the
+ * more specific truth there, like Hermes over Llama.
+ */
+fun makerForModel(organization: String?, modelName: String?): Maker? {
+    val byName = makerFromModelName(modelName)
+    if (byName == Maker.VOLTRON) return byName
+    return makerFromOrganization(organization) ?: byName
+}

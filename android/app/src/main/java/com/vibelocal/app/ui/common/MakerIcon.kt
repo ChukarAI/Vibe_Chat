@@ -47,7 +47,14 @@ fun MakerIcon(
     // avatar is a personal photo): generic robot, never an
     // invented logo.
     if (maker == Maker.VOLTRON) {
-        FallbackMakerIcon(modifier = modifier, size = size)
+        // The robot glyph is a placeholder, but the maker is
+        // known — TalkBack still hears "Voltron", like every
+        // other maker's display name below.
+        FallbackMakerIcon(
+            modifier = modifier,
+            size = size,
+            contentDescription = maker.displayName,
+        )
         return
     }
     val res = when (maker) {
@@ -234,10 +241,13 @@ fun MakerDisc(
 fun FallbackMakerIcon(
     modifier: Modifier = Modifier,
     size: Dp = 20.dp,
+    // Null for a truly unknown maker; a known maker with no
+    // brand mark (Voltron) passes its display name.
+    contentDescription: String? = null,
 ) {
     Icon(
         painter = painterResource(R.drawable.ic_keyline_bot),
-        contentDescription = null,
+        contentDescription = contentDescription,
         tint = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.size(size),
     )
