@@ -104,18 +104,18 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     val state: StateFlow<VibeBenchUiState> = _state.asStateFlow()
 
     /**
-     * Indeterminate run progress step on its own flow: the total
-     * run time is load (unknown, model/device dependent) plus the
-     * tier budget, and the engine reports no phase, so any 0..1
-     * fraction over the budget alone would claim near-completion
-     * while still loading. The step only advances a moving window
-     * in the progress card; it is not a fraction of anything.
-     * Updated on a slow ticker so only that card recomposes and
-     * no per-frame animation competes with the model for CPU
-     * while it is being measured.
+     * Determinate run progress (0..1) on its own flow: the bar
+     * fills from empty toward full over the tier budget (user,
+     * 2026-12-16 — no constantly travelling window). Model load
+     * time is unknown and sits on top of the budget, so the
+     * fraction is capped just below full until the engine
+     * actually returns; the result replacing the card is the
+     * completion signal. Updated every two seconds so only the
+     * progress card recomposes and no per-frame animation
+     * competes with the model for CPU while it is measured.
      */
-    private val _progressStep = MutableStateFlow(0)
-    val progressStep: StateFlow<Int> = _progressStep.asStateFlow()
+    private val _progress = MutableStateFlow(0f)
+    val progress: StateFlow<Float> = _progress.asStateFlow()
 
     /** Cached hardware scan used to enrich submitted entries. */
     private var hardware: HardwareInfo? = null
@@ -492,11 +492,18 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
         val conditionsStart = sampleConditions()
         viewModelScope.launch {
-            _progressStep.value = 0
+            _progress.value = 0f
             val ticker: Job = launch {
+                var elapsedSecs = 0
                 while (isActive) {
-                    delay(700)
-                    _progressStep.value += 1
+                    delay(2_000)
+                    elapsedSecs += 2
+                    // Budget-based fill, capped below full: load
+                    // can run past the tier budget, and the bar
+                    // must not claim completion before the result.
+                    _progress.value = (elapsedSecs.toFloat() /
+                        s.budgetSecs.coerceAtLeast(1))
+                        .coerceIn(0f, 0.99f)
                 }
             }
             container.idleTimer.touch()

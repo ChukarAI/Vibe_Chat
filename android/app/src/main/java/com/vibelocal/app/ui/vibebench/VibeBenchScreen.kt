@@ -404,24 +404,20 @@ private fun QueuedSubmissions(state: VibeBenchUiState, vm: VibeBenchViewModel) {
 }
 
 /**
- * Lightweight run progress (user, 2026-12-15): a segmented bar
- * instead of an elapsed-seconds number, so the run visibly
- * advances without a spinner. Indeterminate by design: total run
- * time is model load (unknown) plus the tier budget, and the
- * engine reports no phase, so a fraction over the budget alone
- * would claim near-completion while still loading. A lit window
- * travels the track (mirrored in RTL, where progress starts at
- * the right); accessibility semantics say indeterminate, not a
- * percentage. Deliberately no animation loop — the ViewModel
- * steps the value on a slow ticker and only this card
- * recomposes; one Canvas draw of 28 rounded segments is the
- * whole cost, so measuring the model is not competing with its
- * own progress UI for CPU. Reduced motion: static window.
+ * Lightweight run progress (user, 2026-12-16): a segmented bar
+ * that simply fills from 0 toward 100 over the tier budget —
+ * no constantly travelling window. The fraction is capped just
+ * below full in the ViewModel until the engine returns, since
+ * model load time sits on top of the budget. Fill starts at
+ * the start edge (right in RTL). Deliberately no animation
+ * loop — the ViewModel steps the value every two seconds and
+ * only this card recomposes; one Canvas draw of 28 rounded
+ * segments is the whole cost, so measuring the model is not
+ * competing with its own progress UI for CPU.
  */
 @Composable
 private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
-    val step by vm.progressStep.collectAsStateWithLifecycle()
-    val reduced = rememberReducedMotion()
+    val progress by vm.progress.collectAsStateWithLifecycle()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val filled = MaterialTheme.colorScheme.primary
     val track = kimiSoftSurfaceColor()
@@ -435,27 +431,23 @@ private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
                 .fillMaxWidth()
                 .height(8.dp)
                 .semantics {
-                    progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        current = progress,
+                        range = 0f..1f,
+                    )
                 },
         ) {
             val segments = 28
-            val window = 7
             val gap = 3.dp.toPx()
             val segmentWidth = (size.width - gap * (segments - 1)) / segments
-            // Head travels past both ends so the window fully
-            // enters and leaves instead of teleporting back.
-            val head = if (reduced) {
-                window
-            } else {
-                step % (segments + window)
-            }
+            val litCount = (progress * segments).roundToInt()
+                .coerceIn(0, segments)
             val radius = CornerRadius(size.height / 2f, size.height / 2f)
             for (i in 0 until segments) {
                 // i counts from the start edge (right in RTL).
-                val lit = i in (head - window) until head
                 val physical = if (rtl) segments - 1 - i else i
                 drawRoundRect(
-                    color = if (lit) filled else track,
+                    color = if (i < litCount) filled else track,
                     topLeft = Offset(physical * (segmentWidth + gap), 0f),
                     size = Size(segmentWidth, size.height),
                     cornerRadius = radius,
