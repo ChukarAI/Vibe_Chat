@@ -1178,6 +1178,35 @@ private fun DrawerContent(
         index
     }
 
+    // Expanding a section whose header sits near the bottom of
+    // the drawer would play the whole cascade below the fold;
+    // the rows then look like they suddenly appear when the
+    // user scrolls. If the header is not fully visible, scroll
+    // it up first so the cascade is seen. Workspace header is
+    // item 6 (top row, status strip, four menu rows); Chat
+    // history uses chatHeaderIndex above.
+    LaunchedEffect(projectsExpanded) {
+        if (!projectsExpanded) return@LaunchedEffect
+        val info = drawerListState.layoutInfo
+        val header = info.visibleItemsInfo.firstOrNull { it.index == 6 }
+        if (header == null ||
+            header.offset + header.size > info.viewportEndOffset
+        ) {
+            drawerListState.animateScrollToItem(6)
+        }
+    }
+    LaunchedEffect(chatHistoryExpanded) {
+        if (!chatHistoryExpanded) return@LaunchedEffect
+        val info = drawerListState.layoutInfo
+        val header = info.visibleItemsInfo
+            .firstOrNull { it.index == chatHeaderIndex }
+        if (header == null ||
+            header.offset + header.size > info.viewportEndOffset
+        ) {
+            drawerListState.animateScrollToItem(chatHeaderIndex)
+        }
+    }
+
     // Focusing the bottom search field expands the Chat history
     // section and scrolls its header into view, so the filtered
     // results are visible above the keyboard while typing. The
@@ -2293,7 +2322,19 @@ private fun rememberDrawerSectionAnimation(
     val animation = remember { DrawerSectionAnimation(expanded) }
     LaunchedEffect(expanded, reducedMotion) {
         val target = if (expanded) 1f else 0f
-        if (expanded) animation.rendered = true
+        if (expanded) {
+            animation.rendered = true
+            // Let the rows actually compose and draw their
+            // closed (height 0, alpha 0) first frame before the
+            // clock starts. Starting animateTo in the same
+            // effect that flipped `rendered` let progress run
+            // ahead while the LazyColumn was still composing
+            // the new items, so the first drawn frame was
+            // already mid-cascade — the rows looked like they
+            // simply appeared (user, 2026-12-15, twice).
+            withFrameMillis { }
+            withFrameMillis { }
+        }
         if (reducedMotion) {
             animation.progress.snapTo(target)
         } else if (animation.progress.value != target) {
@@ -2331,9 +2372,8 @@ private fun sectionRowProgress(sectionProgress: Float, index: Int): Float {
  * header) are pushed down / pulled up smoothly instead of
  * jumping when the section's items appear or disappear.
  *
- * Progress is read only in the layout and draw phases, so the
- * animation relayouts just these rows — the drawer around them
- * does not recompose per frame.
+ * Progress is read in composition (see below for why), so
+ * every frame of the cascade is guaranteed to land.
  */
 @Composable
 private fun SectionEntrance(
@@ -2342,12 +2382,22 @@ private fun SectionEntrance(
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    // Progress is read in COMPOSITION, deliberately. The
+    // previous version read it only inside the layout lambda
+    // and the graphicsLayer block to avoid recomposing; on
+    // device that left the cascade unreliable — rows could
+    // sit at a stale height/alpha and then jump (user,
+    // 2026-12-15: "sometimes it bugs and the menus suddenly
+    // appear"). Recomposing the handful of visible drawer
+    // rows for the ~600 ms of the cascade is cheap and
+    // guarantees every frame's height, offset and alpha are
+    // the animation's current values, in both directions.
+    val rowProgress = sectionRowProgress(animation.progress.value, index)
     Box(
         Modifier
             .clipToBounds()
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minHeight = 0))
-                val rowProgress = sectionRowProgress(animation.progress.value, index)
                 val height = (placeable.height * rowProgress).roundToInt()
                 layout(placeable.width, height) {
                     val risePx = with(density) { 14.dp.toPx() }
@@ -2358,7 +2408,7 @@ private fun SectionEntrance(
                 }
             }
             .graphicsLayer {
-                alpha = sectionRowProgress(animation.progress.value, index)
+                alpha = rowProgress
             },
     ) { content() }
 }
