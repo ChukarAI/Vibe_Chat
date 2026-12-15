@@ -7,6 +7,15 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+/// Locked context window for every benchmark run, all tiers and
+/// backends. A run must never inherit the user's model/chat context
+/// setting (or the RAM-based auto pick): runs at different ctx are
+/// incomparable on the leaderboard. The model is loaded explicitly
+/// with this ctx; a model trained on a shorter window is still
+/// capped at its trained length by the loader, and the result
+/// reports the window actually used, never this constant blindly.
+pub const BENCHMARK_CTX_SIZE: u32 = 8192;
+
 #[derive(Debug, Clone)]
 pub struct ProbeOutcome {
     pub prompt_tokens: u64,
@@ -37,7 +46,7 @@ pub struct VibeBenchResult {
     #[serde(default)]
     pub complete: bool,
     /// Context window the loaded model actually ran with (the
-    /// auto-picked `-c`, captured from engine status before unload).
+    /// locked benchmark `-c`, capped at the trained length).
     /// None when the caller did not capture it — never the model's
     /// trained context length, which is a different number.
     #[serde(default, skip_serializing_if = "Option::is_none")]

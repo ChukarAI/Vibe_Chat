@@ -3013,7 +3013,7 @@ fn run_vibebench(
             None => util::process_rss_mb(std::process::id()),
         }
     };
-    let result = vibebench::run(
+    let mut result = vibebench::run(
         budget_secs,
         &model_name,
         &backend,
@@ -3021,6 +3021,10 @@ fn run_vibebench(
         |prompt, n, stream| probe(model, prompt, n, stream, micro, port),
         sampler,
     )?;
+    // Honest ctx: the window this loaded model actually ran with
+    // (locked benchmark ctx, capped at the trained length) — so
+    // every caller path reports it, not only the CLI bench command.
+    result.ctx_size = Some(model.req.ctx).filter(|ctx| *ctx > 0);
     model.last_activity = Instant::now();
     Ok(result)
 }

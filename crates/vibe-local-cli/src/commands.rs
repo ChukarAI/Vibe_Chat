@@ -8,7 +8,7 @@ use vibe_local_core::catalog::{self, CatalogEntry, PillarScore, Throughput};
 use vibe_local_core::db::SharedDb;
 use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{gguf, hf_crawler, recommender, util};
-use vibe_local_engine::{Engine, EngineConfig, LoadRequest};
+use vibe_local_engine::{BENCHMARK_CTX_SIZE, Engine, EngineConfig, LoadRequest};
 
 pub fn scan(db: &SharedDb) -> anyhow::Result<serde_json::Value> {
     let report = HardwareProbe::scan();
@@ -107,7 +107,10 @@ pub fn bench(
         path: path.to_string_lossy().into_owned(),
         backend: backend.clone(),
         ngl,
-        ctx: 0, // GGUF-aware auto-context (512MB safety margin)
+        // Locked benchmark ctx for every tier/backend: never the
+        // user's model/chat context setting and never the RAM-based
+        // auto pick, either of which makes runs incomparable.
+        ctx: BENCHMARK_CTX_SIZE,
         draft_model_path: None,
         draft_ngl: None,
         draft_max: None,
@@ -126,9 +129,10 @@ pub fn bench(
         use_npu: None,
     })?;
     let mut result = engine.vibebench(budget_secs)?;
-    // Capture the context window the run actually used (auto-picked at
-    // load) before unloading; after unload status reports none, and
-    // the trained context length would be a fabricated substitute.
+    // Capture the context window the run actually used (the locked
+    // benchmark ctx, capped at the trained length) before unloading;
+    // after unload status reports none, and reporting the locked
+    // constant for a shorter-trained model would be fabrication.
     result.ctx_size = engine
         .status()
         .ok()

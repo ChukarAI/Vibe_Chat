@@ -19,7 +19,7 @@ use vibe_local_core::catalog::{self, CatalogEntry};
 use vibe_local_core::db::SharedDb;
 use vibe_local_core::hardware::HardwareProbe;
 use vibe_local_core::{hf_crawler, recommender, util};
-use vibe_local_engine::{ChatMessage, Engine, LoadRequest, SamplingParams};
+use vibe_local_engine::{BENCHMARK_CTX_SIZE, ChatMessage, Engine, LoadRequest, SamplingParams};
 
 pub const DEFAULT_PORT: u16 = 20129;
 const MAX_BODY_BYTES: u64 = 8 * 1024 * 1024;
@@ -1025,6 +1025,13 @@ trait ThroughputBackend {
     fn thr_throughput_backend(&self) -> String;
 }
 
+/// Force the locked benchmark ctx onto a load request, whatever
+/// ctx the caller (or a chat load) asked for.
+fn lock_benchmark_ctx(mut req: LoadRequest) -> LoadRequest {
+    req.ctx = BENCHMARK_CTX_SIZE;
+    req
+}
+
 /// Body of POST /api/vibemark, split out so the 409 concurrency guard can
 /// reset its flag on every exit path (including errors).
 fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
@@ -1034,13 +1041,32 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     } else {
         serde_json::from_str(&body)?
     };
-    if let Some(path) = value["path"].as_str() {
-        let status = state.config.engine.status()?;
-        if status.loaded_model.as_deref() != Some(path) {
-            state
-                .config
-                .engine
-                .load(LoadRequest::from_json_value(&value))?;
+    // Locked benchmark ctx: a run never inherits the caller's ctx
+    // field or the context a resident model was loaded with for
+    // chat. Reload whenever the resident model is not already at
+    // the locked window (a shorter-trained model reloads each run
+    // and honestly reports its capped window).
+    let status = state.config.engine.status()?;
+    let target = value["path"]
+        .as_str()
+        .map(str::to_string)
+        .or_else(|| status.loaded_model.clone());
+    if let Some(path) = target {
+        let resident_locked = status.loaded_model.as_deref() == Some(path.as_str())
+            && status.context_tokens == Some(BENCHMARK_CTX_SIZE);
+        if !resident_locked {
+            let req = if value["path"].as_str().is_some() {
+                LoadRequest::from_json_value(&value)
+            } else {
+                // No path: benchmark the resident model on its own
+                // backend, just reloaded at the locked ctx.
+                let backend = status.backend.clone();
+                let ngl = if backend == "cpu" { 0 } else { 99 };
+                LoadRequest::from_json_value(&json!({
+                    "path": path, "backend": backend, "ngl": ngl,
+                }))
+            };
+            state.config.engine.load(lock_benchmark_ctx(req))?;
         }
     }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
@@ -1283,6 +1309,21 @@ mod tests {
     use std::time::Duration;
     use vibe_local_core::Db;
     use vibe_local_engine::EngineConfig;
+
+    #[test]
+    fn benchmark_load_ctx_is_locked() {
+        // Inherited chat ctx and the auto pick (0) both become the
+        // locked benchmark window; other fields pass through.
+        for ctx in [0, 4096, 16384] {
+            let req = lock_benchmark_ctx(LoadRequest::from_json_value(&json!({
+                "path": "m.gguf", "backend": "vulkan", "ngl": 99, "ctx": ctx,
+            })));
+            assert_eq!(req.ctx, BENCHMARK_CTX_SIZE);
+            assert_eq!(req.ctx, 8192);
+            assert_eq!(req.backend, "vulkan");
+            assert_eq!(req.ngl, 99);
+        }
+    }
 
     fn test_state(lan: bool, token: Option<&str>) -> (Arc<ServerHandle>, String) {
         let db = Db::open_in_memory().unwrap().shared();

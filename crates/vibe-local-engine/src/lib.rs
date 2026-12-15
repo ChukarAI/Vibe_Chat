@@ -37,7 +37,7 @@ pub use supervisor::{
     request_force_kill_server, request_load_cancel,
 };
 pub use thermal::{ThermalGovernor, ThermalState};
-pub use vibebench::VibeBenchResult;
+pub use vibebench::{BENCHMARK_CTX_SIZE, VibeBenchResult};
 
 /// The OS name the ported host-support tables take: `"macos"` /
 /// `"windows"` / `"linux"`, or `"other"` for any host where none of those
