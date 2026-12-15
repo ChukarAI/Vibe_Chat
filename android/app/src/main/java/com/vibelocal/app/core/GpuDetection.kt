@@ -10,7 +10,7 @@ import android.os.Build
 
 /**
  * Real GPU model (e.g. "Mali-G610", "Adreno (TM) 750") for the
- * My Device GPU / NPU card and System Monitor.
+ * My Device GPU card and System Monitor.
  *
  * Primary source is the GLES renderer string, probed with a
  * one-shot EGL context. The first version of this probe used

@@ -1318,28 +1318,52 @@ pub struct Engine {
 /// real reason for a failed load / rejected chat there; discarding
 /// it (the old `Stdio::null()`) turned every BitNet failure into
 /// silence on the phone (user report 2026-12-12: "جواب نمیده").
-type StderrTail = Arc<Mutex<VecDeque<String>>>;
+#[derive(Default)]
+struct StderrBuffer {
+    tail: VecDeque<String>,
+    /// Device-engagement proof lines, kept sticky outside the
+    /// rolling tail: llama-server's startup logging (Vulkan
+    /// device dump, model metadata, slot init) can push the
+    /// `using device …` / `offloaded … layers to GPU` lines out
+    /// of any fixed-size tail before /health returns, which made
+    /// a genuinely engaged Vulkan load on the Nothing Phone (2a)
+    /// read as "healthy without using device Vulkan0"
+    /// (user screenshot 2026-12-15). Bounded: only the few
+    /// candidate lines are retained.
+    engagement: Vec<String>,
+}
 
-/// Deep enough that the load-time device/offload lines (the Vulkan
-/// engagement proof) survive the rest of llama-server's startup
-/// logging; 40 lines could push them out before health returned.
+type StderrTail = Arc<Mutex<StderrBuffer>>;
+
 const STDERR_TAIL_LINES: usize = 256;
+const STDERR_ENGAGEMENT_LINES: usize = 16;
+
+/// Lines that can prove a GPU device engaged (see
+/// parse_device_engagement); retained sticky in capture_stderr.
+fn is_engagement_line(line: &str) -> bool {
+    line.contains("using device ")
+        || line.contains("layers to GPU")
+        || line.contains("model buffer size")
+}
 
 /// Drain `child`'s stderr into a rolling tail on a background
 /// thread (also keeps the pipe from filling and blocking the
 /// server). Call right after spawn, before health polling.
 fn capture_stderr(child: &mut Child) -> StderrTail {
-    let tail: StderrTail = Arc::new(Mutex::new(VecDeque::new()));
+    let tail: StderrTail = Arc::new(Mutex::new(StderrBuffer::default()));
     if let Some(stderr) = child.stderr.take() {
         let tail = Arc::clone(&tail);
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines() {
                 let Ok(line) = line else { break };
                 if let Ok(mut buf) = tail.lock() {
-                    if buf.len() >= STDERR_TAIL_LINES {
-                        buf.pop_front();
+                    if is_engagement_line(&line) && buf.engagement.len() < STDERR_ENGAGEMENT_LINES {
+                        buf.engagement.push(line.clone());
                     }
-                    buf.push_back(line);
+                    if buf.tail.len() >= STDERR_TAIL_LINES {
+                        buf.tail.pop_front();
+                    }
+                    buf.tail.push_back(line);
                 }
             }
         });
@@ -1385,6 +1409,7 @@ fn stderr_tail_text(tail: &StderrTail) -> String {
         return String::new();
     };
     let lines: Vec<&str> = buf
+        .tail
         .iter()
         .rev()
         .take(6)
@@ -1415,19 +1440,22 @@ struct DeviceEngagement {
 
 /// Parse device engagement for `device_prefix` (e.g. "Vulkan") out
 /// of llama-server stderr lines. Pinned llama.cpp logs, during load:
-///   `llama_model_load_from_file_impl: using device Vulkan0 (...) - N MiB free`
+///   `llama_prepare_model_devices: using device Vulkan0 (...) (...) - N MiB free`
 ///   `load_tensors: offloaded 29/29 layers to GPU`
-/// Older builds log the same facts with `llm_load_tensors:` /
-/// `llama_model_loader:` prefixes; match on the stable substrings.
-/// Both facts are required: "using device" with 0 offloaded layers
-/// is a CPU run with a GPU attached, and offload lines without a
-/// named device do not say WHICH backend ran.
+///   `load_tensors: Vulkan0 model buffer size = 1024.00 MiB`
+/// Older builds log the same facts with other prefixes; match on
+/// the stable substrings. Both facts are required: "using device"
+/// with 0 offloaded layers is a CPU run with a GPU attached, and
+/// offload lines without a named device do not say WHICH backend
+/// ran. A non-empty model buffer allocated on the named device
+/// counts as the offload fact when the layers line is missing.
 fn parse_device_engagement<'a>(
     lines: impl IntoIterator<Item = &'a str>,
     device_prefix: &str,
 ) -> Option<DeviceEngagement> {
     let mut device: Option<String> = None;
     let mut offloaded: Option<u32> = None;
+    let mut device_buffer = false;
     for line in lines {
         if let Some(rest) = line.split("using device ").nth(1) {
             let name = rest
@@ -1451,20 +1479,54 @@ fn parse_device_engagement<'a>(
         {
             offloaded = Some(n);
         }
+        // `load_tensors:        Vulkan0 model buffer size =  1024.00 MiB`
+        if let Some(rest) = line.split("model buffer size").next()
+            && line.contains("model buffer size")
+            && let Some(name) = rest.split_whitespace().last()
+            && name.starts_with(device_prefix)
+            && name.len() > device_prefix.len()
+            && name[device_prefix.len()..]
+                .chars()
+                .all(|c| c.is_ascii_digit())
+            && line
+                .split('=')
+                .nth(1)
+                .and_then(|v| v.split_whitespace().next())
+                .and_then(|v| v.parse::<f64>().ok())
+                .is_some_and(|mib| mib > 0.0)
+        {
+            device_buffer = true;
+            if device.is_none() {
+                device = Some(name.to_string());
+            }
+        }
     }
     match (device, offloaded) {
         (Some(device), Some(offloaded_layers)) if offloaded_layers > 0 => Some(DeviceEngagement {
             device,
             offloaded_layers,
         }),
+        (Some(device), _) if device_buffer => Some(DeviceEngagement {
+            device,
+            // Layers line lost; the device buffer proves offload
+            // but not its count, so report the minimum proven.
+            offloaded_layers: 1,
+        }),
         _ => None,
     }
 }
 
-/// Snapshot the stderr tail as owned lines.
+/// Snapshot the stderr lines as owned: sticky engagement lines
+/// first (they may have rolled out of the tail), then the tail.
 fn stderr_tail_lines(tail: &StderrTail) -> Vec<String> {
     tail.lock()
-        .map(|buf| buf.iter().cloned().collect())
+        .map(|buf| {
+            buf.engagement
+                .iter()
+                .cloned()
+                .chain(buf.tail.iter().cloned())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -2606,9 +2668,20 @@ fn spawn_llama_server(
         }
         SpawnDevice::Cpu => {}
     }
+    if device != SpawnDevice::Cpu {
+        // Explicit device + full offload is the choice; llama.cpp's
+        // --fit auto-adjustment must not second-guess it (on
+        // unified-memory Mali it can only shrink the offload).
+        cmd.arg("--fit").arg("off");
+    }
     // Ambient LLAMA_ARG_DEVICE must never pick a device for us:
     // the explicit --device above (or its absence) is the choice.
+    // GGML_DISABLE_VULKAN likewise must not veto an explicit
+    // Vulkan load from the parent environment.
     cmd.env_remove("LLAMA_ARG_DEVICE");
+    if device == SpawnDevice::Vulkan {
+        cmd.env_remove("GGML_DISABLE_VULKAN");
+    }
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     // GPU visibility per backend. The Vulkan knob is
     // GGML_VK_VISIBLE_DEVICES (there is no GGML_VK_DEVICE in
@@ -6125,8 +6198,9 @@ mod tests {
     }
 
     const VULKAN_ENGAGED_LOG: &[&str] = &[
-        "llama_model_load_from_file_impl: using device Vulkan0 (Mali-G610) (unknown id) - 8192 MiB free",
-        "load_tensors: offloaded 29/29 layers to GPU",
+        "llama_prepare_model_devices: using device Vulkan0 (Mali-G610 MC4) (unknown id) - 11401 MiB free",
+        "load_tensors: offloaded 17/17 layers to GPU",
+        "load_tensors:        Vulkan0 model buffer size =  1024.00 MiB",
     ];
 
     #[cfg(unix)]
@@ -6166,6 +6240,36 @@ mod tests {
             spawn["env"]["GGML_VK_DEVICE"].is_null(),
             "no bogus env knob"
         );
+        engine.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn vulkan_engagement_survives_startup_log_flood() {
+        // Regression (Nothing Phone (2a), 2026-12-15): the
+        // engagement lines rolled out of the 256-line stderr tail
+        // under the rest of llama-server's startup logging, so an
+        // engaged Vulkan load read as healthy-on-CPU. The proof
+        // lines are sticky now; flood well past the tail size.
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "tiny-Q4_K_M.gguf", "llama");
+        let mut lines: Vec<String> = VULKAN_ENGAGED_LOG.iter().map(|s| s.to_string()).collect();
+        for i in 0..600 {
+            lines.push(format!("srv  startup log line {i}"));
+        }
+        let refs: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let (vulkan, _record) = fake_llama_server(dir.path(), "llama-vulkan", &refs);
+        let engine = engine_with(None, Some(vulkan), None, 20230);
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(8192, 99, "vulkan")
+            })
+            .unwrap();
+        let status = engine.status().unwrap();
+        assert_eq!(status.backend, "vulkan");
+        assert_eq!(status.device.as_deref(), Some("Vulkan"));
+        assert!(status.device_note.is_none());
         engine.shutdown();
     }
 

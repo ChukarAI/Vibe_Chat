@@ -116,7 +116,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.ui.batteryIconRes
-import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.gpuNameForSoc
 import com.vibelocal.app.core.readGpuRenderer
 import com.vibelocal.app.core.reportedSocManufacturer
@@ -2636,7 +2635,7 @@ fun PrivacyPage() {
  * separate card beside a slightly wider Device card;
  * Processor and Operating system are exactly equal cards
  * with equal logo boxes (his standing rule); then RAM wide
- * beside Storage, Screen beside Battery, GPU / NPU beside a
+ * beside Storage, Screen beside Battery, GPU beside a
  * wider Engine. Uniform 26 dp corners and 10 dp gutters
  * everywhere — the notched bento outline is gone, it read as
  * clutter — with the app's soft shadow. No camera card:
@@ -2900,25 +2899,15 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                     )
                 }
             }
-            // GPU / NPU | Engine wide.
+            // GPU | Engine wide.
             item(key = "hwGpuEngine") {
                 HwPair(4, height = 142.dp) {
                     HwSpecCard(
                         iconRes = R.drawable.ic_keyline_zap,
-                        label = stringResource(R.string.settings_hw_gpu_npu),
-                        value = loaded.gpuLabel ?: loaded.npuLabel
+                        label = stringResource(R.string.settings_hw_gpu),
+                        value = loaded.gpuLabel
                             ?: stringResource(R.string.settings_hw_not_detected),
-                        detail = listOfNotNull(
-                            // NPU beside the GPU name when both
-                            // exist; alone it is the value above.
-                            loaded.npuLabel?.takeIf { loaded.gpuLabel != null }
-                                ?.let {
-                                    stringResource(
-                                        R.string.settings_hw_npu_label, it,
-                                    )
-                                },
-                            loaded.vulkanDetail,
-                        ).joinToString(" · ").ifBlank { null },
+                        detail = loaded.vulkanDetail,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                     )
                     HwSpecCard(
@@ -3337,7 +3326,6 @@ private data class HardwareInfo(
     val batteryDetail: String?,
     val batteryCharging: Boolean,
     val gpuLabel: String?,
-    val npuLabel: String?,
     val vulkanDetail: String?,
     val engines: String,
     val engineDetail: String?,
@@ -3458,7 +3446,6 @@ private fun fallbackHardwareInfo(context: Context): HardwareInfo {
             model = reportedSocModel(),
             hardware = Build.HARDWARE,
         ),
-        npuLabel = null,
         vulkanDetail = null,
         engines = "—",
         engineDetail = null,
@@ -3589,7 +3576,6 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
         // about the NPU and read "Not detected" there
         // (user, 2026-12-15).
         gpuLabel = runCatching { readGpuRenderer() }.getOrNull(),
-        npuLabel = runCatching { detectNpuLabel() }.getOrNull(),
         vulkanDetail = if (vulkan) {
             context.getString(R.string.settings_hw_vulkan)
         } else {
