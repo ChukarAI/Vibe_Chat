@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.ui.MainScreen
+import com.vibelocal.app.ui.common.SplashZoom
 import com.vibelocal.app.ui.theme.VibeLocalTheme
 import com.vibelocal.app.ui.theme.resolveDarkTheme
 
@@ -70,7 +71,12 @@ class MainActivity : ComponentActivity() {
                 surfaceEffect = surfaceEffect,
                 chatBackground = chatBackground,
             ) {
-                MainScreen()
+                // X-style cold-start zoom through the VL star; the
+                // app composes underneath, so startup is not delayed.
+                // Restored activities (saved state) skip it.
+                SplashZoom(play = savedInstanceState == null) {
+                    MainScreen()
+                }
             }
         }
     }

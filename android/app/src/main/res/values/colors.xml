@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Window backgrounds for the two framework themes (reference tokens:
-         light #FFFFFF, dark #121212). -->
+    <!-- Window backgrounds for the two framework themes, matching the
+         Compose scheme backgrounds exactly (RefBackgroundLight/Dark)
+         so the system splash, the in-app splash zoom and the first
+         frame are one colour with no flash between them. -->
     <color name="window_background_light">#FFFFFF</color>
-    <color name="window_background_dark">#121212</color>
+    <color name="window_background_dark">#191919</color>
     <!-- Launcher background: the logo's own yellow. The mark is
          near-black (#101010), so it is only legible on this yellow. -->
 </resources>
