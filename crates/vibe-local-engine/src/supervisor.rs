@@ -5,7 +5,7 @@
 //! flow through a bounded channel (capacity 16).
 
 use std::collections::VecDeque;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -1353,22 +1353,49 @@ fn capture_stderr(child: &mut Child) -> StderrTail {
     let tail: StderrTail = Arc::new(Mutex::new(StderrBuffer::default()));
     if let Some(stderr) = child.stderr.take() {
         let tail = Arc::clone(&tail);
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
-                if let Ok(mut buf) = tail.lock() {
-                    if is_engagement_line(&line) && buf.engagement.len() < STDERR_ENGAGEMENT_LINES {
-                        buf.engagement.push(line.clone());
-                    }
-                    if buf.tail.len() >= STDERR_TAIL_LINES {
-                        buf.tail.pop_front();
-                    }
-                    buf.tail.push_back(line);
-                }
-            }
-        });
+        std::thread::spawn(move || drain_stderr(stderr, &tail));
     }
     tail
+}
+
+/// Drain stderr byte-wise, lossily decoding each line.
+///
+/// `BufRead::lines()` must not be used here: it yields an `Err`
+/// for the first line that is not valid UTF-8, and breaking on
+/// that error kills the drain for the life of the server. At
+/// `--verbosity 4` llama-server dumps every GGUF metadata value
+/// truncated to 40 *bytes* (`gguf_kv_to_str`), which can split a
+/// multi-byte character, and tokenizer/template values are not
+/// guaranteed UTF-8 at all — on the Nothing Phone (2a) the tail
+/// froze at `kv 33` (2026-12-16 screenshot), before the
+/// `using device Vulkan0` / `offloaded … layers to GPU` proof
+/// lines, so a healthy Vulkan load read as CPU forever. Lossy
+/// decoding keeps every later line; the replacement characters
+/// only ever land inside quoted metadata.
+fn drain_stderr(stderr: impl Read, tail: &StderrTail) {
+    let mut reader = BufReader::new(stderr);
+    let mut raw: Vec<u8> = Vec::new();
+    loop {
+        raw.clear();
+        match reader.read_until(b'\n', &mut raw) {
+            Ok(0) => break, // EOF: server exited.
+            Ok(_) => {}
+            Err(_) => break,
+        }
+        while matches!(raw.last(), Some(b'\n' | b'\r')) {
+            raw.pop();
+        }
+        let line = String::from_utf8_lossy(&raw).into_owned();
+        if let Ok(mut buf) = tail.lock() {
+            if is_engagement_line(&line) && buf.engagement.len() < STDERR_ENGAGEMENT_LINES {
+                buf.engagement.push(line.clone());
+            }
+            if buf.tail.len() >= STDERR_TAIL_LINES {
+                buf.tail.pop_front();
+            }
+            buf.tail.push_back(line);
+        }
+    }
 }
 
 /// Routine server log lines that must never reach the user as an
@@ -6112,6 +6139,31 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.device, "CUDA0");
         assert_eq!(parsed.offloaded_layers, 33);
+    }
+
+    #[test]
+    fn stderr_drain_survives_invalid_utf8_before_engagement_proof() {
+        // Regression (Nothing Phone (2a), 2026-12-16): at
+        // --verbosity 4 the GGUF metadata dump can emit a line
+        // that is not valid UTF-8 (40-byte truncation splitting a
+        // character). BufRead::lines() errors on it and the old
+        // drain broke, freezing the tail at `kv 33` before the
+        // engagement proof lines — healthy Vulkan read as CPU.
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"llama_model_loader: - kv 33: tokenizer.ggml.pre = lfm2\n");
+        bytes.extend_from_slice(
+            b"llama_model_loader: - kv 34: tokenizer.chat_template = \xff\xfe\x80\n",
+        );
+        bytes.extend_from_slice(
+            b"llama_prepare_model_devices: using device Vulkan0 (Mali-G610) (unknown id) - 11401 MiB free\n",
+        );
+        bytes.extend_from_slice(b"load_tensors: offloaded 25/25 layers to GPU\n");
+        let tail: StderrTail = Arc::new(Mutex::new(StderrBuffer::default()));
+        drain_stderr(std::io::Cursor::new(bytes), &tail);
+        let lines = stderr_tail_lines(&tail);
+        let parsed = parse_device_engagement(lines.iter().map(String::as_str), "Vulkan").unwrap();
+        assert_eq!(parsed.device, "Vulkan0");
+        assert_eq!(parsed.offloaded_layers, 25);
     }
 
     #[test]

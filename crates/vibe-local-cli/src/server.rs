@@ -1173,7 +1173,7 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         return Ok(err_json(
             400,
             &format!(
-                "Vulkan benchmark unavailable: {}",
+                "GPU (Vulkan) benchmark unavailable: {}",
                 loaded
                     .device_note
                     .unwrap_or_else(|| "Vulkan did not engage".into())

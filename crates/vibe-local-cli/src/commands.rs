@@ -200,7 +200,7 @@ pub fn bench(
     if choice.as_deref() == Some("vulkan") && actual_device.as_deref() != Some("Vulkan") {
         engine.unload();
         anyhow::bail!(
-            "Vulkan benchmark unavailable: {}",
+            "GPU (Vulkan) benchmark unavailable: {}",
             device_note.unwrap_or_else(|| "Vulkan did not engage".into())
         );
     }

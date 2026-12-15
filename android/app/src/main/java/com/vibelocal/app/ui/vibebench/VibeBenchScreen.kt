@@ -168,6 +168,18 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                     enabled = !state.running,
                     onBackend = vm::setBackend,
                 )
+                // The segment is named for the hardware (GPU);
+                // the detail line names the API it runs through.
+                if (state.backendOptions.any {
+                        it.backend == BenchmarkBackend.VULKAN && it.available
+                    }
+                ) {
+                    Text(
+                        text = stringResource(R.string.vb_backend_gpu_detail),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 state.backendOptions
                     .filter { !it.available }
                     .forEach { option ->
