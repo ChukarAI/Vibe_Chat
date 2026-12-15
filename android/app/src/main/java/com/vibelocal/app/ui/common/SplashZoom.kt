@@ -1,7 +1,6 @@
 package com.vibelocal.app.ui.common
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -17,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.TransformOrigin
@@ -69,8 +69,13 @@ import kotlin.math.pow
  * background starts fading — drawing the chat under an opaque
  * cover only competed with the zoom for the GPU.
  *
- * Total ~480 ms of motion. Skipped entirely under reduced
- * motion and on activity restore ([play] is false when there
+ * Total ~340 ms of motion. The app underneath is not drawn
+ * until two-thirds through, the background is one flat draw-
+ * phase fill (no full-screen offscreen layer), and the zoom
+ * caps near 15x with the mark fading from 70% — the previous
+ * version still felt heavy on device with a 480 ms timeline,
+ * reveal at 42%, a full-screen alpha layer and ~22x scale.
+ * Skipped entirely under reduced motion and on activity restore ([play] is false when there
  * is saved state); warm resumes never replay it because the
  * overlay state is already finished.
  */
@@ -150,7 +155,6 @@ private fun SplashOverlay(
         // underneath before the clock starts, so the hand-off
         // from the system splash cannot jump mid-dip.
         withFrameNanos { }
-        withFrameNanos { }
         var startNanos = 0L
         var revealed = false
         while (progress.floatValue < 1f) {
@@ -171,7 +175,7 @@ private fun SplashOverlay(
     // rush into the last frames. Star height at 1x is ~43 dp.
     val screenHeightDp = LocalConfiguration.current.screenHeightDp
     val targetScale = remember(screenHeightDp) {
-        (screenHeightDp / 43f * 1.15f).coerceIn(16f, 26f)
+        (screenHeightDp / 43f * 0.8f).coerceIn(10f, 15f)
     }
     Box(
         Modifier
@@ -188,10 +192,15 @@ private fun SplashOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    alpha = 1f - smoothStep(0.42f, 0.78f, progress.floatValue)
-                }
-                .background(background),
+                // One flat fill in the draw phase, no offscreen
+                // full-screen layer to alpha-blend every frame.
+                .drawBehind {
+                    drawRect(
+                        background.copy(
+                            alpha = 1f - smoothStep(0.66f, 0.92f, progress.floatValue),
+                        ),
+                    )
+                },
         )
         // The mark at the system splash's own 288 dp canvas
         // size (the VL inside is ~105 dp wide, transparent
@@ -210,21 +219,21 @@ private fun SplashOverlay(
                     // Solid until the arms are leaving the
                     // screen, then melts away over the last
                     // stretch.
-                    alpha = 1f - smoothStep(0.82f, 1f, progress.floatValue)
+                    alpha = 1f - smoothStep(0.7f, 0.95f, progress.floatValue)
                 },
         )
     }
 }
 
-private const val TimelineMs = 480
+private const val TimelineMs = 340
 
 // Start drawing the app underneath exactly as the background
 // begins to fade, so nothing pops and no frame is spent
 // drawing the chat under an opaque cover.
-private const val RevealAtProgress = 0.42f
+private const val RevealAtProgress = 0.66f
 
 /**
- * Dip to 0.97x (0–16%) → zoom to [targetScale] (16–100%), as
+ * Dip to 0.98x (0–12%) → zoom to [targetScale] (12–100%), as
  * one continuous mapping of the linear clock. The dip uses
  * smoothstep (zero velocity at both ends) and the zoom a
  * power ease in log space (zero velocity where it leaves the
@@ -232,11 +241,11 @@ private const val RevealAtProgress = 0.42f
  * accelerates evenly.
  */
 private fun scaleFor(progress: Float, targetScale: Float): Float {
-    val dip = ln(0.97f)
-    val logScale = if (progress < 0.16f) {
-        dip * smoothStep(0f, 0.16f, progress)
+    val dip = ln(0.98f)
+    val logScale = if (progress < 0.12f) {
+        dip * smoothStep(0f, 0.12f, progress)
     } else {
-        val u = (progress - 0.16f) / 0.84f
+        val u = (progress - 0.12f) / 0.88f
         dip + (ln(targetScale) - dip) * u.pow(1.3f)
     }
     return exp(logScale)
