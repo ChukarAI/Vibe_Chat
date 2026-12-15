@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -42,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.theme.kimiSoftShadow
@@ -158,17 +158,22 @@ fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =
  * (Customization preview) always record. */
 val LocalGlassContentMoving = compositionLocalOf<() -> Boolean> { { true } }
 
-/** Page-shift tick (drawer slide progress), read in the draw
- * phase of every glass surface. The page moves by an ancestor
- * graphicsLayer transform, which does not by itself re-run a
- * descendant's draw: a wide surface (model pill, composer
- * capsule) slid mostly off the right edge kept its recorded
- * full-size render-effect layer, and the hardware clip of that
- * layer dropped the effect entirely — plain solid pill/capsule
- * in the drawer peek while the small menu disc, fully on
- * screen, stayed glassy (user, 2026-12-15). Reading the tick
- * in draw invalidates the surface per slide frame so it can
- * re-record only its visible part (see vibeGlassBackdrop). */
+/** Page-shift tick (drawer slide progress), read in the
+ * composition phase of every glass surface. The page moves by
+ * an ancestor graphicsLayer transform, which does not by
+ * itself re-run a descendant's draw: a wide surface (model
+ * pill, composer capsule) slid mostly off the right edge kept
+ * its recorded full-size render-effect layer, and the
+ * hardware clip of that layer dropped the effect entirely —
+ * plain transparent pill/capsule in the drawer peek, sharp
+ * text showing through, while the small menu disc, fully on
+ * screen, stayed glassy (user, 2026-12-15, twice: reading
+ * the tick in the draw phase alone did not re-record the
+ * slice on device). Reading it in composition recomposes
+ * only this modifier's scope per slide frame — a handful of
+ * small surfaces for the 320 ms slide — so the visible slice
+ * is re-recorded every frame and, crucially, once more at
+ * rest with the exact final geometry (see vibeGlassBackdrop). */
 val LocalGlassPageShift = compositionLocalOf<() -> Float> { { 0f } }
 
 /**
@@ -236,6 +241,10 @@ fun Modifier.vibeGlassBackdrop(
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val view = LocalView.current
     val pageShift = LocalGlassPageShift.current
+    // Composition-phase read (see LocalGlassPageShift): every
+    // slide frame recomposes this scope and invalidates the
+    // draw below, including the final rest frame.
+    pageShift()
     val blurLayer = rememberGraphicsLayer()
     val contentMoving = LocalGlassContentMoving.current
     // Last recorded backdrop signature. While the page is static
@@ -343,10 +352,13 @@ fun Modifier.vibeGlassBackdrop(
                     floor(visLeft),
                     floor(visTop),
                 )
+                // Floored, never ceiled: the recorded layer
+                // must end inside the window, not a fraction
+                // of a pixel past its edge.
                 val layerSize = IntSize(
-                    ceil(visRight - layerOrigin.x).roundToInt()
+                    floor(visRight - layerOrigin.x).roundToInt()
                         .coerceAtLeast(1),
-                    ceil(visBottom - layerOrigin.y).roundToInt()
+                    floor(visBottom - layerOrigin.y).roundToInt()
                         .coerceAtLeast(1),
                 )
                 val fullSize = IntSize(
@@ -368,11 +380,18 @@ fun Modifier.vibeGlassBackdrop(
                 ) {
                     // Static page: reuse the recorded glass.
                     blurLayer.alpha = strength.value
-                    translate(
+                    clipRect(
                         left = layerOrigin.x,
                         top = layerOrigin.y,
+                        right = layerOrigin.x + layerSize.width,
+                        bottom = layerOrigin.y + layerSize.height,
                     ) {
-                        drawLayer(blurLayer)
+                        translate(
+                            left = layerOrigin.x,
+                            top = layerOrigin.y,
+                        ) {
+                            drawLayer(blurLayer)
+                        }
                     }
                     drawContent()
                     return@drawWithContent
@@ -440,8 +459,18 @@ fun Modifier.vibeGlassBackdrop(
                     }
                 }
                 blurLayer.alpha = strength.value
-                translate(left = layerOrigin.x, top = layerOrigin.y) {
-                    drawLayer(blurLayer)
+                clipRect(
+                    left = layerOrigin.x,
+                    top = layerOrigin.y,
+                    right = layerOrigin.x + layerSize.width,
+                    bottom = layerOrigin.y + layerSize.height,
+                ) {
+                    translate(
+                        left = layerOrigin.x,
+                        top = layerOrigin.y,
+                    ) {
+                        drawLayer(blurLayer)
+                    }
                 }
             }
             drawContent()
