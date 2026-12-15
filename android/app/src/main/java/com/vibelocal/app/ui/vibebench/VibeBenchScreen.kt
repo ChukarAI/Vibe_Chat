@@ -445,12 +445,29 @@ private fun BenchGlider(
                 .height(with(density) { gliderH.toDp() })
                 .background(
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer
-                                .copy(alpha = 0.55f),
-                            MaterialTheme.colorScheme.primaryContainer
-                                .copy(alpha = 0.28f),
-                        ),
+                        // Same tempered dark wash as the picker
+                        // glider: 0.55 pastel over the dark card
+                        // is a mid-tone no text colour reads on
+                        // (muted 1.12:1, white 3.02:1 on ICE);
+                        // 0.36 -> 0.20 keeps white >= 4.85:1.
+                        colors = if (
+                            MaterialTheme.colorScheme.background
+                                .luminance() < 0.5f
+                        ) {
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.36f),
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.20f),
+                            )
+                        } else {
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.28f),
+                            )
+                        },
                     ),
                     shape = gliderShape,
                 )
@@ -518,13 +535,11 @@ private fun ModelRow(
             Text(
                 text = detail,
                 style = MaterialTheme.typography.bodyMedium,
-                // Same black-accent wash guard as the picker: the
-                // muted tone vanishes on the mid-grey blend.
-                color = if (
-                    selected &&
-                    MaterialTheme.colorScheme.primaryContainer.luminance() < 0.05f &&
-                    MaterialTheme.colorScheme.background.luminance() > 0.5f
-                ) {
+                // Same rule as the picker: the muted tone fails
+                // on the selected wash in every theme (dark ICE
+                // 1.12:1), so selected detail is full
+                // on-surface; unselected keeps the variant tone.
+                color = if (selected) {
                     MaterialTheme.colorScheme.onSurface
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant

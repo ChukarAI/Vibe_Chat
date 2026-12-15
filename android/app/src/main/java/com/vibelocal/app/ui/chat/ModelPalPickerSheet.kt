@@ -892,12 +892,36 @@ private fun PickerGlider(
                 .height(with(density) { gliderH.toDp() })
                 .background(
                     brush = Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer
-                                .copy(alpha = 0.55f),
-                            MaterialTheme.colorScheme.primaryContainer
-                                .copy(alpha = 0.28f),
-                        ),
+                        // Dark mode tempers the wash: a pastel at
+                        // 0.55 over the #232323 card blends to a
+                        // mid-tone where neither the muted detail
+                        // (#9A9A9A, 1.12:1 on ICE) nor white text
+                        // (3.02:1) reads — the ICE detail line was
+                        // near-invisible (user, 2026-12-15).
+                        // 0.36 -> 0.20 keeps the tint unmistakable
+                        // while white name/detail text measures
+                        // >= 4.85:1 at the strongest end for every
+                        // accent. Light keeps 0.55 -> 0.28: the
+                        // wash stays pale and dark text measures
+                        // >= 5.02:1 even on the black accent.
+                        colors = if (
+                            MaterialTheme.colorScheme.background
+                                .luminance() < 0.5f
+                        ) {
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.36f),
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.20f),
+                            )
+                        } else {
+                            listOf(
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.55f),
+                                MaterialTheme.colorScheme.primaryContainer
+                                    .copy(alpha = 0.28f),
+                            )
+                        },
                     ),
                     shape = gliderShape,
                 )
@@ -1032,23 +1056,19 @@ private fun ModelPickerRow(
                         fontWeight = FontWeight.Light,
                     ),
                     // On the selected row the glider washes the
-                    // accent behind this line. With the black
-                    // accent in light mode that wash blends to
-                    // mid-grey (#828283 at the top), where the
-                    // muted #767676 sits at 1.18:1 — invisible
-                    // (user, 2026-12-13). There the detail takes
-                    // the full on-surface colour (5.47:1 at the
-                    // darkest wash, 11.43:1 at the lightest);
-                    // hierarchy still comes from size and weight.
-                    // Pastel washes and dark mode keep the muted
-                    // tone (dark black wash: muted is 5.58:1).
-                    color = if (
-                        selected &&
-                        MaterialTheme.colorScheme.primaryContainer
-                            .luminance() < 0.05f &&
-                        MaterialTheme.colorScheme.background
-                            .luminance() > 0.5f
-                    ) {
+                    // accent behind this line, and the muted tone
+                    // fails on that wash in EVERY theme: light
+                    // pastels put #767676 at 3.21-4.05:1, the
+                    // black accent at 1.15:1 (user, 2026-12-13),
+                    // and dark pastels put #9A9A9A at 1.12-1.40:1
+                    // (ICE, user, 2026-12-15). So the selected
+                    // detail always takes the full on-surface
+                    // colour — >= 4.85:1 on the tempered dark
+                    // wash, >= 5.02:1 on the light wash, black
+                    // accent included; hierarchy still comes
+                    // from size and weight. Unselected rows keep
+                    // the muted tone on the plain card.
+                    color = if (selected) {
                         MaterialTheme.colorScheme.onSurface
                     } else {
                         kimiMutedTextColor()
