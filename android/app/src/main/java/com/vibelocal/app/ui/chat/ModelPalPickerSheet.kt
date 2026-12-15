@@ -562,16 +562,31 @@ fun ModelPalPickerSheet(
                         // pop scale are read in layout/graphics
                         // phases only.
                         if (actionModel != null && gliderTarget != null) {
+                            // Room around the disc inside its own
+                            // layer: the pop animates alpha, which
+                            // forces an offscreen layer sized to
+                            // this Box — at exactly the disc's
+                            // 44 dp the disc's soft shadow (28 dp
+                            // elevation) was clipped square at
+                            // the layer bounds while it grew
+                            // (user, 2026-12-15: grows nicely but
+                            // the frame cuts it). Padding the Box
+                            // and shifting it back by the same
+                            // amount keeps the disc exactly on
+                            // the slot, with the shadow and the
+                            // pop overshoot inside the layer.
+                            val discRoom = 16.dp
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
                                     .offset {
                                         IntOffset(
-                                            x = 0,
+                                            x = discRoom.roundToPx(),
                                             y = (
                                                 gliderYState.value +
                                                     gliderHState.value / 2f -
-                                                    22.dp.toPx()
+                                                    22.dp.toPx() -
+                                                    discRoom.toPx()
                                                 ).roundToInt(),
                                         )
                                     }
@@ -580,7 +595,8 @@ fun ModelPalPickerSheet(
                                         scaleY = discPop.value
                                         alpha = (0.4f + 0.6f * discPop.value)
                                             .coerceIn(0f, 1f)
-                                    },
+                                    }
+                                    .padding(discRoom),
                             ) {
                                 when {
                                     actionLoading || actionUnloading ->
