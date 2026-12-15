@@ -4,6 +4,20 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Every delivered build used to report the same "1.0.0 (1)", so a phone
+// still running the previous APK looked identical to the new one and
+// already-fixed bugs appeared unfixed. Stamp the commit into versionName
+// (visible in About/App Info and in the benchmark app_version field).
+val gitSha: String = System.getenv("GITHUB_SHA")?.take(7)
+    ?: runCatching {
+        ProcessBuilder("git", "rev-parse", "--short=7", "HEAD")
+            .directory(rootDir)
+            .redirectErrorStream(true)
+            .start()
+            .inputStream.bufferedReader().readText().trim()
+    }.getOrNull()?.takeIf { it.isNotBlank() }
+    ?: "dev"
+
 android {
     namespace = "com.vibelocal.app"
     compileSdk = 35
@@ -13,7 +27,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = "1.0.0+$gitSha"
 
         vectorDrawables {
             useSupportLibrary = true
