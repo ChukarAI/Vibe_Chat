@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import com.vibelocal.app.ui.batteryIconRes
 import com.vibelocal.app.data.format
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
@@ -193,11 +194,7 @@ fun SystemMonitorScreen(
         }
         SectionCard(
             title = stringResource(R.string.monitor_battery_title),
-            iconRes = if (state.batteryCharging) {
-                R.drawable.ic_keyline_battery_charging
-            } else {
-                R.drawable.ic_keyline_battery_medium
-            },
+            iconRes = batteryIconRes(state.batteryPercent, state.batteryCharging),
         ) {
             state.batteryPercent?.let { batteryPercent ->
                 KeyValueRow(

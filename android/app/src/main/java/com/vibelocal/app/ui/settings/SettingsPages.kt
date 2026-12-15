@@ -115,6 +115,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import com.vibelocal.app.ui.batteryIconRes
 import com.vibelocal.app.core.detectNpuLabel
 import com.vibelocal.app.core.readGpuRenderer
 import com.vibelocal.app.core.SocMaker
@@ -2888,11 +2889,7 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                         modifier = Modifier.weight(1.2f).fillMaxHeight(),
                     )
                     HwSpecCard(
-                        iconRes = if (loaded.batteryCharging) {
-                            R.drawable.ic_keyline_battery_charging
-                        } else {
-                            R.drawable.ic_keyline_battery_medium
-                        },
+                        iconRes = batteryIconRes(loaded.batteryPercent, loaded.batteryCharging),
                         label = stringResource(R.string.monitor_battery),
                         value = loaded.batteryPercent?.let { "$it%" } ?: "—",
                         detail = loaded.batteryDetail,
