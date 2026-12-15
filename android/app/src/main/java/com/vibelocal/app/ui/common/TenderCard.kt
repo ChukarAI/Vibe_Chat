@@ -36,7 +36,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
@@ -349,13 +348,10 @@ fun TenderCard(
                             // for TalkBack and no focus target
                             // for keyboard / switch access, so
                             // the clipped action can never be
-                            // activated unseen. focusGroup makes
-                            // canFocus=false cover the action's
-                            // own clickable inside.
+                            // activated unseen.
                             Modifier
                                 .clearAndSetSemantics { }
                                 .focusProperties { canFocus = false }
-                                .focusGroup()
                         },
                     ) {
                         action()

@@ -17,7 +17,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -96,7 +95,6 @@ fun SplashZoom(play: Boolean, content: @Composable () -> Unit) {
                     .fillMaxSize()
                     .clearAndSetSemantics { }
                     .focusProperties { canFocus = false }
-                    .focusGroup()
             },
         ) {
             content()
