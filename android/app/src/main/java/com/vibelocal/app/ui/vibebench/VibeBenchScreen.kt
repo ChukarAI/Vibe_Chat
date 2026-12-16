@@ -410,7 +410,18 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                     point.threads,
                                     point.result.prefillTps,
                                     point.result.decodeTps,
-                                ) + if (best) {
+                                ) + when (point.stage) {
+                                    // Same setup measured again in a
+                                    // later stage: label it, or the
+                                    // duplicate line reads as a bug.
+                                    "threads" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_threads,
+                                    )
+                                    "sustained" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_sustained,
+                                    )
+                                    else -> ""
+                                } + if (best) {
                                     " · " + stringResource(R.string.vb_autotune_best)
                                 } else {
                                     ""

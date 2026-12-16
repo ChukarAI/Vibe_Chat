@@ -510,6 +510,20 @@ fun main(args: Array<String>) {
             coolestAutotuneSetup(listOf(
                 AutotuneSetup(1.0, 4, 12.3, 0.0, true, tempRiseC = -1.0),
             )) == null)
+    // Cooldown before thread/sustained points: back near
+    // sweep-start temperature, serious/critical always waits,
+    // no battery reading falls back to the OS thermal state.
+    check("autotune cooldown needed until near sweep start temp",
+        autotuneCooldownNeeded("nominal", 34.0, 30.0) &&
+            autotuneCooldownNeeded("fair", 31.5, 30.0) &&
+            !autotuneCooldownNeeded("nominal", 30.9, 30.0) &&
+            !autotuneCooldownNeeded("fair", 30.5, 30.0) &&
+            autotuneCooldownNeeded("serious", 30.0, 30.0) &&
+            autotuneCooldownNeeded("critical", null, null) &&
+            autotuneCooldownNeeded("fair", null, null) &&
+            !autotuneCooldownNeeded("nominal", null, null) &&
+            !autotuneCooldownNeeded(null, null, null) &&
+            AUTOTUNE_COOLDOWN_MAX_SECS == 90)
     check("autotune best key exact point only",
         AutotuneBestKey(0.0, 4, "sustained") !=
             AutotuneBestKey(0.0, 4, "split") &&

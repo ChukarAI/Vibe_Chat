@@ -243,6 +243,42 @@ const val AUTOTUNE_PROBE_SECS = 15
 const val AUTOTUNE_REPROBE_SECS = 45
 const val AUTOTUNE_SUSTAINED_SECS = 60
 
+/**
+ * Thermal cooldown before thread-stage and sustained points.
+ * The split stage runs interleaved against drift, but thread
+ * points run back-to-back after it and the sustained winner
+ * runs last on the hottest phone of the sweep: on the Nothing
+ * Phone (2a) the sustained prefill measured 12.9 tok/s against
+ * its own probe's 41.9, and that throttled number was the one
+ * submitted. Thread/sustained points therefore wait until the
+ * phone is back near its sweep-start temperature (battery
+ * within [AUTOTUNE_COOLDOWN_TEMP_RISE_C] and no serious/critical
+ * OS thermal state), capped so a hot room cannot stall the
+ * sweep forever. Past the cap the point still runs, but its
+ * payload conditions are sampled at that point, so the row is
+ * honestly labelled with the thermal state it measured under.
+ */
+const val AUTOTUNE_COOLDOWN_MAX_SECS = 90
+const val AUTOTUNE_COOLDOWN_EXPECTED_SECS = 20
+const val AUTOTUNE_COOLDOWN_TEMP_RISE_C = 1.0
+
+/** True while a thread/sustained point should keep cooling. */
+fun autotuneCooldownNeeded(
+    thermalState: String?,
+    batteryTempC: Double?,
+    sweepStartTempC: Double?,
+): Boolean {
+    if (thermalState == "serious" || thermalState == "critical") {
+        return true
+    }
+    if (batteryTempC != null && sweepStartTempC != null) {
+        return batteryTempC > sweepStartTempC + AUTOTUNE_COOLDOWN_TEMP_RISE_C
+    }
+    // No battery temperature to compare: a fair (light-throttling)
+    // OS state is the only heat signal left.
+    return thermalState == "fair"
+}
+
 /** Engine default decode threads: half the cores, capped at 6,
  *  mirroring `resolve_threads` in the engine supervisor. */
 fun autotuneDefaultThreads(cores: Int): Int =

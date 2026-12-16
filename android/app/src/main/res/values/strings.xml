@@ -153,10 +153,13 @@
     <string name="vb_autotune_stage_split">Stage 1 of 3 — GPU split</string>
     <string name="vb_autotune_stage_threads">Stage 2 of 3 — CPU threads</string>
     <string name="vb_autotune_stage_sustained">Stage 3 of 3 — sustained winner</string>
+    <string name="vb_autotune_stage_cooldown">Cooling down before the next point…</string>
+    <string name="vb_autotune_point_stage_threads">threads</string>
+    <string name="vb_autotune_point_stage_sustained">sustained</string>
     <string name="vb_autotune_sustained_failed">Sustained run did not complete; showing the winner probe</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Fastest</string>
-    <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. The numbers above are the 60 s sustained re-run of that winner, so they can differ from its probe.</string>
+    <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. The numbers above are the 60 s sustained re-run of that winner after a thermal cooldown, so they can differ from its probe.</string>
     <string name="vb_autotune_point_invalid">Invalid measurement (no measured decode window)</string>
     <string name="vb_autotune_point_invalid_detail">invalid measurement after re-probe: prefill %1$d tokens, decode %2$d tokens (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Coolest</string>

@@ -26,6 +26,9 @@ import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.benchmarkBackendOptions
 import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.isBitNetModel
+import com.vibelocal.app.core.AUTOTUNE_COOLDOWN_EXPECTED_SECS
+import com.vibelocal.app.core.AUTOTUNE_COOLDOWN_MAX_SECS
+import com.vibelocal.app.core.autotuneCooldownNeeded
 import com.vibelocal.app.core.AUTOTUNE_PROBE_SECS
 import com.vibelocal.app.core.AUTOTUNE_REPROBE_SECS
 import com.vibelocal.app.core.AutotuneBestKey
@@ -876,7 +879,13 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * Mitigations: discarded Hybrid warmup first (Vulkan shader
      * compile), thermal gate before every point (wait up to 60 s
      * out of serious/critical, else stop and keep what measured),
-     * unload between points (RAM), failed point skipped.
+     * a cooldown back toward sweep-start temperature before each
+     * thread point and the sustained run (they otherwise measure
+     * on the hottest phone of the sweep and the throttled
+     * sustained prefill is what gets submitted), unload between
+     * points (RAM), failed point skipped. The submitted payload
+     * conditions are sampled at the sustained point itself, not
+     * at sweep start, so its thermal label is honest.
      * Fastest card = sustained winner; Coolest card = probe point
      * with the lowest end thermal state, then smallest battery
      * temperature rise. run_type "autotune", Run Score only.
@@ -894,9 +903,14 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             val defaultThreads = autotuneDefaultThreads(cores)
             val threadCandidates = autotuneThreadCandidates(cores)
                 .filter { it != defaultThreads }
+            // Cooldowns before the thread points + sustained run
+            // are expected work, not progress-bar surprises.
             var totalBudgetSecs = AUTOTUNE_WARMUP_SECS +
                 (AUTOTUNE_SWEEP_ORDER.size + threadCandidates.size) *
-                AUTOTUNE_PROBE_SECS + AUTOTUNE_SUSTAINED_SECS
+                AUTOTUNE_PROBE_SECS + AUTOTUNE_SUSTAINED_SECS +
+                (threadCandidates.size + 1) *
+                AUTOTUNE_COOLDOWN_EXPECTED_SECS
+            val sweepStartTempC = batteryTempC()
             val ticker: Job = launch {
                 var elapsedSecs = 0
                 while (isActive) {
@@ -934,6 +948,33 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 budgetSecs: Int,
                 stage: String,
             ): AutotunePointUi? {
+                if (stage == "threads" || stage == "sustained") {
+                    // Cooldown: thread points compare against a
+                    // default measured earlier on a cooler phone,
+                    // and the sustained numbers are the submitted
+                    // ones — both must start near sweep-start
+                    // temperature, not at peak sweep heat.
+                    var cooledSecs = 0
+                    while (autotuneCooldownNeeded(
+                            thermalState(), batteryTempC(), sweepStartTempC,
+                        ) && cooledSecs < AUTOTUNE_COOLDOWN_MAX_SECS
+                    ) {
+                        stageLabel(R.string.vb_autotune_stage_cooldown)
+                        delay(5_000)
+                        cooledSecs += 5
+                        if (cooledSecs > AUTOTUNE_COOLDOWN_EXPECTED_SECS) {
+                            totalBudgetSecs += 5
+                        }
+                    }
+                    // Restore the stage label the cooldown replaced.
+                    stageLabel(
+                        if (stage == "threads") {
+                            R.string.vb_autotune_stage_threads
+                        } else {
+                            R.string.vb_autotune_stage_sustained
+                        },
+                    )
+                }
                 var waitedSecs = 0
                 while (thermalState() in setOf("serious", "critical") &&
                     waitedSecs < AUTOTUNE_THERMAL_WAIT_SECS
@@ -947,6 +988,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 val backend = autotuneBackendFor(fraction)
                 val tempStart = batteryTempC()
+                // Conditions at this point (after any cooldown):
+                // the payload of the sustained/probe winner must
+                // carry the thermal state it actually measured
+                // under, not the sweep-start state.
+                val pointConditions = sampleConditions()
                 suspend fun attempt(budget: Int) =
                     container.repository.runVibeBench(
                         path,
@@ -1004,7 +1050,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             )
                         } else {
                             outcomes[fraction to threads] =
-                                VibeRepositoryOutcome(o.result, o.entryJson)
+                                VibeRepositoryOutcome(
+                                    o.result, o.entryJson, pointConditions,
+                                )
                             AutotunePointUi(
                                 fraction, o.result,
                                 threads = threads,
@@ -1169,7 +1217,10 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 val (preview, blockReason) = buildPayload(
                     result,
                     bestOutcome.entryJson,
-                    conditionsStart,
+                    // Sustained/probe point conditions, not sweep
+                    // start: the thermal label must describe the
+                    // measurement being submitted.
+                    bestOutcome.conditions ?: conditionsStart,
                     runModel = s.models.firstOrNull { it.path == path },
                     runTier = BenchmarkTier.AUTOTUNE,
                     runType = "autotune",
@@ -1215,9 +1266,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     ) {
         viewModelScope.launch {
             _progress.value = 0f
-            val totalBudgetSecs =
+            var totalBudgetSecs =
                 SPECULATIVE_DRAFT_LENGTHS.size * AUTOTUNE_PROBE_SECS +
-                    AUTOTUNE_SUSTAINED_SECS
+                    AUTOTUNE_SUSTAINED_SECS +
+                    AUTOTUNE_COOLDOWN_EXPECTED_SECS
+            val sweepStartTempC = batteryTempC()
             val ticker: Job = launch {
                 var elapsedSecs = 0
                 while (isActive) {
@@ -1237,6 +1290,30 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 budgetSecs: Int,
                 stage: String,
             ): SpeculativePointUi? {
+                if (stage == "sustained") {
+                    // Same cooldown as Auto-tune: the sustained
+                    // numbers are the submitted ones and must not
+                    // measure at peak sweep heat.
+                    var cooledSecs = 0
+                    while (autotuneCooldownNeeded(
+                            thermalState(), batteryTempC(), sweepStartTempC,
+                        ) && cooledSecs < AUTOTUNE_COOLDOWN_MAX_SECS
+                    ) {
+                        _state.update {
+                            it.copy(
+                                speculativeStage = container.appContext
+                                    .getString(
+                                        R.string.vb_autotune_stage_cooldown,
+                                    ),
+                            )
+                        }
+                        delay(5_000)
+                        cooledSecs += 5
+                        if (cooledSecs > AUTOTUNE_COOLDOWN_EXPECTED_SECS) {
+                            totalBudgetSecs += 5
+                        }
+                    }
+                }
                 var waitedSecs = 0
                 while (thermalState() in setOf("serious", "critical") &&
                     waitedSecs < AUTOTUNE_THERMAL_WAIT_SECS
@@ -1260,6 +1337,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                         ),
                     )
                 }
+                val pointConditions = sampleConditions()
                 val outcome = container.repository.runVibeBench(
                     path,
                     budgetSecs,
@@ -1278,8 +1356,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 container.repository.unloadModel()
                 val point = outcome.fold(
                     onSuccess = { o ->
-                        outcomes[draftMax] =
-                            VibeRepositoryOutcome(o.result, o.entryJson)
+                        outcomes[draftMax] = VibeRepositoryOutcome(
+                            o.result, o.entryJson, pointConditions,
+                        )
                         SpeculativePointUi(draftMax, o.result, stage = stage)
                     },
                     onFailure = { e ->
@@ -1385,7 +1464,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 val (preview, blockReason) = buildPayload(
                     result,
                     bestOutcome.entryJson,
-                    conditionsStart,
+                    bestOutcome.conditions ?: conditionsStart,
                     runModel = s.models.firstOrNull { it.path == path },
                     runTier = BenchmarkTier.AUTOTUNE,
                     runType = "speculative",
@@ -1420,6 +1499,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     private data class VibeRepositoryOutcome(
         val result: VibeBenchResult,
         val entryJson: String?,
+        /** Conditions sampled at this point's start (sweeps);
+         *  null for single runs, whose conditions are the run's. */
+        val conditions: RunConditions? = null,
     )
 
     /**
