@@ -524,6 +524,57 @@ fun main(args: Array<String>) {
             !autotuneCooldownNeeded("nominal", null, null) &&
             !autotuneCooldownNeeded(null, null, null) &&
             AUTOTUNE_COOLDOWN_MAX_SECS == 90)
+    // End-of-sweep second chances: five-minute shared cap,
+    // interior outlier >40% from both neighbours retests,
+    // endpoints (real CPU/GPU cliff) never do, and ranking
+    // collapses original+retest by mean workload / worst heat
+    // so a lucky burst cannot win alone.
+    check("autotune retry phase cap five minutes",
+        AUTOTUNE_RETRY_PHASE_MAX_SECS == 300 &&
+            AUTOTUNE_OUTLIER_RATIO == 1.4)
+    fun setupAt(fraction: Double, workloadSecs: Double, threads: Int = 4) =
+        // Rates back-solved so workload = 512/pp + 128/tg with
+        // pp = tg: (512+128)/rate = workload.
+        AutotuneSetup(
+            fraction, threads,
+            prefillTokS = 640.0 / workloadSecs,
+            decodeTokS = 640.0 / workloadSecs,
+            complete = true,
+        )
+    check("autotune outlier interior only",
+        autotuneOutlierSetups(listOf(
+            setupAt(0.0, 20.0), setupAt(0.25, 21.0),
+            setupAt(0.5, 40.0), setupAt(0.75, 21.0),
+            setupAt(1.0, 60.0),
+        )).map { it.requestedFraction } == listOf(0.5) &&
+            autotuneOutlierSetups(listOf(
+                setupAt(0.0, 20.0), setupAt(0.25, 21.0),
+                setupAt(0.5, 25.0), setupAt(0.75, 21.0),
+                setupAt(1.0, 22.0),
+            )).isEmpty() &&
+            autotuneOutlierSetups(listOf(
+                setupAt(0.0, 20.0, threads = 2),
+                setupAt(0.0, 10.0, threads = 4),
+                setupAt(0.0, 20.0, threads = 6),
+            )).map { it.threads } == listOf(4))
+    check("autotune retest collapse mean workload worst heat",
+        autotuneCollapseRetests(listOf(
+            setupAt(0.5, 10.0).copy(tempRiseC = 0.2, thermalRank = 0),
+            setupAt(0.5, 30.0).copy(tempRiseC = 1.5, thermalRank = 1),
+            setupAt(0.0, 18.0),
+        )).let { collapsed ->
+            collapsed.size == 2 &&
+                collapsed.first { it.requestedFraction == 0.5 }.let {
+                    kotlin.math.abs(it.workloadSeconds - 20.0) < 1e-9 &&
+                        it.tempRiseC == 1.5 && it.thermalRank == 1
+                }
+        } &&
+            // Fast outlier 10 s + retest 30 s ranks as 20 s, so
+            // the steady 18 s setup wins, not the burst.
+            fastestAutotuneSetup(listOf(
+                setupAt(0.5, 10.0), setupAt(0.5, 30.0),
+                setupAt(0.0, 18.0),
+            ))?.requestedFraction == 0.0)
     check("autotune best key exact point only",
         AutotuneBestKey(0.0, 4, "sustained") !=
             AutotuneBestKey(0.0, 4, "split") &&

@@ -31,6 +31,8 @@ import com.vibelocal.app.core.AUTOTUNE_COOLDOWN_MAX_SECS
 import com.vibelocal.app.core.autotuneCooldownNeeded
 import com.vibelocal.app.core.AUTOTUNE_PROBE_SECS
 import com.vibelocal.app.core.AUTOTUNE_REPROBE_SECS
+import com.vibelocal.app.core.AUTOTUNE_RETRY_PHASE_MAX_SECS
+import com.vibelocal.app.core.autotuneOutlierSetups
 import com.vibelocal.app.core.AutotuneBestKey
 import com.vibelocal.app.core.autotuneMeasurementValid
 import com.vibelocal.app.core.AUTOTUNE_SUSTAINED_SECS
@@ -883,7 +885,12 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * thread point and the sustained run (they otherwise measure
      * on the hottest phone of the sweep and the throttled
      * sustained prefill is what gets submitted), unload between
-     * points (RAM), failed point skipped. The submitted payload
+     * points (RAM), failed point skipped. Before the winner is
+     * picked, skipped points retry once and outlier points
+     * (>40% workload from both neighbours) retest once, sharing
+     * a five-minute cap including cooldowns; both measurements
+     * stay on screen and ranking collapses them by mean
+     * workload / worst heat. The submitted payload
      * conditions are sampled at the sustained point itself, not
      * at sweep start, so its thermal label is honest.
      * Fastest card = sustained winner; Coolest card = probe point
@@ -947,8 +954,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 threads: Int,
                 budgetSecs: Int,
                 stage: String,
+                cooldownMaxSecs: Int = AUTOTUNE_COOLDOWN_MAX_SECS,
             ): AutotunePointUi? {
-                if (stage == "threads" || stage == "sustained") {
+                if (stage in setOf("threads", "sustained", "retry", "retest")) {
                     // Cooldown: thread points compare against a
                     // default measured earlier on a cooler phone,
                     // and the sustained numbers are the submitted
@@ -957,7 +965,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     var cooledSecs = 0
                     while (autotuneCooldownNeeded(
                             thermalState(), batteryTempC(), sweepStartTempC,
-                        ) && cooledSecs < AUTOTUNE_COOLDOWN_MAX_SECS
+                        ) && cooledSecs < cooldownMaxSecs
                     ) {
                         stageLabel(R.string.vb_autotune_stage_cooldown)
                         delay(5_000)
@@ -968,10 +976,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     }
                     // Restore the stage label the cooldown replaced.
                     stageLabel(
-                        if (stage == "threads") {
-                            R.string.vb_autotune_stage_threads
-                        } else {
-                            R.string.vb_autotune_stage_sustained
+                        when (stage) {
+                            "threads" -> R.string.vb_autotune_stage_threads
+                            "retry" -> R.string.vb_autotune_stage_retry
+                            "retest" -> R.string.vb_autotune_stage_retest
+                            else -> R.string.vb_autotune_stage_sustained
                         },
                     )
                 }
@@ -1108,11 +1117,74 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     if (thermalStopped) break
                 }
             }
-            val probeSetups = pointsUi.mapNotNull { it.toSetup() }
+            // End of sweep, before the winner is picked:
+            // second chances under one five-minute cap
+            // (cooldowns included). Skipped points retry once
+            // — a transient failure/invalid sample should not
+            // bias the per-SoC picture — then outlier points
+            // (>40% workload away from both neighbours)
+            // retest once, keeping both measurements for
+            // ranking. A thermal stop earlier does not cancel
+            // this: the cooldown is exactly what may clear it.
+            val retryPhaseStartMs = System.currentTimeMillis()
+            fun retryRemainingSecs(): Int = (
+                AUTOTUNE_RETRY_PHASE_MAX_SECS -
+                    (System.currentTimeMillis() - retryPhaseStartMs) / 1000
+                ).toInt().coerceAtLeast(0)
+            val skippedPoints = pointsUi
+                .filter { it.result == null && it.stage != "sustained" }
+                .distinctBy { it.requestedFraction to it.threads }
+            if (skippedPoints.isNotEmpty()) {
+                stageLabel(R.string.vb_autotune_stage_retry)
+                totalBudgetSecs += minOf(
+                    AUTOTUNE_RETRY_PHASE_MAX_SECS,
+                    skippedPoints.size *
+                        (AUTOTUNE_PROBE_SECS + AUTOTUNE_COOLDOWN_EXPECTED_SECS),
+                )
+                thermalStopped = false
+                for (point in skippedPoints) {
+                    if (retryRemainingSecs() <= AUTOTUNE_PROBE_SECS) break
+                    runPoint(
+                        point.requestedFraction, point.threads,
+                        AUTOTUNE_PROBE_SECS, "retry",
+                        cooldownMaxSecs = (retryRemainingSecs() -
+                            AUTOTUNE_PROBE_SECS).coerceAtLeast(0),
+                    )
+                    if (thermalStopped) break
+                }
+            }
+            val outlierSetups = autotuneOutlierSetups(
+                pointsUi.filter { it.stage != "sustained" }
+                    .mapNotNull { it.toSetup() },
+            )
+            if (outlierSetups.isNotEmpty() && !thermalStopped) {
+                stageLabel(R.string.vb_autotune_stage_retest)
+                totalBudgetSecs += minOf(
+                    retryRemainingSecs(),
+                    outlierSetups.size *
+                        (AUTOTUNE_PROBE_SECS + AUTOTUNE_COOLDOWN_EXPECTED_SECS),
+                )
+                for (setup in outlierSetups) {
+                    if (retryRemainingSecs() <= AUTOTUNE_PROBE_SECS) break
+                    runPoint(
+                        setup.requestedFraction, setup.threads,
+                        AUTOTUNE_PROBE_SECS, "retest",
+                        cooldownMaxSecs = (retryRemainingSecs() -
+                            AUTOTUNE_PROBE_SECS).coerceAtLeast(0),
+                    )
+                    if (thermalStopped) break
+                }
+            }
+            val probeSetups = pointsUi
+                .filter { it.stage != "sustained" }
+                .mapNotNull { it.toSetup() }
             val winner = fastestAutotuneSetup(probeSetups)
             val coolestSetup = coolestAutotuneSetup(probeSetups)
             val coolestCard = coolestSetup?.let { setup ->
-                pointsUi.firstOrNull {
+                // Latest measurement of the setup (retest/retry
+                // supersedes the original for display; ranking
+                // already collapsed both).
+                pointsUi.lastOrNull {
                     it.requestedFraction == setup.requestedFraction &&
                         it.threads == setup.threads && it.result != null
                 }
@@ -1172,7 +1244,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             }
             val result = bestOutcome.result
             val fastestCard = sustainedPoint?.takeIf { sustainedValid }
-                ?: pointsUi.firstOrNull {
+                ?: pointsUi.lastOrNull {
                     it.requestedFraction == winner.requestedFraction &&
                         it.threads == winner.threads && it.result != null
                 }
@@ -1187,7 +1259,15 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 0.0 -> 0
                 else -> result.gpuLayersOffloaded
             }
-            val skipped = pointsUi.count { it.result == null && it.stage != "sustained" }
+            // A setup recovered by its retry is not skipped,
+            // and a setup skipped twice counts once.
+            val measuredKeys = pointsUi
+                .filter { it.result != null }
+                .map { it.requestedFraction to it.threads }.toSet()
+            val skipped = pointsUi
+                .filter { it.result == null && it.stage != "sustained" }
+                .map { it.requestedFraction to it.threads }
+                .distinct().count { it !in measuredKeys }
             _state.update {
                 it.copy(
                     running = false,

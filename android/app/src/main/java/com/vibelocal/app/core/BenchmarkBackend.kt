@@ -262,6 +262,24 @@ const val AUTOTUNE_COOLDOWN_MAX_SECS = 90
 const val AUTOTUNE_COOLDOWN_EXPECTED_SECS = 20
 const val AUTOTUNE_COOLDOWN_TEMP_RISE_C = 1.0
 
+/**
+ * End-of-sweep second chances, after the split + thread stages
+ * and before the sustained winner, so a recovered point can
+ * still win: every skipped point (failed load, invalid sample
+ * even after its longer re-probe — transient causes like a
+ * thermal spike or a killed server) is retried once, and every
+ * outlier point (workload time more than 40% away from the mean
+ * of its two neighbours on the fraction or thread axis) is
+ * retested once. Both phases share one wall-clock cap of five
+ * minutes including their cooldowns, so a bad day cannot stretch
+ * the sweep without bound; points the cap leaves unretried stay
+ * honestly skipped. A retest never replaces the original: both
+ * measurements stay on screen, and ranking collapses them (see
+ * [autotuneCollapseRetests]).
+ */
+const val AUTOTUNE_RETRY_PHASE_MAX_SECS = 300
+const val AUTOTUNE_OUTLIER_RATIO = 1.4
+
 /** True while a thread/sustained point should keep cooling. */
 fun autotuneCooldownNeeded(
     thermalState: String?,
@@ -312,9 +330,15 @@ data class AutotuneSetup(
     val complete: Boolean,
     val tempRiseC: Double? = null,
     val thermalRank: Int = 0,
+    /** Ranked workload when this setup collapses an original
+     *  measurement plus its outlier retest: the mean of both
+     *  workload times, which the mean rates alone would not
+     *  reproduce. Null for a single measurement. */
+    val rankedWorkloadSeconds: Double? = null,
 ) {
     val workloadSeconds: Double
-        get() = autotuneWorkloadSeconds(prefillTokS, decodeTokS)
+        get() = rankedWorkloadSeconds
+            ?: autotuneWorkloadSeconds(prefillTokS, decodeTokS)
     val valid: Boolean
         get() = autotuneMeasurementValid(complete, prefillTokS, decodeTokS)
 }
@@ -328,20 +352,118 @@ data class AutotuneBestKey(
     val stage: String,
 )
 
+/**
+ * Valid setups whose workload time deviates by more than 40%
+ * from the mean of their two neighbours — adjacent fractions at
+ * the same thread count, or adjacent thread counts at the same
+ * fraction. Interior points only: the endpoints (pure CPU, full
+ * GPU) legitimately differ hugely from their single neighbour
+ * on some SoCs (hybrid decode collapse on Mali), and retesting
+ * a real cliff teaches nothing. An interior point far from both
+ * neighbours is either a transient disturbance or a real
+ * non-monotonic sweet spot; one retest tells them apart.
+ */
+fun autotuneOutlierSetups(setups: List<AutotuneSetup>): List<AutotuneSetup> {
+    val valid = autotuneCollapseRetests(setups).filter { it.valid }
+    val outliers = linkedMapOf<Pair<Double, Int>, AutotuneSetup>()
+    fun scan(axis: List<AutotuneSetup>) {
+        // Deviation ratio per interior point. One true outlier
+        // contaminates its neighbours' ratios too (their mean
+        // includes the outlier), so only a local maximum of
+        // deviation retests — the point actually responsible.
+        val ratios = DoubleArray(axis.size) { 1.0 }
+        for (i in 1 until axis.size - 1) {
+            val neighbourMean =
+                (axis[i - 1].workloadSeconds + axis[i + 1].workloadSeconds) / 2.0
+            // Neighbours must agree with each other first: a
+            // point between two wildly different neighbours
+            // (e.g. beside the full-GPU cliff) has no coherent
+            // baseline to deviate from.
+            val neighbourSpread = maxOf(
+                axis[i - 1].workloadSeconds, axis[i + 1].workloadSeconds,
+            ) / minOf(
+                axis[i - 1].workloadSeconds, axis[i + 1].workloadSeconds,
+            )
+            if (neighbourMean.isFinite() && neighbourMean > 0.0 &&
+                axis[i].workloadSeconds.isFinite() &&
+                neighbourSpread <= AUTOTUNE_OUTLIER_RATIO
+            ) {
+                val ratio = axis[i].workloadSeconds / neighbourMean
+                ratios[i] = maxOf(ratio, 1.0 / ratio)
+            }
+        }
+        for (i in 1 until axis.size - 1) {
+            if (ratios[i] > AUTOTUNE_OUTLIER_RATIO &&
+                ratios[i] >= ratios[i - 1] && ratios[i] >= ratios[i + 1]
+            ) {
+                val point = axis[i]
+                outliers[point.requestedFraction to point.threads] = point
+            }
+        }
+    }
+    valid.groupBy { it.threads }.values.forEach { sameThreads ->
+        scan(sameThreads.sortedBy { it.requestedFraction })
+    }
+    valid.groupBy { it.requestedFraction }.values.forEach { sameFraction ->
+        scan(sameFraction.sortedBy { it.threads })
+    }
+    return outliers.values.toList()
+}
+
+/**
+ * Collapse repeated measurements of one setup (original +
+ * outlier retest, or a recovered retry beside a valid point)
+ * into the single setup ranking sees. Ranking rules: workload
+ * is the MEAN of both measurements — a lucky fast outlier
+ * cannot win on its burst alone, and an unlucky slow one is
+ * not held against the setup at full weight either; rates are
+ * the mean rates; heat is conservative (worst thermal rank,
+ * largest measured temperature rise), so Coolest never picks a
+ * setup on the cooler of two readings. Both raw measurements
+ * stay on screen; only ranking collapses. Invalid setups pass
+ * through untouched and never rank.
+ */
+fun autotuneCollapseRetests(setups: List<AutotuneSetup>): List<AutotuneSetup> {
+    val (valid, invalid) = setups.partition { it.valid }
+    val collapsed = valid
+        .groupBy { it.requestedFraction to it.threads }
+        .values.map { group ->
+            if (group.size == 1) {
+                group.single()
+            } else {
+                AutotuneSetup(
+                    requestedFraction = group.first().requestedFraction,
+                    threads = group.first().threads,
+                    prefillTokS = group.map { it.prefillTokS }.average(),
+                    decodeTokS = group.map { it.decodeTokS }.average(),
+                    complete = true,
+                    tempRiseC = group.mapNotNull { it.tempRiseC }.maxOrNull(),
+                    thermalRank = group.maxOf { it.thermalRank },
+                    rankedWorkloadSeconds =
+                        group.map { it.workloadSeconds }.average(),
+                )
+            }
+        }
+    return collapsed + invalid
+}
+
 /** Fastest valid setup by estimated workload time
- *  (512-token prefill + 128-token decode). */
+ *  (512-token prefill + 128-token decode), repeated
+ *  measurements collapsed by [autotuneCollapseRetests]. */
 fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
-    setups.filter { it.valid }.minByOrNull { it.workloadSeconds }
+    autotuneCollapseRetests(setups)
+        .filter { it.valid }.minByOrNull { it.workloadSeconds }
 
 /**
  * Coolest complete setup: lowest end thermal state first, then
  * smallest battery temperature rise; ties break toward faster.
  * A setup with no temperature reading ranks behind one with a
  * measured rise at the same thermal state — unknown is not
- * treated as zero heat.
+ * treated as zero heat. Repeated measurements collapse first
+ * (worst heat reading counts).
  */
 fun coolestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
-    setups.filter { it.valid }.minWithOrNull(
+    autotuneCollapseRetests(setups).filter { it.valid }.minWithOrNull(
         compareBy<AutotuneSetup> { it.thermalRank }
             .thenBy { it.tempRiseC ?: Double.POSITIVE_INFINITY }
             .thenBy { it.workloadSeconds },

@@ -420,6 +420,12 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                     "sustained" -> " · " + stringResource(
                                         R.string.vb_autotune_point_stage_sustained,
                                     )
+                                    "retry" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_retry,
+                                    )
+                                    "retest" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_retest,
+                                    )
                                     else -> ""
                                 } + if (best) {
                                     " · " + stringResource(R.string.vb_autotune_best)
@@ -434,7 +440,15 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                     point.error ?: stringResource(
                                         R.string.vb_autotune_point_invalid,
                                     ),
-                                )
+                                ) + when (point.stage) {
+                                    "retry" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_retry,
+                                    )
+                                    "retest" -> " · " + stringResource(
+                                        R.string.vb_autotune_point_stage_retest,
+                                    )
+                                    else -> ""
+                                }
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (best) {

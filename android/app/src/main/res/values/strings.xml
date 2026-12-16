@@ -154,8 +154,12 @@
     <string name="vb_autotune_stage_threads">Stage 2 of 3 — CPU threads</string>
     <string name="vb_autotune_stage_sustained">Stage 3 of 3 — sustained winner</string>
     <string name="vb_autotune_stage_cooldown">Cooling down before the next point…</string>
+    <string name="vb_autotune_stage_retry">Retrying skipped points…</string>
+    <string name="vb_autotune_stage_retest">Retesting outlier points…</string>
     <string name="vb_autotune_point_stage_threads">threads</string>
     <string name="vb_autotune_point_stage_sustained">sustained</string>
+    <string name="vb_autotune_point_stage_retry">retry</string>
+    <string name="vb_autotune_point_stage_retest">retest</string>
     <string name="vb_autotune_sustained_failed">Sustained run did not complete; showing the winner probe</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Fastest</string>
