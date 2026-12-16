@@ -141,7 +141,6 @@ class VibeHttpClient {
         nBatch?.let { body.put("n_batch", it) }
         nUbatch?.let { body.put("n_ubatch", it) }
         nThreads?.let { body.put("n_threads", it) }
-        if (smallProbe) body.put("small_probe", true)
         if (!draftPath.isNullOrBlank() && draftMax != null) {
             body.put("draft_path", draftPath)
             body.put("draft_max", draftMax)
@@ -174,6 +173,7 @@ class VibeHttpClient {
             .put("backend", backend)
         gpuOffloadFraction?.let { body.put("gpu_offload_fraction", it) }
         nThreads?.let { body.put("n_threads", it) }
+        if (smallProbe) body.put("small_probe", true)
         if (!draftPath.isNullOrBlank() && draftMax != null) {
             body.put("draft_path", draftPath)
             body.put("draft_max", draftMax)
