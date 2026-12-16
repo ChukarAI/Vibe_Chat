@@ -141,6 +141,7 @@ class VibeHttpClient {
         nBatch?.let { body.put("n_batch", it) }
         nUbatch?.let { body.put("n_ubatch", it) }
         nThreads?.let { body.put("n_threads", it) }
+        if (smallProbe) body.put("small_probe", true)
         if (!draftPath.isNullOrBlank() && draftMax != null) {
             body.put("draft_path", draftPath)
             body.put("draft_max", draftMax)
@@ -167,6 +168,7 @@ class VibeHttpClient {
         draftPath: String? = null,
         draftMax: Int? = null,
         draftBackend: String? = null,
+        smallProbe: Boolean = false,
     ): Result<VibeBenchResult> {
         val body = JSONObject().put("path", path).put("budget_secs", budgetSecs)
             .put("backend", backend)

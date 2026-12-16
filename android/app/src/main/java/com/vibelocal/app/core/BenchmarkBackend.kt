@@ -203,9 +203,11 @@ data class AutotunePoint(
 }
 
 /** A sweep measurement is rankable only with a complete sample
- *  and positive finite rates. In particular decode 0 means the
- *  probe budget ran out before a measured decode window (slow
- *  GPU prefill can do this); it is invalid, never a speed. */
+ *  and positive finite rates. Probe points use the small
+ *  workload (minimum 48 prefill / 16 decode tokens) so slow
+ *  hybrid prefill can finish; the sustained winner and the
+ *  submitted payload still require the standard sample. Decode
+ *  0 is invalid, never a speed. */
 fun autotuneMeasurementValid(
     complete: Boolean,
     prefillTokS: Double,
@@ -215,7 +217,7 @@ fun autotuneMeasurementValid(
 ): Boolean = complete &&
     prefillTokS.isFinite() && prefillTokS > 0.0 &&
     decodeTokS.isFinite() && decodeTokS > 0.0 &&
-    prefillTokens >= 128 && decodeTokens >= 32
+    prefillTokens >= 48 && decodeTokens >= 16
 
 /** Best measured sweep point by workload time; null when no
  *  point produced a valid complete result. */

@@ -144,7 +144,7 @@
     <string name="vb_backend_manual_hybrid">Manual GPU layers (Pro)</string>
     <string name="vb_autotune_title">Auto-tune sweep</string>
     <string name="vb_autotune_point">%1$d%% GPU · prefill %2$.1f tok/s · decode %3$.1f tok/s</string>
-    <string name="vb_autotune_point_failed">%1$d%% GPU · skipped</string>
+    <string name="vb_autotune_point_failed">%1$d%% GPU · %2$d threads · skipped — %3$s</string>
     <string name="vb_autotune_best">best</string>
     <string name="vb_autotune_failed">Auto-tune could not measure any GPU split on this device</string>
     <string name="vb_autotune_thermal_stop">Sweep stopped early: device too hot</string>
@@ -158,6 +158,7 @@
     <string name="vb_autotune_fastest">Fastest</string>
     <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. The numbers above are the 60 s sustained re-run of that winner, so they can differ from its probe.</string>
     <string name="vb_autotune_point_invalid">Invalid measurement (no measured decode window)</string>
+    <string name="vb_autotune_point_invalid_detail">invalid measurement after re-probe: prefill %1$d tokens, decode %2$d tokens (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Coolest</string>
     <string name="vb_autotune_setup_line">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_temp_rise">Battery +%1$.1f°C during probe</string>

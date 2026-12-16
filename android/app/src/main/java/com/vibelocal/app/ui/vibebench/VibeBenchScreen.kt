@@ -417,7 +417,12 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                 }
                             } else {
                                 stringResource(
-                                    R.string.vb_autotune_point_failed, pct,
+                                    R.string.vb_autotune_point_failed,
+                                    pct,
+                                    point.threads,
+                                    point.error ?: stringResource(
+                                        R.string.vb_autotune_point_invalid,
+                                    ),
                                 )
                             },
                             style = MaterialTheme.typography.bodyMedium,

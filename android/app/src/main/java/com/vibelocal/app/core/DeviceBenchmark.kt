@@ -142,6 +142,10 @@ object DeviceBenchmarkPayload {
         ) {
             "hybrid run without measured partial gpu_offload_fraction stays local-only"
         }
+        val threads = config.threads
+        require(threads == null || threads in 1..256) {
+            "threads must be an integer in 1..256: $threads"
+        }
         val gpuLayersOffloaded = config.gpuLayersOffloaded
         val gpuLayersTotal = config.gpuLayersTotal
         require(
@@ -240,6 +244,9 @@ object DeviceBenchmarkPayload {
         // Flat backend is canonicalised to the server enum; the true
         // backend name stays verbatim in config.backend below.
         b.field("backend", flatBackend.json())
+        // Flat integer, not only config.threads: the server reads
+        // flat fields and stored null when this was nested-only.
+        threads?.let { b.field("threads", it.toString()) }
         gpuFraction?.let { b.field("gpu_offload_fraction", it.num()) }
         gpuLayersOffloaded?.let { b.field("gpu_layers_offloaded", it.toString()) }
         gpuLayersTotal?.let { b.field("gpu_layers_total", it.toString()) }
@@ -276,7 +283,7 @@ object DeviceBenchmarkPayload {
         b.append(",\"config\":{")
         b.field("backend", config.backend.json(), first = true)
         b.field("engine", config.engine.json())
-        config.threads?.let { b.field("threads", it.toString()) }
+        threads?.let { b.field("threads", it.toString()) }
         b.field("ctx_size", ctxSize.toString())
         config.kvCacheQuant?.let { b.field("kv_cache_quant", it.json()) }
         config.flashAttn?.let { b.field("flash_attn", it.toString()) }

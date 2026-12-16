@@ -78,6 +78,7 @@ fun main(args: Array<String>) {
     check("flat os_platform", flat.contains("\"os_platform\":\"android\""))
     check("flat app_version", flat.contains("\"app_version\":\"1.0.0\""))
     check("flat backend", flat.contains("\"backend\":\"cpu\""))
+    check("flat threads integer", flat.contains("\"threads\":4") && !flat.contains("\"threads\":4.0"))
     check("flat model_id (GGUF internal name)", flat.contains("\"model_id\":\"LFM3-1.7B\""))
     check("flat hf_repo_id", flat.contains("\"hf_repo_id\":\"LiquidAI/LFM3-1.7B-GGUF\""))
     check("flat quant", flat.contains("\"quant\":\"Q4_K_M\""))
@@ -496,6 +497,10 @@ fun main(args: Array<String>) {
         fastestAutotuneSetup(setups)?.let {
             it.requestedFraction == 0.0 && it.threads == 4
         } == true)
+    check("autotune small probe minimum sample",
+        autotuneMeasurementValid(true, 5.9, 9.3, 56, 16) &&
+            !autotuneMeasurementValid(true, 5.9, 9.3, 47, 16) &&
+            !autotuneMeasurementValid(true, 5.9, 9.3, 56, 15))
     check("autotune decode zero invalid never ranked",
         !autotuneMeasurementValid(true, 12.3, 0.0, 512, 0) &&
             fastestAutotuneSetup(listOf(
@@ -531,6 +536,9 @@ fun main(args: Array<String>) {
         ),
         conditions = baseConditions.copy(runType = "autotune"),
     )
+    check("autotune threads flat integer",
+        autotune.substringBefore(",\"device\":{")
+            .contains("\"threads\":4"))
     check("autotune run_type flat",
         autotune.substringBefore(",\"device\":{")
             .contains("\"run_type\":\"autotune\""))

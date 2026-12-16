@@ -1119,6 +1119,10 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
     };
     // Explicit CPU threads (Auto-tune thread stage): 1..=256 or
     // absent; anything else is a 400 before the engine is touched.
+    let small_probe = value
+        .get("small_probe")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let n_threads = match value.get("n_threads") {
         None | Some(serde_json::Value::Null) => None,
         Some(v) => match v.as_u64().filter(|n| (1..=256).contains(n)) {
@@ -1126,6 +1130,12 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
             None => return Ok(err_json(400, "n_threads must be 1..=256")),
         },
     };
+    let n_threads = Some(vibe_local_engine::resolve_threads(
+        n_threads,
+        std::thread::available_parallelism()
+            .map(|n| n.get() as u32)
+            .unwrap_or(4),
+    ));
     // Pro speculative: draft_path + draft_max (2/4/6/8) +
     // optional draft_backend, all validated before the engine
     // is touched; partial speculative fields are a 400.
@@ -1309,7 +1319,11 @@ fn vibebench_route(request: &mut Request, state: &AppState) -> HttpResult {
         ));
     }
     let budget = value["budget_secs"].as_u64().unwrap_or(15);
-    let mut result = match state.config.engine.vibebench(budget) {
+    let mut result = match state
+        .config
+        .engine
+        .vibebench_with_workload(budget, small_probe)
+    {
         Ok(result) => result,
         Err(e) => {
             state.config.engine.unload();

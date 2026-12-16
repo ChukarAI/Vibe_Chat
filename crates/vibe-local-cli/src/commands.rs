@@ -96,6 +96,9 @@ pub struct BenchBackendChoice<'a> {
     pub draft_path: Option<&'a str>,
     pub draft_max: Option<u32>,
     pub draft_backend: Option<&'a str>,
+    /// Small Auto-tune probe workload (shorter prefill/completion);
+    /// sustained and ordinary runs keep the standard workload.
+    pub small_probe: bool,
 }
 
 pub fn bench(
@@ -109,8 +112,15 @@ pub fn bench(
 ) -> anyhow::Result<BenchOutcome> {
     let backend_choice = backend.choice;
     let gpu_offload_fraction = backend.gpu_offload_fraction;
-    let bench_threads = backend.n_threads;
+    let small_probe = backend.small_probe;
     let hw = HardwareProbe::scan();
+    // Report the thread count the server actually loads with,
+    // including the engine default and the cores-1 cap — never
+    // null merely because the caller left it unset.
+    let bench_threads = Some(vibe_local_engine::resolve_threads(
+        backend.n_threads,
+        hw.cpu_cores.max(1) as u32,
+    ));
     let path = resolve_target(target, models_dir, &hw)?;
     let info = gguf::parse_file(&path)?;
     db.lock().unwrap().insert_inspection(&info)?;
@@ -293,7 +303,7 @@ pub fn bench(
                 .unwrap_or_default()
         );
     }
-    let mut result = match engine.vibebench(budget_secs) {
+    let mut result = match engine.vibebench_with_workload(budget_secs, small_probe) {
         Ok(result) => result,
         Err(e) => {
             engine.unload();

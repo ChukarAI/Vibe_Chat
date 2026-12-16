@@ -1385,6 +1385,7 @@ enum EngineCommand {
     },
     VibeBench {
         budget_secs: u64,
+        small_probe: bool,
         resp: SyncSender<anyhow::Result<VibeBenchResult>>,
     },
     Embeddings {
@@ -2019,9 +2020,18 @@ impl Engine {
     }
 
     pub fn vibebench(&self, budget_secs: u64) -> anyhow::Result<VibeBenchResult> {
+        self.vibebench_with_workload(budget_secs, false)
+    }
+
+    pub fn vibebench_with_workload(
+        &self,
+        budget_secs: u64,
+        small_probe: bool,
+    ) -> anyhow::Result<VibeBenchResult> {
         self.call(
             |tx| EngineCommand::VibeBench {
                 budget_secs,
+                small_probe,
                 resp: tx,
             },
             Duration::from_secs(budget_secs + 120),
@@ -2279,7 +2289,11 @@ fn worker_loop(
                     }
                     let _ = resp.send(result);
                 }
-                EngineCommand::VibeBench { budget_secs, resp } => {
+                EngineCommand::VibeBench {
+                    budget_secs,
+                    small_probe,
+                    resp,
+                } => {
                     thermal.poll();
                     let result = match loaded.as_mut() {
                         None => Err(anyhow::anyhow!(
@@ -2287,7 +2301,13 @@ fn worker_loop(
                         )),
                         Some(model) => {
                             model.last_activity = Instant::now();
-                            run_vibebench(model, budget_secs, &micro, config.internal_port)
+                            run_vibebench(
+                                model,
+                                budget_secs,
+                                small_probe,
+                                &micro,
+                                config.internal_port,
+                            )
                         }
                     };
                     if let Some(model) = loaded.as_mut() {
@@ -2433,7 +2453,7 @@ fn kill_child_bounded(mut child: Child) {
 /// little speed and leaves the other half for the interface. An
 /// explicit user setting is honoured but capped at cores-1 so one
 /// core always stays free for the UI.
-fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
+pub fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
     let cores = cores.max(1);
     match requested {
         Some(n) => n.clamp(1, cores.saturating_sub(1).max(1)),
@@ -3975,6 +3995,7 @@ fn embed_with(model: &LoadedModel, inputs: &[String], port: u16) -> anyhow::Resu
 fn run_vibebench(
     model: &mut LoadedModel,
     budget_secs: u64,
+    small_probe: bool,
     micro: &MicroEval,
     port: u16,
 ) -> anyhow::Result<VibeBenchResult> {
@@ -4012,11 +4033,12 @@ fn run_vibebench(
             None => util::process_rss_mb(std::process::id()),
         }
     };
-    let mut result = vibebench::run(
+    let mut result = vibebench::run_with_workload(
         budget_secs,
         &model_name,
         &backend,
         &engine,
+        small_probe,
         |prompt, n, stream| probe(model, prompt, n, stream, micro, port),
         sampler,
     )?;

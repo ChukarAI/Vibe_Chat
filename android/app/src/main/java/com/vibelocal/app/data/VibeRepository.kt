@@ -444,6 +444,7 @@ class VibeRepository(
         draftPath: String? = null,
         draftMax: Int? = null,
         draftBackend: String? = null,
+        smallProbe: Boolean = false,
     ): Result<VibeBenchOutcome> =
         withGenerationActive { withContext(Dispatchers.IO) {
             val result = if (nativeAvailable) {
@@ -459,6 +460,7 @@ class VibeRepository(
                         draftPath ?: "",
                         draftMax ?: 0,
                         draftBackend ?: "",
+                        smallProbe,
                     ),
                 ) { raw ->
                     // The native call returns {"vibemark": {...}, "entry": {...}}.
@@ -469,7 +471,7 @@ class VibeRepository(
                     )
                 }
             } else {
-                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire, gpuOffloadFraction, nThreads, draftPath, draftMax, draftBackend)
+                http.vibebench(prepareHttp(), path, budgetSecs, backend.wire, gpuOffloadFraction, nThreads, draftPath, draftMax, draftBackend, smallProbe)
                     .map { VibeBenchOutcome(it, null) }
             }
             if (result.isSuccess) _modelLoaded.value = true

@@ -35,7 +35,7 @@ pub use supervisor::{
     ChatDeltaCallback, ChatMessage, ChatReply, EmbeddingReply, Engine, EngineConfig, EngineStatus,
     LOAD_BACKENDS, LOAD_CANCELLED_MSG, LoadRequest, LoadStageCallback, MAX_EMBED_INPUTS,
     SamplingParams, normalize_backend, parse_draft_stats, request_force_kill_server,
-    request_load_cancel,
+    request_load_cancel, resolve_threads,
 };
 pub use thermal::{ThermalGovernor, ThermalState};
 pub use vibebench::{

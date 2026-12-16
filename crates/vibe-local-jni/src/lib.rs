@@ -128,6 +128,7 @@ fn api_vibebench(
     gpu_offload_fraction: Option<f64>,
     n_threads: Option<u32>,
     speculative: Option<(String, u32, Option<String>)>,
+    small_probe: bool,
     data_dir: Option<String>,
 ) -> Value {
     wrap(with_state(data_dir, |s| {
@@ -146,6 +147,7 @@ fn api_vibebench(
                 draft_path: speculative.as_ref().map(|(d, _, _)| d.as_str()),
                 draft_max: speculative.as_ref().map(|(_, n, _)| *n),
                 draft_backend: speculative.as_ref().and_then(|(_, _, b)| b.as_deref()),
+                small_probe,
             },
         )?;
         Ok(json!({"vibemark": outcome.result, "entry": outcome.entry}))
@@ -609,6 +611,7 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
     draft_path: JString,
     draft_max: jint,
     draft_backend: JString,
+    small_probe: jboolean,
 ) -> jstring {
     let path = jstr(&mut env, &path);
     let draft_path = jstr(&mut env, &draft_path);
@@ -643,6 +646,7 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_runVibeMark(
             fraction,
             threads,
             speculative,
+            small_probe != 0,
             None,
         )
     })
@@ -1178,6 +1182,7 @@ pub unsafe extern "C" fn vibe_local_vibemark(path: *const c_char, budget_secs: u
         None,
         None,
         None,
+        false,
         None,
     ))
 }

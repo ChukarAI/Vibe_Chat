@@ -117,14 +117,26 @@ pub struct VibeBenchResult {
     pub draft_accepted: Option<u64>,
 }
 
-/// Fixed ~512-token prefill workload (deterministic, reproducible).
+/// Fixed prefill workload (deterministic, reproducible).
 pub fn prefill_prompt() -> String {
+    prefill_prompt_for(false)
+}
+
+fn prefill_prompt_for(small_probe: bool) -> String {
     let sentence =
         "The local inference engine evaluates prompt tokens in parallel before decoding begins. ";
-    sentence.repeat(12)
+    // Auto-tune probes rank setups, they are not the submitted
+    // sustained measurement. Slow hybrid prefill (~6 tok/s on a
+    // Mali-G610) spent the whole probe/re-probe budget on the
+    // standard prompt and the long decode prompt, so every GPU
+    // point was skipped with no measured decode window. The
+    // probe prompt is roughly one third the size; the sustained
+    // winner still runs the standard workload.
+    sentence.repeat(if small_probe { 4 } else { 12 })
 }
 
 const DECODE_PROMPT: &str = "Write a detailed technical explanation of how sparse mixture-of-experts language models reduce decode latency on bandwidth-constrained hardware, covering routing, expert parallelism and memory residency.";
+const SMALL_PROBE_DECODE_PROMPT: &str = "Explain quantization briefly.";
 
 /// Run the benchmark within `budget_secs` (default 15).
 pub fn run<F, S>(
@@ -132,6 +144,39 @@ pub fn run<F, S>(
     model: &str,
     backend: &str,
     engine: &str,
+    probe: F,
+    sample_ram: S,
+) -> anyhow::Result<VibeBenchResult>
+where
+    F: FnMut(&str, u32, bool) -> anyhow::Result<ProbeOutcome>,
+    S: FnMut() -> Option<f64>,
+{
+    run_with_workload(
+        budget_secs,
+        model,
+        backend,
+        engine,
+        false,
+        probe,
+        sample_ram,
+    )
+}
+
+/// Benchmark with an optional small Auto-tune probe workload:
+/// shorter prefill prompt, 1-token TTFT completion and 16-token
+/// decode chunks from a short fixed prompt. A probe always
+/// collects its minimum measured decode sample (16 tokens) even
+/// when slow prefill consumed the nominal budget; otherwise a
+/// slow-but-valid hybrid setup is indistinguishable from a
+/// failed one. Standard/sustained runs keep the original
+/// workload and minimum sample (128 prefill / 32 decode).
+#[allow(clippy::too_many_arguments)]
+pub fn run_with_workload<F, S>(
+    budget_secs: u64,
+    model: &str,
+    backend: &str,
+    engine: &str,
+    small_probe: bool,
     mut probe: F,
     mut sample_ram: S,
 ) -> anyhow::Result<VibeBenchResult>
@@ -153,12 +198,20 @@ where
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let prefill = probe(&format!("[run {nonce}] {}", prefill_prompt()), 1, false)?;
+    let prefill = probe(
+        &format!("[run {nonce}] {}", prefill_prompt_for(small_probe)),
+        1,
+        false,
+    )?;
     sample(&mut peak_ram, &mut sample_ram);
     let prefill_tps = prefill.prompt_tokens as f64 / (prefill.prompt_ms / 1000.0);
 
     // 2) TTFT probe: streaming, time to first content chunk.
-    let ttft_probe = probe("Explain quantization in one sentence.", 8, true)?;
+    let ttft_probe = probe(
+        "Explain quantization in one sentence.",
+        if small_probe { 1 } else { 8 },
+        true,
+    )?;
     sample(&mut peak_ram, &mut sample_ram);
     let ttft_ms = ttft_probe.ttft_ms.unwrap_or(ttft_probe.prompt_ms);
 
@@ -171,10 +224,20 @@ where
     let mut draft_tokens: Option<u64> = None;
     let mut draft_accepted: Option<u64> = None;
     let mut window_rates: Vec<f64> = Vec::new();
-    let mut prompt = DECODE_PROMPT.to_string();
+    let mut prompt = if small_probe {
+        SMALL_PROBE_DECODE_PROMPT.to_string()
+    } else {
+        DECODE_PROMPT.to_string()
+    };
+    let decode_chunk = if small_probe { 16 } else { 32 };
+    let minimum_decode_tokens = if small_probe { 16 } else { 32 };
     let mut first = true;
-    while Instant::now() < deadline {
-        let out = probe(&prompt, 32, false)?;
+    // Small probes guarantee token completion: slow prefill may
+    // already have consumed the budget before decode starts, and
+    // stopping there reports decode 0 for a setup that merely
+    // needed a few more seconds to measure.
+    while Instant::now() < deadline || (small_probe && decode_tokens < minimum_decode_tokens) {
+        let out = probe(&prompt, decode_chunk, false)?;
         sample(&mut peak_ram, &mut sample_ram);
         if !first && out.predicted_tokens > 0 && out.predicted_ms > 0.0 {
             decode_tokens += out.predicted_tokens;
@@ -188,11 +251,13 @@ where
         if out.text.is_empty() {
             break;
         }
-        prompt = out.text;
+        if !small_probe {
+            prompt = out.text;
+        }
         // A single chunk must not be able to blow the budget by much:
         // 32 tokens at even 1 tok/s is bounded, and the loop re-checks
         // the deadline before every chunk.
-        if decode_tokens >= 32 && Instant::now() >= deadline {
+        if decode_tokens >= minimum_decode_tokens && Instant::now() >= deadline {
             break;
         }
     }
@@ -219,8 +284,8 @@ where
         // Submittable only from real inference: a builtin-microeval
         // run is never complete, however many tokens it timed.
         complete: engine != "builtin-microeval"
-            && decode_tokens >= 32
-            && prefill.prompt_tokens >= 128,
+            && decode_tokens >= minimum_decode_tokens
+            && prefill.prompt_tokens >= if small_probe { 48 } else { 128 },
         ctx_size: None,
         gpu_offload_fraction: None,
         gpu_layers_offloaded: None,
@@ -295,6 +360,43 @@ mod tests {
             assert!(validate_benchmark_hybrid_fraction(bad).is_err(), "{bad:?}");
         }
         assert_eq!(BENCHMARK_CTX_SIZE, 8192);
+    }
+
+    #[test]
+    fn small_probe_uses_shorter_completion_and_guarantees_decode() {
+        let mut calls: Vec<(usize, u32)> = Vec::new();
+        let result = run_with_workload(
+            5,
+            "test-model",
+            "hybrid",
+            "llama-server",
+            true,
+            |prompt, n, _stream| {
+                calls.push((prompt.len(), n));
+                if calls.len() == 1 {
+                    // Slow hybrid prefill consumes the whole
+                    // nominal budget before decode starts.
+                    std::thread::sleep(std::time::Duration::from_millis(5_100));
+                }
+                Ok(ProbeOutcome {
+                    prompt_tokens: if calls.len() == 1 { 56 } else { 5 },
+                    prompt_ms: 1_000.0,
+                    predicted_tokens: u64::from(n),
+                    predicted_ms: 1_000.0,
+                    ttft_ms: Some(10.0),
+                    text: "answer".into(),
+                    draft_tokens: None,
+                    draft_accepted: None,
+                })
+            },
+            || Some(123.0),
+        )
+        .unwrap();
+        assert!(result.complete);
+        assert_eq!(result.decode_tokens, 16);
+        assert_eq!(calls[1].1, 1, "TTFT completion is one token");
+        assert!(calls[2..].iter().all(|(_, n)| *n == 16));
+        assert!(prefill_prompt_for(true).len() < prefill_prompt().len() / 2);
     }
 
     #[test]

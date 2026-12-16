@@ -20,8 +20,8 @@ object SafeBridge {
     fun inspectGguf(path: String): BridgeResult = invoke { VibeLocalBridge.inspectGguf(path) }
 
     // Kept name: mirrors the JNI symbol in VibeLocalBridge (see there).
-    fun runVibeMark(path: String, budgetSecs: Int, profileId: String, deviceLabel: String, backend: String, gpuOffloadFraction: Double = 0.0, nThreads: Int = 0, draftPath: String = "", draftMax: Int = 0, draftBackend: String = ""): BridgeResult =
-        invoke { VibeLocalBridge.runVibeMark(path, budgetSecs, profileId, deviceLabel, backend, gpuOffloadFraction, nThreads, draftPath, draftMax, draftBackend) }
+    fun runVibeMark(path: String, budgetSecs: Int, profileId: String, deviceLabel: String, backend: String, gpuOffloadFraction: Double = 0.0, nThreads: Int = 0, draftPath: String = "", draftMax: Int = 0, draftBackend: String = "", smallProbe: Boolean = false): BridgeResult =
+        invoke { VibeLocalBridge.runVibeMark(path, budgetSecs, profileId, deviceLabel, backend, gpuOffloadFraction, nThreads, draftPath, draftMax, draftBackend, smallProbe) }
 
     fun leaderboard(profile: String): BridgeResult = invoke { VibeLocalBridge.leaderboard(profile) }
 

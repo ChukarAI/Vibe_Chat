@@ -601,6 +601,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         gpuFractionOverride: Double? = null,
         gpuLayersOffloadedOverride: Int? = null,
         gpuLayersTotalOverride: Int? = null,
+        threadsOverride: Int? = null,
     ): Pair<String?, String?> {
         val results = BenchmarkResults(
             prefillTokS = result.prefillTps,
@@ -657,7 +658,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 config = BenchmarkConfig(
                     backend = result.backend,
                     engine = result.engine,
-                    threads = result.nThreads,
+                    threads = threadsOverride ?: result.nThreads,
                     ctxSize = result.ctxSize,
                     kvCacheQuant = null,
                     flashAttn = null,
@@ -919,6 +920,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 BenchmarkBackend.HYBRID,
                 gpuOffloadFraction = 0.5,
                 nThreads = defaultThreads,
+                smallProbe = true,
             )
             container.repository.unloadModel()
 
@@ -957,6 +959,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                                 null
                             },
                         nThreads = threads,
+                        smallProbe = stage != "sustained",
                     ).also {
                         // RAM: unload between attempts/points,
                         // never two resident.
@@ -990,7 +993,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             AutotunePointUi(
                                 fraction, null,
                                 container.appContext.getString(
-                                    R.string.vb_autotune_point_invalid,
+                                    R.string.vb_autotune_point_invalid_detail,
+                                    o.result.prefillTokens,
+                                    o.result.decodeTokens,
+                                    o.result.prefillTps,
+                                    o.result.decodeTps,
                                 ),
                                 threads = threads,
                                 stage = stage,
@@ -1169,6 +1176,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     gpuFractionOverride = fractionOverride,
                     gpuLayersOffloadedOverride = layersOffloadedOverride,
                     gpuLayersTotalOverride = result.gpuLayersTotal ?: totalLayers,
+                    threadsOverride = winner.threads,
                 )
                 _state.update {
                     if (it.result === result) {
@@ -1265,6 +1273,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     draftPath = s.draftPath,
                     draftMax = draftMax,
                     draftBackend = s.draftBackend.wire,
+                    smallProbe = stage != "sustained",
                 )
                 container.repository.unloadModel()
                 val point = outcome.fold(
