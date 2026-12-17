@@ -281,6 +281,9 @@ data class ServerStatus(
     val draftModel: String? = null,
     val draftMax: Int? = null,
     val draftBackend: String? = null,
+    /** CPU decode/batch threads the loaded server spawned with. */
+    val nThreads: Int? = null,
+    val nThreadsBatch: Int? = null,
     /** The loaded model can actually see images (vision projector
      * loaded with it). False for a text-only model: the chat must
      * not send image parts then — llama-server rejects the whole
@@ -312,6 +315,16 @@ data class ServerStatus(
                 null
             },
             draftBackend = o.strOrNull("draft_backend"),
+            nThreads = if (o.has("n_threads") && !o.isNull("n_threads")) {
+                o.optInt("n_threads").takeIf { it > 0 }
+            } else {
+                null
+            },
+            nThreadsBatch = if (o.has("n_threads_batch") && !o.isNull("n_threads_batch")) {
+                o.optInt("n_threads_batch").takeIf { it > 0 }
+            } else {
+                null
+            },
             hasVision = o.bool("has_vision", false),
             contextTokens = if (o.has("context_tokens") && !o.isNull("context_tokens")) {
                 o.optInt("context_tokens").takeIf { it > 0 }
@@ -464,6 +477,9 @@ data class ChatReplyStats(
     /** Speculative draft proposed/accepted (null = unreported). */
     val draftTokens: Long? = null,
     val draftAccepted: Long? = null,
+    /** CPU decode/batch threads the server spawned with. */
+    val nThreads: Int? = null,
+    val nThreadsBatch: Int? = null,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -548,6 +564,16 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
             timings.optLong("draft_n_accepted").takeIf { it >= 0 }
         else -> null
     }
+    val nThreads = if (!o.isNull("n_threads")) {
+        o.optInt("n_threads").takeIf { it > 0 }
+    } else {
+        null
+    }
+    val nThreadsBatch = if (!o.isNull("n_threads_batch")) {
+        o.optInt("n_threads_batch").takeIf { it > 0 }
+    } else {
+        null
+    }
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -563,6 +589,8 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         cancelled = cancelled,
         draftTokens = draftTokens,
         draftAccepted = draftAccepted,
+        nThreads = nThreads,
+        nThreadsBatch = nThreadsBatch,
     )
 }
 
@@ -606,6 +634,9 @@ data class ChatMessage(
     /** Speculative draft proposed/accepted for the turn. */
     val draftTokens: Long? = null,
     val draftAccepted: Long? = null,
+    /** CPU decode/batch threads the reply ran at (assistant only). */
+    val nThreads: Int? = null,
+    val nThreadsBatch: Int? = null,
     /** Thinking level the reply was generated with, display
      * label ("High", "XHigh", "Standard", "Harder", "Deep",
      * "Off", "On" — the level actually sent, captured at send

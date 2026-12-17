@@ -562,6 +562,15 @@ pub struct ChatReply {
     pub draft_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_accepted: Option<u64>,
+    /// CPU decode / batch threads the loaded server actually
+    /// spawned with (explicit setting or topology default).
+    /// Shown in the Pro details line so a chat-vs-benchmark
+    /// speed comparison can see the thread count it ran at —
+    /// the 2026-12-17 gap was invisible without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_threads: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_threads_batch: Option<u32>,
 }
 
 /// Draft proposal/acceptance counts out of a llama-server
@@ -1350,6 +1359,12 @@ pub struct EngineStatus {
     pub draft_backend: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_ngl: Option<i32>,
+    /// CPU decode / batch threads the loaded server spawned
+    /// with. None when no model is loaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_threads: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub n_threads_batch: Option<u32>,
 }
 
 /// Result of an embeddings request: one vector per input, in input order.
@@ -2412,6 +2427,12 @@ fn status_of(
                 .as_ref()
                 .map(|_| m.req.draft_ngl.unwrap_or(0))
         }),
+        n_threads: loaded
+            .as_ref()
+            .map(|m| resolve_threads_for_host(m.req.n_threads)),
+        n_threads_batch: loaded
+            .as_ref()
+            .map(|m| resolve_batch_threads_for_host(m.req.n_threads)),
     }
 }
 
@@ -2446,30 +2467,163 @@ fn kill_child_bounded(mut child: Child) {
     }
 }
 
+/// Host CPU topology for thread placement. On heterogeneous
+/// phones (big.LITTLE) the performance cores are the only ones
+/// inference should default to: ggml synchronises its threadpool
+/// at every matmul, so one worker parked on an efficiency core —
+/// or migrated there when the animated chat UI wakes on a big
+/// core — gates the whole token. Measured on the Nothing Phone
+/// (2a) (2x A78 + 6x A55): Auto-tune sustained at 2 threads
+/// decode 11.4 / prefill 42.8 tok/s, while chat at the old
+/// half-cores default (4 decode / 6 batch) ran 7.1 / 26 in both
+/// Glass and Frosted — the surface effect was not the cause,
+/// thread placement was. `perf_cores` is empty when the topology
+/// is homogeneous or unreadable; defaults then keep the old
+/// half-cores behaviour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CpuTopology {
+    cores: u32,
+    perf_cores: Vec<u32>,
+}
+
+impl CpuTopology {
+    fn homogeneous(cores: u32) -> Self {
+        Self {
+            cores: cores.max(1),
+            perf_cores: Vec::new(),
+        }
+    }
+}
+
+/// Performance cores from per-core maximum frequencies: cores
+/// within 90% of the fastest. A 2.8 GHz A78 beside 2.0 GHz A55s
+/// (71%) selects only the A78s; a 3.3/3.15 GHz prime+performance
+/// cluster (95%) selects both tiers, as it should — they are
+/// near-equal workers. All-equal frequencies select nothing
+/// (homogeneous: no placement to enforce).
+fn perf_cores_from_freqs(freqs: &[(u32, u64)]) -> Vec<u32> {
+    let Some(max) = freqs.iter().map(|(_, f)| *f).max().filter(|f| *f > 0) else {
+        return Vec::new();
+    };
+    let perf: Vec<u32> = freqs
+        .iter()
+        .filter(|(_, f)| f * 10 >= max * 9)
+        .map(|(cpu, _)| *cpu)
+        .collect();
+    if perf.len() == freqs.len() {
+        Vec::new()
+    } else {
+        perf
+    }
+}
+
+fn detect_cpu_topology() -> CpuTopology {
+    let cores = host_cores();
+    let mut freqs = Vec::new();
+    for cpu in 0..cores {
+        let base = format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq");
+        let freq = ["cpuinfo_max_freq", "scaling_max_freq"]
+            .iter()
+            .find_map(|name| {
+                std::fs::read_to_string(format!("{base}/{name}"))
+                    .ok()
+                    .and_then(|s| s.trim().parse::<u64>().ok())
+            });
+        if let Some(freq) = freq {
+            freqs.push((cpu, freq));
+        }
+    }
+    // Only trust a complete map: a partial read could pin
+    // inference to the wrong cores.
+    if freqs.len() != cores as usize {
+        return CpuTopology::homogeneous(cores);
+    }
+    CpuTopology {
+        cores,
+        perf_cores: perf_cores_from_freqs(&freqs),
+    }
+}
+
+fn host_topology() -> &'static CpuTopology {
+    static TOPOLOGY: std::sync::OnceLock<CpuTopology> = std::sync::OnceLock::new();
+    TOPOLOGY.get_or_init(detect_cpu_topology)
+}
+
 /// Decode threads when the user set none. llama-server's own default
 /// uses every core, which starves the UI thread while a reply
-/// generates (menus/settings drop to a crawl on the phone). Decode
-/// is memory-bandwidth bound, so half the cores (2..=6) loses
-/// little speed and leaves the other half for the interface. An
-/// explicit user setting is honoured but capped at cores-1 so one
-/// core always stays free for the UI.
+/// generates (menus/settings drop to a crawl on the phone). On a
+/// heterogeneous phone the default is the performance-core count
+/// (capped at 4): more workers than big cores means the ggml
+/// barrier waits on efficiency cores every token. Homogeneous
+/// hosts keep half the cores (2..=6). An explicit user setting
+/// (Auto-tune Apply, Settings) is honoured but capped at cores-1
+/// so one core always stays free for the UI.
 pub fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
-    let cores = cores.max(1);
+    resolve_threads_topology(requested, &CpuTopology::homogeneous(cores))
+}
+
+fn resolve_threads_topology(requested: Option<u32>, topology: &CpuTopology) -> u32 {
+    let cores = topology.cores.max(1);
     match requested {
         Some(n) => n.clamp(1, cores.saturating_sub(1).max(1)),
+        None if !topology.perf_cores.is_empty() => (topology.perf_cores.len() as u32).clamp(1, 4),
         None => (cores / 2).clamp(2.min(cores), 6),
     }
 }
 
-/// Prompt-processing (batch) threads: prompt ingestion is compute
-/// bound and brief, so it may use more cores than decode — still
-/// leaving two free. Only widened on the default path; an explicit
-/// user thread setting applies to both phases.
+/// The decode thread count a load on this host actually runs
+/// with (explicit setting or topology default) — status, chat
+/// metadata and benchmark reporting read it from here so the
+/// number shown is the number spawned.
+pub fn resolve_threads_for_host(requested: Option<u32>) -> u32 {
+    resolve_threads_topology(requested, host_topology())
+}
+
+/// Prompt-processing (batch) threads. An explicit user thread
+/// setting applies to both phases (Auto-tune measured them
+/// together). On the default path a heterogeneous phone prefills
+/// on its performance cores too (capped at 6): widening onto
+/// efficiency cores measured slower in chat (26 vs 42.8 tok/s)
+/// once the UI was competing, however fast it looked on a quiet
+/// benchmark screen. Homogeneous hosts may use cores-2, still
+/// leaving two free.
+#[cfg(test)]
 fn resolve_batch_threads(requested: Option<u32>, cores: u32) -> u32 {
+    resolve_batch_threads_topology(requested, &CpuTopology::homogeneous(cores))
+}
+
+fn resolve_batch_threads_topology(requested: Option<u32>, topology: &CpuTopology) -> u32 {
+    let cores = topology.cores.max(1);
     match requested {
-        Some(_) => resolve_threads(requested, cores),
-        None => cores.saturating_sub(2).clamp(2.min(cores.max(1)), 8),
+        Some(_) => resolve_threads_topology(requested, topology),
+        None if !topology.perf_cores.is_empty() => (topology.perf_cores.len() as u32).clamp(1, 6),
+        None => cores.saturating_sub(2).clamp(2.min(cores), 8),
     }
+}
+
+fn resolve_batch_threads_for_host(requested: Option<u32>) -> u32 {
+    resolve_batch_threads_topology(requested, host_topology())
+}
+
+/// llama-server `--cpu-mask` hex for the performance cores, when
+/// the worker count fits on them. Non-strict placement (the
+/// server default): every worker may run on any performance
+/// core, so a UI burst preempting one big core lets the pool
+/// rebalance instead of gating on a pinned thread — but no
+/// worker can be migrated onto an efficiency core. More workers
+/// than performance cores get no mask: pinning them would
+/// oversubscribe the big cores and idle the rest.
+fn perf_cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
+    if topology.perf_cores.is_empty() || threads as usize > topology.perf_cores.len() {
+        return None;
+    }
+    let mut mask: u128 = 0;
+    for cpu in &topology.perf_cores {
+        if *cpu < 128 {
+            mask |= 1u128 << cpu;
+        }
+    }
+    (mask != 0).then(|| format!("{mask:x}"))
 }
 
 fn host_cores() -> u32 {
@@ -2508,7 +2662,16 @@ fn deprioritise_child(_child: &Child) {}
 
 /// Build the llama-server command-line arguments for a load. Pure, so
 /// tests can assert the forwarding without spawning a server.
+#[cfg(test)]
 fn server_args(req: &LoadRequest, internal_port: u16, cores: u32) -> Vec<String> {
+    server_args_topology(req, internal_port, &CpuTopology::homogeneous(cores))
+}
+
+fn server_args_topology(
+    req: &LoadRequest,
+    internal_port: u16,
+    topology: &CpuTopology,
+) -> Vec<String> {
     let mut args = vec![
         "-m".to_string(),
         req.path.clone(),
@@ -2533,10 +2696,24 @@ fn server_args(req: &LoadRequest, internal_port: u16, cores: u32) -> Vec<String>
     }
     // Always explicit: the server default saturates every core and
     // the UI stutters while generating (see resolve_threads).
+    let threads = resolve_threads_topology(req.n_threads, topology);
+    let threads_batch = resolve_batch_threads_topology(req.n_threads, topology);
     args.push("--threads".into());
-    args.push(resolve_threads(req.n_threads, cores).to_string());
+    args.push(threads.to_string());
     args.push("--threads-batch".into());
-    args.push(resolve_batch_threads(req.n_threads, cores).to_string());
+    args.push(threads_batch.to_string());
+    // Keep the pool on the performance cores (see CpuTopology):
+    // without the mask the scheduler migrates a worker onto an
+    // efficiency core whenever the chat UI wakes, and the ggml
+    // barrier makes every token wait for it.
+    if let Some(mask) = perf_cpu_mask(topology, threads) {
+        args.push("--cpu-mask".into());
+        args.push(mask);
+    }
+    if let Some(mask) = perf_cpu_mask(topology, threads_batch) {
+        args.push("--cpu-mask-batch".into());
+        args.push(mask);
+    }
     if req.use_mlock == Some(true) {
         args.push("--mlock".into());
     }
@@ -3081,7 +3258,7 @@ fn spawn_llama_server(
         effective.ngl = 99;
     }
     let mut cmd = Command::new(binary);
-    for arg in server_args(&effective, config.internal_port, host_cores()) {
+    for arg in server_args_topology(&effective, config.internal_port, host_topology()) {
         cmd.arg(arg);
     }
     match device {
@@ -3261,7 +3438,7 @@ fn load_bitnet_model(
         &req.path,
         config.internal_port,
         req.ctx,
-        Some(resolve_threads(req.n_threads, host_cores())),
+        Some(resolve_threads_for_host(req.n_threads)),
     ) {
         cmd.arg(arg);
     }
@@ -3836,6 +4013,8 @@ fn chat_with(
         cancelled,
         draft_tokens,
         draft_accepted,
+        n_threads: Some(resolve_threads_for_host(model.req.n_threads)),
+        n_threads_batch: Some(resolve_batch_threads_for_host(model.req.n_threads)),
     })
 }
 
@@ -5984,6 +6163,63 @@ mod tests {
         assert_eq!(resolve_threads(Some(3), 8), 3);
         assert_eq!(resolve_batch_threads(None, 8), 6);
         assert_eq!(resolve_batch_threads(Some(8), 8), 7);
+    }
+
+    #[test]
+    fn perf_cores_select_big_cluster_only() {
+        // Nothing Phone (2a) shape: 6x A55 at 2.0 GHz, 2x A78 at
+        // 2.8 GHz — only the A78s are performance cores.
+        let dimensity: Vec<(u32, u64)> = (0..6)
+            .map(|cpu| (cpu, 2_000_000))
+            .chain([(6, 2_800_000), (7, 2_800_000)])
+            .collect();
+        assert_eq!(perf_cores_from_freqs(&dimensity), vec![6, 7]);
+        // Prime + performance within 90% stay together.
+        let snapdragon: Vec<(u32, u64)> = vec![
+            (0, 2_270_000),
+            (1, 2_270_000),
+            (2, 3_150_000),
+            (3, 3_150_000),
+            (4, 3_150_000),
+            (5, 3_150_000),
+            (6, 3_150_000),
+            (7, 3_300_000),
+        ];
+        assert_eq!(perf_cores_from_freqs(&snapdragon), vec![2, 3, 4, 5, 6, 7]);
+        // Homogeneous: no placement to enforce.
+        let flat: Vec<(u32, u64)> = (0..8).map(|cpu| (cpu, 3_000_000)).collect();
+        assert!(perf_cores_from_freqs(&flat).is_empty());
+        assert!(perf_cores_from_freqs(&[]).is_empty());
+    }
+
+    #[test]
+    fn heterogeneous_defaults_use_perf_cores_and_mask() {
+        let topology = CpuTopology {
+            cores: 8,
+            perf_cores: vec![6, 7],
+        };
+        // Default chat load on the 2a shape: 2 decode / 2 batch,
+        // pinned to the A78s — the Auto-tune winner, not 4/6
+        // across the A55s.
+        assert_eq!(resolve_threads_topology(None, &topology), 2);
+        assert_eq!(resolve_batch_threads_topology(None, &topology), 2);
+        let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);
+        let joined = args.join(" ");
+        assert!(joined.contains("--threads 2"), "{joined}");
+        assert!(joined.contains("--threads-batch 2"), "{joined}");
+        assert!(joined.contains("--cpu-mask c0"), "{joined}");
+        assert!(joined.contains("--cpu-mask-batch c0"), "{joined}");
+        // Explicit Auto-tune Apply (2) keeps the mask; an explicit
+        // 4 does not get pinned onto 2 cores.
+        let mut applied = req_for(4096, 0, "cpu");
+        applied.n_threads = Some(2);
+        let joined = server_args_topology(&applied, 20129, &topology).join(" ");
+        assert!(joined.contains("--cpu-mask c0"), "{joined}");
+        let mut wide = req_for(4096, 0, "cpu");
+        wide.n_threads = Some(4);
+        let joined = server_args_topology(&wide, 20129, &topology).join(" ");
+        assert!(joined.contains("--threads 4"), "{joined}");
+        assert!(!joined.contains("--cpu-mask"), "{joined}");
     }
 
     #[test]

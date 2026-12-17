@@ -155,6 +155,8 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                         prefillSecs = if (m.isNull("prefill_secs")) null else m.optDouble("prefill_secs"),
                         prefillTokensPerSec = if (m.isNull("prefill_tok_per_sec")) null else m.optDouble("prefill_tok_per_sec"),
                         draftTokens = if (m.isNull("draft_tokens")) null else m.optLong("draft_tokens"),
+                        nThreads = if (m.isNull("n_threads")) null else m.optInt("n_threads").takeIf { it > 0 },
+                        nThreadsBatch = if (m.isNull("n_threads_batch")) null else m.optInt("n_threads_batch").takeIf { it > 0 },
                         draftAccepted = if (m.isNull("draft_accepted")) null else m.optLong("draft_accepted"),
                         thinkingLevel = m.optString("thinking_level").takeIf { it.isNotBlank() },
                         temperature = if (m.isNull("temperature")) null else m.optDouble("temperature"),
@@ -267,6 +269,8 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
             m.prefillSecs?.let { mo.put("prefill_secs", it) }
             m.prefillTokensPerSec?.let { mo.put("prefill_tok_per_sec", it) }
             m.draftTokens?.let { mo.put("draft_tokens", it) }
+            m.nThreads?.let { mo.put("n_threads", it) }
+            m.nThreadsBatch?.let { mo.put("n_threads_batch", it) }
             m.draftAccepted?.let { mo.put("draft_accepted", it) }
             m.thinkingLevel?.let { mo.put("thinking_level", it) }
             m.temperature?.let { mo.put("temperature", it) }

@@ -2,10 +2,6 @@ package com.vibelocal.app.ui.common
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -200,27 +197,34 @@ fun SkeletonLines(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val visible = LocalVibeAnimationsVisible.current
-    // The infinite transition exists only while it can be
-    // seen: covered/backgrounded/reduced = static bars, no
-    // clock at all.
-    val alphaState = if (reduced || !resumed || !visible) {
-        null
-    } else {
-        val transition = rememberInfiniteTransition(label = "skeletonBreath")
-        transition.animateFloat(
-            initialValue = 0.45f,
-            targetValue = 0.75f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "skeletonAlpha",
-        )
+    // The breath clock exists only while it can be seen:
+    // covered/backgrounded/reduced = static bars, no clock at
+    // all. It ticks at ~30 fps, not panel rate: the skeleton
+    // runs while the model generates, and a 120 Hz alpha was
+    // waking the render thread four times as often for a 1.1 s
+    // breath nobody can tell apart at 30 fps. Same bars, same
+    // alpha range, same easing — lighter, never removed. The
+    // state is read only inside the graphics layer below, so a
+    // tick invalidates the layer, never recomposes the bubble.
+    val alphaState = remember { mutableFloatStateOf(0.55f) }
+    LaunchedEffect(reduced, resumed, visible) {
+        if (reduced || !resumed || !visible) {
+            alphaState.floatValue = 0.55f
+            return@LaunchedEffect
+        }
+        val startMs = System.currentTimeMillis()
+        while (true) {
+            val phase = ((System.currentTimeMillis() - startMs) % 2200L) / 1100f
+            val triangle = if (phase < 1f) phase else 2f - phase
+            alphaState.floatValue =
+                0.45f + 0.30f * FastOutSlowInEasing.transform(triangle)
+            delay(33L)
+        }
     }
     Column(
         modifier = modifier
             .graphicsLayer {
-                alpha = alphaState?.value ?: 0.55f
+                alpha = alphaState.floatValue
                 // Offscreen so the edge fade mask below can
                 // erase with DstIn instead of painting over.
                 compositingStrategy = CompositingStrategy.Offscreen

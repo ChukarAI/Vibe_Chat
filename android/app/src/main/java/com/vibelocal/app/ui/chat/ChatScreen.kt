@@ -4125,6 +4125,16 @@ private fun messageDetailsLine(message: ChatMessage): String {
                 prefillPieces.joinToString(" · "),
             )
         }
+        // Threads the reply actually ran at — the first thing to
+        // check when chat speed disagrees with the benchmark.
+        message.nThreads?.takeIf { it > 0 }?.let { threads ->
+            val batch = message.nThreadsBatch?.takeIf { it > 0 }
+            parts += if (batch != null && batch != threads) {
+                "$threads/$batch threads"
+            } else {
+                "$threads threads"
+            }
+        }
         val draftRate = com.vibelocal.app.core.draftAcceptanceRate(
             message.draftTokens, message.draftAccepted,
         )

@@ -117,9 +117,8 @@ pub fn bench(
     // Report the thread count the server actually loads with,
     // including the engine default and the cores-1 cap — never
     // null merely because the caller left it unset.
-    let bench_threads = Some(vibe_local_engine::resolve_threads(
+    let bench_threads = Some(vibe_local_engine::resolve_threads_for_host(
         backend.n_threads,
-        hw.cpu_cores.max(1) as u32,
     ));
     let path = resolve_target(target, models_dir, &hw)?;
     let info = gguf::parse_file(&path)?;
