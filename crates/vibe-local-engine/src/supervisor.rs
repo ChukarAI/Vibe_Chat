@@ -2826,7 +2826,18 @@ impl UiAffinityGuard {
                 continue;
             };
             if set_thread_affinity(tid, &eff) {
-                guard.saved.push((tid, original));
+                // Verify, do not assume: Android cpusets/task
+                // profiles can widen or refuse a mask, and the
+                // metadata must only claim cores that stuck.
+                match thread_affinity(tid) {
+                    Some(now) if !now.is_empty() && now.iter().all(|c| eff.contains(c)) => {
+                        guard.saved.push((tid, original));
+                    }
+                    other => {
+                        eprintln!("[vibe-engine] ui affinity tid {tid} did not stick: {other:?}");
+                        let _ = set_thread_affinity(tid, &original);
+                    }
+                }
             }
         }
         if !guard.saved.is_empty() {
@@ -2847,9 +2858,13 @@ impl Drop for UiAffinityGuard {
 /// Thread ids of this process's UI/render threads, by kernel
 /// comm name. Only the display band is moved; GC/JIT/worker
 /// threads keep the scheduler's choice.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn ui_thread_ids() -> Vec<i32> {
-    let mut tids = Vec::new();
+    // The main thread's tid is the pid. Its comm on Android is
+    // the (truncated) package name, not "main", so matching comm
+    // alone would miss the very thread that matters most.
+    let pid = std::process::id() as i32;
+    let mut tids = vec![pid];
     let Ok(entries) = std::fs::read_dir("/proc/self/task") else {
         return tids;
     };
@@ -2864,22 +2879,23 @@ fn ui_thread_ids() -> Vec<i32> {
         let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
             continue;
         };
-        if matches!(
-            comm.trim(),
-            "main" | "RenderThread" | "hwuiTask0" | "hwuiTask1"
-        ) {
+        if tid != pid && is_ui_thread_comm(comm.trim()) {
             tids.push(tid);
         }
     }
     tids
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn ui_thread_ids() -> Vec<i32> {
     Vec::new()
 }
 
-#[cfg(target_os = "linux")]
+fn is_ui_thread_comm(comm: &str) -> bool {
+    matches!(comm, "main" | "RenderThread" | "hwuiTask0" | "hwuiTask1")
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn thread_affinity(tid: i32) -> Option<Vec<u32>> {
     // SAFETY: plain libc call with a zeroed cpu_set_t.
     unsafe {
@@ -2894,12 +2910,12 @@ fn thread_affinity(tid: i32) -> Option<Vec<u32>> {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn thread_affinity(_tid: i32) -> Option<Vec<u32>> {
     None
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn set_thread_affinity(tid: i32, cores: &[u32]) -> bool {
     if cores.is_empty() {
         return false;
@@ -2913,11 +2929,18 @@ fn set_thread_affinity(tid: i32, cores: &[u32]) -> bool {
                 libc::CPU_SET(*cpu as usize, &mut set);
             }
         }
-        libc::sched_setaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0
+        let rc = libc::sched_setaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &set);
+        if rc != 0 {
+            eprintln!(
+                "[vibe-engine] sched_setaffinity tid {tid} failed: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+        rc == 0
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn set_thread_affinity(_tid: i32, _cores: &[u32]) -> bool {
     false
 }
@@ -6531,6 +6554,17 @@ mod tests {
         assert_eq!(resolve_threads(Some(3), 8), 3);
         assert_eq!(resolve_batch_threads(None, 8), 6);
         assert_eq!(resolve_batch_threads(Some(8), 8), 7);
+    }
+
+    #[test]
+    fn ui_thread_comm_matches_render_band_only() {
+        // Main thread is found by tid == pid (its Android comm is
+        // the package name); comm matching covers the render band.
+        assert!(is_ui_thread_comm("RenderThread"));
+        assert!(is_ui_thread_comm("hwuiTask0"));
+        assert!(is_ui_thread_comm("main"));
+        assert!(!is_ui_thread_comm("com.vibelocal.a"));
+        assert!(!is_ui_thread_comm("llama-server"));
     }
 
     #[test]

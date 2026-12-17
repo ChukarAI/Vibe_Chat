@@ -4152,8 +4152,11 @@ private fun messageDetailsLine(message: ChatMessage): String {
                     }
                 else -> " · cores ${message.perfCores.joinToString(",")}"
             } + (message.inferenceNice?.let { " · nice $it" } ?: "") +
-                (message.uiCores?.takeIf { it.isNotEmpty() }
-                    ?.let { " · ui cores ${it.joinToString(",")}" } ?: "")
+                (when {
+                    message.uiCores == null -> ""
+                    message.uiCores.isEmpty() -> " · ui cores none"
+                    else -> " · ui cores ${message.uiCores.joinToString(",")}"
+                })
             parts += if (batch != null && batch != threads) {
                 "$threads/$batch threads$placement"
             } else {
