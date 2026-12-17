@@ -96,16 +96,19 @@ curl http://127.0.0.1:20129/v1/embeddings \
 - `embedding: true` loads the model in **embedding mode** via `--embedding`, so llama-server serves real model embeddings on `POST /v1/embeddings`. Reported as `has_embeddings: true` in `/api/status` and `"embedding": true` in `/v1/models`.
 - `POST /api/prewarm {"path": …}` loads a model **in the background**: `202 {"state":"loading"}` when a load starts, `200 {"state":"already_loaded"}` when resident, `409` when another prewarm is in flight. Chat and Vibe Bench stay responsive while the load runs; a concurrent Vibe Bench run also gets `409` instead of queueing behind a benchmark.
 
-## Android (Pocket Worker)
+## Android app
 
-The native Kotlin + Jetpack Compose app lives in [`android/`](android/README.md): Obsidian Dark Material 3, five tabs (**Scan & Match**, **10-Pillar Leaderboard**, **Vibe Bench**, **Chat & Vibe-Link LAN Worker**, **Vibe Grid**) and four safety guards:
+The native Kotlin + Jetpack Compose app lives in [`android/`](android/README.md). It is a chat-first local AI app (package `com.vibelocal.app`, minSdk 26, targetSdk 35, arm64); debug builds are published on the [`v0.1.0` release](https://github.com/ChukarAI/Vibe_Local/releases/tag/v0.1.0) as `vibe-local-android-debug.apk`, with the commit stamped into the version name (`1.0.0+<sha>`).
 
-1. **LmkdMemoryGuard** — blocks loads that would trigger low-memory kills (`ActivityManager.MemoryInfo`, 512MB margin, `onTrimMemory` auto-unload)
-2. **ThermalGovernor** — `PowerManager` thermal status + native governor: **42°C throttle, 45°C pause**
-3. **VibeLinkForegroundService** — keeps the LAN worker alive with a notification + wake lock
-4. **AutoUnloadIdleTimer** — unloads the model after 300s idle (configurable)
+Current state:
 
-Build the native bridge with `cargo ndk` (see `android/README.md`). The phone becomes a token-authenticated LAN inference node that Vibe Router can dispatch to. The JNI surface includes `loadModel(configJson)` (full `LoadRequest`: auto-context + speculative draft) and `chatMessages(messagesJson, stripThink)` (multi-turn OpenAI-style message array passed to llama-server unflattened), alongside the original single-prompt `chat`.
+- **Chat** — streaming replies, thinking levels per model (read from the GGUF chat template), reply/quote, reactions, markdown tables with horizontal scroll, attachments with a vision gate (image models need a matching mmproj), voice input, and a plain non-Pro mode for non-technical users; technical detail (metadata, context, thinking wheel) is Pro-mode only. Profile/connector context is admitted into the prompt only when the message actually needs it.
+- **Engines, packaged in the APK** — llama.cpp CPU/Hexagon (`libllama_server.so`, HTP v73/v75/v79/v81 for Snapdragon NPU), llama.cpp Vulkan (`libllama_server_vulkan.so`, GPU offload with honest CPU fallback), and bitnet.cpp (`libbitnet_server.so`, I2_S). Inference runs below UI scheduling priority so scrolling stays smooth during decode. Heat never unloads or blocks the model — a fire warning only.
+- **Models** — curated catalog, installed/remote tabs, friendly folders inside `Vibe Local` (Chat models, Vision models, Text to speech, Speech to text, Image generation, Video generation; guidance only, a model added anywhere works).
+- **Device benchmark (Vibe Bench)** — Quick/Standard/Full tiers, context locked to 8192, CPU / GPU (Vulkan) / Hybrid / NPU backends, server-computed Device/Run Score (never estimated locally), manual opt-in submission with exact payload preview. **Auto-tune "Best setup"** sweeps GPU layer fractions and CPU thread counts with cool-downs, end-of-sweep retry and outlier retest, then recommends Fastest / Coolest setups. **Speculative decoding** (draft model, length, backend) is in Pro settings, with a benchmark sweep.
+- **Connectors** — opt-in, default-off tools for the local model (gallery, calendar, contacts, files, reminders, location, web search/fetch, Phone control via Accessibility), each action approval-gated; Gmail is honestly not connected until OAuth exists.
+- **Customization** — ten accent themes, Glass/Frosted surface effects, chat background patterns and rising shapes, font size, reaction settings. Sleep/Zzz state only after an inactivity unload.
+- **Vibe Grid** — the phone can join the fleet as a worker (no inbound ports), plan MoE shards, and host the coordinator. The JNI surface includes `loadModel(configJson)` (full `LoadRequest`: auto-context + speculative draft) and `chatMessages(messagesJson, stripThink)`.
 
 ## Vibe Grid — distributed compute + Wi-Fi MoE sharding
 
@@ -305,7 +308,7 @@ python benchmarks/kaggle_10pillar_bench.py \
 - **SSRF-guarded downloads**: only `https://huggingface.co/` and verified HF CDN hosts; every URL is DNS-resolved and rejected if any address is loopback, link-local (`169.254.0.0/16`), RFC1918, ULA, CGNAT, multicast or an IPv6 transition address (6to4/Teredo/NAT64 embedded IPv4); redirects re-validated per hop (max 5).
 - **Strict CSP** on all served assets; the leaderboard uses safe DOM construction only (`textContent`/`createElement`, zero `innerHTML`).
 - **Bounded resources**: 8MB request bodies, 64MB GGUF header budget, GGUF parser array-depth caps, bounded engine command channel (16), 8 HTTP workers (slow routes can't starve status/chat), single-flight Vibe Bench + prewarm (`409` on overlap), 16GB download ceiling (exceeding it is an error, never a truncated model), idle auto-unload.
-- **Thermal safety**: inference pauses at ≥45°C and resumes below 43°C (hysteresis); throttles at ≥42°C. Injected readings are range-checked (−40…125°C). No sensor → honest `no_sensor` state, never fake temperatures.
+- **Thermal safety**: heat never unloads, blocks, delays or token-halves inference; at ≥40°C the app only shows a fire warning. Injected readings are range-checked (−40…125°C). No sensor → honest `no_sensor` state, never fake temperatures.
 
 ## Repository layout
 
@@ -315,7 +318,7 @@ crates/vibe-local-engine    llama-server supervisor, micro-eval engine, thermal 
 crates/vibe-local-cli       vibe-local binary + Vibe-Link HTTP server + UDP/mDNS discovery + Vibe Grid proxy
 crates/vibe-local-cluster   Vibe Grid: compost v0.7.0 port (coordinator/agent/scheduler) + distributed MoE sharding
 crates/vibe-local-jni       Android JNI + C-ABI bridge (cdylib/staticlib)
-android/                    Kotlin + Compose Pocket Worker app (5 tabs, 4 safety guards, Vibe Grid worker)
+android/                    Kotlin + Compose Android app (chat, models, benchmark, connectors, Vibe Grid)
 benchmarks/                 Kaggle 10-pillar runner + seed catalog (stdlib-only Python)
 leaderboard-web/            Vanilla-JS dashboard (Pareto scatter, degradation curves, matrix, Vibe Grid)
 ```
@@ -325,11 +328,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design, data flow and SQLite
 ## Verification gates
 
 The same gates run in CI on every push and pull request to `main`
-(`.github/workflows/ci.yml`, jobs `rust-gates`, `python-bench-selftest`
-and `android-build` on Ubuntu, `contents: read` only). The
-`android-build` job also compiles the Android app for real: JDK 17
-(temurin) + Gradle 8.9, wrapper bootstrapped in CI (the wrapper jar is
-not committed), `./gradlew assembleDebug` in `android/`:
+(`.github/workflows/ci.yml`, six jobs: `rust-gates`,
+`python-bench-selftest`, `android-build`, `llama-server-vulkan`,
+`llama-server-hexagon` and `bitnet-server-android`, `contents: read`
+only). The `android-build` job also compiles the Android app for
+real: JDK 17 (temurin) + Gradle 8.9, wrapper bootstrapped in CI (the
+wrapper jar is not committed), `./gradlew assembleDebug` in
+`android/`:
 
 ```bash
 cargo fmt --all -- --check
