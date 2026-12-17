@@ -887,10 +887,12 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * sustained prefill is what gets submitted), unload between
      * points (RAM), failed point skipped. Before the winner is
      * picked, skipped points retry once and outlier points
-     * (>40% workload from both neighbours) retest once, sharing
+     * (>40% workload from both neighbours, or a thread endpoint
+     * with one collapsed component) retest once, sharing
      * a five-minute cap including cooldowns; both measurements
-     * stay on screen and ranking collapses them by mean
-     * workload / worst heat. The submitted payload
+     * stay on screen and ranking collapses them (mean workload
+     * when they agree, the controlled retest when they diverge;
+     * worst heat either way). The submitted payload
      * conditions are sampled at the sustained point itself, not
      * at sweep start, so its thermal label is honest.
      * Fastest card = sustained winner; Coolest card = probe point

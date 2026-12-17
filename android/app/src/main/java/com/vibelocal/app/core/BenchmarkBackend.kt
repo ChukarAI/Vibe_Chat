@@ -360,12 +360,14 @@ data class AutotuneBestKey(
  * Valid setups whose workload time deviates by more than 40%
  * from the mean of their two neighbours — adjacent fractions at
  * the same thread count, or adjacent thread counts at the same
- * fraction. Interior points only: the endpoints (pure CPU, full
- * GPU) legitimately differ hugely from their single neighbour
- * on some SoCs (hybrid decode collapse on Mali), and retesting
- * a real cliff teaches nothing. An interior point far from both
- * neighbours is either a transient disturbance or a real
- * non-monotonic sweet spot; one retest tells them apart.
+ * fraction. Interior points, plus thread-axis endpoints whose
+ * single collapsed component contradicts the other (see below).
+ * Fraction endpoints (pure CPU, full GPU) legitimately differ
+ * hugely from their single neighbour on some SoCs (hybrid decode
+ * collapse on Mali), and retesting a real cliff teaches nothing.
+ * A point far from its neighbours is either a transient
+ * disturbance or a real non-monotonic sweet spot; one retest
+ * tells them apart.
  */
 fun autotuneOutlierSetups(setups: List<AutotuneSetup>): List<AutotuneSetup> {
     val valid = autotuneCollapseRetests(setups).filter { it.valid }
@@ -409,7 +411,39 @@ fun autotuneOutlierSetups(setups: List<AutotuneSetup>): List<AutotuneSetup> {
         scan(sameThreads.sortedBy { it.requestedFraction })
     }
     valid.groupBy { it.requestedFraction }.values.forEach { sameFraction ->
-        scan(sameFraction.sortedBy { it.threads })
+        val axis = sameFraction.sortedBy { it.threads }
+        scan(axis)
+        // Thread-axis endpoints get one narrower second chance:
+        // a single component collapsed >40% against the sole
+        // neighbour while the other component matches or beats
+        // it is an inconsistent measurement, not thread scaling
+        // (a real sweet spot in the middle makes BOTH components
+        // worse at the endpoint). Measured case: 2 threads at
+        // prefill 15.4 / decode 11.1 beside 4 threads at
+        // 36.0 / 4.9 — best decode in the sweep, prefill less
+        // than half its neighbour, and as an endpoint it never
+        // retested, so the disturbed sample picked the winner.
+        // Fraction-axis endpoints stay exempt: the CPU/GPU
+        // cliff there is real.
+        if (axis.size >= 2) {
+            for ((point, neighbour) in listOf(
+                axis.first() to axis[1],
+                axis.last() to axis[axis.size - 2],
+            )) {
+                val prefillCollapsed =
+                    point.prefillTokS * AUTOTUNE_OUTLIER_RATIO <
+                        neighbour.prefillTokS &&
+                        point.decodeTokS >= neighbour.decodeTokS
+                val decodeCollapsed =
+                    point.decodeTokS * AUTOTUNE_OUTLIER_RATIO <
+                        neighbour.decodeTokS &&
+                        point.prefillTokS >= neighbour.prefillTokS
+                if (prefillCollapsed || decodeCollapsed) {
+                    outliers[point.requestedFraction to point.threads] =
+                        point
+                }
+            }
+        }
     }
     return outliers.values.toList()
 }
@@ -417,15 +451,23 @@ fun autotuneOutlierSetups(setups: List<AutotuneSetup>): List<AutotuneSetup> {
 /**
  * Collapse repeated measurements of one setup (original +
  * outlier retest, or a recovered retry beside a valid point)
- * into the single setup ranking sees. Ranking rules: workload
- * is the MEAN of both measurements — a lucky fast outlier
- * cannot win on its burst alone, and an unlucky slow one is
- * not held against the setup at full weight either; rates are
- * the mean rates; heat is conservative (worst thermal rank,
- * largest measured temperature rise), so Coolest never picks a
- * setup on the cooler of two readings. Both raw measurements
- * stay on screen; only ranking collapses. Invalid setups pass
- * through untouched and never rank.
+ * into the single setup ranking sees. [setups] is in
+ * measurement order, so a group's last entry is its retest.
+ * Ranking rules: when the measurements agree within the
+ * outlier ratio, workload is their MEAN — a lucky fast sample
+ * cannot win on its burst alone. When they diverge beyond it,
+ * they do not describe the same setup state and the mean is
+ * neither: the retest ranks, because it ran after a cooldown
+ * under controlled conditions while the original ran amid
+ * sweep drift (a disturbed 15.4 tok/s prefill beside a retest
+ * at ~43 would otherwise still lose by mean to a setup it
+ * actually beats; a lucky burst original likewise falls to
+ * its slower retest). Heat is conservative either way (worst
+ * thermal rank, largest measured temperature rise), so
+ * Coolest never picks a setup on the cooler of two readings.
+ * Both raw measurements stay on screen; only ranking
+ * collapses. Invalid setups pass through untouched and never
+ * rank.
  */
 fun autotuneCollapseRetests(setups: List<AutotuneSetup>): List<AutotuneSetup> {
     val (valid, invalid) = setups.partition { it.valid }
@@ -435,16 +477,31 @@ fun autotuneCollapseRetests(setups: List<AutotuneSetup>): List<AutotuneSetup> {
             if (group.size == 1) {
                 group.single()
             } else {
+                val workloads = group.map { it.workloadSeconds }
+                val divergent = workloads.max() >
+                    workloads.min() * AUTOTUNE_OUTLIER_RATIO
+                val retest = group.last()
                 AutotuneSetup(
                     requestedFraction = group.first().requestedFraction,
                     threads = group.first().threads,
-                    prefillTokS = group.map { it.prefillTokS }.average(),
-                    decodeTokS = group.map { it.decodeTokS }.average(),
+                    prefillTokS = if (divergent) {
+                        retest.prefillTokS
+                    } else {
+                        group.map { it.prefillTokS }.average()
+                    },
+                    decodeTokS = if (divergent) {
+                        retest.decodeTokS
+                    } else {
+                        group.map { it.decodeTokS }.average()
+                    },
                     complete = true,
                     tempRiseC = group.mapNotNull { it.tempRiseC }.maxOrNull(),
                     thermalRank = group.maxOf { it.thermalRank },
-                    rankedWorkloadSeconds =
-                        group.map { it.workloadSeconds }.average(),
+                    rankedWorkloadSeconds = if (divergent) {
+                        retest.workloadSeconds
+                    } else {
+                        workloads.average()
+                    },
                     sustainedWorkloadSeconds =
                         group.mapNotNull { it.sustainedWorkloadSeconds }
                             .maxOrNull(),

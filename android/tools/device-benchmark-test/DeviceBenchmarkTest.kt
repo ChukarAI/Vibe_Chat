@@ -570,9 +570,11 @@ fun main(args: Array<String>) {
             AUTOTUNE_COOLDOWN_MAX_SECS == 90)
     // End-of-sweep second chances: five-minute shared cap,
     // interior outlier >40% from both neighbours retests,
-    // endpoints (real CPU/GPU cliff) never do, and ranking
-    // collapses original+retest by mean workload / worst heat
-    // so a lucky burst cannot win alone.
+    // fraction endpoints (real CPU/GPU cliff) never do, a
+    // thread endpoint with one collapsed component does, and
+    // ranking collapses original+retest by mean workload when
+    // they agree — by the controlled retest when they diverge
+    // — with worst heat either way.
     check("autotune retry phase cap five minutes",
         AUTOTUNE_RETRY_PHASE_MAX_SECS == 300 &&
             AUTOTUNE_OUTLIER_RATIO == 1.4)
@@ -600,25 +602,45 @@ fun main(args: Array<String>) {
                 setupAt(0.0, 20.0, threads = 2),
                 setupAt(0.0, 10.0, threads = 4),
                 setupAt(0.0, 20.0, threads = 6),
-            )).map { it.threads } == listOf(4))
+            )).map { it.threads } == listOf(4) &&
+            // Measured 2026-12-17: 2-thread endpoint, prefill
+            // collapsed (15.4 vs neighbour 36.0) while decode
+            // beat every point (11.1) — inconsistent sample,
+            // retests. The 6-thread endpoint (both components
+            // at or above its neighbour) does not.
+            autotuneOutlierSetups(listOf(
+                AutotuneSetup(0.0, 2, 15.4, 11.1, true),
+                AutotuneSetup(0.0, 4, 36.0, 4.9, true),
+                AutotuneSetup(0.0, 6, 40.0, 9.3, true),
+            )).map { it.threads } == listOf(2))
     check("autotune retest collapse mean workload worst heat",
+        // Agreeing pair (within 40%): mean workload ranks.
         autotuneCollapseRetests(listOf(
-            setupAt(0.5, 10.0).copy(tempRiseC = 0.2, thermalRank = 0),
-            setupAt(0.5, 30.0).copy(tempRiseC = 1.5, thermalRank = 1),
+            setupAt(0.5, 20.0).copy(tempRiseC = 0.2, thermalRank = 0),
+            setupAt(0.5, 24.0).copy(tempRiseC = 1.5, thermalRank = 1),
             setupAt(0.0, 18.0),
         )).let { collapsed ->
             collapsed.size == 2 &&
                 collapsed.first { it.requestedFraction == 0.5 }.let {
-                    kotlin.math.abs(it.workloadSeconds - 20.0) < 1e-9 &&
+                    kotlin.math.abs(it.workloadSeconds - 22.0) < 1e-9 &&
                         it.tempRiseC == 1.5 && it.thermalRank == 1
                 }
         } &&
-            // Fast outlier 10 s + retest 30 s ranks as 20 s, so
-            // the steady 18 s setup wins, not the burst.
+            // Divergent pair: the controlled retest ranks, in
+            // both directions — a lucky burst original (10 s)
+            // falls to its 30 s retest so the steady 18 s setup
+            // wins, and a disturbed slow original (44.8 s, the
+            // 15.4-prefill point) rises to its fast retest and
+            // beats the 6-thread 26.6 s it actually outruns.
             fastestAutotuneSetup(listOf(
                 setupAt(0.5, 10.0), setupAt(0.5, 30.0),
                 setupAt(0.0, 18.0),
-            ))?.requestedFraction == 0.0)
+            ))?.requestedFraction == 0.0 &&
+            fastestAutotuneSetup(listOf(
+                AutotuneSetup(0.0, 2, 15.4, 11.1, true),
+                AutotuneSetup(0.0, 6, 40.0, 9.3, true),
+                AutotuneSetup(0.0, 2, 43.0, 11.0, true),
+            ))?.threads == 2)
     check("autotune best key exact point only",
         AutotuneBestKey(0.0, 4, "sustained") !=
             AutotuneBestKey(0.0, 4, "split") &&

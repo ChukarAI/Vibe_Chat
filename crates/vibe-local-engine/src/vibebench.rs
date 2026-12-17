@@ -193,6 +193,26 @@ where
         }
     };
 
+    // 0) Discarded CPU warmup: prefill is a single-shot first
+    // compute after a fresh model load (and, in Auto-tune, after
+    // an idle cooldown), while decode is a median of chunks after
+    // a discarded warmup chunk. Without this, frequency ramp /
+    // threadpool wake / first-touch page faults land entirely in
+    // the one prefill sample — measured on the Nothing Phone (2a)
+    // as 15.4 tok/s prefill beside a best-in-sweep 11.1 decode at
+    // 2 threads, which flipped the Auto-tune winner to 6 threads.
+    // One sentence touches every layer once; CPU only, because a
+    // hybrid/GPU point's prefill is slow enough that the warmup
+    // itself would eat the probe budget (the sweep already runs
+    // a discarded shader warmup for those).
+    if backend == "cpu" {
+        let _ = probe(
+            "The local inference engine evaluates prompt tokens in parallel before decoding begins.",
+            1,
+            false,
+        );
+    }
+
     // 1) Prefill probe: long prompt, single generated token.
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -397,6 +417,49 @@ mod tests {
         assert_eq!(calls[1].1, 1, "TTFT completion is one token");
         assert!(calls[2..].iter().all(|(_, n)| *n == 16));
         assert!(prefill_prompt_for(true).len() < prefill_prompt().len() / 2);
+    }
+
+    #[test]
+    fn cpu_prefill_gets_discarded_warmup_first() {
+        // Single-shot prefill must not absorb frequency ramp /
+        // threadpool wake after a fresh load + idle cooldown:
+        // a discarded one-sentence probe runs first on CPU, and
+        // the measured prefill is the second call. Hybrid keeps
+        // measuring prefill first (warmup would eat its budget).
+        let mut prompts: Vec<String> = Vec::new();
+        let result = run_with_workload(
+            5,
+            "test-model",
+            "cpu",
+            "llama-server",
+            true,
+            |prompt, n, _stream| {
+                prompts.push(prompt.to_string());
+                Ok(ProbeOutcome {
+                    prompt_tokens: 56,
+                    prompt_ms: 1_000.0,
+                    predicted_tokens: u64::from(n),
+                    predicted_ms: 100.0,
+                    ttft_ms: Some(10.0),
+                    text: "answer".into(),
+                    draft_tokens: None,
+                    draft_accepted: None,
+                })
+            },
+            || Some(123.0),
+        )
+        .unwrap();
+        assert!(result.complete);
+        assert!(
+            prompts[0].starts_with("The local inference engine") && !prompts[0].contains("[run "),
+            "first call is the discarded warmup: {}",
+            prompts[0]
+        );
+        assert!(
+            prompts[1].contains("[run "),
+            "second call is the measured prefill: {}",
+            prompts[1]
+        );
     }
 
     #[test]
