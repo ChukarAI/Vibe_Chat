@@ -11,6 +11,7 @@ import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.AgentWorkspace
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.BenchmarkHistoryStore
+import com.vibelocal.app.data.CacheMaintenance
 import com.vibelocal.app.data.ChatHistoryStore
 import com.vibelocal.app.data.ConnectorStore
 import com.vibelocal.app.data.DataDirManager
@@ -155,6 +156,11 @@ class VibeLocalApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        // App-owned import/camera/skill temp files cannot resume
+        // after process death. Remove orphans synchronously, before
+        // any activity can create a fresh temp file with the same
+        // name. This is metadata-only work plus unlinks.
+        runCatching { CacheMaintenance.cleanupOrphanedTempFiles(cacheDir) }
         // Before anything touches the bridge: tell the native engine where
         // the packaged llama-server lives (`nativeLibraryDir`, holding
         // `libllama_server.so`). The engine captures this at first start;
@@ -165,6 +171,22 @@ class VibeLocalApp : Application() {
             applicationInfo.nativeLibraryDir
         )
         container = AppContainer(this)
+        // Bound only stale platform shader-cache entries, off the
+        // startup path. Recent entries are kept, so this never
+        // trades launch/GPU-load smoothness for storage.
+        container.appScope.launch(Dispatchers.IO) {
+            runCatching {
+                val deviceProtected = createDeviceProtectedStorageContext()
+                CacheMaintenance.trimShaderCaches(
+                    listOf(
+                        cacheDir,
+                        codeCacheDir,
+                        deviceProtected.cacheDir,
+                        deviceProtected.codeCacheDir,
+                    ),
+                )
+            }
+        }
         registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity: Activity) =
                 container.onActivityStarted()

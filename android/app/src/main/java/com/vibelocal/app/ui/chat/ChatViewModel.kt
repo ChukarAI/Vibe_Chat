@@ -2490,21 +2490,30 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * image limit; downscaled to the user's resize cap (never
      * upscaled), or original dimensions when the cap is unlimited.
      */
-    fun attachImages(uris: List<Uri>) {
+    fun attachImages(uris: List<Uri>, onDone: (() -> Unit)? = null) {
         val remaining = remainingImageSlots()
-        if (remaining <= 0) return
+        if (remaining <= 0) {
+            onDone?.invoke()
+            return
+        }
         val maxDim = container.prefs.attachmentResizeMaxDim.takeIf { it > 0 }
         viewModelScope.launch {
-            val added = mutableListOf<AttachedImage>()
-            for (uri in uris.take(remaining)) {
-                val dataUrl = imageToDataUrl(container.appContext, uri, maxDim)
-                if (dataUrl != null) {
-                    val name = dataUrl.hashCode().toString()
-                    added += AttachedImage(name, dataUrl)
+            try {
+                val added = mutableListOf<AttachedImage>()
+                for (uri in uris.take(remaining)) {
+                    val dataUrl = imageToDataUrl(container.appContext, uri, maxDim)
+                    if (dataUrl != null) {
+                        val name = dataUrl.hashCode().toString()
+                        added += AttachedImage(name, dataUrl)
+                    }
                 }
-            }
-            if (added.isNotEmpty()) {
-                _state.update { it.copy(attachedImages = it.attachedImages + added) }
+                if (added.isNotEmpty()) {
+                    _state.update { it.copy(attachedImages = it.attachedImages + added) }
+                }
+            } finally {
+                // Camera captures live in cacheDir only until their
+                // bytes have been read into the attachment.
+                onDone?.invoke()
             }
         }
     }

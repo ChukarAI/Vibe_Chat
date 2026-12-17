@@ -927,7 +927,11 @@ fun ChatScreen(
     ) { success ->
         val uri = cameraUri
         if (success && uri != null) {
-            viewModel.attachImages(listOf(uri))
+            viewModel.attachImages(listOf(uri)) {
+                deleteCameraTemp(context, uri)
+            }
+        } else if (uri != null) {
+            deleteCameraTemp(context, uri)
         }
         cameraUri = null
     }
@@ -7712,6 +7716,13 @@ private fun launchCamera(
     }
     onUri(uri)
     launcher.launch(uri)
+}
+
+/** Deletes only this app's camera temp file for [uri], if it is one. */
+private fun deleteCameraTemp(context: Context, uri: Uri) {
+    val name = uri.lastPathSegment ?: return
+    if (!name.startsWith("camera_") || !name.endsWith(".jpg")) return
+    runCatching { File(File(context.cacheDir, "camera"), name).delete() }
 }
 
 /** Size of a picked document, or Long.MAX_VALUE when it cannot be read. */

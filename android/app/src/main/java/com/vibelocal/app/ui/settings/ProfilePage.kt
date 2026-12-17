@@ -99,16 +99,25 @@ fun ProfilePage() {
 
     fun importPhoto(uri: Uri) {
         scope.launch {
-            val ok = container.profile.importPhoto(uri)
-            if (ok) {
-                photoVersion++
-                profile = profile.copy(hasPhoto = true)
-            } else {
-                Toast.makeText(
-                    context,
-                    R.string.profile_photo_failed,
-                    Toast.LENGTH_SHORT,
-                ).show()
+            try {
+                val ok = container.profile.importPhoto(uri)
+                if (ok) {
+                    photoVersion++
+                    profile = profile.copy(hasPhoto = true)
+                } else {
+                    Toast.makeText(
+                        context,
+                        R.string.profile_photo_failed,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } finally {
+                // The camera capture is staging only; the profile
+                // store keeps its own cropped copy.
+                runCatching {
+                    File(File(context.cacheDir, "camera"), "profile-capture.jpg")
+                        .delete()
+                }
             }
         }
     }
@@ -122,7 +131,14 @@ fun ProfilePage() {
         ActivityResultContracts.TakePicture(),
     ) { success ->
         val uri = cameraUri
-        if (success && uri != null) importPhoto(uri)
+        if (success && uri != null) {
+            importPhoto(uri)
+        } else {
+            runCatching {
+                File(File(context.cacheDir, "camera"), "profile-capture.jpg")
+                    .delete()
+            }
+        }
         cameraUri = null
     }
     fun launchCamera() {
