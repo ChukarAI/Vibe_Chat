@@ -4138,9 +4138,13 @@ private fun messageDetailsLine(message: ChatMessage): String {
             val batch = message.nThreadsBatch?.takeIf { it > 0 }
             val placement = when {
                 message.perfCores.isNullOrEmpty() ->
-                    if (message.perfCores == null) "" else " · no core mask"
+                    if (message.perfCores == null) {
+                        " · placement unknown"
+                    } else {
+                        " · no core mask"
+                    }
                 else -> " · cores ${message.perfCores.joinToString(",")}"
-            }
+            } + (message.inferenceNice?.let { " · nice $it" } ?: "")
             parts += if (batch != null && batch != threads) {
                 "$threads/$batch threads$placement"
             } else {

@@ -284,6 +284,11 @@ data class ServerStatus(
     /** CPU decode/batch threads the loaded server spawned with. */
     val nThreads: Int? = null,
     val nThreadsBatch: Int? = null,
+    /** Performance cores masked to; empty = no mask, null =
+     * engine did not report placement. */
+    val perfCores: List<Int>? = null,
+    /** Actual inference-child nice value, when readable. */
+    val inferenceNice: Int? = null,
     /** The loaded model can actually see images (vision projector
      * loaded with it). False for a text-only model: the chat must
      * not send image parts then — llama-server rejects the whole
@@ -322,6 +327,14 @@ data class ServerStatus(
             },
             nThreadsBatch = if (o.has("n_threads_batch") && !o.isNull("n_threads_batch")) {
                 o.optInt("n_threads_batch").takeIf { it > 0 }
+            } else {
+                null
+            },
+            perfCores = o.optJSONArray("perf_cores")?.let { arr ->
+                (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
+            },
+            inferenceNice = if (o.has("inference_nice") && !o.isNull("inference_nice")) {
+                o.optInt("inference_nice").takeIf { it in -20..19 }
             } else {
                 null
             },
@@ -483,6 +496,8 @@ data class ChatReplyStats(
     /** Performance cores the worker pool was masked to; empty =
      * no mask spawned, null = engine did not report it. */
     val perfCores: List<Int>? = null,
+    /** Actual inference-child nice value, when readable. */
+    val inferenceNice: Int? = null,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -580,6 +595,11 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     val perfCores = o.optJSONArray("perf_cores")?.let { arr ->
         (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
     }
+    val inferenceNice = if (!o.isNull("inference_nice")) {
+        o.optInt("inference_nice").takeIf { it in -20..19 }
+    } else {
+        null
+    }
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -598,6 +618,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         nThreads = nThreads,
         nThreadsBatch = nThreadsBatch,
         perfCores = perfCores,
+        inferenceNice = inferenceNice,
     )
 }
 
@@ -647,6 +668,8 @@ data class ChatMessage(
     /** Performance cores masked to (assistant only); empty = no
      * mask, null = not reported for this message. */
     val perfCores: List<Int>? = null,
+    /** Actual inference-child nice value (assistant only). */
+    val inferenceNice: Int? = null,
     /** Thinking level the reply was generated with, display
      * label ("High", "XHigh", "Standard", "Harder", "Deep",
      * "Off", "On" — the level actually sent, captured at send

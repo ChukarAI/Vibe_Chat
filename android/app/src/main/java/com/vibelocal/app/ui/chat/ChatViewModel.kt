@@ -1519,6 +1519,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 nThreads = stats.nThreads,
                                 nThreadsBatch = stats.nThreadsBatch,
                                 perfCores = stats.perfCores,
+                                inferenceNice = stats.inferenceNice,
                                 draftAccepted = stats.draftAccepted,
                                 thinkingLevel = sentThinkingLevel,
                                 temperature = gen.temperature?.toDouble(),

@@ -827,6 +827,10 @@ fn route(
                     "message": {"role": "assistant", "content": reply.text},
                     "finish_reason": "stop",
                 }],
+                "n_threads": reply.n_threads,
+                "n_threads_batch": reply.n_threads_batch,
+                "perf_cores": reply.perf_cores,
+                "inference_nice": reply.inference_nice,
                 "usage": {
                     "prompt_tokens": reply.prompt_tokens,
                     "completion_tokens": completion_tokens,

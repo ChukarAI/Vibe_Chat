@@ -577,6 +577,11 @@ pub struct ChatReply {
     /// the absence is visible, never silently assumed.
     #[serde(default)]
     pub perf_cores: Vec<u32>,
+    /// Actual nice value of the inference child when it can be
+    /// read back (Linux/Android `/proc/<pid>/stat`). None =
+    /// unknown, never the requested value dressed as measured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_nice: Option<i32>,
 }
 
 /// Draft proposal/acceptance counts out of a llama-server
@@ -1371,6 +1376,14 @@ pub struct EngineStatus {
     pub n_threads: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_threads_batch: Option<u32>,
+    /// Performance cores the loaded worker pool was masked to.
+    /// Empty = no mask spawned; reported even when empty so a
+    /// missing placement is visible instead of ambiguous.
+    #[serde(default)]
+    pub perf_cores: Vec<u32>,
+    /// Actual nice value of the inference child, when readable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inference_nice: Option<i32>,
 }
 
 /// Result of an embeddings request: one vector per input, in input order.
@@ -2439,6 +2452,11 @@ fn status_of(
         n_threads_batch: loaded
             .as_ref()
             .map(|m| resolve_batch_threads_for_host(m.req.n_threads)),
+        perf_cores: loaded
+            .as_ref()
+            .map(|m| masked_perf_cores(&m.req))
+            .unwrap_or_default(),
+        inference_nice: loaded.as_ref().and_then(child_nice),
     }
 }
 
@@ -2723,13 +2741,13 @@ fn resolve_batch_threads_for_host(requested: Option<u32>) -> u32 {
 }
 
 /// llama-server `--cpu-mask` hex for the performance cores, when
-/// the worker count fits on them. Non-strict placement (the
-/// server default): every worker may run on any performance
-/// core, so a UI burst preempting one big core lets the pool
-/// rebalance instead of gating on a pinned thread — but no
-/// worker can be migrated onto an efficiency core. More workers
-/// than performance cores get no mask: pinning them would
-/// oversubscribe the big cores and idle the rest.
+/// the worker count fits on them. The mask is paired with
+/// `--cpu-strict 1` at spawn: mask alone only restricts the pool
+/// to the performance cluster, while strict placement gives
+/// each ggml worker its own performance core instead of letting
+/// both workers collide/migrate on the core the UI just woke.
+/// More workers than performance cores get no mask: pinning them
+/// would oversubscribe the big cores and idle the rest.
 fn perf_cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
     if topology.perf_cores.is_empty() || threads as usize > topology.perf_cores.len() {
         return None;
@@ -2750,35 +2768,67 @@ fn host_cores() -> u32 {
 }
 
 /// Nice level for inference children (llama-server / bitnet.cpp).
-/// The UI process runs at the default nice 0; inference stays
-/// below it, but only just. +10 and then +5 were both measured
-/// too far on the Nothing Phone (2a): chat stayed at
-/// 7.1-7.9 decode / 19-31 prefill tok/s against the quiet
-/// Auto-tune sustained 11.4 / 42.8, in Glass and Frosted, at
-/// the same 2 threads. The worker pool is masked onto the two
-/// performance cores — exactly where Android runs the UI — so
-/// every frame burst contests a core the ggml barrier waits
-/// on, and CFS weights give a nice-0 UI thread ~75% of that
-/// core against a nice-+5 worker's ~25%. At +1 the UI still
-/// wins the larger share (~55%) and scroll keeps priority,
-/// while the worker keeps ~45% instead of being starved to a
-/// quarter. Idle cores (benchmark runs, quiet chat) run at
-/// full speed at any nice level.
-const INFERENCE_NICE: i32 = 1;
+/// Android's main UI thread is not nice 0: display priority is
+/// -4, and RenderThread/input work sits in that same boosted
+/// band. The previous +1 therefore left a worker masked onto a
+/// performance core with only about a quarter of a contested
+/// core (CFS weights: UI -4 ≈ 2911, worker +1 ≈ 820), exactly
+/// the starvation shape measured in chat (7.5-8.4 decode against
+/// the quiet Auto-tune sustained 11.4 at the same 2 threads).
+/// -2 is Android foreground priority: still below display/UI,
+/// so scroll and frame work win, but the ggml barrier is no
+/// longer gated by a worker receiving a quarter share whenever
+/// streaming wakes the UI. Idle cores run at full speed at any
+/// nice level, so the quiet benchmark is unaffected.
+const INFERENCE_NICE: i32 = -2;
 
-/// Lower the engine child's scheduling priority so the
-/// foreground UI wins contested cores while a reply generates.
-/// Best-effort: a refused setpriority (odd sandbox/SELinux) must
-/// never fail the load.
+/// Put the engine child at foreground priority, below Android
+/// display/UI priority. Best-effort with honest fallbacks: a
+/// sandbox/SELinux/rlimit refusal of -2 tries -1, then 0, and
+/// never fails the load. The actual value is read back for
+/// status/chat metadata instead of assuming the request landed.
 #[cfg(unix)]
-fn deprioritise_child(child: &Child) {
-    // SAFETY: plain libc call with the child's pid; result ignored.
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, INFERENCE_NICE);
+fn prioritise_inference_child(child: &Child) {
+    for nice in [INFERENCE_NICE, -1, 0] {
+        // SAFETY: plain libc call with the child's pid.
+        let rc = unsafe { libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, nice) };
+        if rc == 0 {
+            return;
+        }
     }
 }
 #[cfg(not(unix))]
-fn deprioritise_child(_child: &Child) {}
+fn prioritise_inference_child(_child: &Child) {}
+
+/// Actual nice value of the loaded inference child from
+/// `/proc/<pid>/stat` field 19 (Linux/Android). The comm field
+/// is parenthesised and may contain spaces/parentheses, so parse
+/// after its last ')'. None when unreadable — never guessed.
+fn child_nice(model: &LoadedModel) -> Option<i32> {
+    let pid = model.child.as_ref()?.id();
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    parse_proc_stat_nice(&stat)
+}
+
+fn parse_proc_stat_nice(stat: &str) -> Option<i32> {
+    let after_comm = stat.rsplit_once(')')?.1;
+    // Fields after comm start at field 3 (state); nice is field
+    // 19, i.e. index 16 in this remainder.
+    let nice = after_comm.split_whitespace().nth(16)?.parse::<i32>().ok()?;
+    (-20..=19).contains(&nice).then_some(nice)
+}
+
+/// Performance cores a request's decode pool is actually masked
+/// to (empty when topology is unknown/homogeneous or the pool is
+/// wider than the performance cluster).
+fn masked_perf_cores(req: &LoadRequest) -> Vec<u32> {
+    let threads = resolve_threads_for_host(req.n_threads);
+    if perf_cpu_mask(host_topology(), threads).is_some() {
+        perf_cores_for_host()
+    } else {
+        Vec::new()
+    }
+}
 
 /// Build the llama-server command-line arguments for a load. Pure, so
 /// tests can assert the forwarding without spawning a server.
@@ -2829,10 +2879,14 @@ fn server_args_topology(
     if let Some(mask) = perf_cpu_mask(topology, threads) {
         args.push("--cpu-mask".into());
         args.push(mask);
+        args.push("--cpu-strict".into());
+        args.push("1".into());
     }
     if let Some(mask) = perf_cpu_mask(topology, threads_batch) {
         args.push("--cpu-mask-batch".into());
         args.push(mask);
+        args.push("--cpu-strict-batch".into());
+        args.push("1".into());
     }
     if req.use_mlock == Some(true) {
         args.push("--mlock".into());
@@ -3441,7 +3495,7 @@ fn spawn_llama_server(
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn llama-server: {e}"))?;
-    deprioritise_child(&child);
+    prioritise_inference_child(&child);
     let stderr_tail = capture_stderr(&mut child);
     // Spawned: the health poll below waits while the weights load
     // into memory — that wait IS the loading stage.
@@ -3566,7 +3620,7 @@ fn load_bitnet_model(
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn bitnet.cpp server: {e}"))?;
-    deprioritise_child(&child);
+    prioritise_inference_child(&child);
     let stderr_tail = capture_stderr(&mut child);
     emit_stage(on_stage, "loading");
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
@@ -4135,14 +4189,8 @@ fn chat_with(
         draft_accepted,
         n_threads: Some(resolve_threads_for_host(model.req.n_threads)),
         n_threads_batch: Some(resolve_batch_threads_for_host(model.req.n_threads)),
-        perf_cores: {
-            let threads = resolve_threads_for_host(model.req.n_threads);
-            if perf_cpu_mask(host_topology(), threads).is_some() {
-                perf_cores_for_host()
-            } else {
-                Vec::new()
-            }
-        },
+        perf_cores: masked_perf_cores(&model.req),
+        inference_nice: child_nice(model),
     })
 }
 
@@ -6355,7 +6403,9 @@ mod tests {
         assert!(joined.contains("--threads 2"), "{joined}");
         assert!(joined.contains("--threads-batch 2"), "{joined}");
         assert!(joined.contains("--cpu-mask c0"), "{joined}");
+        assert!(joined.contains("--cpu-strict 1"), "{joined}");
         assert!(joined.contains("--cpu-mask-batch c0"), "{joined}");
+        assert!(joined.contains("--cpu-strict-batch 1"), "{joined}");
         // Explicit Auto-tune Apply (2) keeps the mask; an explicit
         // 4 does not get pinned onto 2 cores.
         let mut applied = req_for(4096, 0, "cpu");
@@ -6371,10 +6421,19 @@ mod tests {
 
     #[test]
     fn inference_child_runs_below_ui_priority() {
-        // UI at nice 0 must win contested cores; inference must
-        // not be parked at the +19 floor either.
-        assert!((1..19).contains(&INFERENCE_NICE));
-        assert_eq!(INFERENCE_NICE, 1);
+        // Android display/UI priority is -4. Inference sits at
+        // foreground -2: below the UI so scroll wins, far above
+        // the old +1 that starved the masked ggml barrier.
+        assert_eq!(INFERENCE_NICE, -2);
+        const { assert!(INFERENCE_NICE > -4) };
+    }
+
+    #[test]
+    fn proc_stat_nice_parses_after_parenthesised_comm() {
+        // Fields 3..=19 after comm; nice is the 17th token here.
+        let stat = "123 (llama server) S 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 -2 20";
+        assert_eq!(parse_proc_stat_nice(stat), Some(-2));
+        assert_eq!(parse_proc_stat_nice("123 (x) S 1 2"), None);
     }
 
     #[test]

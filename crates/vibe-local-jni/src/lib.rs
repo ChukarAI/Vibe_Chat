@@ -256,6 +256,11 @@ fn api_status() -> Value {
             "draft_max": status.draft_max,
             "draft_backend": status.draft_backend,
             "draft_ngl": status.draft_ngl,
+            "context_tokens": status.context_tokens,
+            "n_threads": status.n_threads,
+            "n_threads_batch": status.n_threads_batch,
+            "perf_cores": status.perf_cores,
+            "inference_nice": status.inference_nice,
             "server_running": s.server.is_some(),
             "port": s.server.as_ref().map(|h| h.port),
             "lan": s.lan,
@@ -298,6 +303,11 @@ fn api_load_model_stages(
             "draft_max": status.draft_max,
             "draft_backend": status.draft_backend,
             "draft_ngl": status.draft_ngl,
+            "context_tokens": status.context_tokens,
+            "n_threads": status.n_threads,
+            "n_threads_batch": status.n_threads_batch,
+            "perf_cores": status.perf_cores,
+            "inference_nice": status.inference_nice,
         }))
     }))
 }
