@@ -1334,15 +1334,18 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalVibeAnimationsVisible provides true,
         // Glass re-records only while content actually moves
-        // (scroll, or the ~150 ms around a streaming publish /
-        // content change); a static page — and the long gaps
-        // between publishes while generating — reuses the last
-        // recorded backdrop. Read in the draw phase, so scroll
+        // (scroll, or the ~50 ms around a streaming publish /
+        // content change); a static page — and the gaps between
+        // publishes while generating — reuses the last recorded
+        // backdrop. The window must stay shorter than the 100 ms
+        // publish interval: at 150 ms it never expired during
+        // generation and every animation frame re-recorded the
+        // full list. Read in the draw phase, so scroll
         // start/stop never recomposes chat.
         LocalGlassContentMoving provides {
             listState.isScrollInProgress ||
                 SystemClock.elapsedRealtime() -
-                    glassContentChangedAtMs < 150L
+                    glassContentChangedAtMs < 50L
         },
     ) {
     Box(
@@ -1569,7 +1572,7 @@ fun ChatScreen(
                         val glassMoving =
                             listState.isScrollInProgress ||
                                 SystemClock.elapsedRealtime() -
-                                    glassContentChangedAtMs < 150L
+                                    glassContentChangedAtMs < 50L
                         if (glassBackdropActive && glassMoving) {
                             chatBackdrop.record(
                                 size = IntSize(
@@ -4148,7 +4151,9 @@ private fun messageDetailsLine(message: ChatMessage): String {
                         " · no core mask"
                     }
                 else -> " · cores ${message.perfCores.joinToString(",")}"
-            } + (message.inferenceNice?.let { " · nice $it" } ?: "")
+            } + (message.inferenceNice?.let { " · nice $it" } ?: "") +
+                (message.uiCores?.takeIf { it.isNotEmpty() }
+                    ?.let { " · ui cores ${it.joinToString(",")}" } ?: "")
             parts += if (batch != null && batch != threads) {
                 "$threads/$batch threads$placement"
             } else {

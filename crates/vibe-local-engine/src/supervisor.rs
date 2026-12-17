@@ -582,6 +582,12 @@ pub struct ChatReply {
     /// unknown, never the requested value dressed as measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_nice: Option<i32>,
+    /// Efficiency cores the app UI/render threads were moved to
+    /// for this generation, so they could not preempt the masked
+    /// inference workers. Empty = affinity not applied (unknown
+    /// topology, homogeneous host, or the OS refused it).
+    #[serde(default)]
+    pub ui_cores: Vec<u32>,
 }
 
 /// Draft proposal/acceptance counts out of a llama-server
@@ -2298,7 +2304,13 @@ fn worker_loop(
                         // no thermal gate, delay or token cut.
                         Some(model) => {
                             model.last_activity = Instant::now();
-                            chat_with(
+                            // Keep display-priority UI/render work
+                            // off the masked inference cores for
+                            // the whole generation (see
+                            // UiAffinityGuard); restored on drop,
+                            // including on error/cancel.
+                            let ui_guard = UiAffinityGuard::engage();
+                            let mut result = chat_with(
                                 model,
                                 &messages,
                                 &ChatTurn {
@@ -2309,7 +2321,12 @@ fn worker_loop(
                                 },
                                 &micro,
                                 config.internal_port,
-                            )
+                            );
+                            if let Ok(reply) = &mut result {
+                                reply.ui_cores = ui_guard.applied_cores.clone();
+                            }
+                            drop(ui_guard);
+                            result
                         }
                     };
                     // Idle counts from when generation ENDS,
@@ -2759,6 +2776,150 @@ fn perf_cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
         }
     }
     (mask != 0).then(|| format!("{mask:x}"))
+}
+
+/// Efficiency cores beside the performance cluster (empty when
+/// topology is homogeneous/unknown).
+fn efficiency_cores(topology: &CpuTopology) -> Vec<u32> {
+    if topology.perf_cores.is_empty() {
+        return Vec::new();
+    }
+    (0..topology.cores)
+        .filter(|cpu| !topology.perf_cores.contains(cpu))
+        .collect()
+}
+
+/// Moves this app's UI/render threads onto the efficiency cores
+/// for one chat generation, then restores their original masks.
+///
+/// Why: inference workers are strictly masked to the performance
+/// cores (2x A78 on the Nothing Phone (2a)), and Android runs
+/// the display-priority main/RenderThread work on those same
+/// cores. Every streaming publish, markdown layout and animated
+/// effect therefore preempts a ggml worker, and the threadpool
+/// barrier makes the whole token wait — chat decode measured
+/// 7.5-7.8 tok/s in both Glass and Frosted against 11.7 on the
+/// quiet benchmark screen at identical threads/cores/nice.
+/// Nice levels only share a contested core; affinity removes
+/// the contest. Rendering itself is GPU work and layout on the
+/// efficiency cluster is ample at streaming rates, so no effect
+/// is removed or lightened. Best-effort: an OS refusal leaves
+/// the thread where it was and reports no applied cores.
+struct UiAffinityGuard {
+    saved: Vec<(i32, Vec<u32>)>,
+    applied_cores: Vec<u32>,
+}
+
+impl UiAffinityGuard {
+    fn engage() -> Self {
+        let topology = host_topology();
+        let eff = efficiency_cores(topology);
+        let mut guard = Self {
+            saved: Vec::new(),
+            applied_cores: Vec::new(),
+        };
+        if eff.is_empty() {
+            return guard;
+        }
+        for tid in ui_thread_ids() {
+            let Some(original) = thread_affinity(tid) else {
+                continue;
+            };
+            if set_thread_affinity(tid, &eff) {
+                guard.saved.push((tid, original));
+            }
+        }
+        if !guard.saved.is_empty() {
+            guard.applied_cores = eff;
+        }
+        guard
+    }
+}
+
+impl Drop for UiAffinityGuard {
+    fn drop(&mut self) {
+        for (tid, cores) in self.saved.drain(..) {
+            let _ = set_thread_affinity(tid, &cores);
+        }
+    }
+}
+
+/// Thread ids of this process's UI/render threads, by kernel
+/// comm name. Only the display band is moved; GC/JIT/worker
+/// threads keep the scheduler's choice.
+#[cfg(target_os = "linux")]
+fn ui_thread_ids() -> Vec<i32> {
+    let mut tids = Vec::new();
+    let Ok(entries) = std::fs::read_dir("/proc/self/task") else {
+        return tids;
+    };
+    for entry in entries.flatten() {
+        let Some(tid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
+            continue;
+        };
+        if matches!(
+            comm.trim(),
+            "main" | "RenderThread" | "hwuiTask0" | "hwuiTask1"
+        ) {
+            tids.push(tid);
+        }
+    }
+    tids
+}
+
+#[cfg(not(target_os = "linux"))]
+fn ui_thread_ids() -> Vec<i32> {
+    Vec::new()
+}
+
+#[cfg(target_os = "linux")]
+fn thread_affinity(tid: i32) -> Option<Vec<u32>> {
+    // SAFETY: plain libc call with a zeroed cpu_set_t.
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        if libc::sched_getaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &mut set) != 0 {
+            return None;
+        }
+        let cores: Vec<u32> = (0..libc::CPU_SETSIZE as u32)
+            .filter(|cpu| libc::CPU_ISSET(*cpu as usize, &set))
+            .collect();
+        (!cores.is_empty()).then_some(cores)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn thread_affinity(_tid: i32) -> Option<Vec<u32>> {
+    None
+}
+
+#[cfg(target_os = "linux")]
+fn set_thread_affinity(tid: i32, cores: &[u32]) -> bool {
+    if cores.is_empty() {
+        return false;
+    }
+    // SAFETY: plain libc call with a locally built cpu_set_t.
+    unsafe {
+        let mut set: libc::cpu_set_t = std::mem::zeroed();
+        libc::CPU_ZERO(&mut set);
+        for cpu in cores {
+            if (*cpu as usize) < libc::CPU_SETSIZE as usize {
+                libc::CPU_SET(*cpu as usize, &mut set);
+            }
+        }
+        libc::sched_setaffinity(tid, std::mem::size_of::<libc::cpu_set_t>(), &set) == 0
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_thread_affinity(_tid: i32, _cores: &[u32]) -> bool {
+    false
 }
 
 fn host_cores() -> u32 {
@@ -3727,6 +3888,33 @@ fn chat_completions_body(
     if let Some(v) = resolved.seed {
         body["seed"] = serde_json::json!(v);
     }
+    // Sampler order is a decode-speed decision on a phone: the
+    // server default runs penalties first, which hash-looks-up
+    // every vocabulary token (~128k) on the server's main thread
+    // before top-k shrinks the candidate set to 20. Running
+    // top-k first makes penalties/top-p/temperature operate on
+    // the surviving candidates only. The benchmark's greedy
+    // probe never pays the enabled-penalty scan, which is one
+    // reason quiet benchmark decode outran chat decode at the
+    // same threads/cores. Only reorder when a real top-k bound
+    // exists; without one the default order is left untouched.
+    if resolved.top_k.is_some_and(|k| k > 0) {
+        let mut samplers = vec!["top_k"];
+        if resolved.repeat_penalty.is_some()
+            || resolved.presence_penalty.is_some()
+            || resolved.frequency_penalty.is_some()
+        {
+            samplers.push("penalties");
+        }
+        if resolved.top_p.is_some() {
+            samplers.push("top_p");
+        }
+        if resolved.min_p.is_some() {
+            samplers.push("min_p");
+        }
+        samplers.push("temperature");
+        body["samplers"] = serde_json::json!(samplers);
+    }
     if let Some(effort) = &resolved.reasoning_effort {
         match effort.as_str() {
             // Switch templates: boolean template kwarg. "off"
@@ -4191,6 +4379,7 @@ fn chat_with(
         n_threads_batch: Some(resolve_batch_threads_for_host(model.req.n_threads)),
         perf_cores: masked_perf_cores(&model.req),
         inference_nice: child_nice(model),
+        ui_cores: Vec::new(),
     })
 }
 
@@ -4794,6 +4983,9 @@ mod tests {
                 "top_p": 0.8,
                 "top_k": 20,
                 "repeat_penalty": 1.12,
+                // top-k first: penalties then scan 20 candidates,
+                // not the whole vocabulary (see body builder).
+                "samplers": ["top_k", "penalties", "top_p", "temperature"],
             })
         );
         assert!(body.get("min_p").is_none());
@@ -6396,6 +6588,8 @@ mod tests {
         // Default chat load on the 2a shape: 2 decode / 2 batch,
         // pinned to the A78s — the Auto-tune winner, not 4/6
         // across the A55s.
+        assert_eq!(efficiency_cores(&topology), vec![0, 1, 2, 3, 4, 5]);
+        assert!(efficiency_cores(&CpuTopology::homogeneous(8)).is_empty());
         assert_eq!(resolve_threads_topology(None, &topology), 2);
         assert_eq!(resolve_batch_threads_topology(None, &topology), 2);
         let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);

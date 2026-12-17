@@ -165,6 +165,9 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                         } else {
                             m.optInt("inference_nice").takeIf { it in -20..19 }
                         },
+                        uiCores = m.optJSONArray("ui_cores")?.let { arr ->
+                            (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
+                        },
                         draftAccepted = if (m.isNull("draft_accepted")) null else m.optLong("draft_accepted"),
                         thinkingLevel = m.optString("thinking_level").takeIf { it.isNotBlank() },
                         temperature = if (m.isNull("temperature")) null else m.optDouble("temperature"),
@@ -283,6 +286,9 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                 mo.put("perf_cores", org.json.JSONArray(cores))
             }
             m.inferenceNice?.let { mo.put("inference_nice", it) }
+            m.uiCores?.let { cores ->
+                mo.put("ui_cores", org.json.JSONArray(cores))
+            }
             m.draftAccepted?.let { mo.put("draft_accepted", it) }
             m.thinkingLevel?.let { mo.put("thinking_level", it) }
             m.temperature?.let { mo.put("temperature", it) }

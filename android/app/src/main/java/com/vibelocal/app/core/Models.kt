@@ -498,6 +498,9 @@ data class ChatReplyStats(
     val perfCores: List<Int>? = null,
     /** Actual inference-child nice value, when readable. */
     val inferenceNice: Int? = null,
+    /** Efficiency cores UI/render threads were moved to during
+     * generation; empty = affinity not applied, null = unreported. */
+    val uiCores: List<Int>? = null,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -600,6 +603,9 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     } else {
         null
     }
+    val uiCores = o.optJSONArray("ui_cores")?.let { arr ->
+        (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
+    }
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -619,6 +625,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         nThreadsBatch = nThreadsBatch,
         perfCores = perfCores,
         inferenceNice = inferenceNice,
+        uiCores = uiCores,
     )
 }
 
@@ -670,6 +677,8 @@ data class ChatMessage(
     val perfCores: List<Int>? = null,
     /** Actual inference-child nice value (assistant only). */
     val inferenceNice: Int? = null,
+    /** Efficiency cores UI/render threads ran on (assistant only). */
+    val uiCores: List<Int>? = null,
     /** Thinking level the reply was generated with, display
      * label ("High", "XHigh", "Standard", "Harder", "Deep",
      * "Off", "On" — the level actually sent, captured at send
