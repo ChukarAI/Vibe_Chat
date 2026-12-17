@@ -2479,14 +2479,18 @@ fn host_cores() -> u32 {
 }
 
 /// Nice level for inference children (llama-server / bitnet.cpp).
-/// The UI process runs at the default nice 0; inference at +10
+/// The UI process runs at the default nice 0; inference at +5
 /// yields contested cores to the interface and its effects while
 /// a reply generates, instead of competing with them thread for
-/// thread. This does not starve inference: nice only arbitrates
-/// contention, so idle cores (benchmark runs, quiet chat) still
-/// run at full speed. Deliberately not +19 — the model must
-/// still make progress promptly when the user is waiting on it.
-const INFERENCE_NICE: i32 = 10;
+/// thread. +10 was measured too far on the Nothing Phone (2a):
+/// chat decode/prefill fell well below the quiet Auto-tune run
+/// (7.9/19 vs 11.4/42.8 tok/s) once the animated chat UI was
+/// competing — scheduler weights make +10 roughly a third of
+/// +5, so UI bursts could also push inference onto slow cores.
+/// +5 still gives the UI the larger share of a contested core
+/// while leaving the model prompt progress. Idle cores
+/// (benchmark runs, quiet chat) still run at full speed.
+const INFERENCE_NICE: i32 = 5;
 
 /// Lower the engine child's scheduling priority so the
 /// foreground UI wins contested cores while a reply generates.
@@ -5987,7 +5991,7 @@ mod tests {
         // UI at nice 0 must win contested cores; inference must
         // not be parked at the +19 floor either.
         assert!((1..19).contains(&INFERENCE_NICE));
-        assert_eq!(INFERENCE_NICE, 10);
+        assert_eq!(INFERENCE_NICE, 5);
     }
 
     #[test]

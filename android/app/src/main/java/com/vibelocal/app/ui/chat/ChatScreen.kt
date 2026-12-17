@@ -441,11 +441,26 @@ fun ChatScreen(
     // layer behind themselves. The old scheme drew the list
     // three times per scroll frame (itself + a top band + a
     // bottom band for the glass) — the main scroll cost.
-    // Recorded on every list redraw while glass is live —
-    // redraws only happen when something actually changes
-    // (scroll, streaming, an edit, the badge pop), so a still
-    // page pays nothing and in-list animations stay exact.
+    // Recorded while scrolling and around real content
+    // changes (see glassContentChangedAtMs); animation-only
+    // redraws (skeleton breath, decode scramble) draw plainly
+    // and the glass surfaces reuse their last recorded slice.
     val chatBackdrop = rememberGraphicsLayer()
+    // Last moment the list content actually changed (streaming
+    // publish, message added/edited, theme/geometry change).
+    // Glass re-records only around those moments and while the
+    // user scrolls — NOT for the whole generation. The old
+    // "sending = moving" gate re-recorded the full ~2.4 MP list
+    // and every glass surface's blur/shader on every animation
+    // frame (skeleton breath at panel rate, lava/metal at
+    // 30 fps) for minutes, competing with inference at nice +5
+    // and dragging chat tok/s far below the quiet benchmark.
+    // The effects themselves keep animating in the list; only
+    // the refraction slice refreshes at publish cadence, which
+    // is when the bubbles under the glass actually change.
+    var glassContentChangedAtMs by remember {
+        mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -1260,6 +1275,41 @@ fun ChatScreen(
         }
     }
 
+    val glassAccent = LocalVibeAccent.current
+    val glassDark = LocalVibeDark.current
+    val glassSurface = LocalVibeSurfaceEffect.current
+    LaunchedEffect(
+        state.streamingText.length,
+        state.streamingThinking.length,
+        state.messages.size,
+        state.sending,
+        thinkingExpanded,
+        state.proMode,
+        editingIndex,
+        editingText,
+        revealKey,
+        highlightedIndex,
+        glassAccent,
+        glassDark,
+        glassSurface,
+        fontScale,
+        messageAreaSize,
+        composerOverlayHeightPx,
+    ) {
+        // Thinking-steps reveal / editor keyboard travel animate
+        // the bubble height for ~620 ms with no token arriving:
+        // stamp slightly into the future so the record window
+        // covers the whole slide, not just its first frame.
+        val slideMs = when {
+            highlightedIndex != null -> 2_500L
+            thinkingExpanded || editingIndex != null ||
+                revealKey != null -> 500L
+            else -> 0L
+        }
+        glassContentChangedAtMs =
+            SystemClock.elapsedRealtime() + slideMs
+    }
+
     // The chat column sits in a Box so the picker sheet can overlay
     // it: the sheet descends from the top over the top bar, with its
     // halo expanding from the model pill. Chat animation stays
@@ -1273,11 +1323,15 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalVibeAnimationsVisible provides true,
         // Glass re-records only while content actually moves
-        // (scroll / streaming); a static page reuses the last
-        // recorded backdrop and pays nothing. Read in the draw
-        // phase, so scroll start/stop never recomposes chat.
+        // (scroll, or the ~150 ms around a streaming publish /
+        // content change); a static page — and the long gaps
+        // between publishes while generating — reuses the last
+        // recorded backdrop. Read in the draw phase, so scroll
+        // start/stop never recomposes chat.
         LocalGlassContentMoving provides {
-            listState.isScrollInProgress || state.sending
+            listState.isScrollInProgress ||
+                SystemClock.elapsedRealtime() -
+                    glassContentChangedAtMs < 150L
         },
     ) {
     Box(
@@ -1501,7 +1555,11 @@ fun ChatScreen(
                         // that layer; glass surfaces sample it.
                         // Glass off / nothing under the glass:
                         // plain draw, no layer.
-                        if (glassBackdropActive) {
+                        val glassMoving =
+                            listState.isScrollInProgress ||
+                                SystemClock.elapsedRealtime() -
+                                    glassContentChangedAtMs < 150L
+                        if (glassBackdropActive && glassMoving) {
                             chatBackdrop.record(
                                 size = IntSize(
                                     size.width.roundToInt(),
@@ -2912,11 +2970,20 @@ private fun StreamingBubble(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
-                    val cleanThinking = remember(thinking) {
-                        thinking
-                            .replace(RESERVED_TOKEN_REGEX, "")
-                            .replace(SPECIAL_TOKEN_REGEX, "")
-                            .trim()
+                    // Cleaned only when the steps are actually
+                    // revealed: regex-scrubbing the whole growing
+                    // thinking text on every publish while the
+                    // skeleton lines cover it was pure waste
+                    // competing with inference.
+                    val cleanThinking = remember(thinking, showThinkingSteps) {
+                        if (!showThinkingSteps) {
+                            ""
+                        } else {
+                            thinking
+                                .replace(RESERVED_TOKEN_REGEX, "")
+                                .replace(SPECIAL_TOKEN_REGEX, "")
+                                .trim()
+                        }
                     }
                     // The steps sit under the skeleton lines;
                     // tapping the lines slides them aside one
@@ -3014,6 +3081,7 @@ private fun StreamingBubble(
                             text = text,
                             fontScale = fontScale,
                             onShareText = onShareText,
+                            streaming = true,
                             tableFadeColor =
                                 MaterialTheme.colorScheme.surfaceContainerHigh,
                         )
@@ -4910,13 +4978,20 @@ private fun MessageContent(
     text: String,
     fontScale: Float,
     onShareText: (String) -> Unit,
+    streaming: Boolean = false,
     revealKey: String? = null,
     onRevealFinished: () -> Unit = {},
     // The bubble colour behind a table, for its right-edge
     // scroll fade. Transparent = no fade.
     tableFadeColor: Color = Color.Transparent,
 ) {
-    val parsed = remember(text) { MarkdownCache.parse(text) }
+    val parsed = remember(text, streaming) {
+        if (streaming) {
+            MarkdownCache.parseStreaming(text)
+        } else {
+            MarkdownCache.parse(text)
+        }
+    }
     val segments = parsed.first
     val parsedBlocks = parsed.second
     // Cascade reveal for a just-landed reply: blocks fade/rise in
@@ -5451,6 +5526,67 @@ private object MarkdownCache {
     @Synchronized
     fun annotated(text: String): AnnotatedString =
         annotated.getOrPut(text) { inlineAnnotated(text) }
+
+    private fun parseDirect(
+        text: String,
+    ): Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>> {
+        val segments = splitCodeFences(text)
+        return segments to segments.map { (isCode, content) ->
+            if (isCode) emptyList() else splitMarkdownBlocks(content)
+        }
+    }
+
+    /**
+     * Streaming parse: the reply grows by a few characters per
+     * publish (~10/s), so re-parsing the whole text each time —
+     * and retaining up to [MAX_PARSED] full-length prefixes in
+     * the cache — is O(n^2) work and GC churn competing with
+     * inference. Everything before the last blank line outside
+     * a code fence is finished prose: parse that prefix once
+     * (cached, it only changes when a new paragraph completes)
+     * and re-parse only the live tail. Rendering is identical:
+     * a blank line flushes every block type the parser knows.
+     */
+    @Synchronized
+    fun parseStreaming(
+        text: String,
+    ): Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>> {
+        if (text.length < 512) return parseDirect(text)
+        var inFence = false
+        var cut = 0
+        var idx = 0
+        while (idx < text.length) {
+            val nl = text.indexOf('\n', idx)
+            val lineEnd = if (nl < 0) text.length else nl
+            val line = text.substring(idx, lineEnd).trim()
+            when {
+                line.startsWith("```") -> inFence = !inFence
+                !inFence && line.isEmpty() && lineEnd + 1 < text.length ->
+                    cut = lineEnd + 1
+            }
+            if (nl < 0) break
+            idx = nl + 1
+        }
+        if (cut <= 0) return parseDirect(text)
+        val prefix = parse(text.substring(0, cut))
+        val tail = parseDirect(text.substring(cut))
+        val segments = prefix.first.toMutableList()
+        val blocks = prefix.second.toMutableList()
+        for ((i, segment) in tail.first.withIndex()) {
+            val last = segments.lastOrNull()
+            if (last != null && !last.first && !segment.first) {
+                // Adjacent prose: one segment, blocks concatenated.
+                segments[segments.lastIndex] =
+                    false to (last.second + segment.second)
+                blocks[blocks.lastIndex] =
+                    blocks.last() + tail.second[i]
+            } else {
+                segments += segment
+                blocks += tail.second[i]
+            }
+        }
+        return segments to blocks
+    }
 }
 
 /** One block of prose inside a non-code segment. */

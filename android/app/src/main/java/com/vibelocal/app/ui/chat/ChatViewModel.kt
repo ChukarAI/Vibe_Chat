@@ -1155,6 +1155,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // natively at the next delta.
                 var visible = StringBuilder()
                 var thinking = StringBuilder()
+                // Last published snapshots: a publish copies only
+                // the builder that actually grew since the last
+                // one. Copying both whole strings at ~10 fps —
+                // visible twice — was O(n^2) churn over a long
+                // reply, on the thread feeding the UI.
+                var publishedVisible = ""
+                var publishedThinking = ""
+                var visibleDirty = false
+                var thinkingDirty = false
                 var chunks = 0
                 var firstChunkAtMs = 0L
                 var lastPublishMs = 0L
@@ -1176,7 +1185,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     } else {
                         val now = System.currentTimeMillis()
                         val snapshot = synchronized(visible) {
-                            if (isThinking) thinking.append(text) else visible.append(text)
+                            if (isThinking) {
+                                thinking.append(text)
+                                thinkingDirty = true
+                            } else {
+                                visible.append(text)
+                                visibleDirty = true
+                            }
                             if (chunks == 0) firstChunkAtMs = now
                             chunks++
                             if (now - lastPublishMs >= STREAM_PUBLISH_MS) {
@@ -1184,14 +1199,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 // A tool-call block is machinery,
                                 // not reply text: keep it out of
                                 // the streaming bubble.
+                                if (visibleDirty) {
+                                    publishedVisible = visible.toString()
+                                    visibleDirty = false
+                                }
+                                if (thinkingDirty) {
+                                    publishedThinking =
+                                        thinking.toString()
+                                    thinkingDirty = false
+                                }
                                 val shown = if (
-                                    looksLikeToolCallStart(visible.toString())
+                                    looksLikeToolCallStart(publishedVisible)
                                 ) {
                                     ""
                                 } else {
-                                    visible.toString()
+                                    publishedVisible
                                 }
-                                Triple(shown, thinking.toString(), chunks)
+                                Triple(shown, publishedThinking, chunks)
                             } else {
                                 null
                             }
@@ -1312,6 +1336,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     )
                     visible = StringBuilder()
                     thinking = StringBuilder()
+                    publishedVisible = ""
+                    publishedThinking = ""
+                    visibleDirty = false
+                    thinkingDirty = false
                     chunks = 0
                     firstChunkAtMs = 0L
                     if (generation == activeGeneration) {
