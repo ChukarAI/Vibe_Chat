@@ -571,6 +571,12 @@ pub struct ChatReply {
     pub n_threads: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub n_threads_batch: Option<u32>,
+    /// Performance cores the worker pool was masked to. Empty =
+    /// no mask spawned (homogeneous/unknown topology or more
+    /// threads than performance cores) — reported explicitly so
+    /// the absence is visible, never silently assumed.
+    #[serde(default)]
+    pub perf_cores: Vec<u32>,
 }
 
 /// Draft proposal/acceptance counts out of a llama-server
@@ -2517,6 +2523,97 @@ fn perf_cores_from_freqs(freqs: &[(u32, u64)]) -> Vec<u32> {
     }
 }
 
+/// Rough performance rank of an ARM core design by its
+/// /proc/cpuinfo "CPU part" (implementer 0x41). Only certain
+/// part numbers are listed; an unknown part yields None and the
+/// whole cpuinfo map is distrusted rather than guessed.
+fn arm_part_rank(part: u64) -> Option<u32> {
+    Some(match part {
+        0xd04 => 0,                                  // Cortex-A35
+        0xd03 => 1,                                  // Cortex-A53
+        0xd05 | 0xd46 | 0xd49 => 2,                  // Cortex-A55 / A510
+        0xd43 | 0xd80 => 3,                          // Cortex-A65 / A520
+        0xd07 => 4,                                  // Cortex-A57
+        0xd08 => 5,                                  // Cortex-A72
+        0xd09 => 6,                                  // Cortex-A73
+        0xd0a => 7,                                  // Cortex-A75
+        0xd0b | 0xd0d => 8,                          // Cortex-A76
+        0xd0c => 9,                                  // Cortex-A77
+        0xd0e | 0xd41 | 0xd42 | 0xd4a | 0xd4b => 10, // Cortex-A78
+        0xd47 => 11,                                 // Cortex-A710
+        0xd4d => 12,                                 // Cortex-A715
+        0xd81 => 13,                                 // Cortex-A720
+        0xd87 => 14,                                 // Cortex-A725
+        0xd44 | 0xd4c => 15,                         // Cortex-X1
+        0xd48 => 16,                                 // Cortex-X2
+        0xd4e => 17,                                 // Cortex-X3
+        0xd82 => 18,                                 // Cortex-X4
+        0xd85 => 19,                                 // Cortex-X925
+        _ => return None,
+    })
+}
+
+/// Performance cores from /proc/cpuinfo processor blocks.
+/// Android does not guarantee readable cpufreq sysfs for apps:
+/// on devices where the frequency map is partial the old code
+/// silently fell back to homogeneous, so no --cpu-mask was
+/// spawned at all — chat workers then migrated onto efficiency
+/// cores whenever the UI woke, while the quiet benchmark screen
+/// kept them on the big cores (the persistent 7 vs 11 tok/s
+/// gap). cpuinfo part numbers are readable where cpufreq is
+/// not. Prime+performance tiers within three ranks stay
+/// together; efficiency tiers sit far below that gap.
+fn perf_cores_from_cpuinfo(text: &str, cores: u32) -> Vec<u32> {
+    let mut ranks: Vec<(u32, u32)> = Vec::new();
+    let mut processor: Option<u32> = None;
+    for line in text.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        match key.trim() {
+            "processor" => processor = value.trim().parse().ok(),
+            "CPU part" => {
+                let Some(cpu) = processor else { continue };
+                let Some(part) = value
+                    .trim()
+                    .strip_prefix("0x")
+                    .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+                else {
+                    return Vec::new();
+                };
+                let Some(rank) = arm_part_rank(part) else {
+                    return Vec::new();
+                };
+                ranks.push((cpu, rank));
+            }
+            _ => {}
+        }
+    }
+    // Only trust a complete, duplicate-free map.
+    if ranks.len() != cores as usize {
+        return Vec::new();
+    }
+    let mut seen: Vec<u32> = ranks.iter().map(|(cpu, _)| *cpu).collect();
+    seen.sort_unstable();
+    seen.dedup();
+    if seen.len() != cores as usize || seen.iter().any(|cpu| *cpu >= cores) {
+        return Vec::new();
+    }
+    let Some(max) = ranks.iter().map(|(_, rank)| *rank).max() else {
+        return Vec::new();
+    };
+    let perf: Vec<u32> = ranks
+        .iter()
+        .filter(|(_, rank)| *rank + 3 >= max)
+        .map(|(cpu, _)| *cpu)
+        .collect();
+    if perf.len() == ranks.len() {
+        Vec::new()
+    } else {
+        perf
+    }
+}
+
 fn detect_cpu_topology() -> CpuTopology {
     let cores = host_cores();
     let mut freqs = Vec::new();
@@ -2534,14 +2631,34 @@ fn detect_cpu_topology() -> CpuTopology {
         }
     }
     // Only trust a complete map: a partial read could pin
-    // inference to the wrong cores.
-    if freqs.len() != cores as usize {
-        return CpuTopology::homogeneous(cores);
-    }
-    CpuTopology {
-        cores,
-        perf_cores: perf_cores_from_freqs(&freqs),
-    }
+    // inference to the wrong cores. When cpufreq is unreadable
+    // or partial, fall back to the cpuinfo part map instead of
+    // silently giving up on placement.
+    let perf_cores = if freqs.len() == cores as usize {
+        let perf = perf_cores_from_freqs(&freqs);
+        if perf.is_empty() {
+            // Flat frequencies may just be a capped policy; the
+            // part map still knows the clusters.
+            std::fs::read_to_string("/proc/cpuinfo")
+                .map(|text| perf_cores_from_cpuinfo(&text, cores))
+                .unwrap_or_default()
+        } else {
+            perf
+        }
+    } else {
+        std::fs::read_to_string("/proc/cpuinfo")
+            .map(|text| perf_cores_from_cpuinfo(&text, cores))
+            .unwrap_or_default()
+    };
+    CpuTopology { cores, perf_cores }
+}
+
+/// Performance cores the host topology resolved to (empty =
+/// homogeneous or unknown, so no --cpu-mask is spawned).
+/// Reported in chat metadata so a speed comparison can see
+/// whether placement actually engaged, not just thread count.
+pub fn perf_cores_for_host() -> Vec<u32> {
+    host_topology().perf_cores.clone()
 }
 
 fn host_topology() -> &'static CpuTopology {
@@ -2633,18 +2750,21 @@ fn host_cores() -> u32 {
 }
 
 /// Nice level for inference children (llama-server / bitnet.cpp).
-/// The UI process runs at the default nice 0; inference at +5
-/// yields contested cores to the interface and its effects while
-/// a reply generates, instead of competing with them thread for
-/// thread. +10 was measured too far on the Nothing Phone (2a):
-/// chat decode/prefill fell well below the quiet Auto-tune run
-/// (7.9/19 vs 11.4/42.8 tok/s) once the animated chat UI was
-/// competing — scheduler weights make +10 roughly a third of
-/// +5, so UI bursts could also push inference onto slow cores.
-/// +5 still gives the UI the larger share of a contested core
-/// while leaving the model prompt progress. Idle cores
-/// (benchmark runs, quiet chat) still run at full speed.
-const INFERENCE_NICE: i32 = 5;
+/// The UI process runs at the default nice 0; inference stays
+/// below it, but only just. +10 and then +5 were both measured
+/// too far on the Nothing Phone (2a): chat stayed at
+/// 7.1-7.9 decode / 19-31 prefill tok/s against the quiet
+/// Auto-tune sustained 11.4 / 42.8, in Glass and Frosted, at
+/// the same 2 threads. The worker pool is masked onto the two
+/// performance cores — exactly where Android runs the UI — so
+/// every frame burst contests a core the ggml barrier waits
+/// on, and CFS weights give a nice-0 UI thread ~75% of that
+/// core against a nice-+5 worker's ~25%. At +1 the UI still
+/// wins the larger share (~55%) and scroll keeps priority,
+/// while the worker keeps ~45% instead of being starved to a
+/// quarter. Idle cores (benchmark runs, quiet chat) run at
+/// full speed at any nice level.
+const INFERENCE_NICE: i32 = 1;
 
 /// Lower the engine child's scheduling priority so the
 /// foreground UI wins contested cores while a reply generates.
@@ -4015,6 +4135,14 @@ fn chat_with(
         draft_accepted,
         n_threads: Some(resolve_threads_for_host(model.req.n_threads)),
         n_threads_batch: Some(resolve_batch_threads_for_host(model.req.n_threads)),
+        perf_cores: {
+            let threads = resolve_threads_for_host(model.req.n_threads);
+            if perf_cpu_mask(host_topology(), threads).is_some() {
+                perf_cores_for_host()
+            } else {
+                Vec::new()
+            }
+        },
     })
 }
 
@@ -6193,6 +6321,25 @@ mod tests {
     }
 
     #[test]
+    fn perf_cores_from_cpuinfo_when_cpufreq_unreadable() {
+        // Dimensity 7200 shape: 6x Cortex-A510 (0xd46) + 2x
+        // Cortex-A715 (0xd4d), processor blocks in order.
+        let mut text = String::new();
+        for cpu in 0..8 {
+            let part = if cpu < 6 { "0xd46" } else { "0xd4d" };
+            text.push_str(&format!(
+                "processor\t: {cpu}\nCPU implementer\t: 0x41\nCPU part\t: {part}\n\n"
+            ));
+        }
+        assert_eq!(perf_cores_from_cpuinfo(&text, 8), vec![6, 7]);
+        // Unknown part, partial map and homogeneous map all
+        // distrust rather than guess.
+        assert!(perf_cores_from_cpuinfo(&text.replace("0xd4d", "0xd99"), 8).is_empty());
+        assert!(perf_cores_from_cpuinfo(&text, 4).is_empty());
+        assert!(perf_cores_from_cpuinfo(&text.replace("0xd46", "0xd4d"), 8).is_empty());
+    }
+
+    #[test]
     fn heterogeneous_defaults_use_perf_cores_and_mask() {
         let topology = CpuTopology {
             cores: 8,
@@ -6227,7 +6374,7 @@ mod tests {
         // UI at nice 0 must win contested cores; inference must
         // not be parked at the +19 floor either.
         assert!((1..19).contains(&INFERENCE_NICE));
-        assert_eq!(INFERENCE_NICE, 5);
+        assert_eq!(INFERENCE_NICE, 1);
     }
 
     #[test]

@@ -157,6 +157,9 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                         draftTokens = if (m.isNull("draft_tokens")) null else m.optLong("draft_tokens"),
                         nThreads = if (m.isNull("n_threads")) null else m.optInt("n_threads").takeIf { it > 0 },
                         nThreadsBatch = if (m.isNull("n_threads_batch")) null else m.optInt("n_threads_batch").takeIf { it > 0 },
+                        perfCores = m.optJSONArray("perf_cores")?.let { arr ->
+                            (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
+                        },
                         draftAccepted = if (m.isNull("draft_accepted")) null else m.optLong("draft_accepted"),
                         thinkingLevel = m.optString("thinking_level").takeIf { it.isNotBlank() },
                         temperature = if (m.isNull("temperature")) null else m.optDouble("temperature"),
@@ -271,6 +274,9 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
             m.draftTokens?.let { mo.put("draft_tokens", it) }
             m.nThreads?.let { mo.put("n_threads", it) }
             m.nThreadsBatch?.let { mo.put("n_threads_batch", it) }
+            m.perfCores?.let { cores ->
+                mo.put("perf_cores", org.json.JSONArray(cores))
+            }
             m.draftAccepted?.let { mo.put("draft_accepted", it) }
             m.thinkingLevel?.let { mo.put("thinking_level", it) }
             m.temperature?.let { mo.put("temperature", it) }

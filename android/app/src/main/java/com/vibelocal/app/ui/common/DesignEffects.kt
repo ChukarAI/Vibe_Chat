@@ -746,13 +746,18 @@ fun LavaOrbDisc(
         var lastMs = -1L
         val base = timeState.floatValue
         while (true) {
+            // ~30 fps: slow drift. Sleep between ticks instead
+            // of re-registering a frame callback every vsync —
+            // on a 120 Hz panel the gated withFrameMillis loop
+            // still woke the main thread ~120x/s during
+            // generation, on the same cores inference is masked
+            // to. Same visual rate, a quarter of the wakeups.
             withFrameMillis { frameMs ->
                 if (startMs < 0L) startMs = frameMs
-                // ~30 fps: slow drift; full-refresh redraws compete with generation.
-                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
                 lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
+            kotlinx.coroutines.delay(33L)
         }
     }
     val accent = MaterialTheme.colorScheme.primary

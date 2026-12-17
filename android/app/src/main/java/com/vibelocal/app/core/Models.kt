@@ -480,6 +480,9 @@ data class ChatReplyStats(
     /** CPU decode/batch threads the server spawned with. */
     val nThreads: Int? = null,
     val nThreadsBatch: Int? = null,
+    /** Performance cores the worker pool was masked to; empty =
+     * no mask spawned, null = engine did not report it. */
+    val perfCores: List<Int>? = null,
 )
 
 fun parseChatReply(data: Any?): ChatReplyStats? {
@@ -574,6 +577,9 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     } else {
         null
     }
+    val perfCores = o.optJSONArray("perf_cores")?.let { arr ->
+        (0 until arr.length()).map { arr.optInt(it, -1) }.filter { it >= 0 }
+    }
     return ChatReplyStats(
         content = content,
         promptTokens = promptTokens,
@@ -591,6 +597,7 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         draftAccepted = draftAccepted,
         nThreads = nThreads,
         nThreadsBatch = nThreadsBatch,
+        perfCores = perfCores,
     )
 }
 
@@ -637,6 +644,9 @@ data class ChatMessage(
     /** CPU decode/batch threads the reply ran at (assistant only). */
     val nThreads: Int? = null,
     val nThreadsBatch: Int? = null,
+    /** Performance cores masked to (assistant only); empty = no
+     * mask, null = not reported for this message. */
+    val perfCores: List<Int>? = null,
     /** Thinking level the reply was generated with, display
      * label ("High", "XHigh", "Standard", "Harder", "Deep",
      * "Off", "On" — the level actually sent, captured at send

@@ -302,12 +302,13 @@ fun Modifier.liquidMetalRing(
         if (!animate || !resumed) return@LaunchedEffect
         var lastMs = -1L
         while (true) {
+            // ~30 fps is plenty for a slow metal flow. Sleep
+            // between ticks: a gated withFrameMillis loop still
+            // re-registers every vsync and wakes the main thread
+            // ~120x/s on a 120 Hz panel while a reply generates,
+            // competing with inference on its masked cores.
+            // Same visual rate, a quarter of the wakeups.
             withFrameMillis { frameMs ->
-                // ~30 fps is plenty for a slow metal flow and
-                // halves-to-quarters the redraw cost on 90/120 Hz
-                // panels — several rings can be composed at once,
-                // and while a reply generates every frame counts.
-                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
                 if (lastMs >= 0L) {
                     val dt = (frameMs - lastMs) / 1000f
                     val rate = 0.35f + (1.55f - 0.35f) * energy.value
@@ -315,6 +316,7 @@ fun Modifier.liquidMetalRing(
                 }
                 lastMs = frameMs
             }
+            kotlinx.coroutines.delay(33L)
         }
     }
 

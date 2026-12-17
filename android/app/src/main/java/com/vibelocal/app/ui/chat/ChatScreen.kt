@@ -453,7 +453,7 @@ fun ChatScreen(
     // "sending = moving" gate re-recorded the full ~2.4 MP list
     // and every glass surface's blur/shader on every animation
     // frame (skeleton breath at panel rate, lava/metal at
-    // 30 fps) for minutes, competing with inference at nice +5
+    // 30 fps) for minutes, competing with inference at nice +1
     // and dragging chat tok/s far below the quiet benchmark.
     // The effects themselves keep animating in the list; only
     // the refraction slice refreshes at publish cadence, which
@@ -1212,7 +1212,14 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(state.streamingText.length, state.streamingThinking.length) {
+    // Thinking length only drives the follow when the steps are
+    // actually revealed; under the fixed-height skeleton it
+    // requested a list layout pass 10x/s for no visible growth,
+    // competing with inference on its masked cores.
+    LaunchedEffect(
+        state.streamingText.length,
+        if (thinkingExpanded) state.streamingThinking.length else 0,
+    ) {
         // Follow the live bubble as it grows — visible answer
         // AND revealed thinking (user, 2026-12-14: the thinking
         // text grew past the composer and needed manual
@@ -4129,10 +4136,15 @@ private fun messageDetailsLine(message: ChatMessage): String {
         // check when chat speed disagrees with the benchmark.
         message.nThreads?.takeIf { it > 0 }?.let { threads ->
             val batch = message.nThreadsBatch?.takeIf { it > 0 }
+            val placement = when {
+                message.perfCores.isNullOrEmpty() ->
+                    if (message.perfCores == null) "" else " · no core mask"
+                else -> " · cores ${message.perfCores.joinToString(",")}"
+            }
             parts += if (batch != null && batch != threads) {
-                "$threads/$batch threads"
+                "$threads/$batch threads$placement"
             } else {
-                "$threads threads"
+                "$threads threads$placement"
             }
         }
         val draftRate = com.vibelocal.app.core.draftAcceptanceRate(
