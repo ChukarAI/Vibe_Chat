@@ -94,8 +94,10 @@ fun looksLikeToolCallStart(text: String): Boolean {
 /** The system-prompt block teaching the protocol. */
 fun toolPrompt(tools: List<ToolSpec>): String = buildString {
     append(
-        "You can use tools on the user's phone to answer with " +
-            "real data. Available tools:\n",
+        "Only for this request, these phone tools are " +
+            "relevant and available. Use one only if the " +
+            "request needs its real data or action; do not " +
+            "mention tools, connectors or access otherwise:\n",
     )
     for (tool in tools) {
         append("- ${tool.name}: ${tool.description} ")

@@ -38,6 +38,9 @@ import com.vibelocal.app.core.parseAiReactionMarker
 import com.vibelocal.app.core.isToolCallWrapper
 import com.vibelocal.app.core.looksLikeToolCallStart
 import com.vibelocal.app.core.parseToolCall
+import com.vibelocal.app.core.PromptConnector
+import com.vibelocal.app.core.PromptContextNeeds
+import com.vibelocal.app.core.promptContextNeeds
 import com.vibelocal.app.core.toolPrompt
 import com.vibelocal.app.core.assembleReactionTurns
 import com.vibelocal.app.core.LanWorkerController
@@ -202,7 +205,8 @@ data class ChatUiState(
     val sessionTitle: String = "New chat",
     val activePal: Pal? = null,
     val systemPrompt: String? = null,
-    /** "My Profile": who the user is; folded into every payload. */
+    /** "My Profile": who the user is; folded into a payload only
+     *  when that turn actually calls for it. */
     val userProfile: UserProfile = UserProfile(),
     val generation: GenerationSettings = GenerationSettings.DEFAULT,
     val selectionMode: Boolean = false,
@@ -1159,8 +1163,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // the device): on the HTTP remote-host fallback
                 // no tool is taught or run, or gallery/calendar/
                 // contacts results would be POSTed to that host.
+                val promptNeeds = promptNeeds(cleanedHistory)
                 val toolNames = if (container.repository.nativeAvailable) {
-                    container.deviceTools.availableTools()
+                    container.deviceTools.relevantTools(promptNeeds)
                         .flatMap { it.specs }.map { it.name }.toSet()
                 } else {
                     emptySet()
@@ -1270,7 +1275,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // is handed to another generation.
                     if (cancel.get() || followUpPending ||
                         call.tool !in container.deviceTools
-                            .availableTools()
+                            .relevantTools(promptNeeds)
                             .flatMap { it.specs }.map { it.name }
                     ) {
                         break
@@ -1923,28 +1928,43 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // non-error turns inside the covered prefix.
         val coveredTurns = history.take(s.compressedCount).count { !it.isError }
         // Everything buildPayload puts in front of the turns
-        // counts against the same window: system prompt, profile
-        // context, the summary itself. Leaving the profile out
-        // under-counted small windows by its whole size.
+        // counts against the same window. Optional context is
+        // need-to-know per turn (profile/photo/connectors only
+        // when the request calls for them), so count exactly
+        // the gated pieces buildPayload will admit.
+        val needs = promptNeeds(history)
         val toolSpecs = if (container.repository.nativeAvailable) {
-            container.deviceTools.availableTools().flatMap { it.specs }
+            container.deviceTools.relevantTools(needs)
+                .flatMap { it.specs }
         } else {
             emptyList()
         }
+        val accessNotes = if (container.repository.nativeAvailable) {
+            listOfNotNull(
+                container.deviceTools.connectorAccessNote(needs),
+                if (PromptConnector.PHONE in needs.connectors &&
+                    !needs.connectorCatalog
+                ) {
+                    container.deviceTools.phoneControlNote()
+                } else {
+                    null
+                },
+            ).joinToString("\n\n")
+        } else {
+            ""
+        }
         val overheadTokens = estimateTokens(s.systemPrompt.orEmpty()) +
-            estimateTokens(s.userProfile.promptContext().orEmpty()) +
+            (if (needs.profile) {
+                estimateTokens(s.userProfile.promptContext().orEmpty())
+            } else {
+                0L
+            }) +
             (if (toolSpecs.isNotEmpty()) {
                 estimateTokens(toolPrompt(toolSpecs))
             } else {
                 0L
             }) +
-            (if (container.repository.nativeAvailable) {
-                estimateTokens(
-                    container.deviceTools.phoneControlNote(),
-                )
-            } else {
-                0L
-            }) +
+            estimateTokens(accessNotes) +
             (if (s.aiReactionsEnabled) estimateTokens(AI_REACTION_INVITE) else 0L) +
             (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
         val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
@@ -2124,6 +2144,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /**
+     * Optional context admitted for [history]'s newest user
+     * turn. The previous user turn is consulted only for a
+     * short continuation ("yes, do it"), so a connector or
+     * profile topic from earlier in the chat does not leak
+     * into every later message.
+     */
+    private fun promptNeeds(
+        history: List<ChatMessage>,
+    ): PromptContextNeeds {
+        val userTexts = history
+            .filter { !it.isError && it.role == ChatRoles.USER }
+            .map { it.content }
+        return promptContextNeeds(
+            latestUserText = userTexts.lastOrNull().orEmpty(),
+            previousUserText = userTexts.dropLast(1).lastOrNull(),
+        )
+    }
+
+    /**
      * The engine payload for [history]. Two reaction rules live here,
      * and nowhere else:
      *
@@ -2146,15 +2185,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      */
     private suspend fun buildPayload(history: List<ChatMessage>, images: List<AttachedImage>): JSONArray {
         val arr = JSONArray()
-        // Profile photo: only when the user opted in AND a vision
-        // projector is loaded — a text-only model never receives
-        // it (no fake "the model saw your photo"). Both inputs are
-        // read fresh here, not from state: the profile may have
-        // been edited (photo added, switch flipped) since the chat
-        // last refreshed, and the polled status can predate the
-        // vision model finishing its load — either staleness made
-        // the model truthfully say it had no access to the photo
-        // the user had just shared (2026-12-14).
+        // Need-to-know context (2026-12-17): profile details,
+        // the profile photo and connector capabilities enter
+        // only when this turn calls for them. Injecting all
+        // three into every payload made the model mention
+        // Phone control / interests / the photo unprompted
+        // and spend its thinking on them.
+        val needs = promptNeeds(history)
+        // Profile/photo inputs are read fresh here, not from
+        // state: the profile may have been edited (photo
+        // added, switch flipped) since the chat last
+        // refreshed, and the polled status can predate the
+        // vision model finishing its load — either staleness
+        // made the model truthfully say it had no access to
+        // the photo the user had just shared (2026-12-14).
         val profile = container.profile.load()
         _state.update { it.copy(userProfile = profile) }
         val freshStatus = container.repository.status().getOrNull()
@@ -2163,39 +2207,60 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
         val status = freshStatus ?: _state.value.status
         val sharePhoto = profile.sharePhotoWithModel && profile.hasPhoto
-        val profilePhoto = if (sharePhoto && status?.hasVision == true) {
+        val profilePhoto = if (needs.profilePhoto && sharePhoto &&
+            status?.hasVision == true
+        ) {
             container.profile.photoDataUrl()
         } else {
             null
         }
         val systemContent = buildString {
             _state.value.systemPrompt?.takeIf { it.isNotBlank() }?.let { append(it) }
-            profile.promptContext()?.let {
-                if (isNotEmpty()) append("\n\n")
-                append(it)
+            if (needs.profile) {
+                profile.promptContext()?.let {
+                    if (isNotEmpty()) append("\n\n")
+                    append(it)
+                }
             }
             if (profilePhoto != null) {
                 if (isNotEmpty()) append("\n\n")
                 append(
-                    "The first image attached to the user's latest " +
-                        "message is their profile photo, shared by " +
-                        "them so you know who you are talking to. " +
-                        "You can see it — if they ask about their " +
-                        "photo, look at that image and answer from it.",
+                    "The first image attached to the user's " +
+                        "latest message is their profile photo, " +
+                        "included because they asked about it. " +
+                        "Answer from that image; do not bring " +
+                        "the photo up beyond this request.",
                 )
-            } else if (sharePhoto && status?.loadedModel != null) {
-                // Shared, but this model cannot see images: say so
-                // in context, or the model invents a generic "I
-                // have no access to your files" denial.
+            } else if (needs.profilePhoto &&
+                status?.loadedModel != null
+            ) {
+                // Asked about, but not actually visible: say
+                // exactly why, or the model invents a generic
+                // "I have no access to your files" denial.
                 if (isNotEmpty()) append("\n\n")
                 append(
-                    "The user has shared their profile photo with " +
-                        "you in My Profile, but the currently loaded " +
-                        "model cannot see images, so the photo itself " +
-                        "is not attached. If they ask about their " +
-                        "photo, tell them it is shared but they need " +
-                        "to load a vision model (with its mmproj " +
-                        "projector) for you to actually see it.",
+                    when {
+                        sharePhoto ->
+                            "The user asked about their profile " +
+                                "photo. It is shared in My " +
+                                "Profile, but the loaded model " +
+                                "cannot see images; tell them " +
+                                "a vision model (with its " +
+                                "mmproj projector) is needed " +
+                                "for you to see it."
+                        profile.hasPhoto ->
+                            "The user asked about their profile " +
+                                "photo. One is set in My " +
+                                "Profile, but sharing it with " +
+                                "the model is off; ask them " +
+                                "to turn that sharing on if " +
+                                "they want you to see it."
+                        else ->
+                            "The user asked about their profile " +
+                                "photo, but none is set or " +
+                                "shared in My Profile. Say so " +
+                                "plainly; do not invent one."
+                    },
                 )
             }
             // Auto-compress summary: replaces the covered turns
@@ -2214,25 +2279,30 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 if (isNotEmpty()) append("\n\n")
                 append(AI_REACTION_INVITE)
             }
-            // Built-in connector tools: only the ones toggled on
-            // in Connectors AND permission-granted are taught to
-            // the model (gallery / calendar / contacts).
-            val tools = if (container.repository.nativeAvailable) {
-                container.deviceTools.availableTools()
-            } else {
-                emptyList()
-            }
-            if (tools.isNotEmpty()) {
-                if (isNotEmpty()) append("\n\n")
-                append(toolPrompt(tools.flatMap { it.specs }))
-            }
-            // Phone control: the model always knows the
-            // capability exists (user, 2026-12-14) — on, it
-            // gets the operating rules; off, it asks the user
-            // to enable it instead of pretending.
+            // Connector tools: only relevant, toggled-on and
+            // permission-granted groups are taught. A relevant
+            // group that is off/unpermitted gets one access
+            // note so the model can ask the user to connect
+            // it — for this request only.
             if (container.repository.nativeAvailable) {
-                if (isNotEmpty()) append("\n\n")
-                append(container.deviceTools.phoneControlNote())
+                val tools = container.deviceTools.relevantTools(needs)
+                if (tools.isNotEmpty()) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(toolPrompt(tools.flatMap { it.specs }))
+                }
+                container.deviceTools.connectorAccessNote(needs)
+                    ?.let {
+                        if (isNotEmpty()) append("\n\n")
+                        append(it)
+                    }
+                // Phone control operating rules / connect
+                // request, only for a phone-action turn.
+                if (PromptConnector.PHONE in needs.connectors &&
+                    !needs.connectorCatalog
+                ) {
+                    if (isNotEmpty()) append("\n\n")
+                    append(container.deviceTools.phoneControlNote())
+                }
             }
         }
         if (systemContent.isNotBlank()) {
@@ -2255,11 +2325,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
         )
-        // The profile photo rides on the LATEST user turn, not
-        // the first: pinned to the opening message it fell out
-        // of a small model's effective attention (and out of the
-        // window entirely once history was compressed), so when
-        // the user asked about it the model denied having it.
+        // When this turn asks about it, the profile photo
+        // rides on the LATEST user turn, not the first:
+        // pinned to the opening message it fell out of a
+        // small model's effective attention (and out of the
+        // window entirely once history was compressed).
         val lastUserIndex = turns.indexOfLast { it.first == ChatRoles.USER }
         for ((index, turn) in turns.withIndex()) {
             val (role, content) = turn

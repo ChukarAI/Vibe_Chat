@@ -21,6 +21,8 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.vibelocal.app.core.MAX_PENDING_REMINDERS
 import com.vibelocal.app.core.Reminder
+import com.vibelocal.app.core.PromptConnector
+import com.vibelocal.app.core.PromptContextNeeds
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
 import com.vibelocal.app.core.canonicalRoots
@@ -233,6 +235,22 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
     ;
 
     val spec: ToolSpec get() = specs.first()
+
+    val promptConnector: PromptConnector
+        get() = PromptConnector.valueOf(name)
+
+    val displayName: String
+        get() = when (this) {
+            GALLERY -> "Gallery"
+            CALENDAR -> "Calendar"
+            CONTACTS -> "Contacts"
+            WEB -> "Browser & search"
+            FILES -> "Files"
+            REMINDERS -> "Reminders"
+            LOCATION -> "Location & maps"
+            GMAIL -> "Gmail"
+            PHONE -> "Phone control"
+        }
 }
 
 class DeviceTools(
@@ -379,6 +397,66 @@ class DeviceTools(
     /** Tools the model may call right now: toggle on + granted. */
     fun availableTools(): List<DeviceTool> =
         DeviceTool.entries.filter { isEnabled(it) && hasPermission(it) }
+
+    /**
+     * Available tools that this turn actually calls for. Teaching
+     * every enabled connector on every message made small models
+     * talk about access instead of answering (2026-12-17), so the
+     * prompt and the execution loop share this relevance gate.
+     */
+    fun relevantTools(needs: PromptContextNeeds): List<DeviceTool> =
+        if (needs.connectorCatalog) {
+            emptyList()
+        } else {
+            availableTools().filter {
+                it.promptConnector in needs.connectors
+            }
+        }
+
+    /**
+     * The one access note admitted for this turn, or null. A
+     * relevant-but-unavailable connector is remembered only long
+     * enough for the model to ask the user to connect it; a
+     * capability question gets a compact status list instead of
+     * every tool spec. Phone control keeps its detailed note in
+     * [phoneControlNote] for a specific phone-action request.
+     */
+    fun connectorAccessNote(needs: PromptContextNeeds): String? {
+        if (needs.connectorCatalog) {
+            val statuses = DeviceTool.entries.joinToString("; ") {
+                "${it.displayName}: ${connectorStatus(it)}"
+            }
+            return "Connector access, only because the user asked " +
+                "about it: $statuses. Answer that question " +
+                "briefly; do not claim access that is off or " +
+                "not permitted."
+        }
+        val unavailable = DeviceTool.entries.filter {
+            it.promptConnector in needs.connectors &&
+                it != DeviceTool.PHONE &&
+                !(isEnabled(it) && hasPermission(it))
+        }
+        if (unavailable.isEmpty()) return null
+        val details = unavailable.joinToString("; ") {
+            if (it == DeviceTool.GMAIL) {
+                "Gmail is not connected yet because Google " +
+                    "sign-in is not set up in this build"
+            } else {
+                "${it.displayName} exists in Connectors but " +
+                    "is ${connectorStatus(it)}"
+            }
+        }
+        return "For this request only: $details. If that access " +
+            "is needed, ask the user to connect or permit it " +
+            "in Connectors. Never claim you accessed it."
+    }
+
+    private fun connectorStatus(tool: DeviceTool): String = when {
+        tool == DeviceTool.GMAIL -> "not connected"
+        !isEnabled(tool) -> "off"
+        !hasPermission(tool) -> "on, permission not granted"
+        else -> "available"
+    }
 
     suspend fun execute(call: ToolCall): String = withContext(Dispatchers.IO) {
         val tool = DeviceTool.entries.firstOrNull { entry ->
@@ -665,39 +743,36 @@ class DeviceTools(
     }
 
     /**
-     * What the model is told about phone control (user,
-     * 2026-12-14): it must KNOW the capability exists even
-     * while it is off, so it asks the user to enable it
-     * instead of claiming it cannot — or worse, claiming it
-     * did something it did not.
+     * What the model is told about phone control for a turn
+     * that actually asks for a phone action. It must know the
+     * capability can be connected while it is off, so it asks
+     * the user to enable it instead of claiming it cannot —
+     * or worse, claiming it did something it did not. The
+     * note is no longer injected into unrelated turns: that
+     * made the model bring Phone control up unprompted
+     * (2026-12-17).
      */
     fun phoneControlNote(): String =
         if (isEnabled(DeviceTool.PHONE) &&
             hasPermission(DeviceTool.PHONE)
         ) {
-            "Phone control is ON: you can operate the phone " +
-                "with the phone_* tools. Read the screen " +
+            "For this phone-action request, Phone control is " +
+                "ON. Use the phone_* tools: read the screen " +
                 "first, do one action at a time, and read " +
                 "again after each change. Every action asks " +
-                "the user to Allow it (in chat or from the " +
-                "notification); if they deny, " +
-                "stop and explain. Never enter passwords, " +
-                "payment details or codes, and never send " +
-                "messages or confirm purchases unless the " +
-                "user explicitly asked for exactly that."
+                "the user to Allow it; if they deny, stop " +
+                "and explain. Never enter passwords, payment " +
+                "details or codes, and never send messages " +
+                "or confirm purchases unless the user " +
+                "explicitly asked for exactly that."
         } else {
-            "Phone control exists in this app (Connectors > " +
-                "Phone control, plus the Vibe Local " +
-                "accessibility service in system Settings) " +
-                "but it is currently OFF, so you cannot see " +
-                "or operate the screen or other apps. If " +
-                "the user asks you to do something in " +
-                "another app or on the phone itself, tell " +
-                "them you can do it with Phone control and " +
-                "ask them to turn it on in Connectors and " +
-                "switch on the accessibility service. Never " +
-                "claim you opened, tapped or typed anything " +
-                "while it is off."
+            "For this phone-action request: Phone control " +
+                "exists in Connectors, plus the Vibe Local " +
+                "accessibility service in system Settings, " +
+                "but it is currently OFF. Ask the user to " +
+                "turn both on so you can do it. Never claim " +
+                "you opened, tapped or typed anything while " +
+                "it is off."
         }
 
     private fun gallerySearch(call: ToolCall): String {

@@ -21,7 +21,8 @@ import kotlin.math.min
  * are, what to call them, and the notes the model may know about
  * them. Stored only on this device (`<dataDir>/profile.json` plus
  * `profile-photo.jpg` in the app-private data directory) and folded
- * into the chat system prompt by ChatViewModel — it never leaves
+ * into the chat system prompt by ChatViewModel only for turns
+ * that actually call for it — it never leaves
  * the phone except as context for the local model the user loaded.
  *
  * The photo is shared with the model only when [sharePhotoWithModel]
@@ -61,10 +62,11 @@ data class UserProfile(
         if (notes.isNotBlank()) lines += "Notes: ${notes.trim()}"
         if (lines.isEmpty()) return null
         return buildString {
-            append("The person you are talking to has shared this profile ")
-            append("with you. Use it naturally — address them by their ")
-            append("preferred name when it fits, remember their context, ")
-            append("and do not recite this profile back unless asked.\n")
+            append("Background for this request only, because it ")
+            append("calls for the user's profile. Use only the ")
+            append("parts that directly help; do not mention the ")
+            append("profile, interests or notes unless the user ")
+            append("asked about them or they change the answer.\n")
             append(lines.joinToString("\n"))
         }
     }

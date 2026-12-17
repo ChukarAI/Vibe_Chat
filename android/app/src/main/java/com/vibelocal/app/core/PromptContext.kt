@@ -1,0 +1,300 @@
+package com.vibelocal.app.core
+
+/**
+ * Which optional context belongs in one chat payload.
+ *
+ * Profile details, the profile photo and connector capabilities used
+ * to be injected into every turn. On a small local model that made
+ * them salient in ordinary conversation: greetings came back with
+ * Phone control, profile interests and the photo, and thinking spent
+ * itself on machinery the user had not asked about (2026-12-17).
+ *
+ * The rule now is need-to-know per turn. This pure classifier looks
+ * at the newest user request (plus the previous user request for a
+ * short continuation such as "yes, do it") and only admits the
+ * profile, photo or connector groups that request actually calls
+ * for. Everything else is absent from the prompt, not merely
+ * instructed to stay quiet.
+ */
+enum class PromptConnector {
+    GALLERY,
+    CALENDAR,
+    CONTACTS,
+    WEB,
+    FILES,
+    REMINDERS,
+    LOCATION,
+    GMAIL,
+    PHONE,
+}
+
+data class PromptContextNeeds(
+    val profile: Boolean = false,
+    val profilePhoto: Boolean = false,
+    val connectors: Set<PromptConnector> = emptySet(),
+    /** The user asked what access/capabilities exist, rather than
+     *  asking for one connector action. A compact status list is
+     *  enough; full tool specs stay out. */
+    val connectorCatalog: Boolean = false,
+) {
+    operator fun plus(other: PromptContextNeeds): PromptContextNeeds =
+        PromptContextNeeds(
+            profile = profile || other.profile,
+            profilePhoto = profilePhoto || other.profilePhoto,
+            connectors = connectors + other.connectors,
+            connectorCatalog = connectorCatalog || other.connectorCatalog,
+        )
+}
+
+fun promptContextNeeds(
+    latestUserText: String,
+    previousUserText: String? = null,
+): PromptContextNeeds {
+    val latest = normalizePromptText(latestUserText)
+    if (latest.isBlank()) return PromptContextNeeds()
+
+    var needs = directNeeds(latest)
+    if (isContinuation(latest) && !previousUserText.isNullOrBlank()) {
+        needs += directNeeds(normalizePromptText(previousUserText))
+    }
+    return needs.withoutRefusedContext(latest)
+}
+
+private fun directNeeds(text: String): PromptContextNeeds {
+    val connectors = mutableSetOf<PromptConnector>()
+    val catalog = containsAny(
+        text,
+        "connectors", "connector",
+        "what can you access", "what access do you have",
+        "what can you do on my phone", "what can you do with my phone",
+        "can you access my phone", "access to my phone",
+        "کانکتور", "به چی دسترسی داری", "به چه چیزهایی دسترسی داری",
+        "روی گوشیم چه کارهایی می تونی", "روی گوشی من چه کارهایی می تونی",
+        "به گوشیم دسترسی داری", "دسترسی به گوشیم",
+    )
+    if (catalog) connectors += PromptConnector.entries
+
+    if (containsAny(
+            text,
+            "gallery", "my photos", "my pictures", "photo album",
+            "find a photo", "find my photo", "search my photos",
+            "گالری", "عکس هام", "عکس های من", "عکس های اخیرم",
+            "آلبومم", "آلبوم عکس",
+        )
+    ) connectors += PromptConnector.GALLERY
+
+    if (containsAny(
+            text,
+            "my calendar", "my schedule", "my events", "my meetings",
+            "my appointments", "what do i have today",
+            "what do i have tomorrow", "what is on my calendar",
+            "تقویمم", "تقویم من", "تقویم رو چک", "جلسه هام", "قرارهام",
+            "برنامه ام چیه", "برنامه م چیه", "فردا چه برنامه ای دارم",
+            "امروز چه برنامه ای دارم", "چه قرارهایی دارم",
+        )
+    ) connectors += PromptConnector.CALENDAR
+
+    if (containsAny(
+            text,
+            "my contacts", "in my contacts", "contact list",
+            "phone number for", "phone number of",
+            "مخاطب هام", "مخاطبام", "تو مخاطب ها", "در مخاطب ها",
+            "شماره تماس", "شماره موبایل",
+        )
+    ) connectors += PromptConnector.CONTACTS
+
+    if (containsAny(
+            text,
+            "search the web", "search online", "search the internet",
+            "look it up online", "look this up", "latest news",
+            "current news", "today s news", "weather today",
+            "weather tomorrow", "current price", "price today",
+            "read this page", "open this link", "http://", "https://",
+            "سرچ کن", "جستجو کن", "تو اینترنت", "در اینترنت", "آنلاین بگرد",
+            "آخرین خبر", "خبرهای امروز", "آب و هوا", "هوا چطوره",
+            "هوای امروز",
+            "هوای فردا", "قیمت امروز", "قیمت الان", "آخرین قیمت",
+        )
+    ) connectors += PromptConnector.WEB
+
+    if (containsAny(
+            text,
+            "my files", "my downloads", "my documents",
+            "find the file", "find a file", "read the file",
+            "in downloads", "in documents",
+            "فایل هام", "فایل های من", "دانلودها", "دانلود هام",
+            "اسنادم", "سند هام", "فایل رو پیدا", "فایل را پیدا",
+            "فایل رو بخون", "فایل را بخوان",
+        )
+    ) connectors += PromptConnector.FILES
+
+    if (containsAny(
+            text,
+            "remind me", "set a reminder", "set an alarm",
+            "my reminders", "list reminders",
+            "یادآوری کن", "یادآوری بذار", "یادم بنداز", "یادم بینداز",
+            "آلارم بذار",
+            "یادآوری هام", "یادآوری های من",
+        )
+    ) connectors += PromptConnector.REMINDERS
+
+    if (containsAny(
+            text,
+            "where am i", "my location", "near me", "nearby",
+            "directions to", "route to", "on the map",
+            "find the address", "address of",
+            "کجام", "موقعیتم", "موقعیت من", "نزدیک من", "نزدیکم",
+            "نزدیک ترین", "نزدیکترین", "مسیریابی",
+            "مسیر تا", "چطور برم", "آدرس", "روی نقشه",
+        )
+    ) connectors += PromptConnector.LOCATION
+
+    if (containsAny(
+            text,
+            "my email", "my emails", "my inbox", "in gmail",
+            "search gmail", "check my mail", "read my email",
+            "ایمیلم", "ایمیل هام", "اینباکس", "جیمیل",
+            "ایمیل رو چک", "ایمیلم رو چک",
+        )
+    ) connectors += PromptConnector.GMAIL
+
+    if (containsAny(
+            text,
+            "phone control", "control my phone", "operate my phone",
+            "read the screen",
+            "what is on the screen", "what s on the screen",
+            "open the app", "open app", "tap on", "click on",
+            "type into", "scroll down", "scroll up",
+            "in another app", "on my phone itself",
+            "گوشی رو کنترل", "گوشی را کنترل", "صفحه رو بخون",
+            "صفحه را بخوان", "روی صفحه چیه", "اپ رو باز کن",
+            "برنامه رو باز کن", "اپلیکیشن رو باز کن",
+            "روش بزن", "روی اون بزن", "تایپ کن تو", "اسکرول کن",
+            "تو یه اپ دیگه", "در یک برنامه دیگر",
+        ) || Regex("""\bopen\s+[a-z][a-z0-9 ]{1,30}\s+app\b""")
+            .containsMatchIn(text)
+    ) connectors += PromptConnector.PHONE
+
+    val profilePhoto = containsAny(
+        text,
+        "profile photo", "profile picture", "photo of me",
+        "picture of me", "my face", "what do i look like",
+        "describe how i look", "describe my appearance",
+        "عکس پروفایل", "عکس پروفایلم", "عکس من", "عکسم",
+        "چهره ام", "چهره م", "قیافه ام", "قیافه م",
+        "چه شکلی ام", "چه شکلیم", "ظاهرم چطوره",
+    ) && !containsAny(
+        text,
+        "find my photo", "search my photo", "find a photo",
+        "عکس هام", "عکس های من", "گالری",
+    )
+
+    // "Profile photo" alone is a photo request; it must not
+    // drag the whole profile (interests, notes) in with it.
+    val profileText = text
+        .replace("profile photo", " ")
+        .replace("profile picture", " ")
+        .replace("عکس پروفایلم", " ")
+        .replace("عکس پروفایل", " ")
+    val profile = containsAny(
+        profileText,
+        "my profile", "about me", "who am i", "what is my name",
+        "what s my name", "what do you call me", "my interests",
+        "my preferences", "what do you know about me",
+        "based on my interests", "based on what i like",
+        "recommend something for me", "suggest something for me",
+        "write my bio", "write a bio for me", "my resume",
+        "my cv", "cover letter for me",
+        "پروفایلم", "پروفایل من", "علایقم", "علاقه هام",
+        "منو می شناسی", "درباره ام چی می دونی",
+        "علاقه مندی هام", "درباره من", "من کی ام", "من کیم",
+        "اسمم چیه", "چی صدام می کنی", "سلیقه ام", "سلیقه م",
+        "ترجیحم", "بر اساس علایق", "بر اساس سلیقه",
+        "برای من پیشنهاد بده", "مناسب من پیشنهاد",
+        "بیوگرافی من", "رزومه ام", "رزومه م",
+    )
+
+    return PromptContextNeeds(
+        profile = profile,
+        profilePhoto = profilePhoto,
+        connectors = connectors,
+        connectorCatalog = catalog,
+    )
+}
+
+private fun PromptContextNeeds.withoutRefusedContext(
+    text: String,
+): PromptContextNeeds {
+    var result = this
+    if (containsAny(
+            text,
+            "do not use my profile", "don t use my profile",
+            "ignore my profile", "without my profile",
+            "از پروفایلم استفاده نکن", "پروفایلم رو نادیده بگیر",
+            "بدون پروفایلم",
+        )
+    ) {
+        result = result.copy(profile = false, profilePhoto = false)
+    }
+    if (containsAny(
+            text,
+            "do not use my photo", "don t use my photo",
+            "ignore my photo", "do not look at my photo",
+            "از عکسم استفاده نکن", "عکسم رو نبین", "عکس پروفایلم رو نبین",
+        )
+    ) {
+        result = result.copy(profilePhoto = false)
+    }
+    if (containsAny(
+            text,
+            "do not use connectors", "don t use connectors",
+            "do not connect", "don t connect", "without tools",
+            "do not use tools", "don t use tools",
+            "به کانکتورها وصل نشو", "از کانکتور استفاده نکن",
+            "بدون ابزار", "ابزار استفاده نکن",
+        )
+    ) {
+        result = result.copy(
+            connectors = emptySet(),
+            connectorCatalog = false,
+        )
+    }
+    return result
+}
+
+private fun isContinuation(text: String): Boolean {
+    val words = text.split(' ').filter { it.isNotBlank() }
+    if (words.size > 10) return false
+    return containsAny(
+        text,
+        "yes", "yeah", "ok", "okay", "do it", "go ahead",
+        "continue", "and tomorrow", "what about", "how about",
+        "also check", "then check",
+        "آره", "اره", "بله", "انجامش بده", "انجام بده", "ادامه بده",
+        "پس فردا چی", "فردا چی", "حالا چی", "اون رو هم چک کن",
+    )
+}
+
+private fun containsAny(text: String, vararg phrases: String): Boolean =
+    phrases.any { phrase ->
+        val needle = normalizePromptText(phrase)
+        if (needle.all { it.code < 128 }) {
+            // English phrases match on word boundaries so "address"
+            // does not fire inside unrelated words.
+            Regex(
+                "(?<![a-z0-9])" + Regex.escape(needle) +
+                    "(?![a-z0-9])",
+            ).containsMatchIn(text)
+        } else {
+            text.contains(needle)
+        }
+    }
+
+private fun normalizePromptText(text: String): String =
+    text.lowercase()
+        .replace('ي', 'ی')
+        .replace('ك', 'ک')
+        .replace('\u200c', ' ')
+        .replace(Regex("[^\\p{L}\\p{N}:/._-]+"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()

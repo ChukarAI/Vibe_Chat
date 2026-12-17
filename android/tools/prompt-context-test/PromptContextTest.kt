@@ -1,0 +1,138 @@
+package com.vibelocal.app.core
+
+// Standalone check for core/PromptContext.kt: optional profile,
+// photo and connector context is admitted only when the newest
+// user turn calls for it.
+
+private var passed = 0
+private var failed = 0
+
+private fun check(name: String, cond: Boolean) {
+    if (cond) {
+        passed++
+    } else {
+        failed++
+        println("FAIL: $name")
+    }
+}
+
+fun main() {
+    // Ordinary conversation admits nothing optional — the exact
+    // greeting that used to come back reciting Phone control.
+    val greeting = promptContextNeeds("سلام! امروز چه کمکی می‌تونی بکنی؟")
+    check("greeting: no profile", !greeting.profile)
+    check("greeting: no photo", !greeting.profilePhoto)
+    check("greeting: no connectors", greeting.connectors.isEmpty())
+    check("greeting: no catalog", !greeting.connectorCatalog)
+
+    val plain = promptContextNeeds("Explain binary search simply.")
+    check(
+        "plain question admits nothing",
+        !plain.profile && !plain.profilePhoto &&
+            plain.connectors.isEmpty() && !plain.connectorCatalog,
+    )
+
+    // Writing about a domain is not using the connector.
+    val draft = promptContextNeeds("Write a polite email to my boss.")
+    check("email draft is not Gmail access", PromptConnector.GMAIL !in draft.connectors)
+    val code = promptContextNeeds("Write code for a calendar algorithm.")
+    check("calendar code is not Calendar access", PromptConnector.CALENDAR !in code.connectors)
+
+    // Profile and photo only on request.
+    check(
+        "interests request admits profile",
+        promptContextNeeds("علایقم چیه؟").profile,
+    )
+    check(
+        "recommendation from interests admits profile",
+        promptContextNeeds("Based on my interests, recommend a book.").profile,
+    )
+    val photo = promptContextNeeds("عکس پروفایلم رو توصیف کن")
+    check("profile photo request admits photo", photo.profilePhoto)
+    check("profile photo does not drag in interests", !photo.profile)
+    val galleryPhoto = promptContextNeeds("Find my photo from the beach in my gallery")
+    check(
+        "gallery search is Gallery, not profile photo",
+        PromptConnector.GALLERY in galleryPhoto.connectors &&
+            !galleryPhoto.profilePhoto,
+    )
+
+    // Each connector group only for its own request.
+    check(
+        "calendar request",
+        PromptConnector.CALENDAR in
+            promptContextNeeds("فردا چه برنامه‌ای دارم؟").connectors,
+    )
+    check(
+        "contacts request",
+        PromptConnector.CONTACTS in
+            promptContextNeeds("شماره تماس سارا تو مخاطب‌ها چیه؟").connectors,
+    )
+    check(
+        "web request",
+        PromptConnector.WEB in
+            promptContextNeeds("Search the web for the latest news").connectors,
+    )
+    check(
+        "files request",
+        PromptConnector.FILES in
+            promptContextNeeds("Find the file invoice in my downloads").connectors,
+    )
+    check(
+        "reminder request",
+        PromptConnector.REMINDERS in
+            promptContextNeeds("یادم بنداز ساعت پنج زنگ بزنم").connectors,
+    )
+    check(
+        "location request",
+        PromptConnector.LOCATION in
+            promptContextNeeds("Where am I right now?").connectors,
+    )
+    check(
+        "gmail request",
+        PromptConnector.GMAIL in
+            promptContextNeeds("Check my inbox for the invoice").connectors,
+    )
+    val phone = promptContextNeeds("Open the Settings app and tap Wi-Fi")
+    check(
+        "phone action request",
+        PromptConnector.PHONE in phone.connectors && !phone.connectorCatalog,
+    )
+
+    // Capability question: catalog only, no tool-spec teaching.
+    val catalog = promptContextNeeds("به چی دسترسی داری؟")
+    check("access question is catalog", catalog.connectorCatalog)
+    check(
+        "catalog knows every connector",
+        catalog.connectors == PromptConnector.entries.toSet(),
+    )
+
+    // A short continuation inherits the previous request; a new
+    // topic does not.
+    val continued = promptContextNeeds(
+        "آره انجامش بده",
+        previousUserText = "Open the Settings app for me",
+    )
+    check(
+        "continuation inherits phone request",
+        PromptConnector.PHONE in continued.connectors,
+    )
+    val newTopic = promptContextNeeds(
+        "سلام، یه جوک بگو",
+        previousUserText = "Open the Settings app for me",
+    )
+    check("new topic inherits nothing", newTopic.connectors.isEmpty())
+
+    // Explicit refusal wins over keyword matches.
+    val refused = promptContextNeeds(
+        "Based on my interests recommend a book, but do not use my profile",
+    )
+    check("refused profile stays out", !refused.profile)
+    val refusedTools = promptContextNeeds(
+        "Search the web for news, but do not use connectors",
+    )
+    check("refused connectors stay out", refusedTools.connectors.isEmpty())
+
+    println("prompt-context: $passed passed, $failed failed")
+    if (failed > 0) kotlin.system.exitProcess(1)
+}
