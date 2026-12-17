@@ -79,6 +79,7 @@ import com.vibelocal.app.core.BenchmarkTier
 import com.vibelocal.app.core.HYBRID_GPU_FRACTIONS
 import com.vibelocal.app.core.DraftBackend
 import com.vibelocal.app.core.SPECULATIVE_DRAFT_LENGTHS
+import com.vibelocal.app.core.autotuneWorkloadSeconds
 import com.vibelocal.app.core.benchmarkQuant
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreBarScale
@@ -527,10 +528,51 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                     )
                                 }
                             }
+                            // Thermal/sustained data behind the
+                            // secondary ranking, shown on the
+                            // card instead of staying implicit.
+                            if (!isCoolest && card.stage == "sustained") {
+                                Text(
+                                    text = stringResource(
+                                        R.string
+                                            .vb_autotune_sustained_workload,
+                                        autotuneWorkloadSeconds(
+                                            card.result.prefillTps,
+                                            card.result.decodeTps,
+                                        ),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_autotune_thermal_state,
+                                    stringResource(
+                                        when (card.thermalRank) {
+                                            0 -> R.string.vb_thermal_nominal
+                                            1 -> R.string.vb_thermal_fair
+                                            2 -> R.string.vb_thermal_serious
+                                            else ->
+                                                R.string.vb_thermal_critical
+                                        },
+                                    ),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
                             card.tempRiseC?.let { rise ->
                                 Text(
                                     text = stringResource(
-                                        R.string.vb_autotune_temp_rise, rise,
+                                        if (card.stage == "sustained") {
+                                            R.string
+                                                .vb_autotune_temp_rise_sustained
+                                        } else {
+                                            R.string.vb_autotune_temp_rise
+                                        },
+                                        rise,
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme

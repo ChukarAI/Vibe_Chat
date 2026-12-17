@@ -335,6 +335,10 @@ data class AutotuneSetup(
      *  workload times, which the mean rates alone would not
      *  reproduce. Null for a single measurement. */
     val rankedWorkloadSeconds: Double? = null,
+    /** Sustained (60 s) workload seconds when this setup has a
+     *  sustained measurement; secondary ranking data only.
+     *  Null for probe-only setups — unknown never ranks as 0. */
+    val sustainedWorkloadSeconds: Double? = null,
 ) {
     val workloadSeconds: Double
         get() = rankedWorkloadSeconds
@@ -441,18 +445,55 @@ fun autotuneCollapseRetests(setups: List<AutotuneSetup>): List<AutotuneSetup> {
                     thermalRank = group.maxOf { it.thermalRank },
                     rankedWorkloadSeconds =
                         group.map { it.workloadSeconds }.average(),
+                    sustainedWorkloadSeconds =
+                        group.mapNotNull { it.sustainedWorkloadSeconds }
+                            .maxOrNull(),
                 )
             }
         }
     return collapsed + invalid
 }
 
-/** Fastest valid setup by estimated workload time
- *  (512-token prefill + 128-token decode), repeated
- *  measurements collapsed by [autotuneCollapseRetests]. */
-fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? =
-    autotuneCollapseRetests(setups)
-        .filter { it.valid }.minByOrNull { it.workloadSeconds }
+/** Workload tie band for Fastest: setups within 5% of the
+ *  shortest estimated workload are effectively tied — probe
+ *  noise on a phone is larger than that — so the tie breaks
+ *  toward the setup that leaves more of the phone free. */
+const val AUTOTUNE_TIE_RATIO = 1.05
+
+/**
+ * Fastest valid setup by estimated workload time (512-token
+ * prefill + 128-token decode), repeated measurements collapsed
+ * by [autotuneCollapseRetests]. Ranking order:
+ * 1. shortest workload, with a 5% tie band
+ *    ([AUTOTUNE_TIE_RATIO]) around the best;
+ * 2. inside the band, fewer CPU threads first — the same speed
+ *    on fewer threads leaves cores for the UI and its effects
+ *    and usually runs cooler;
+ * 3. then secondary thermal/sustained data: lower end thermal
+ *    state, smaller battery temperature rise (unknown ranks
+ *    behind measured), and shorter sustained workload when a
+ *    sustained measurement exists (unknown ranks behind
+ *    measured, never as zero);
+ * 4. finally the raw workload, so a true dead heat still picks
+ *    the measured-fastest setup.
+ */
+fun fastestAutotuneSetup(setups: List<AutotuneSetup>): AutotuneSetup? {
+    val valid = autotuneCollapseRetests(setups).filter { it.valid }
+    val bestWorkload = valid.minOfOrNull { it.workloadSeconds }
+        ?: return null
+    return valid
+        .filter { it.workloadSeconds <= bestWorkload * AUTOTUNE_TIE_RATIO }
+        .minWithOrNull(
+            compareBy<AutotuneSetup> { it.threads }
+                .thenBy { it.thermalRank }
+                .thenBy { it.tempRiseC ?: Double.POSITIVE_INFINITY }
+                .thenBy {
+                    it.sustainedWorkloadSeconds
+                        ?: Double.POSITIVE_INFINITY
+                }
+                .thenBy { it.workloadSeconds },
+        )
+}
 
 /**
  * Coolest complete setup: lowest end thermal state first, then

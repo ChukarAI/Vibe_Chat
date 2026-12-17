@@ -497,6 +497,50 @@ fun main(args: Array<String>) {
         fastestAutotuneSetup(setups)?.let {
             it.requestedFraction == 0.0 && it.threads == 4
         } == true)
+    // Fastest tie band: within 5% workload fewer threads wins
+    // (same speed, more phone left for the UI); outside the
+    // band the measured-fastest setup still wins. Inside the
+    // band at equal threads, thermal then sustained data break
+    // the tie, and unknown sustained never counts as zero.
+    fun tieSetup(
+        workloadSecs: Double,
+        threads: Int,
+        thermalRank: Int = 0,
+        tempRiseC: Double? = 0.5,
+        sustainedSecs: Double? = null,
+        fraction: Double = 0.0,
+    ) = AutotuneSetup(
+        fraction, threads,
+        prefillTokS = 640.0 / workloadSecs,
+        decodeTokS = 640.0 / workloadSecs,
+        complete = true,
+        tempRiseC = tempRiseC,
+        thermalRank = thermalRank,
+        sustainedWorkloadSeconds = sustainedSecs,
+    )
+    check("autotune fastest tie within 5pct fewer threads",
+        AUTOTUNE_TIE_RATIO == 1.05 &&
+            fastestAutotuneSetup(listOf(
+                tieSetup(20.0, threads = 6),
+                tieSetup(20.8, threads = 2),
+            ))?.threads == 2 &&
+            fastestAutotuneSetup(listOf(
+                tieSetup(20.0, threads = 6),
+                tieSetup(21.2, threads = 2),
+            ))?.threads == 6)
+    check("autotune fastest tie thermal then sustained secondary",
+        fastestAutotuneSetup(listOf(
+            tieSetup(20.0, threads = 2, thermalRank = 2, tempRiseC = 2.0),
+            tieSetup(20.5, threads = 2, thermalRank = 0, tempRiseC = 0.2, fraction = 0.25),
+        ))?.thermalRank == 0 &&
+            fastestAutotuneSetup(listOf(
+                tieSetup(20.0, threads = 2, sustainedSecs = 30.0),
+                tieSetup(20.5, threads = 2, sustainedSecs = 25.0, fraction = 0.25),
+            ))?.sustainedWorkloadSeconds == 25.0 &&
+            fastestAutotuneSetup(listOf(
+                tieSetup(20.0, threads = 2, sustainedSecs = null),
+                tieSetup(20.5, threads = 2, sustainedSecs = 25.0, fraction = 0.25),
+            ))?.sustainedWorkloadSeconds == 25.0)
     check("autotune small probe minimum sample",
         autotuneMeasurementValid(true, 5.9, 9.3, 56, 16) &&
             !autotuneMeasurementValid(true, 5.9, 9.3, 47, 16) &&

@@ -2478,7 +2478,17 @@ fn host_cores() -> u32 {
         .unwrap_or(4)
 }
 
-/// Lower the engine child's scheduling priority a little so the
+/// Nice level for inference children (llama-server / bitnet.cpp).
+/// The UI process runs at the default nice 0; inference at +10
+/// yields contested cores to the interface and its effects while
+/// a reply generates, instead of competing with them thread for
+/// thread. This does not starve inference: nice only arbitrates
+/// contention, so idle cores (benchmark runs, quiet chat) still
+/// run at full speed. Deliberately not +19 — the model must
+/// still make progress promptly when the user is waiting on it.
+const INFERENCE_NICE: i32 = 10;
+
+/// Lower the engine child's scheduling priority so the
 /// foreground UI wins contested cores while a reply generates.
 /// Best-effort: a refused setpriority (odd sandbox/SELinux) must
 /// never fail the load.
@@ -2486,7 +2496,7 @@ fn host_cores() -> u32 {
 fn deprioritise_child(child: &Child) {
     // SAFETY: plain libc call with the child's pid; result ignored.
     unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, 5);
+        libc::setpriority(libc::PRIO_PROCESS, child.id() as libc::id_t, INFERENCE_NICE);
     }
 }
 #[cfg(not(unix))]
@@ -5970,6 +5980,14 @@ mod tests {
         assert_eq!(resolve_threads(Some(3), 8), 3);
         assert_eq!(resolve_batch_threads(None, 8), 6);
         assert_eq!(resolve_batch_threads(Some(8), 8), 7);
+    }
+
+    #[test]
+    fn inference_child_runs_below_ui_priority() {
+        // UI at nice 0 must win contested cores; inference must
+        // not be parked at the +19 floor either.
+        assert!((1..19).contains(&INFERENCE_NICE));
+        assert_eq!(INFERENCE_NICE, 10);
     }
 
     #[test]
