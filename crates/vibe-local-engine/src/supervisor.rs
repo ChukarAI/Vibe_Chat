@@ -582,10 +582,11 @@ pub struct ChatReply {
     /// unknown, never the requested value dressed as measured.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_nice: Option<i32>,
-    /// Efficiency cores the app UI/render threads were moved to
-    /// for this generation, so they could not preempt the masked
-    /// inference workers. Empty = affinity not applied (unknown
-    /// topology, homogeneous host, or the OS refused it).
+    /// Cores the app UI/render threads were allowed on for this
+    /// generation: the efficiency cores plus one performance core
+    /// shared with an inference worker (see UiAffinityGuard).
+    /// Empty = affinity not applied (unknown topology,
+    /// homogeneous host, or the OS refused it).
     #[serde(default)]
     pub ui_cores: Vec<u32>,
 }
@@ -2304,9 +2305,9 @@ fn worker_loop(
                         // no thermal gate, delay or token cut.
                         Some(model) => {
                             model.last_activity = Instant::now();
-                            // Keep display-priority UI/render work
-                            // off the masked inference cores for
-                            // the whole generation (see
+                            // Balance display-priority UI/render
+                            // work against the masked inference
+                            // cores for the whole generation (see
                             // UiAffinityGuard); restored on drop,
                             // including on error/cancel.
                             let ui_guard = UiAffinityGuard::engage();
@@ -2789,22 +2790,64 @@ fn efficiency_cores(topology: &CpuTopology) -> Vec<u32> {
         .collect()
 }
 
-/// Moves this app's UI/render threads onto the efficiency cores
-/// for one chat generation, then restores their original masks.
+/// Cores the deadline UI band (main + RenderThread) may use
+/// during a generation: every efficiency core plus exactly one
+/// performance core, shared with one inference worker. Empty
+/// when topology is homogeneous/unknown, so no affinity is
+/// touched at all there.
+fn ui_generation_cores(topology: &CpuTopology) -> Vec<u32> {
+    let eff = efficiency_cores(topology);
+    let Some(shared) = topology.perf_cores.iter().min() else {
+        return Vec::new();
+    };
+    if eff.is_empty() {
+        return Vec::new();
+    }
+    let mut cores = eff;
+    cores.push(*shared);
+    cores.sort_unstable();
+    cores
+}
+
+/// Balances this app's UI/render threads against the masked
+/// inference workers for one chat generation, then restores
+/// their original masks.
 ///
-/// Why: inference workers are strictly masked to the performance
-/// cores (2x A78 on the Nothing Phone (2a)), and Android runs
-/// the display-priority main/RenderThread work on those same
-/// cores. Every streaming publish, markdown layout and animated
-/// effect therefore preempts a ggml worker, and the threadpool
-/// barrier makes the whole token wait — chat decode measured
-/// 7.5-7.8 tok/s in both Glass and Frosted against 11.7 on the
-/// quiet benchmark screen at identical threads/cores/nice.
-/// Nice levels only share a contested core; affinity removes
-/// the contest. Rendering itself is GPU work and layout on the
-/// efficiency cluster is ample at streaming rates, so no effect
-/// is removed or lightened. Best-effort: an OS refusal leaves
-/// the thread where it was and reports no applied cores.
+/// Why: inference workers are strictly masked to the
+/// performance cores (2x A78 on the Nothing Phone (2a)), and
+/// Android runs the display-priority main/RenderThread work on
+/// those same cores. Unrestricted, every streaming publish,
+/// markdown layout and animated effect preempts a ggml worker,
+/// and the threadpool barrier makes the whole token wait —
+/// chat decode measured 7.5-7.8 tok/s in both Glass and
+/// Frosted against 11.7 on the quiet benchmark screen at
+/// identical threads/cores/nice.
+///
+/// The first fix exiled the whole UI band to the efficiency
+/// cores. Decode rose to 9.9-10.1 tok/s in Frosted, Glass and
+/// Glass+animated-background alike, but the UI became severely
+/// choppy: 6x A55 cannot sustain main-thread layout plus
+/// RenderThread glass work at a 120 Hz frame deadline, however
+/// ample they looked at streaming-publish rates. Speed bought
+/// by exiling the UI is not the product rule — no lag AND high
+/// AI speed, with no effect removed or lightened.
+///
+/// So the deadline band (main, RenderThread) now gets the
+/// efficiency cores plus exactly one shared performance core:
+/// frame work can burst on an A78 and finish quickly, UI
+/// consumption of big-core time is capped at one core, and
+/// every other performance core stays exclusive to inference
+/// (on the 2a, core 7 never sees UI work; only the worker on
+/// core 6 shares, and only while a frame is actually running).
+/// Inference nice -2 stays below display priority -4, so on
+/// the shared core a frame preempts, completes, and the worker
+/// resumes — priority decides latency, affinity caps the total
+/// stolen time. Background hwui raster tasks have no frame
+/// deadline and stay on the efficiency cores alone. Part of
+/// the 7.5 -> 10 gain was also the top-k-first sampler order,
+/// which stays, so decode does not depend on total UI exile.
+/// Best-effort: an OS refusal leaves the thread where it was
+/// and reports no applied cores for it.
 struct UiAffinityGuard {
     saved: Vec<(i32, Vec<u32>)>,
     applied_cores: Vec<u32>,
@@ -2813,25 +2856,35 @@ struct UiAffinityGuard {
 impl UiAffinityGuard {
     fn engage() -> Self {
         let topology = host_topology();
-        let eff = efficiency_cores(topology);
+        let deadline = ui_generation_cores(topology);
+        let background = efficiency_cores(topology);
         let mut guard = Self {
             saved: Vec::new(),
             applied_cores: Vec::new(),
         };
-        if eff.is_empty() {
+        if deadline.is_empty() {
             return guard;
         }
-        for tid in ui_thread_ids() {
+        for (tid, is_deadline) in ui_thread_ids() {
+            let mask = if is_deadline { &deadline } else { &background };
+            if mask.is_empty() {
+                continue;
+            }
             let Some(original) = thread_affinity(tid) else {
                 continue;
             };
-            if set_thread_affinity(tid, &eff) {
+            if set_thread_affinity(tid, mask) {
                 // Verify, do not assume: Android cpusets/task
                 // profiles can widen or refuse a mask, and the
                 // metadata must only claim cores that stuck.
                 match thread_affinity(tid) {
-                    Some(now) if !now.is_empty() && now.iter().all(|c| eff.contains(c)) => {
+                    Some(now) if !now.is_empty() && now.iter().all(|c| mask.contains(c)) => {
                         guard.saved.push((tid, original));
+                        for cpu in mask {
+                            if !guard.applied_cores.contains(cpu) {
+                                guard.applied_cores.push(*cpu);
+                            }
+                        }
                     }
                     other => {
                         eprintln!("[vibe-engine] ui affinity tid {tid} did not stick: {other:?}");
@@ -2840,9 +2893,7 @@ impl UiAffinityGuard {
                 }
             }
         }
-        if !guard.saved.is_empty() {
-            guard.applied_cores = eff;
-        }
+        guard.applied_cores.sort_unstable();
         guard
     }
 }
@@ -2856,15 +2907,17 @@ impl Drop for UiAffinityGuard {
 }
 
 /// Thread ids of this process's UI/render threads, by kernel
-/// comm name. Only the display band is moved; GC/JIT/worker
+/// comm name, each flagged deadline (main/RenderThread: frame
+/// work, gets the shared performance core) or background
+/// (hwui raster tasks: efficiency cores only). GC/JIT/worker
 /// threads keep the scheduler's choice.
 #[cfg(any(target_os = "linux", target_os = "android"))]
-fn ui_thread_ids() -> Vec<i32> {
+fn ui_thread_ids() -> Vec<(i32, bool)> {
     // The main thread's tid is the pid. Its comm on Android is
     // the (truncated) package name, not "main", so matching comm
     // alone would miss the very thread that matters most.
     let pid = std::process::id() as i32;
-    let mut tids = vec![pid];
+    let mut tids = vec![(pid, true)];
     let Ok(entries) = std::fs::read_dir("/proc/self/task") else {
         return tids;
     };
@@ -2879,20 +2932,28 @@ fn ui_thread_ids() -> Vec<i32> {
         let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
             continue;
         };
-        if tid != pid && is_ui_thread_comm(comm.trim()) {
-            tids.push(tid);
+        if tid != pid
+            && let Some(is_deadline) = ui_thread_deadline(comm.trim())
+        {
+            tids.push((tid, is_deadline));
         }
     }
     tids
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "android")))]
-fn ui_thread_ids() -> Vec<i32> {
+fn ui_thread_ids() -> Vec<(i32, bool)> {
     Vec::new()
 }
 
-fn is_ui_thread_comm(comm: &str) -> bool {
-    matches!(comm, "main" | "RenderThread" | "hwuiTask0" | "hwuiTask1")
+/// Some(true) = deadline band, Some(false) = background raster,
+/// None = not a UI thread we move.
+fn ui_thread_deadline(comm: &str) -> Option<bool> {
+    match comm {
+        "main" | "RenderThread" => Some(true),
+        "hwuiTask0" | "hwuiTask1" => Some(false),
+        _ => None,
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -6560,11 +6621,14 @@ mod tests {
     fn ui_thread_comm_matches_render_band_only() {
         // Main thread is found by tid == pid (its Android comm is
         // the package name); comm matching covers the render band.
-        assert!(is_ui_thread_comm("RenderThread"));
-        assert!(is_ui_thread_comm("hwuiTask0"));
-        assert!(is_ui_thread_comm("main"));
-        assert!(!is_ui_thread_comm("com.vibelocal.a"));
-        assert!(!is_ui_thread_comm("llama-server"));
+        // Deadline threads get the shared performance core,
+        // background raster tasks stay on efficiency cores.
+        assert_eq!(ui_thread_deadline("RenderThread"), Some(true));
+        assert_eq!(ui_thread_deadline("main"), Some(true));
+        assert_eq!(ui_thread_deadline("hwuiTask0"), Some(false));
+        assert_eq!(ui_thread_deadline("hwuiTask1"), Some(false));
+        assert_eq!(ui_thread_deadline("com.vibelocal.a"), None);
+        assert_eq!(ui_thread_deadline("llama-server"), None);
     }
 
     #[test]
@@ -6624,6 +6688,20 @@ mod tests {
         // across the A55s.
         assert_eq!(efficiency_cores(&topology), vec![0, 1, 2, 3, 4, 5]);
         assert!(efficiency_cores(&CpuTopology::homogeneous(8)).is_empty());
+        // UI balance on the 2a shape: deadline band gets the
+        // efficiency cores plus ONE shared A78 (core 6); core 7
+        // stays exclusive to inference. Efficiency-only exile
+        // measured ~10 tok/s but severely choppy UI.
+        assert_eq!(ui_generation_cores(&topology), vec![0, 1, 2, 3, 4, 5, 6]);
+        assert!(!ui_generation_cores(&topology).contains(&7));
+        assert!(ui_generation_cores(&CpuTopology::homogeneous(8)).is_empty());
+        // Wider performance cluster: still exactly one shared
+        // core, the rest stay exclusive to inference.
+        let wide = CpuTopology {
+            cores: 8,
+            perf_cores: vec![4, 5, 6, 7],
+        };
+        assert_eq!(ui_generation_cores(&wide), vec![0, 1, 2, 3, 4]);
         assert_eq!(resolve_threads_topology(None, &topology), 2);
         assert_eq!(resolve_batch_threads_topology(None, &topology), 2);
         let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);
