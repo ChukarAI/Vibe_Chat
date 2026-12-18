@@ -94,33 +94,39 @@ data class AttachedVideo(val name: String, val uri: String)
  */
 data class AttachedTextFile(val name: String, val content: String)
 
-data class ChatUiState(
-    val messages: List<ChatMessage> = emptyList(),
-    val sending: Boolean = false,
-    /**
-     * The reply being generated right now, streamed piece by piece
-     * (visible text only — thinking lands in [streamingThinking]).
-     * Published at most every ~100 ms so the bubble re-renders at
-     * ~10 fps and menus keep their frame rate. Cleared when the
-     * finished reply lands in [messages]. Empty while the model is
-     * still processing the prompt / thinking.
-     */
-    val streamingText: String = "",
+/**
+ * The reply being generated right now, on its OWN flow — never
+ * inside [ChatUiState]. A publish every ~100 ms used to copy the
+ * whole UI state, so the entire chat screen (top bar, composer,
+ * every visible bubble's item lambda) recomposed 10x/s on the
+ * efficiency cores while the user scrolled: that recomposition
+ * burst, not the token text itself, was the scroll jank at
+ * ~10 tok/s (2026-12-18). Only the streaming bubble and the
+ * follow/glass effects collect this flow now.
+ */
+data class StreamingReplyState(
+    /** Visible text so far (thinking lands in [thinking]). */
+    val text: String = "",
     /** Reasoning text streamed so far this generation. Shown as a
      * quiet live line under Thinking, never as the answer. */
-    val streamingThinking: String = "",
+    val thinking: String = "",
     /** When the current generation started (epoch ms, 0 = none):
      * the Thinking indicator's honest elapsed clock. */
-    val streamingStartedAtMs: Long = 0L,
+    val startedAtMs: Long = 0L,
+    /** When the first delta arrived (epoch ms, 0 = still
+     * prefill): the live speed clock starts here, so prefill
+     * time never dilutes the decode rate. */
+    val firstChunkAtMs: Long = 0L,
     /** Deltas received this generation. One delta is roughly one
      * token on llama-server, so chunks over decode time is the
      * live speed estimate (speculative decoding can pack
      * several tokens into one chunk). */
-    val streamingChunks: Int = 0,
-    /** When the first delta arrived (epoch ms, 0 = still
-     * prefill): the live speed clock starts here, so prefill
-     * time never dilutes the decode rate. */
-    val streamingFirstChunkAtMs: Long = 0L,
+    val chunks: Int = 0,
+)
+
+data class ChatUiState(
+    val messages: List<ChatMessage> = emptyList(),
+    val sending: Boolean = false,
     /** The last finished reply arrived live, piece by piece: the
      * cascade reveal would only replay text the user already read,
      * so the screen skips it then. */
@@ -354,6 +360,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         ),
     )
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
+
+    private val _streaming = MutableStateFlow(StreamingReplyState())
+    val streaming: StateFlow<StreamingReplyState> = _streaming.asStateFlow()
+
+    /** The user is scrolling the chat right now (set by the
+     * screen's scroll collector). While true, streaming publishes
+     * slow to ~5 fps: the bubble layout burst then lands half as
+     * often in the middle of scroll frames. Decode is untouched —
+     * deltas accumulate either way — and the cadence returns to
+     * ~10 fps the moment the scroll settles. */
+    @Volatile
+    private var chatScrolling = false
+
+    fun setChatScrolling(scrolling: Boolean) {
+        chatScrolling = scrolling
+    }
 
     val lanState: StateFlow<LanWorkerController.LanWorkerState> = container.lanWorker.state
 
@@ -1092,14 +1114,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val generation = ++activeGeneration
         val cancel = AtomicBoolean(false)
         activeStreamCancel = cancel
+        _streaming.value = StreamingReplyState(
+            startedAtMs = System.currentTimeMillis(),
+        )
         _state.update {
             it.copy(
                 messages = cleanedHistory,
-                streamingText = "",
-                streamingThinking = "",
-                streamingChunks = 0,
-                streamingFirstChunkAtMs = 0L,
-                streamingStartedAtMs = System.currentTimeMillis(),
                 // A truncation below the summarised prefix (edit /
                 // regenerate of an old turn) invalidates the summary.
                 compressedSummary = if (cleanedHistory.size < it.compressedCount) {
@@ -1195,7 +1215,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             }
                             if (chunks == 0) firstChunkAtMs = now
                             chunks++
-                            if (now - lastPublishMs >= STREAM_PUBLISH_MS) {
+                            val publishMs = if (chatScrolling) {
+                                STREAM_PUBLISH_SCROLLING_MS
+                            } else {
+                                STREAM_PUBLISH_MS
+                            }
+                            if (now - lastPublishMs >= publishMs) {
                                 lastPublishMs = now
                                 // A tool-call block is machinery,
                                 // not reply text: keep it out of
@@ -1236,12 +1261,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             }
                         }
                         if (snapshot != null && generation == activeGeneration) {
-                            _state.update {
+                            _streaming.update {
                                 it.copy(
-                                    streamingText = snapshot.first,
-                                    streamingThinking = snapshot.second,
-                                    streamingChunks = snapshot.third,
-                                    streamingFirstChunkAtMs = firstChunkAtMs,
+                                    text = snapshot.first,
+                                    thinking = snapshot.second,
+                                    chunks = snapshot.third,
+                                    firstChunkAtMs = firstChunkAtMs,
                                 )
                             }
                         }
@@ -1358,14 +1383,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     chunks = 0
                     firstChunkAtMs = 0L
                     if (generation == activeGeneration) {
-                        _state.update {
+                        // Second prefill is a fresh "Reading"
+                        // phase, not thinking; the elapsed clock
+                        // keeps the generation's start.
+                        _streaming.update {
                             it.copy(
-                                streamingText = "",
-                                streamingThinking = "",
-                                // Second prefill is a fresh
-                                // "Reading" phase, not thinking.
-                                streamingChunks = 0,
-                                streamingFirstChunkAtMs = 0L,
+                                text = "",
+                                thinking = "",
+                                chunks = 0,
+                                firstChunkAtMs = 0L,
                             )
                         }
                     }
@@ -1524,6 +1550,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                     ) + ")_"
                             else -> parsedContent
                         }
+                        _streaming.value = StreamingReplyState()
                         _state.update { current ->
                             val withReply = current.messages + ChatMessage(
                                 role = ChatRoles.ASSISTANT,
@@ -1570,11 +1597,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             }
                             current.copy(
                                 messages = withAiReaction,
-                                streamingText = "",
-                                streamingThinking = "",
-                                streamingChunks = 0,
-                                streamingStartedAtMs = 0L,
-                                streamingFirstChunkAtMs = 0L,
                                 lastReplyStreamed = chunks > 1,
                             )
                         }
@@ -1631,14 +1653,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // new generation's state and follow-up flag are not
                 // this one's to clear or consume.
                 if (generation == activeGeneration) {
+                    _streaming.value = StreamingReplyState()
                     _state.update {
                         it.copy(
                             sending = false,
-                            streamingText = "",
-                            streamingThinking = "",
-                            streamingChunks = 0,
-                            streamingStartedAtMs = 0L,
-                            streamingFirstChunkAtMs = 0L,
                         )
                     }
                     // Multi-message restart: a follow-up arrived while
@@ -1708,16 +1726,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         sendJob?.cancel()
         sendJob = null
         if (_state.value.sending) {
-            val partial = _state.value.streamingText.trim()
-            val streamedLive = _state.value.streamingChunks > 1
+            val partial = _streaming.value.text.trim()
+            val streamedLive = _streaming.value.chunks > 1
+            _streaming.value = StreamingReplyState()
             _state.update {
                 it.copy(
                     sending = false,
-                    streamingText = "",
-                    streamingThinking = "",
-                    streamingChunks = 0,
-                    streamingStartedAtMs = 0L,
-                    streamingFirstChunkAtMs = 0L,
                     lastReplyStreamed = streamedLive,
                 )
             }
@@ -2827,15 +2841,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         container.voiceReader.stop()
         val preset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson)
         val pal = defaultPal()
+        _streaming.value = StreamingReplyState()
         _state.update {
             it.copy(
                 messages = emptyList(),
                 sending = false,
-                streamingText = "",
-                streamingThinking = "",
-                streamingChunks = 0,
-                streamingStartedAtMs = 0L,
-                streamingFirstChunkAtMs = 0L,
                 currentSessionId = container.chatHistory.newId(),
                 currentCreatedAtMs = System.currentTimeMillis(),
                 currentPinned = false,
@@ -2891,15 +2901,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val pal = session.palId?.let { palId ->
                 container.pals.list().firstOrNull { it.id == palId }
             }
+            _streaming.value = StreamingReplyState()
             _state.update {
                 it.copy(
                     messages = session.messages,
                     sending = false,
-                    streamingText = "",
-                    streamingThinking = "",
-                    streamingChunks = 0,
-                    streamingStartedAtMs = 0L,
-                    streamingFirstChunkAtMs = 0L,
                     currentSessionId = session.id,
                     currentCreatedAtMs = session.createdAtMs,
                     currentPinned = session.pinned,
@@ -3348,6 +3354,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
          * re-render while generating, so menus keep their frame
          * rate (the delta sink accumulates between publishes). */
         private const val STREAM_PUBLISH_MS = 100L
+        private const val STREAM_PUBLISH_SCROLLING_MS = 200L
 
         /** Connector tool calls allowed per reply: the tight
          * cap, extended only once a phone_* tool is used. */

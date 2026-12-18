@@ -161,7 +161,6 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
-import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -460,6 +459,16 @@ fun ChatScreen(
     // is when the bubbles under the glass actually change.
     var glassContentChangedAtMs by remember {
         mutableLongStateOf(SystemClock.elapsedRealtime())
+    }
+    // Last backdrop record (plain holder, draw-phase only): while
+    // scrolling, the backdrop + glass slices refresh at ~40 fps
+    // instead of every 120 Hz frame. The list itself still draws
+    // every frame at full rate; only the refraction sample lags
+    // a frame or two, which is invisible under blur — recording
+    // the full ~2.4 MP list and re-running every slice's
+    // blur/shader 120x/s on the efficiency cores was not.
+    val lastBackdropRecordMs = remember {
+        object { var value = 0L }
     }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
@@ -980,6 +989,9 @@ fun ChatScreen(
     val scrollButtonReady = remember {
         object { var value = false }
     }
+    val wasScrolling = remember {
+        object { var value = false }
+    }
     val scrollToBottomThresholdPx =
         with(LocalDensity.current) { 560.dp.roundToPx() }
     // Reply jump halo (user, 2026-12-14): tapping a reply's
@@ -1000,7 +1012,7 @@ fun ChatScreen(
     // Hoisted so the follow loop below can pin the list while
     // the skeleton lines slide aside and the thinking steps
     // expand the bubble (620 ms of growth with no new tokens).
-    var thinkingExpanded by remember(state.streamingStartedAtMs) {
+    var thinkingExpanded by remember(state.sending) {
         mutableStateOf(false)
     }
 
@@ -1020,6 +1032,14 @@ fun ChatScreen(
                 listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
             )
         }.collect { (scrolling, distance, lastVisibleIndex) ->
+            // Scroll just settled: one final backdrop record so
+            // the glass slices land on the exact resting bubbles,
+            // not the ~40 fps sample from a frame or two earlier.
+            if (wasScrolling.value && !scrolling) {
+                glassContentChangedAtMs = SystemClock.elapsedRealtime()
+            }
+            wasScrolling.value = scrolling
+            viewModel.setChatScrolling(scrolling)
             // Far from the bottom means the threshold really is
             // exceeded: the measured distance when the last item
             // is composed, or — when it is not — at least ~15
@@ -1220,22 +1240,31 @@ fun ChatScreen(
     // actually revealed; under the fixed-height skeleton it
     // requested a list layout pass 10x/s for no visible growth,
     // competing with inference on its masked cores.
-    LaunchedEffect(
-        state.streamingText.length,
-        if (thinkingExpanded) state.streamingThinking.length else 0,
-    ) {
-        // Follow the live bubble as it grows — visible answer
-        // AND revealed thinking (user, 2026-12-14: the thinking
-        // text grew past the composer and needed manual
-        // scrolling; only the answer length used to trigger
-        // this). Same pin rule as new messages, and never
-        // fight a scroll the user is making right now: the
-        // next token re-checks once they settle, and if they
-        // settled away from the bottom the follow is off.
-        if (state.sending && state.messages.isNotEmpty() &&
-            followLiveBubble && !listState.isScrollInProgress
-        ) {
-            listState.scrollToItem(state.messages.lastIndex + 1, Int.MAX_VALUE)
+    // Collected here, not read in composition: a publish must
+    // never recompose the whole screen (see StreamingReplyState).
+    LaunchedEffect(state.sending, thinkingExpanded, state.messages.size) {
+        if (!state.sending) return@LaunchedEffect
+        var lastLengths = -1 to -1
+        viewModel.streaming.collect { reply ->
+            val lengths = reply.text.length to
+                if (thinkingExpanded) reply.thinking.length else 0
+            if (lengths == lastLengths) return@collect
+            lastLengths = lengths
+            // Follow the live bubble as it grows — visible answer
+            // AND revealed thinking (user, 2026-12-14: the thinking
+            // text grew past the composer and needed manual
+            // scrolling; only the answer length used to trigger
+            // this). Same pin rule as new messages, and never
+            // fight a scroll the user is making right now: the
+            // next token re-checks once they settle, and if they
+            // settled away from the bottom the follow is off.
+            if (state.messages.isNotEmpty() &&
+                followLiveBubble && !listState.isScrollInProgress
+            ) {
+                listState.scrollToItem(
+                    state.messages.lastIndex + 1, Int.MAX_VALUE,
+                )
+            }
         }
     }
 
@@ -1245,7 +1274,7 @@ fun ChatScreen(
     // the animation itself. Pro mode toggling collapses the
     // steps the same way. Only on an actual change, only
     // while pinned, and a user scroll away breaks it.
-    var lastThinkingShape by remember(state.streamingStartedAtMs) {
+    var lastThinkingShape by remember(state.sending) {
         mutableStateOf(thinkingExpanded to state.proMode)
     }
     LaunchedEffect(thinkingExpanded, state.proMode) {
@@ -1289,9 +1318,12 @@ fun ChatScreen(
     val glassAccent = LocalVibeAccent.current
     val glassDark = LocalVibeDark.current
     val glassSurface = LocalVibeSurfaceEffect.current
+    LaunchedEffect(viewModel) {
+        viewModel.streaming.collect {
+            glassContentChangedAtMs = SystemClock.elapsedRealtime()
+        }
+    }
     LaunchedEffect(
-        state.streamingText.length,
-        state.streamingThinking.length,
         state.messages.size,
         state.sending,
         thinkingExpanded,
@@ -1351,9 +1383,12 @@ fun ChatScreen(
         // is untouched. Read in the draw phase, so scroll
         // start/stop never recomposes chat.
         LocalGlassContentMoving provides {
-            listState.isScrollInProgress ||
-                SystemClock.elapsedRealtime() -
-                    glassContentChangedAtMs < 20L
+            val now = SystemClock.elapsedRealtime()
+            // A future stamp is a slide window (thinking reveal /
+            // halo): slices follow the throttled backdrop record
+            // then, not every frame.
+            now - glassContentChangedAtMs in 0L..20L ||
+                now - lastBackdropRecordMs.value < 20L
         },
     ) {
     Box(
@@ -1572,16 +1607,22 @@ fun ChatScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        // Glass live: draw the list once into
-                        // the shared backdrop layer and show
-                        // that layer; glass surfaces sample it.
-                        // Glass off / nothing under the glass:
-                        // plain draw, no layer.
-                        val glassMoving =
-                            listState.isScrollInProgress ||
-                                SystemClock.elapsedRealtime() -
-                                    glassContentChangedAtMs < 20L
-                        if (glassBackdropActive && glassMoving) {
+                        // The list itself draws every frame at
+                        // full rate. The shared Glass backdrop is
+                        // a second recording of the same content,
+                        // refreshed only around a publish/content
+                        // change and at ~40 fps while scrolling
+                        // (see lastBackdropRecordMs) — glass
+                        // surfaces sample it. Frosted: no backdrop
+                        // recording at all.
+                        val now = SystemClock.elapsedRealtime()
+                        val recordBackdrop = glassBackdropActive &&
+                            (now - glassContentChangedAtMs in 0L..20L ||
+                                ((listState.isScrollInProgress ||
+                                    glassContentChangedAtMs > now) &&
+                                    now - lastBackdropRecordMs.value >= 25L))
+                        if (recordBackdrop) {
+                            lastBackdropRecordMs.value = now
                             chatBackdrop.record(
                                 size = IntSize(
                                     size.width.roundToInt(),
@@ -1590,10 +1631,8 @@ fun ChatScreen(
                             ) {
                                 this@drawWithContent.drawContent()
                             }
-                            drawLayer(chatBackdrop)
-                        } else {
-                            drawContent()
                         }
+                        drawContent()
                     }
                     .padding(horizontal = 12.dp)
                     .chatListFadingEdges(
@@ -1766,12 +1805,17 @@ fun ChatScreen(
                 }
                 if (state.sending) {
                     item(key = "streaming", contentType = "streaming") {
+                        // Collected inside the item: a publish
+                        // recomposes this bubble only, never the
+                        // screen around it.
+                        val reply by viewModel.streaming
+                            .collectAsStateWithLifecycle()
                         StreamingBubble(
-                            text = state.streamingText,
-                            thinking = state.streamingThinking,
-                            startedAtMs = state.streamingStartedAtMs,
-                            firstChunkAtMs = state.streamingFirstChunkAtMs,
-                            chunks = state.streamingChunks,
+                            text = reply.text,
+                            thinking = reply.thinking,
+                            startedAtMs = reply.startedAtMs,
+                            firstChunkAtMs = reply.firstChunkAtMs,
+                            chunks = reply.chunks,
                             proMode = state.proMode,
                             thinkingExpanded = thinkingExpanded,
                             onThinkingExpandedChange = { thinkingExpanded = it },
@@ -3001,7 +3045,11 @@ private fun StreamingBubble(
                         if (!showThinkingSteps) {
                             ""
                         } else {
-                            thinking
+                            // Slice first: regex-scrubbing the
+                            // whole growing thinking text per
+                            // publish is O(n^2); only the last
+                            // 1200 chars are ever shown.
+                            thinking.takeLast(1600)
                                 .replace(RESERVED_TOKEN_REGEX, "")
                                 .replace(SPECIAL_TOKEN_REGEX, "")
                                 .trim()
@@ -3099,11 +3147,10 @@ private fun StreamingBubble(
                     CompositionLocalProvider(
                         LocalContentColor provides MaterialTheme.colorScheme.onSurface,
                     ) {
-                        MessageContent(
+                        StreamingMessageContent(
                             text = text,
                             fontScale = fontScale,
                             onShareText = onShareText,
-                            streaming = true,
                             tableFadeColor =
                                 MaterialTheme.colorScheme.surfaceContainerHigh,
                         )
@@ -5009,6 +5056,51 @@ private fun AssistantAvatar(size: Dp, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Streaming reply content, split at the last finished paragraph:
+ * the prefix renders through the ordinary (cached) path with a
+ * string that only changes when a new paragraph completes, so
+ * Compose skips it entirely on most publishes — no recompose, no
+ * re-measure of finished blocks. Only the live tail re-renders.
+ * A blank line flushes every block type the parser knows, so the
+ * split renders identically to parsing the whole text; the 4 dp
+ * column gap matches the block gap inside [MessageContent].
+ */
+@Composable
+private fun StreamingMessageContent(
+    text: String,
+    fontScale: Float,
+    onShareText: (String) -> Unit,
+    tableFadeColor: Color,
+) {
+    val cut = remember(text) { MarkdownCache.streamingCut(text) }
+    // Keyed by cut alone: while the tail grows, the prefix string
+    // object is reused, not re-copied per publish.
+    val prefix = remember(cut) {
+        if (cut > 0) text.substring(0, cut) else ""
+    }
+    val tail = remember(text, cut) { text.substring(cut) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (prefix.isNotEmpty()) {
+            MessageContent(
+                text = prefix,
+                fontScale = fontScale,
+                onShareText = onShareText,
+                tableFadeColor = tableFadeColor,
+            )
+        }
+        if (tail.isNotEmpty()) {
+            MessageContent(
+                text = tail,
+                fontScale = fontScale,
+                onShareText = onShareText,
+                streaming = true,
+                tableFadeColor = tableFadeColor,
+            )
+        }
+    }
+}
+
 /** Renders plain text with ``` fenced code blocks kept as monospace blocks. */
 /**
  * Renders a Markdown subset, hand-rolled (no library): fenced code
@@ -5593,11 +5685,13 @@ private object MarkdownCache {
      * and re-parse only the live tail. Rendering is identical:
      * a blank line flushes every block type the parser knows.
      */
-    @Synchronized
-    fun parseStreaming(
-        text: String,
-    ): Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>> {
-        if (text.length < 512) return parseDirect(text)
+    /**
+     * Index just past the last blank line outside a code fence:
+     * everything before it is finished prose that will never
+     * change again, everything after is the live tail. 0 when
+     * nothing is finished yet.
+     */
+    fun streamingCut(text: String): Int {
         var inFence = false
         var cut = 0
         var idx = 0
@@ -5613,6 +5707,15 @@ private object MarkdownCache {
             if (nl < 0) break
             idx = nl + 1
         }
+        return cut
+    }
+
+    @Synchronized
+    fun parseStreaming(
+        text: String,
+    ): Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>> {
+        if (text.length < 512) return parseDirect(text)
+        val cut = streamingCut(text)
         if (cut <= 0) return parseDirect(text)
         val prefix = parse(text.substring(0, cut))
         val tail = parseDirect(text.substring(cut))
