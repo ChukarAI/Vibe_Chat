@@ -42,18 +42,19 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  * natively in Compose; no web code copied. The shader below is our
  * own AGSL, written for this app: a slow angular flow through a
  * light silver-metal palette (soft grey, pale silver mid, near-
- * white light, white highlight — lightened 2026-12-13 at the
- * user's request; the deep stop stays distinct enough that the
- * flow still reads), with a brighter variant for dark. Two
- * energies (user, 2026-12-13): idle rings flow slowly and
- * subtly (~20 s per revolution, low contrast); while the model
- * answers (or loads) the flow speeds up (~4.5 s per revolution,
- * higher contrast), easing between the two. The ring is
- * always silver metal, whatever the accent theme (user,
+ * white light, white highlight), with a brighter variant for
+ * dark. Two energies (user, 2026-12-13): idle rings flow
+ * slowly; while the model answers (or loads) the flow speeds
+ * up, easing between the two. Clarified 2026-12-18 after the
+ * user said the animation was not very visible: a narrower
+ * travelling highlight, a darker counter-band opposite it,
+ * stronger idle contrast and a slightly faster idle flow
+ * (~13 s per revolution idle, ~3.7 s answering) — same single
+ * ring pass at the same ~30 fps clock, no extra cost. The ring
+ * is always silver metal, whatever the accent theme (user,
  * 2026-12-12: back to the previous silver, not theme colour). It
- * is deliberately subtle — a thin 1.5–2 dp ring at the element's
- * edge, never a fill — so labels and icons stay fully legible and
- * the light design is not fought.
+ * is a thin 2 dp ring at the element's edge, never a fill, so
+ * labels and icons stay fully legible.
  *
  * Degradation (the glass-crash lesson: every effect path degrades
  * gracefully, never crashes, never blanks):
@@ -115,7 +116,7 @@ internal fun rememberLifecycleResumed(): Boolean {
  * into its mid tone, and a highlight band drifts around the ring.
  * The highlight band completes a revolution in about seven
  * seconds at time-rate 1; the clock scales that rate by energy
- * (idle ~0.35x = ~20 s/rev, answering ~1.55x = ~4.5 s/rev).
+ * (idle ~0.55x = ~13 s/rev, answering ~1.9x = ~3.7 s/rev).
  */
 private const val LIQUID_METAL_AGSL = """
 uniform float2 resolution;
@@ -136,20 +137,32 @@ half4 main(float2 fragCoord) {
 
     float flow = 0.5 + 0.5 * sin(angle * 2.0 - time * 1.15
         + 1.3 * sin(angle * 3.0 + time * 0.55));
+    // Narrow travelling highlight: a broad band read as a
+    // static pale ring on device (user, 2026-12-18), so the
+    // bright arc is tighter and a darker counter-band travels
+    // opposite it — the pair makes the motion unmistakable at
+    // a glance without another draw pass.
     float band = pow(
         0.5 + 0.5 * sin(angle - time * 0.90
             + 0.8 * sin(angle * 2.0 - time * 0.45)),
-        4.0
+        7.0
+    );
+    float shadow = pow(
+        0.5 + 0.5 * sin(angle - time * 0.90 + 3.14159
+            + 0.8 * sin(angle * 2.0 - time * 0.45)),
+        6.0
     );
     float sheen = 0.5 - p.y;
 
-    // Idle (energy 0) keeps the flow low-contrast; answering
-    // (energy 1) brings the full band and white sheen.
-    float bandGain = mix(0.40, 0.95, energy);
-    float flowGain = mix(0.45, 1.0, energy);
+    // Idle (energy 0) is calmer than answering (energy 1) but
+    // no longer washed out: both keep a readable bright arc
+    // and dark counter-arc.
+    float bandGain = mix(0.80, 1.0, energy);
+    float flowGain = mix(0.80, 1.0, energy);
     float3 col = mix(mid, mix(deep, mid, smoothstep(0.15, 0.85, flow)), flowGain);
+    col = mix(col, deep * 0.68, shadow * mix(0.55, 0.75, energy));
     col = mix(col, light, band * bandGain);
-    col = mix(col, float3(1.0), band * sheen * mix(0.20, 0.55, energy));
+    col = mix(col, float3(1.0), band * sheen * mix(0.35, 0.60, energy));
     return half4(col, 1.0);
 }
 """
@@ -167,21 +180,21 @@ private data class MetalPalette(val deep: Color, val mid: Color, val light: Colo
 private fun metalPalette(dark: Boolean, muted: Boolean): MetalPalette {
     val base = if (dark) {
         MetalPalette(
-            Color(0xFFA7B0B8), Color(0xFFCBD3DA), Color(0xFFF4F6F8),
+            Color(0xFF7E8892), Color(0xFFB8C2CB), Color(0xFFF7F9FA),
         )
     } else {
-        // Light silver (user, 2026-12-13: the previous deep
-        // #67707A read too dark). Deep stays a clear step below
-        // mid so the flow keeps its contrast.
+        // Light silver, but deep is a clear step below mid:
+        // the earlier near-equal stops made the moving arc
+        // disappear into the ring (user, 2026-12-18).
         MetalPalette(
-            Color(0xFF98A2AB), Color(0xFFC9D1D8), Color(0xFFEEF1F4),
+            Color(0xFF77828D), Color(0xFFB9C3CC), Color(0xFFF7F9FA),
         )
     }
     if (!muted) return base
     return MetalPalette(
-        deep = lerp(base.deep, base.mid, 0.35f),
+        deep = lerp(base.deep, base.mid, 0.20f),
         mid = base.mid,
-        light = lerp(base.light, Color.White, 0.35f),
+        light = base.light,
     )
 }
 
@@ -191,7 +204,7 @@ private fun staticMetalBrush(palette: MetalPalette, center: Offset): Brush =
     Brush.sweepGradient(
         colors = listOf(
             palette.deep, palette.light, Color.White,
-            palette.mid, palette.deep,
+            palette.mid, palette.deep, palette.mid, palette.deep,
         ),
         center = center,
     )
@@ -209,14 +222,18 @@ private fun animatedMetalBrush(
     timeSeconds: Float,
     energy: Float,
 ): Brush {
-    // Idle pulls every stop toward mid (low contrast); answering
-    // uses the palette at full strength.
-    fun dampen(c: Color): Color = lerp(c, palette.mid, (1f - energy) * 0.5f)
+    // Idle is calmer than answering, but only slightly: the
+    // old half-dampened stops hid the motion (2026-12-18).
+    // Two deep arcs alternate with the bright arc, matching
+    // the shader's highlight/counter-band pair.
+    fun dampen(c: Color): Color = lerp(c, palette.mid, (1f - energy) * 0.25f)
     val base = listOf(
         0f to dampen(palette.deep),
-        0.25f to dampen(palette.light),
-        0.4f to dampen(Color.White),
-        0.65f to palette.mid,
+        0.18f to dampen(palette.light),
+        0.30f to dampen(Color.White),
+        0.48f to palette.mid,
+        0.72f to dampen(palette.deep),
+        0.88f to palette.mid,
         1f to dampen(palette.deep),
     )
     fun colorAt(t: Float): Color {
@@ -251,7 +268,7 @@ private fun animatedMetalBrush(
 fun Modifier.liquidMetalRing(
     shape: Shape,
     active: Boolean = true,
-    ringWidth: Dp = 1.75.dp,
+    ringWidth: Dp = 2.dp,
     muted: Boolean = false,
     // False = the ring is present but still (muted Unload /
     // disabled discs). Otherwise the ring always flows: slowly
@@ -292,8 +309,8 @@ fun Modifier.liquidMetalRing(
     // Frame clock: runs only while the ring is active and the app
     // is resumed; leaving composition cancels it. Phase is
     // integrated (dt x rate) so changing speed never jumps the
-    // band. Idle rate 0.35x (~20 s/rev), answering 1.55x
-    // (~4.5 s/rev) against the shader's ~7 s base revolution.
+    // band. Idle rate 0.55x (~13 s/rev), answering 1.9x
+    // (~3.7 s/rev) against the shader's ~7 s base revolution.
     // Reading/writing state objects (not delegates) keeps frames
     // in the draw phase. No attached-visibility gate: that extra
     // condition could stick false and freeze a ring that should
@@ -311,7 +328,7 @@ fun Modifier.liquidMetalRing(
             withFrameMillis { frameMs ->
                 if (lastMs >= 0L) {
                     val dt = (frameMs - lastMs) / 1000f
-                    val rate = 0.35f + (1.55f - 0.35f) * energy.value
+                    val rate = 0.55f + (1.9f - 0.55f) * energy.value
                     timeState.floatValue += dt * rate
                 }
                 lastMs = frameMs
