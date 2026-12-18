@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 data class MonitorUiState(
     // Device — static, read once at startup.
@@ -159,9 +160,10 @@ data class MonitorUiState(
  * one-shot EGL probe of GL_RENDERER; Wi-Fi from WifiManager; Bluetooth
  * from BluetoothManager (permission-gated); USB from the sticky
  * USB_STATE broadcast + UsbManager.getDeviceList(). Live values poll
- * every 5 s ONLY while visible (drawer open or this screen) and
- * foreground — unseen sampling would eat the model's CPU
- * (user, 2026-12-13); becoming visible samples immediately.
+ * every 5 s while visible (drawer open or this screen) and every
+ * 30 s while hidden, foreground only (user, 2026-12-18); becoming
+ * visible samples immediately, so the drawer is never stale on
+ * open and the hidden cadence stays off the model's CPU.
  * Static values are read once. Anything a device does not
  * report hides its row (or states the reason, e.g. permission
  * needed) instead of showing a bare n/a.
@@ -186,7 +188,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
     val state: StateFlow<MonitorUiState> = _state.asStateFlow()
 
     /** Who can currently see these values ("drawer", "monitor").
-     * Empty = nobody: the sampler sleeps. */
+     * Empty = nobody: the sampler drops to the 30 s cadence. */
     private val visibleSources = MutableStateFlow<Set<String>>(emptySet())
 
     fun setVisible(source: String, visible: Boolean) {
@@ -232,72 +234,111 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             _state.update { it.copy(cpuModel = cpuModel) }
         }
         viewModelScope.launch {
+            // Cadence (user, 2026-12-18): every 30 s while the
+            // drawer is closed, an instant sample the moment it
+            // opens, then every 5 s while it stays open.
+            // Backgrounded, the sampler sleeps on the foreground
+            // flow — zero wakeups — and samples at once on return.
             while (isActive) {
-                // Sleep until someone can see the values, then
-                // sample at once (drawer stats are never stale
-                // on open) and keep the 5 s cadence only while
-                // still visible + foreground.
-                combine(visibleSources, container.appForeground) { sources, fg ->
-                    sources.isNotEmpty() && fg
-                }.first { it }
-                // Keep a recent baseline (seeded at creation, or
-                // from the last visible stretch): its delta is
-                // already measurable, so the first CPU value can
-                // land at once instead of after a fresh window.
-                // A stale baseline would average minutes of idle
-                // time into the number, so only then re-baseline.
-                val baseline = prevAppCpu
-                val baselineAgeMs = baseline?.let {
-                    SystemClock.elapsedRealtime() - it.wallMs
-                }
-                if (baseline == null || baselineAgeMs == null ||
-                    baselineAgeMs > REFRESH_MS
-                ) {
-                    prevAppCpu = readAppCpuSample()
-                }
-                // The quick CPU sample runs BESIDE the full
-                // sample, never behind it (user, 2026-12-15:
-                // App CPU sometimes showed only its icon for
-                // seconds). The full sample's snapshot (first
-                // GPU probe, Wi-Fi/Bluetooth/USB reads) and its
-                // engine-status call can each take seconds while
-                // a model is busy; the CPU delta needs one small
-                // /proc read and must not queue behind them.
-                val cpuJob = viewModelScope.launch {
-                    var attempts = 0
-                    while (isActive && isVisibleNow() &&
-                        attempts < CPU_QUICK_ATTEMPTS
-                    ) {
-                        attempts++
-                        // Wait only until the baseline window is
-                        // long enough for an honest delta.
-                        val ageMs = prevAppCpu?.let {
-                            SystemClock.elapsedRealtime() - it.wallMs
-                        } ?: CPU_QUICK_WINDOW_MS
-                        if (ageMs < CPU_QUICK_WINDOW_MS) {
-                            delay(CPU_QUICK_WINDOW_MS - ageMs)
-                        }
-                        if (!isVisibleNow()) break
-                        if (sampleCpuOnly()) break
-                        // No honest delta yet — the child PID
-                        // changed under the baseline (model just
-                        // loaded, or first status call discovered
-                        // it) or the read failed. The baseline is
-                        // already re-seeded; retry after one short
-                        // window instead of waiting for the 5 s
-                        // cadence, which is what left the icon
-                        // sitting there for seconds.
-                        delay(CPU_QUICK_WINDOW_MS)
+                container.appForeground.first { it }
+                if (isVisibleNow()) sampleOnBecomeVisible() else sample()
+                var wasVisible = isVisibleNow()
+                while (isActive && container.appForeground.value) {
+                    val cadenceMs = if (wasVisible) {
+                        VISIBLE_REFRESH_MS
+                    } else {
+                        HIDDEN_REFRESH_MS
                     }
-                }
-                sample(cpuDeltaReady = false)
-                cpuJob.join()
-                while (isActive && isVisibleNow()) {
-                    delay(REFRESH_MS)
-                    if (isVisibleNow()) sample()
+                    val sourcesAtWaitStart = visibleSources.value
+                    // Wake early on a visibility/foreground change
+                    // instead of sleeping through it: opening the
+                    // drawer must sample instantly, not up to 30 s
+                    // later, and closing/backgrounding must not
+                    // leave a stale wait behind.
+                    val changed = withTimeoutOrNull(cadenceMs) {
+                        combine(
+                            visibleSources,
+                            container.appForeground,
+                        ) { sources, fg -> sources to fg }
+                            .first { (sources, fg) ->
+                                sources != sourcesAtWaitStart || !fg
+                            }
+                    } != null
+                    if (!container.appForeground.value) break
+                    val nowVisible = isVisibleNow()
+                    when {
+                        // Cadence elapsed: 5 s visible, 30 s hidden.
+                        !changed -> sample()
+                        // Just opened: instant sample.
+                        nowVisible && !wasVisible ->
+                            sampleOnBecomeVisible()
+                        // Source swapped while still visible
+                        // (drawer <-> monitor): instant sample.
+                        nowVisible -> sample()
+                        // Just closed: no sample; the next wait
+                        // runs on the 30 s hidden cadence.
+                        else -> Unit
+                    }
+                    wasVisible = nowVisible
                 }
             }
         }
+    }
+
+    /**
+     * Instant sample when the drawer/monitor becomes visible, so
+     * the stats are never stale on open. The quick CPU sample runs
+     * BESIDE the full sample, never behind it (user, 2026-12-15:
+     * App CPU sometimes showed only its icon for seconds). The
+     * full sample's snapshot (first GPU probe, Wi-Fi/Bluetooth/USB
+     * reads) and its engine-status call can each take seconds
+     * while a model is busy; the CPU delta needs one small /proc
+     * read and must not queue behind them.
+     */
+    private suspend fun sampleOnBecomeVisible() {
+        // Keep a recent baseline (seeded at creation, or from the
+        // last sample): its delta is already measurable, so the
+        // first CPU value can land at once instead of after a
+        // fresh window. A stale baseline (the 30 s hidden cadence
+        // can leave one up to 30 s old) would average the hidden
+        // stretch into the number, so only then re-baseline.
+        val baseline = prevAppCpu
+        val baselineAgeMs = baseline?.let {
+            SystemClock.elapsedRealtime() - it.wallMs
+        }
+        if (baseline == null || baselineAgeMs == null ||
+            baselineAgeMs > CPU_BASELINE_MAX_AGE_MS
+        ) {
+            prevAppCpu = readAppCpuSample()
+        }
+        val cpuJob = viewModelScope.launch {
+            var attempts = 0
+            while (isActive && isVisibleNow() &&
+                attempts < CPU_QUICK_ATTEMPTS
+            ) {
+                attempts++
+                // Wait only until the baseline window is long
+                // enough for an honest delta.
+                val ageMs = prevAppCpu?.let {
+                    SystemClock.elapsedRealtime() - it.wallMs
+                } ?: CPU_QUICK_WINDOW_MS
+                if (ageMs < CPU_QUICK_WINDOW_MS) {
+                    delay(CPU_QUICK_WINDOW_MS - ageMs)
+                }
+                if (!isVisibleNow()) break
+                if (sampleCpuOnly()) break
+                // No honest delta yet — the child PID changed
+                // under the baseline (model just loaded, or first
+                // status call discovered it) or the read failed.
+                // The baseline is already re-seeded; retry after
+                // one short window instead of waiting for the 5 s
+                // cadence, which is what left the icon sitting
+                // there for seconds.
+                delay(CPU_QUICK_WINDOW_MS)
+            }
+        }
+        sample(cpuDeltaReady = false)
+        cpuJob.join()
     }
 
     /**
@@ -703,7 +744,16 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
     private fun Long?.orZero(): Long = this ?: 0L
 
     companion object {
-        private const val REFRESH_MS = 5000L
+        /** Cadence while the drawer/monitor is on screen. */
+        private const val VISIBLE_REFRESH_MS = 5000L
+
+        /** Cadence while hidden (drawer closed) but foreground. */
+        private const val HIDDEN_REFRESH_MS = 30_000L
+
+        /** Oldest app-CPU baseline still honest for the instant
+         * sample on open; older would average the hidden stretch
+         * into the number, so it is re-seeded instead. */
+        private const val CPU_BASELINE_MAX_AGE_MS = 5000L
 
         /** Shortest baseline window for the quick CPU sample:
          * long enough for an honest delta, short enough that

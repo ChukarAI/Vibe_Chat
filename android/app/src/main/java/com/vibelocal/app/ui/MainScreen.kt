@@ -499,8 +499,8 @@ fun MainScreen() {
     // section lists live projects, and edits made on the Projects
     // screen must not stay stale behind it.
     LaunchedEffect(drawerOpenTarget) {
-        // Drawer stats sample only while the drawer is open
-        // (instant sample on open, asleep when closed).
+        // Drawer stats: instant sample on open, every 5 s while
+        // open, every 30 s while closed (foreground only).
         monitorVm.setVisible("drawer", drawerOpenTarget)
         if (drawerOpenTarget) projectsVm.refresh()
     }
