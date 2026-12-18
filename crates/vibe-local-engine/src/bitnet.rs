@@ -99,23 +99,37 @@ pub fn completion_prompt(
     ctx: u32,
     max_tokens: u32,
 ) -> (String, u32) {
-    let n_predict = max_tokens.clamp(1, BITNET_MAX_TOKENS);
-    let ctx = ctx.clamp(512, BITNET_MAX_CTX);
+    let ctx = ctx.clamp(256, BITNET_MAX_CTX);
+    // Reply never takes more than half the window: at small ctx
+    // the old fixed 512 cap saturated the prompt budget to 0 and
+    // the truncation slice panicked (start > end), killing the
+    // engine worker thread.
+    let n_predict = max_tokens.clamp(1, BITNET_MAX_TOKENS.min(ctx / 2).max(1));
     let budget_chars = ((ctx.saturating_sub(n_predict + 64)) as usize) * 5 / 2;
     let clean = |t: &str| {
         t.replace("<|eot_id|>", "")
             .replace("<|begin_of_text|>", "")
             .replace("<|end_of_text|>", "")
     };
-    let system: String = messages
+    let system_full: String = messages
         .iter()
         .filter(|(r, _)| r == "system")
         .map(|(_, c)| clean(c))
         .collect::<Vec<_>>()
-        .join("\n")
-        .chars()
-        .take(800)
-        .collect();
+        .join("\n");
+    // Keep head AND tail: the combined system text is pal prompt
+    // first and tool/connector instructions last, so a head-only
+    // cut silently dropped the tools. 300 + 500 of the 800 cap.
+    let system: String = if system_full.chars().count() <= 800 {
+        system_full
+    } else {
+        let head: String = system_full.chars().take(300).collect();
+        let tail: String = system_full
+            .chars()
+            .skip(system_full.chars().count() - 500)
+            .collect();
+        format!("{head}\n…\n{tail}")
+    };
     let turns: Vec<(String, String)> = messages
         .iter()
         .filter(|(r, _)| r == "user" || r == "assistant")
@@ -141,16 +155,20 @@ pub fn completion_prompt(
     if prompt.len() > budget_chars {
         // Single enormous turn: keep its tail (the actual question
         // usually ends the message) inside the template frame.
-        let overflow = prompt.len() - budget_chars;
-        let cut = prompt
-            .char_indices()
-            .map(|(i, _)| i)
-            .find(|&i| i >= overflow + 32)
-            .unwrap_or(prompt.len());
-        prompt = format!(
-            "<|begin_of_text|>User: {}<|eot_id|>Assistant:",
-            &prompt[cut..prompt.len().saturating_sub("Assistant:".len())]
-        );
+        // Slice-safe at any budget, and the kept tail must not
+        // carry the rendered turn's own <|eot_id|> (that produced
+        // a double eot before Assistant:).
+        let frame = "<|begin_of_text|>User: ".len() + "<|eot_id|>Assistant:".len();
+        let keep = budget_chars.saturating_sub(frame);
+        let body = kept
+            .last()
+            .map(|(_, c)| c.trim().to_string())
+            .unwrap_or_default();
+        let tail: String = body
+            .chars()
+            .skip(body.chars().count().saturating_sub(keep))
+            .collect();
+        prompt = format!("<|begin_of_text|>User: {tail}<|eot_id|>Assistant:");
     }
     (prompt, n_predict)
 }
@@ -257,13 +275,29 @@ pub fn resolve_server_path(
 /// can load (see module docs); llama.cpp for everything else,
 /// including ternary TQ1_0/TQ2_0 and Bonsai Q1_0/Q2_0 files.
 pub fn route_backend(info: &GgufInfo, path: &Path) -> BackendKind {
-    if info.architecture.eq_ignore_ascii_case("bitnet") {
-        return BackendKind::Bitnet;
-    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    let quant = info.quant.to_uppercase();
+    // Packing decides, not the family name: TQ1_0/TQ2_0/Q1_0/Q2_0
+    // and every Q/IQ/BF16/F16 quant are llama.cpp packings even
+    // when the file is called BitNet-b1.58-...-TQ1_0.gguf (the
+    // old name-first check sent those to bitnet.cpp, which
+    // cannot read them).
+    const LLAMA_QUANTS: &[&str] = &[
+        "TQ1_0", "TQ2_0", "Q1_0", "Q2_0", "Q2_K", "Q3_K", "Q4_K", "Q5_K", "Q6_K", "Q8_0", "Q4_0",
+        "Q4_1", "Q5_0", "Q5_1", "IQ1", "IQ2", "IQ3", "IQ4", "BF16", "F16", "F32", "MXFP4",
+    ];
+    if LLAMA_QUANTS
+        .iter()
+        .any(|q| quant == *q || name.contains(&q.to_lowercase()))
+    {
+        return BackendKind::Llama;
+    }
+    if quant == "I2_S" || quant == "TL1" || info.architecture.eq_ignore_ascii_case("bitnet") {
+        return BackendKind::Bitnet;
+    }
     // bitnet.cpp's own GGUF conventions: the official model repos ship
     // `ggml-model-i2_s.gguf` (I2_S) and TL1 builds ship `*-tl1.gguf`;
     // the model family name is BitNet-b1.58.
@@ -456,6 +490,10 @@ mod tests {
             "Bonsai-8B-Q1_0.gguf",
             "model-TQ1_0.gguf",
             "model-TQ2_0.gguf",
+            // Family name must not override packing.
+            "BitNet-b1.58-2B-4T-TQ1_0.gguf",
+            "BitNet-b1.58-2B-4T-TQ2_0.gguf",
+            "BitNet-b1.58-2B-4T-Q4_K_M.gguf",
             "LFM3-1.7B-Q4_K_M.gguf",
             "Qwen3-8B-Q4_K_M.gguf",
         ] {
@@ -463,6 +501,23 @@ mod tests {
                 route_backend(&info("llama"), Path::new(name)),
                 BackendKind::Llama,
                 "{name} must stay on llama.cpp"
+            );
+        }
+    }
+
+    #[test]
+    fn completion_prompt_small_ctx_never_panics() {
+        let msgs = vec![
+            ("system".to_string(), "be helpful".to_string()),
+            ("user".to_string(), "x".repeat(5000)),
+        ];
+        for ctx in [256, 512, 576, 700, 1024, 2048] {
+            let (prompt, n_predict) = completion_prompt(&msgs, ctx, 2048);
+            assert!(n_predict <= ctx / 2, "ctx {ctx} n_predict {n_predict}");
+            assert!(prompt.ends_with("Assistant:"), "ctx {ctx}: {prompt}");
+            assert!(
+                !prompt.contains("<|eot_id|><|eot_id|>"),
+                "ctx {ctx} double eot"
             );
         }
     }

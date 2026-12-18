@@ -191,6 +191,8 @@
     <string name="vb_backend_vulkan_sdk">GPU — Vulkan needs Android 9 (API 28) or newer</string>
     <string name="vb_backend_vulkan_not_supported">GPU — no Vulkan support reported by this device</string>
     <string name="vb_backend_vulkan_bitnet">GPU — BitNet models run on bitnet.cpp (CPU only)</string>
+    <string name="vb_backend_npu_bitnet">NPU — BitNet models run on bitnet.cpp (CPU only)</string>
+    <string name="vb_speculative_bitnet">Speculative needs llama.cpp models; BitNet runs on bitnet.cpp</string>
     <string name="vb_backend_npu_not_detected">NPU — no Hexagon NPU detected on this device</string>
     <string name="vb_backend_npu_quant">NPU — quant %1$s is not supported on Hexagon (Q4_0/Q8_0/MXFP4/F32)</string>
     <string name="vb_budget_secs">%1$d s</string>

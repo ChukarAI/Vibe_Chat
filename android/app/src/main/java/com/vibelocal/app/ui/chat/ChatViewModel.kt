@@ -1155,10 +1155,19 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // and hit the length limit before answering.
                 val generationAtSend = _state.value.generation
                 val proModeAtSend = _state.value.proMode
-                val reserveTokens = generationAtSend.forSend(
+                val reserveTokens = (generationAtSend.forSend(
                     loadedThinkingLevels(), contextLimit(),
                     proMode = proModeAtSend,
-                ).maxTokens ?: 2048
+                ).maxTokens ?: 2048).let { reserve ->
+                    // BitNet replies cap at 512 in the engine;
+                    // reserving the fitted 1536 over-compressed
+                    // history at ~512 prompt tokens.
+                    if (_state.value.status?.engine == "bitnet-server") {
+                        minOf(reserve, 512)
+                    } else {
+                        reserve
+                    }
+                }
                 maybeAutoCompress(cleanedHistory, reserveTokens)
                 val payload = buildPayload(cleanedHistory, images)
                 // The sheet's "keep thinking in context" is a per-session
@@ -1203,6 +1212,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val onDelta: (String, Boolean) -> Boolean = { text, isThinking ->
                     if (cancel.get()) {
                         false
+                    } else if (text.isEmpty()) {
+                        // Cancel probe from the engine's SSE read
+                        // timeout during prefill: not a chunk, the
+                        // reply is still in Reading.
+                        true
                     } else {
                         val now = System.currentTimeMillis()
                         val snapshot = synchronized(visible) {

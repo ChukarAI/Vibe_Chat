@@ -1608,6 +1608,8 @@ private fun backendUnavailableText(
             R.string.vb_backend_vulkan_bitnet
         },
     )
+    BenchmarkBackendUnavailable.NPU_BITNET_MODEL ->
+        stringResource(R.string.vb_backend_npu_bitnet)
     BenchmarkBackendUnavailable.NPU_NOT_DETECTED ->
         stringResource(R.string.vb_backend_npu_not_detected)
     BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED ->

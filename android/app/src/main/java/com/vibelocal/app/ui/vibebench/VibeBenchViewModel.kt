@@ -783,8 +783,15 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             if (hybrid?.available != true) {
                 _state.update {
                     it.copy(
-                        error = container.appContext
-                            .getString(R.string.vb_backend_hybrid_unavailable),
+                        error = container.appContext.getString(
+                            if (hybrid?.unavailable ==
+                                com.vibelocal.app.core.BenchmarkBackendUnavailable.VULKAN_BITNET_MODEL
+                            ) {
+                                R.string.vb_backend_hybrid_bitnet
+                            } else {
+                                R.string.vb_backend_hybrid_unavailable
+                            },
+                        ),
                     )
                 }
                 return
@@ -800,6 +807,21 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(
                         error = container.appContext
                             .getString(R.string.vb_speculative_pick_draft),
+                    )
+                }
+                return
+            }
+            val mainModel = s.models.firstOrNull { it.path == path }
+            val draftModel = s.models.firstOrNull { it.path == draft }
+            if ((mainModel != null &&
+                    isBitNetModel(s.modelArchitectures[mainModel.path], mainModel.name)) ||
+                (draftModel != null &&
+                    isBitNetModel(s.modelArchitectures[draftModel.path], draftModel.name))
+            ) {
+                _state.update {
+                    it.copy(
+                        error = container.appContext
+                            .getString(R.string.vb_speculative_bitnet),
                     )
                 }
                 return

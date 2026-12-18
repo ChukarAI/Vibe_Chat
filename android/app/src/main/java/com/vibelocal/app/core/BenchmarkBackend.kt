@@ -40,6 +40,7 @@ enum class BenchmarkBackendUnavailable {
     VULKAN_SDK_TOO_OLD,
     VULKAN_NOT_SUPPORTED,
     VULKAN_BITNET_MODEL,
+    NPU_BITNET_MODEL,
     NPU_NOT_DETECTED,
     NPU_QUANT_UNSUPPORTED,
 }
@@ -87,6 +88,7 @@ fun benchmarkBackendOptions(
     BenchmarkBackendOption(
         BenchmarkBackend.NPU,
         unavailable = when {
+            bitNetModel -> BenchmarkBackendUnavailable.NPU_BITNET_MODEL
             !npuDetected -> BenchmarkBackendUnavailable.NPU_NOT_DETECTED
             quant?.uppercase() !in HEXAGON_BENCHMARK_QUANTS ->
                 BenchmarkBackendUnavailable.NPU_QUANT_UNSUPPORTED
@@ -130,8 +132,16 @@ fun benchmarkQuant(metadataQuant: String?, filenameQuant: String?): String? =
  * NOT BitNet models and stay Vulkan-eligible.
  */
 fun isBitNetModel(architecture: String?, filename: String): Boolean {
-    if (architecture?.trim().equals("bitnet", ignoreCase = true)) return true
     val name = filename.substringAfterLast('/').lowercase()
+    // Packing decides, not the family name (mirrors the engine):
+    // BitNet-b1.58-...-TQ1_0.gguf is a llama.cpp packing.
+    val llamaQuants = listOf(
+        "tq1_0", "tq2_0", "q1_0", "q2_0", "q2_k", "q3_k", "q4_k", "q5_k",
+        "q6_k", "q8_0", "q4_0", "q4_1", "q5_0", "q5_1", "iq1", "iq2",
+        "iq3", "iq4", "bf16", "f16", "f32", "mxfp4",
+    )
+    if (llamaQuants.any { name.contains(it) }) return false
+    if (architecture?.trim().equals("bitnet", ignoreCase = true)) return true
     return name.contains("i2_s") ||
         name.contains("-tl1") ||
         name.contains("_tl1") ||

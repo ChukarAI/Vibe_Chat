@@ -844,7 +844,7 @@ struct StreamedCompletion {
 /// the connection stops generation) and the partial is returned
 /// cancelled. EOF without a stop chunk is an honest error.
 fn read_completion_sse(
-    reader: impl BufRead,
+    mut reader: impl BufRead,
     strip: bool,
     on_delta: &ChatDeltaCallback,
 ) -> anyhow::Result<StreamedCompletion> {
@@ -854,8 +854,34 @@ fn read_completion_sse(
         cancelled: false,
     };
     let mut router = ThinkRouter::new(strip);
-    for line in reader.lines() {
-        let line = line?;
+    let mut raw_line = String::new();
+    loop {
+        raw_line.clear();
+        match reader.read_line(&mut raw_line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                // No chunk within the read timeout — during
+                // prefill that is the normal state, and it is
+                // exactly when Stop used to be dead (cancel was
+                // only polled when a delta arrived). Probe the
+                // sink with an empty delta; false = cancelled,
+                // dropping the reader closes the connection and
+                // stops server generation.
+                if !on_delta("", false) {
+                    out.cancelled = true;
+                    return Ok(out);
+                }
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        }
+        let line = &raw_line;
         let Some(data) = line.trim().strip_prefix("data:") else {
             continue;
         };
@@ -4230,6 +4256,12 @@ fn load_bitnet_model(
     ) {
         cmd.arg(arg);
     }
+    // Same env hygiene as the llama spawn: ambient device env
+    // must never steer the fork, and --fit must not shrink the
+    // ctx we chose (status would report a fictional window).
+    cmd.arg("--fit").arg("off");
+    cmd.env_remove("LLAMA_ARG_DEVICE");
+    cmd.env("GGML_VK_VISIBLE_DEVICES", "");
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
@@ -4271,6 +4303,21 @@ fn load_bitnet_model(
     }
     // Status/chat surfaces read `backend` + `engine`: name the real
     // engine so Settings/System Monitor show bitnet, not llama.
+    // A GPU/NPU/offload request is not silently dropped: the
+    // downgrade is named in device_note (llama Vulkan fallback
+    // does the same).
+    let device_note = if matches!(
+        req.backend.as_str(),
+        "vulkan" | "cuda" | "metal" | "hexagon" | "npu" | "hybrid"
+    ) || req.ngl > 0
+    {
+        Some(format!(
+            "BitNet runs on CPU (bitnet.cpp is CPU-only); requested backend '{}' was not used",
+            req.backend
+        ))
+    } else {
+        None
+    };
     req.backend = "bitnet".into();
     req.backend_kind = Some(BackendKind::Bitnet);
     Ok(LoadedModel {
@@ -4278,7 +4325,7 @@ fn load_bitnet_model(
         child: Some(child),
         stderr_tail: Some(stderr_tail),
         device: Some("CPU".into()),
-        device_note: None,
+        device_note,
         gpu_offload_fraction: None,
         gpu_layers_offloaded: None,
         gpu_layers_total: None,
@@ -4458,8 +4505,16 @@ fn bitnet_chat(
                 on_delta.is_some()
             );
             let url = format!("http://127.0.0.1:{port}/completion");
-            let resp = ureq::AgentBuilder::new()
-                .timeout_connect(Duration::from_secs(10))
+            let mut agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10));
+            if on_delta.is_some() {
+                // 1s read timeout turns the blocking SSE read
+                // into a cancel poll during prefill (see
+                // read_completion_sse). Non-streaming keeps no
+                // read timeout: the single reply legitimately
+                // arrives after the whole generation.
+                agent = agent.timeout_read(Duration::from_secs(1));
+            }
+            let resp = agent
                 .build()
                 .post(&url)
                 .send_json(crate::bitnet::completion_body(
@@ -4528,7 +4583,10 @@ fn bitnet_chat(
         };
     let (mut json, raw, mut cancelled) = attempt(&pairs)?;
     let mut text = raw.trim().to_string();
-    if text.is_empty() && !cancelled {
+    // Retry only when literally nothing was emitted: a
+    // whitespace-only first attempt already put deltas in the
+    // bubble, and the retry would append a second reply to it.
+    if raw.is_empty() && !cancelled {
         // Minimal retry: last user turn only, no system/history —
         // isolates template/context overload from a dead engine.
         if let Some(last_user) = pairs.iter().rev().find(|(r, _)| r == "user") {
@@ -5081,7 +5139,10 @@ fn run_vibebench(
     let backend = match model.device.as_deref() {
         Some("HTP0") => "hexagon".to_string(),
         Some("Vulkan") => "vulkan".to_string(),
-        Some("CPU") if engine != "bitnet-server" => "cpu".to_string(),
+        // BitNet runs on CPU; the payload backend enum has no
+        // "bitnet" (it made results unsubmittable) — the engine
+        // field carries "bitnet-server" as the grouping key.
+        Some("CPU") => "cpu".to_string(),
         Some(dev) if dev.starts_with("CUDA") => "cuda".to_string(),
         Some(dev) if dev.starts_with("MTL") || dev.starts_with("Metal") => "metal".to_string(),
         _ => model.req.backend.clone(),

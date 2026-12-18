@@ -18,6 +18,7 @@ import com.vibelocal.app.core.ServerStatus
 import com.vibelocal.app.core.VibeBenchResult
 import com.vibelocal.app.core.buildMessagesArray
 import com.vibelocal.app.core.extractChatContent
+import com.vibelocal.app.core.isBitNetModel
 import com.vibelocal.app.core.parseChatReply
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.util.NetUtils
@@ -272,14 +273,19 @@ class VibeRepository(
             // with a different vision model it blocks the correct
             // auto-pair below. Incompatible explicit values fall
             // through to auto-pairing, then to a plain text load.
-            val explicitMmproj = mmprojPath?.takeIf { it.isNotBlank() }?.takeIf {
+            // BitNet (bitnet.cpp) serves none of vision/embedding/
+            // draft; the engine rejects those loads. An auto-paired
+            // mmproj or a global embedding default must not make
+            // every BitNet chat load fail.
+            val bitNet = isBitNetModel(null, path)
+            val explicitMmproj = if (bitNet) null else mmprojPath?.takeIf { it.isNotBlank() }?.takeIf {
                 MmprojMatch.isCompatible(
                     path.substringAfterLast('/'),
                     it.substringAfterLast('/'),
                 )
             }
             val effectiveMmproj = explicitMmproj
-                ?: if (embedding) {
+                ?: if (embedding || bitNet) {
                     null
                 } else {
                     val files = runCatching { listModels() }.getOrDefault(emptyList())
@@ -294,14 +300,14 @@ class VibeRepository(
                     .put("ngl", ngl)
                     .put("ctx", ctx)
                 if (!backend.isNullOrBlank()) config.put("backend", backend)
-                if (!draftModelPath.isNullOrBlank()) {
+                if (!bitNet && !draftModelPath.isNullOrBlank()) {
                     config.put("draft_model_path", draftModelPath)
                     draftMax?.let { config.put("draft_max", it) }
                     draftBackend?.takeIf { it.isNotBlank() }
                         ?.let { config.put("draft_backend", it) }
                 }
                 if (!effectiveMmproj.isNullOrBlank()) config.put("mmproj_path", effectiveMmproj)
-                if (embedding) config.put("embedding", true)
+                if (embedding && !bitNet) config.put("embedding", true)
                 // Snapdragon Hexagon toggle (default on when detected;
                 // the engine decides honestly per quant/device).
                 config.put("use_npu", prefs.npuEnabled)
