@@ -8,7 +8,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +41,6 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import com.vibelocal.app.ui.theme.kimiSoftShadow
 
 /**
  * Frosted-glass material for floating surfaces (dropdown menus,
@@ -136,12 +134,12 @@ fun rememberVibeGlass(
     }
 }
 
-/** Soft shadow + rim light for a glass surface of [shape]. */
-@Composable
-fun Modifier.vibeGlassEdge(glass: VibeGlass, shape: Shape): Modifier =
-    this
-        .then(kimiSoftShadow(shape, 28.dp))
-        .border(width = 0.75.dp, brush = glass.rim, shape = shape)
+// No bundled shadow+rim modifier: the shadow must sit outside
+// the fill and the rim over it, so one chain position cannot
+// serve both — bundled, the rim painted under the fill and
+// vanished (lava-disc bug class, user 2026-12-18). Callers
+// place kimiSoftShadow before the fill and the rim border
+// after it explicitly.
 
 /** Inner sheen layer: paint over the glass body, under content. */
 fun Modifier.vibeGlassSheen(glass: VibeGlass, shape: Shape): Modifier =

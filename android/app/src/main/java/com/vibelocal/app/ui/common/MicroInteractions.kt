@@ -219,8 +219,10 @@ fun HoldToConfirmButton(
         modifier = modifier
             .height(44.dp)
             .clip(CircleShape)
-            .border(0.5.dp, error.copy(alpha = 0.55f), CircleShape)
             .background(hairlineColor().copy(alpha = 0.25f))
+            // Border after the fill: before it, the translucent
+            // wash painted over the hairline and muted it.
+            .border(0.5.dp, error.copy(alpha = 0.55f), CircleShape)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 onClick(label = label) {

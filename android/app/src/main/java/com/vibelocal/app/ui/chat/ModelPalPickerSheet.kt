@@ -10,6 +10,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -87,7 +88,6 @@ import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.neumorphicDiscPress
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rememberVibeGlass
-import com.vibelocal.app.ui.common.vibeGlassEdge
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.R
 import com.vibelocal.app.core.makerForModel
@@ -1190,12 +1190,25 @@ private fun PickerBusyDisc(
         enabled = canCancel,
         shape = CircleShape,
         color = glass.container,
+        // Shadow only in the Surface chain: sheen/rim painted
+        // there sit UNDER the Surface fill (glass.container,
+        // 86-97% opaque) and were muted to near-invisible —
+        // the lava-disc bug class (user, 2026-12-18). They
+        // live on the inner box, over the fill, like the
+        // top-bar discs. The metal ring draws after content,
+        // so it stays in the chain.
         modifier = Modifier.size(44.dp)
-            .vibeGlassEdge(glass, CircleShape)
-            .vibeGlassSheen(glass, CircleShape)
+            .then(kimiSoftShadow(CircleShape, 28.dp))
             .liquidMetalRing(CircleShape, active = true, fast = true),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .vibeGlassSheen(glass, CircleShape)
+                .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             CircularProgressIndicator(
                 modifier = Modifier
                     .size(30.dp)
@@ -1254,24 +1267,11 @@ private fun PickerSlotIcon(
         interactionSource = interaction,
         shape = CircleShape,
         color = glass.container,
+        // Shadow only in the Surface chain (see PickerBusyDisc):
+        // the accent wash, sheen and rim live on the inner box,
+        // over the Surface fill they used to hide under.
         modifier = Modifier.size(44.dp)
-            .vibeGlassEdge(glass, CircleShape)
-            .then(
-                if (accent && enabled) {
-                    Modifier.background(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                accentFill.copy(alpha = 0.75f),
-                                accentFill.copy(alpha = 0.35f),
-                            ),
-                        ),
-                        shape = CircleShape,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .vibeGlassSheen(glass, CircleShape)
+            .then(kimiSoftShadow(CircleShape, 28.dp))
             .liquidMetalRing(
                 CircleShape,
                 active = true,
@@ -1279,7 +1279,29 @@ private fun PickerSlotIcon(
             )
             .neumorphicDiscPress(pressed = pressed && enabled),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .then(
+                    if (accent && enabled) {
+                        Modifier.background(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    accentFill.copy(alpha = 0.75f),
+                                    accentFill.copy(alpha = 0.35f),
+                                ),
+                            ),
+                            shape = CircleShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .vibeGlassSheen(glass, CircleShape)
+                .border(width = 0.75.dp, brush = glass.rim, shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
             Icon(
                 painter = painterResource(iconRes),
                 contentDescription = contentDescription,

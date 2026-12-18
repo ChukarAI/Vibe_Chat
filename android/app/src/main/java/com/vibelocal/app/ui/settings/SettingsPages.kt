@@ -159,7 +159,6 @@ import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassBackdrop
-import com.vibelocal.app.ui.common.vibeGlassEdge
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.SectionCard
@@ -2032,7 +2031,11 @@ private fun AppearancePreview(
                 .padding(bottom = 38.dp)
                 .width(150.dp)
                 .height(36.dp)
-                .vibeGlassEdge(previewGlass, CircleShape)
+                // Shadow first, rim last: vibeGlassEdge bundled
+                // both, so the rim sat under the container fill
+                // painted after it and was muted away (the
+                // lava-disc bug class, user 2026-12-18).
+                .then(kimiSoftShadow(CircleShape, 28.dp))
                 .background(previewGlass.container, CircleShape)
                 .vibeGlassBackdrop(
                     previewBackdrop,
@@ -2042,6 +2045,7 @@ private fun AppearancePreview(
                     18.dp,
                 )
                 .vibeGlassSheen(previewGlass, CircleShape)
+                .border(width = 0.75.dp, brush = previewGlass.rim, shape = CircleShape)
                 .padding(start = 10.dp, end = 4.dp),
         ) {
             Icon(

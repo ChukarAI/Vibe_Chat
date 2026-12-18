@@ -650,7 +650,12 @@ fun VibePrimaryButton(
         enabled = enabled,
         interactionSource = interaction,
         shape = CircleShape,
-        color = if (enabled) bubble else disabledFill,
+        // Transparent: the fill is painted in the modifier chain
+        // below, BEFORE the blob. As the Surface colour it painted
+        // after the whole chain and covered the blob completely —
+        // the same hidden-effect bug as the lava disc
+        // (user, 2026-12-18).
+        color = Color.Transparent,
         modifier = modifier
             .heightIn(min = 44.dp)
             .graphicsLayer {
@@ -658,12 +663,13 @@ fun VibePrimaryButton(
                 scaleY = scale
             }
             .then(kimiSoftShadow(CircleShape, 10.dp, strength = 0.8f))
+            .background(if (enabled) bubble else disabledFill, CircleShape)
             .drawWithContent {
                 if (enabled) {
                     // The blurred blob: two overlapping radial
                     // washes (bubble, then white) drifting to a
                     // tighter, brighter core while pressed. Drawn
-                    // under the content, clipped by the Surface.
+                    // over the fill, under the label.
                     val cx = size.width * (0.52f - 0.04f * blobTighten)
                     val cy = size.height * 0.58f
                     val radius = size.width * (0.42f - 0.13f * blobTighten)
