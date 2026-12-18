@@ -466,12 +466,12 @@ fun ChatScreen(
         mutableLongStateOf(SystemClock.elapsedRealtime())
     }
     // Last backdrop record (plain holder, draw-phase only): while
-    // scrolling, the backdrop + glass slices refresh at ~40 fps
+    // scrolling, the backdrop + glass slices refresh at ~20 fps
     // instead of every 120 Hz frame. The list itself still draws
     // every frame at full rate; only the refraction sample lags
-    // a frame or two, which is invisible under blur — recording
+    // a few frames, which is invisible under blur — recording
     // the full ~2.4 MP list and re-running every slice's
-    // blur/shader 120x/s on the efficiency cores was not.
+    // blur/shader 40-120x/s on the efficiency cores was not.
     val lastBackdropRecordMs = remember {
         object { var value = 0L }
     }
@@ -1068,7 +1068,7 @@ fun ChatScreen(
             .collect { (scrolling, atBottom, farFromBottom) ->
                 // Scroll just settled: one final backdrop record so
                 // the glass slices land on the exact resting bubbles,
-                // not the ~40 fps sample from a frame or two earlier.
+                // not the ~20 fps sample from a frame or two earlier.
                 if (wasScrolling.value && !scrolling) {
                     glassContentChangedAtMs = SystemClock.elapsedRealtime()
                 }
@@ -1621,21 +1621,38 @@ fun ChatScreen(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    // Own layer: scroll/streaming invalidation
+                    // re-records only the list, not the page
+                    // layer around it (background pattern and
+                    // particles, top bar, composer). The page
+                    // sits in the drawer's graphicsLayer, so
+                    // without this every scroll frame and every
+                    // animation tick anywhere re-recorded the
+                    // full chat on the efficiency cores during
+                    // generation — the scroll work the previous
+                    // rounds cut was composition, this is the
+                    // draw recording underneath it.
+                    .graphicsLayer { }
                     .drawWithContent {
                         // The list itself draws every frame at
                         // full rate. The shared Glass backdrop is
                         // a second recording of the same content,
                         // refreshed only around a publish/content
-                        // change and at ~40 fps while scrolling
+                        // change and at ~20 fps while scrolling
                         // (see lastBackdropRecordMs) — glass
-                        // surfaces sample it. Frosted: no backdrop
+                        // surfaces sample it. At ~40 fps the
+                        // second full-list recording every 25 ms
+                        // was itself a scroll-frame cost on the
+                        // efficiency cores; the refraction still
+                        // follows, and the settle record below
+                        // lands it exact. Frosted: no backdrop
                         // recording at all.
                         val now = SystemClock.elapsedRealtime()
                         val recordBackdrop = glassBackdropActive &&
                             (now - glassContentChangedAtMs in 0L..20L ||
                                 ((listState.isScrollInProgress ||
                                     glassContentChangedAtMs > now) &&
-                                    now - lastBackdropRecordMs.value >= 25L))
+                                    now - lastBackdropRecordMs.value >= 50L))
                         if (recordBackdrop) {
                             lastBackdropRecordMs.value = now
                             chatBackdrop.record(

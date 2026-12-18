@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +26,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -317,27 +317,30 @@ fun Modifier.liquidMetalRing(
     // flow.
     LaunchedEffect(animate, resumed) {
         if (!animate || !resumed) return@LaunchedEffect
-        var lastMs = -1L
+        var lastMs = System.currentTimeMillis()
         while (true) {
-            // ~30 fps is plenty for a slow metal flow. Sleep
-            // between ticks: a gated withFrameMillis loop still
-            // re-registers every vsync and wakes the main thread
-            // ~120x/s on a 120 Hz panel while a reply generates,
-            // competing with inference on its masked cores.
-            // Same visual rate, a quarter of the wakeups.
-            withFrameMillis { frameMs ->
-                if (lastMs >= 0L) {
-                    val dt = (frameMs - lastMs) / 1000f
-                    val rate = 0.55f + (1.9f - 0.55f) * energy.value
-                    timeState.floatValue += dt * rate
-                }
-                lastMs = frameMs
-            }
+            // ~30 fps by deadline. Frame-gate + sleep
+            // quantised to the vsync after the sleep and, on a
+            // busy main thread during generation, dropped to
+            // a few fps (the background field measured ~3).
+            // A plain deadline updates the draw-phase clock;
+            // the next presented frame picks it up and missed
+            // deadlines skip instead of bursting. Phase still
+            // integrates dt x rate, so speed changes never jump.
             kotlinx.coroutines.delay(33L)
+            val nowMs = System.currentTimeMillis()
+            val dt = (nowMs - lastMs) / 1000f
+            lastMs = nowMs
+            val rate = 0.55f + (1.9f - 0.55f) * energy.value
+            timeState.floatValue += dt * rate
         }
     }
 
-    return this.drawWithContent {
+    // Own layer: a ring tick re-records only this element,
+    // not the surface/page layer around it (the composer
+    // capsule, with its text field, used to re-record at
+    // ring rate during generation).
+    return this.graphicsLayer { }.drawWithContent {
         drawContent()
         if (!active) return@drawWithContent
         val ringPx = ringWidth.toPx()

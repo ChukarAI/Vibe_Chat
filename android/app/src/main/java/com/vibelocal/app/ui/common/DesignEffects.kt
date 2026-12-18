@@ -45,7 +45,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -748,22 +747,20 @@ fun LavaOrbDisc(
     val timeState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reduced, resumed, visible) {
         if (reduced || !resumed || !visible) return@LaunchedEffect
-        var startMs = -1L
-        var lastMs = -1L
+        val startMs = System.currentTimeMillis()
         val base = timeState.floatValue
         while (true) {
-            // ~30 fps: slow drift. Sleep between ticks instead
-            // of re-registering a frame callback every vsync —
-            // on a 120 Hz panel the gated withFrameMillis loop
-            // still woke the main thread ~120x/s during
-            // generation, on the same cores inference is masked
-            // to. Same visual rate, a quarter of the wakeups.
-            withFrameMillis { frameMs ->
-                if (startMs < 0L) startMs = frameMs
-                lastMs = frameMs
-                timeState.floatValue = base + (frameMs - startMs) / 1000f
-            }
+            // ~30 fps by deadline, not frame-gate + sleep:
+            // withFrameMillis then delay(33) quantised to the
+            // next vsync after the sleep, and a busy main
+            // thread could turn that into a few fps during
+            // generation. Updating the draw-phase clock on a
+            // plain deadline lets the next presented frame
+            // pick it up; missed deadlines are skipped, never
+            // burst-caught-up. Same visual rate/effect.
             kotlinx.coroutines.delay(33L)
+            timeState.floatValue =
+                base + (System.currentTimeMillis() - startMs) / 1000f
         }
     }
     val accent = MaterialTheme.colorScheme.primary
@@ -984,23 +981,22 @@ fun RisingParticles(
     val running = active && !paused && !reduced && resumed && visible
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var startMs = -1L
-        var lastMs = -1L
+        val startMs = System.currentTimeMillis()
         val base = timeState.floatValue
         while (true) {
-            withFrameMillis { frameMs ->
-                if (startMs < 0L) startMs = frameMs
-                // ~20 fps: rises over 80-250 s; full-refresh redraws are pure waste.
-                if (lastMs >= 0L && frameMs - lastMs < 50L) return@withFrameMillis
-                lastMs = frameMs
-                timeState.floatValue = base + (frameMs - startMs) / 1000f
-            }
-            // Sleep between ticks: the gated withFrameMillis
-            // loop alone still woke the main thread every vsync
-            // (~120x/s) to discard five frames in six, on the
-            // efficiency cores the UI now shares with itself
-            // during generation. Same visual rate.
-            kotlinx.coroutines.delay(42L)
+            // ~20 fps by deadline. The old frame-gate + sleep
+            // loop quantised badly: a frame landing just under
+            // the 50 ms gate was discarded and then slept a
+            // full 42 ms, halving the rate before load; on the
+            // efficiency cores during generation the user saw
+            // ~3 fps. A plain deadline updates the draw-phase
+            // clock and the next presented frame picks it up;
+            // missed deadlines skip, never burst. Same rise,
+            // same shapes — only the clock stops dropping
+            // most of its own ticks.
+            kotlinx.coroutines.delay(50L)
+            timeState.floatValue =
+                base + (System.currentTimeMillis() - startMs) / 1000f
         }
     }
     if (fade <= 0.01f && !active) return
@@ -1009,7 +1005,18 @@ fun RisingParticles(
     // One reused path for hearts/stars: a fresh Path per particle
     // per frame was ~880 allocations a second while always-on.
     val shapePath = remember { Path() }
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            // Own layer: a particle tick re-records only this
+            // field, not the whole page layer (message list,
+            // composer, top bar) it sits behind. Without it
+            // every tick — and every scroll frame — re-recorded
+            // the full chat on the efficiency cores during
+            // generation, which is what read as ~3 fps
+            // background motion and unchanged scroll jank.
+            .graphicsLayer { },
+    ) {
         val t = if (reduced) 0f else timeState.floatValue
         val sideFadePx = 12.dp.toPx()
         PARTICLE_SEEDS.forEachIndexed { index, seed ->
@@ -1270,20 +1277,15 @@ fun WakeZParticles(
     val running = !paused && !reduced && resumed && !loading && visible
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
-        var startMs = -1L
-        var lastMs = -1L
+        val startMs = System.currentTimeMillis()
         val base = timeState.floatValue
         while (true) {
-            withFrameMillis { frameMs ->
-                if (startMs < 0L) startMs = frameMs
-                // ~20 fps: rises slowly; full-refresh redraws are pure waste.
-                if (lastMs >= 0L && frameMs - lastMs < 50L) return@withFrameMillis
-                lastMs = frameMs
-                timeState.floatValue = base + (frameMs - startMs) / 1000f
-            }
-            // Sleep between ticks instead of waking every vsync
-            // to discard five frames in six (see RisingParticles).
-            kotlinx.coroutines.delay(42L)
+            // ~20 fps by deadline (see RisingParticles: the
+            // frame-gate + sleep loop dropped most ticks
+            // under generation load).
+            kotlinx.coroutines.delay(50L)
+            timeState.floatValue =
+                base + (System.currentTimeMillis() - startMs) / 1000f
         }
     }
     val fall = remember { Animatable(0f) }
@@ -1311,7 +1313,13 @@ fun WakeZParticles(
             textAlign = android.graphics.Paint.Align.CENTER
         }
     }
-    Canvas(modifier = modifier.fillMaxSize()) {
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            // Own layer, like RisingParticles: a z tick must
+            // not re-record the whole chat page behind it.
+            .graphicsLayer { },
+    ) {
         val t = if (reduced) 0f else timeState.floatValue
         // Fall clock: 0 while rising/frozen, then seconds of
         // falling (the Animatable spans 1.4 s over the full page).
@@ -1414,20 +1422,13 @@ fun WakeZzz(
     val visible = LocalVibeAnimationsVisible.current
     LaunchedEffect(reduced, resumed, loading, visible) {
         if (reduced || !resumed || loading || !visible) return@LaunchedEffect
-        var startMs = -1L
-        var lastMs = -1L
+        val startMs = System.currentTimeMillis()
         val base = timeState.floatValue
         while (true) {
-            withFrameMillis { frameMs ->
-                if (startMs < 0L) startMs = frameMs
-                // ~30 fps: gentle float; no need for full-refresh redraws.
-                if (lastMs >= 0L && frameMs - lastMs < 33L) return@withFrameMillis
-                lastMs = frameMs
-                timeState.floatValue = base + (frameMs - startMs) / 1000f
-            }
-            // Sleep between ticks instead of waking every vsync
-            // to discard three frames in four (see RisingParticles).
-            kotlinx.coroutines.delay(25L)
+            // ~30 fps by deadline (see RisingParticles).
+            kotlinx.coroutines.delay(33L)
+            timeState.floatValue =
+                base + (System.currentTimeMillis() - startMs) / 1000f
         }
     }
     // Wake shock, then the fall (user, 2026-12-13): a small
