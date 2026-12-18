@@ -2839,24 +2839,28 @@ fn ui_generation_cores(topology: &CpuTopology) -> Vec<u32> {
 /// by exiling the UI is not the product rule — no lag AND high
 /// AI speed, with no effect removed or lightened.
 ///
-/// So the deadline band (main, RenderThread) now gets the
+/// So the deadline band (main, RenderThread) gets the
 /// efficiency cores plus exactly one shared performance core:
-/// frame work can burst on an A78 and finish quickly, UI
-/// consumption of big-core time is capped at one core, and
+/// frame work can burst on an A78 and finish quickly, and
 /// every other performance core stays exclusive to inference
-/// (on the 2a, core 7 never sees UI work; only the worker on
-/// core 6 shares, and only while a frame is actually running).
-/// Inference nice -2 stays below display priority -4, so on
-/// the shared core a frame preempts, completes, and the worker
-/// resumes — priority decides latency, affinity caps the total
-/// stolen time. The hwui raster tasks get the same mask, not
-/// efficiency exile: rasterising the glass backdrop is on the
-/// frame critical path, and the cap that protects decode is
-/// per-core, not per-thread — however many UI threads share
-/// the mask, together they can still occupy at most the one
-/// shared performance core. Part of
-/// the 7.5 -> 10 gain was also the top-k-first sampler order,
-/// which stays, so decode does not depend on total UI exile.
+/// (on the 2a, core 7 never sees UI work). Inference nice -2
+/// stays below display priority -4, so on the shared core a
+/// frame preempts, completes, and the worker resumes.
+///
+/// The hwui raster tasks deliberately do NOT get that shared
+/// core. Giving every UI thread the same eff+shared mask made
+/// the UI smooth again, but decode fell to 6.9 tok/s — below
+/// even the unrestricted 7.5-7.8: the raster tasks are the
+/// continuous part of glass work, and with the shared core in
+/// their mask the scheduler keeps waking them on it, so the
+/// worker sharing that core is gated by the ggml barrier for
+/// far more than frame bursts. A per-core cap is not enough
+/// when the capped work is continuous rather than bursty.
+/// Raster therefore stays on the efficiency cores alone (two
+/// raster tasks across six A55s, backdrop slices in parallel),
+/// while only the bursty deadline threads may burst on the
+/// shared A78. Part of the 7.5 -> 10 gain was also the
+/// top-k-first sampler order, which stays.
 /// Best-effort: an OS refusal leaves the thread where it was
 /// and reports no applied cores for it.
 struct UiAffinityGuard {
@@ -2868,19 +2872,32 @@ struct UiAffinityGuard {
 impl UiAffinityGuard {
     fn engage() -> Self {
         let topology = host_topology();
-        let mask = ui_generation_cores(topology);
+        let deadline_mask = ui_generation_cores(topology);
+        let raster_mask = efficiency_cores(topology);
         let mut guard = Self {
             saved: Vec::new(),
             applied_cores: Vec::new(),
         };
-        if mask.is_empty() {
+        if deadline_mask.is_empty() {
             return guard;
         }
         for (tid, is_deadline) in ui_thread_ids() {
+            // Deadline threads may burst on the shared
+            // performance core; raster tasks stay on the
+            // efficiency cores so continuous glass raster work
+            // cannot occupy the inference worker's core.
+            let mask = if is_deadline {
+                &deadline_mask
+            } else {
+                &raster_mask
+            };
+            if mask.is_empty() {
+                continue;
+            }
             let Some(original) = thread_affinity(tid) else {
                 continue;
             };
-            if set_thread_affinity(tid, &mask) {
+            if set_thread_affinity(tid, mask) {
                 // Verify, do not assume: Android cpusets/task
                 // profiles can widen or refuse a mask, and the
                 // metadata must only claim cores that stuck.
@@ -2960,11 +2977,11 @@ fn thread_comm(_tid: i32) -> Option<String> {
 }
 
 /// Thread ids of this process's UI/render threads, by kernel
-/// comm name, each flagged deadline (main/RenderThread) or
-/// raster (hwui tasks). Both bands get the same generation
-/// mask; the flag only decides which threads count toward the
-/// reported ui cores. GC/JIT/worker threads keep the
-/// scheduler's choice.
+/// comm name, each flagged deadline (main/RenderThread:
+/// efficiency cores plus the shared performance core) or
+/// raster (hwui tasks: efficiency cores only). The flag also
+/// decides which threads count toward the reported ui cores.
+/// GC/JIT/worker threads keep the scheduler's choice.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn ui_thread_ids() -> Vec<(i32, bool)> {
     // The main thread's tid is the pid. Its comm on Android is
@@ -6675,9 +6692,10 @@ mod tests {
     fn ui_thread_comm_matches_render_band_only() {
         // Main thread is found by tid == pid (its Android comm is
         // the package name); comm matching covers the render band.
-        // Deadline band counts toward reported ui cores; raster
-        // tasks share the same mask (cap is per-core) but do not
-        // count toward the claim.
+        // Deadline band counts toward reported ui cores and may
+        // burst on the shared performance core; raster tasks
+        // stay on the efficiency cores and do not count toward
+        // the claim.
         assert_eq!(ui_thread_deadline("RenderThread"), Some(true));
         assert_eq!(ui_thread_deadline("main"), Some(true));
         assert_eq!(ui_thread_deadline("hwuiTask0"), Some(false));
@@ -6749,6 +6767,10 @@ mod tests {
         // measured ~10 tok/s but severely choppy UI.
         assert_eq!(ui_generation_cores(&topology), vec![0, 1, 2, 3, 4, 5, 6]);
         assert!(!ui_generation_cores(&topology).contains(&7));
+        // Raster mask is the efficiency cores alone: sharing
+        // core 6 with the continuous hwui raster tasks measured
+        // smooth UI but decode 6.9, below unrestricted.
+        assert!(!efficiency_cores(&topology).contains(&6));
         assert!(ui_generation_cores(&CpuTopology::homogeneous(8)).is_empty());
         // Wider performance cluster: still exactly one shared
         // core, the rest stay exclusive to inference.
