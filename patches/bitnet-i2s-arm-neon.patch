@@ -30,7 +30,7 @@ index ec88ef29a..ddc1f51bd 100644
                          for (int64_t ir0 = iir0; ir0 < iir0 + blck_0 && ir0 < ir0_end; ++ir0) {
                              vec_dot(ne00, &tmp[ir0 - iir0], 0,
 diff --git a/ggml/src/ggml-cpu/quants.c b/ggml/src/ggml-cpu/quants.c
-index 603f51c54..10f531a6e 100644
+index 603f51c54..46c38b531 100644
 --- a/ggml/src/ggml-cpu/quants.c
 +++ b/ggml/src/ggml-cpu/quants.c
 @@ -1486,20 +1486,118 @@ static void ggml_vec_dot_i2_i8_s_1x1(int n, float * s, size_t bs, const void * v
@@ -82,8 +82,8 @@ index 603f51c54..10f531a6e 100644
 +#if defined(__ARM_FEATURE_DOTPROD)
 +#define GGML_I2S_NEON_KC(SHIFT, OFF, C) do { \
 +                if (col + (C) < nrc) { \
-+                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p0, SHIFT), mask)); \
-+                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p1, SHIFT), mask)); \
++                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_u8(p0, vdupq_n_s8(-(SHIFT))), mask)); \
++                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_u8(p1, vdupq_n_s8(-(SHIFT))), mask)); \
 +                    acc[C] = vdotq_s32(acc[C], w0, vld1q_s8(yc[C] + b * 128 + OFF)); \
 +                    acc[C] = vdotq_s32(acc[C], w1, vld1q_s8(yc[C] + b * 128 + OFF + 16)); \
 +                } \
@@ -92,8 +92,8 @@ index 603f51c54..10f531a6e 100644
 -    // Scalar fallback
 +#define GGML_I2S_NEON_KC(SHIFT, OFF, C) do { \
 +                if (col + (C) < nrc) { \
-+                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p0, SHIFT), mask)); \
-+                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p1, SHIFT), mask)); \
++                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_u8(p0, vdupq_n_s8(-(SHIFT))), mask)); \
++                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_u8(p1, vdupq_n_s8(-(SHIFT))), mask)); \
 +                    const int8x16_t y0 = vld1q_s8(yc[C] + b * 128 + OFF); \
 +                    const int8x16_t y1 = vld1q_s8(yc[C] + b * 128 + OFF + 16); \
 +                    acc16[C] = vmlal_s8(acc16[C], vget_low_s8(w0), vget_low_s8(y0)); \

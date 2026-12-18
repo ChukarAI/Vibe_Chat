@@ -4162,6 +4162,12 @@ fn load_bitnet_model(
     if u64::from(req.ctx) > cap {
         req.ctx = cap as u32;
     }
+    // Floor: the reply cap alone is 512 tokens, so a tiny/zero
+    // ctx from settings would leave no room for the prompt and
+    // the budget math saturates to an empty/truncated prompt.
+    if req.ctx < 1024 {
+        req.ctx = cap as u32;
+    }
     if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
         anyhow::bail!(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
@@ -4186,6 +4192,24 @@ fn load_bitnet_model(
             crate::bitnet::BITNET_SERVER_ANDROID_LIB
         );
     };
+    // The packaged sidecar is I2_S-only (BITNET_ARM_TL1=OFF in
+    // CI); a TL1 file would fail deep inside the server with an
+    // opaque tensor error. Say so plainly instead. A user-built
+    // binary (env/explicit/PATH) may have TL1, so only gate the
+    // packaged one.
+    let packaged = config
+        .android_lib_dir
+        .as_deref()
+        .is_some_and(|dir| binary.starts_with(dir));
+    let file_name = std::path::Path::new(&req.path)
+        .file_name()
+        .map(|n| n.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if packaged && (file_name.contains("-tl1") || file_name.contains("_tl1")) {
+        anyhow::bail!(
+            "this is a TL1 BitNet file; the packaged bitnet.cpp build serves I2_S only. Use the I2_S GGUF of this model instead"
+        );
+    }
     #[cfg(unix)]
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
