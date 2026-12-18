@@ -974,6 +974,12 @@ fun RisingParticles(
                 lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
+            // Sleep between ticks: the gated withFrameMillis
+            // loop alone still woke the main thread every vsync
+            // (~120x/s) to discard five frames in six, on the
+            // efficiency cores the UI now shares with itself
+            // during generation. Same visual rate.
+            kotlinx.coroutines.delay(42L)
         }
     }
     if (fade <= 0.01f && !active) return
@@ -1254,6 +1260,9 @@ fun WakeZParticles(
                 lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
+            // Sleep between ticks instead of waking every vsync
+            // to discard five frames in six (see RisingParticles).
+            kotlinx.coroutines.delay(42L)
         }
     }
     val fall = remember { Animatable(0f) }
@@ -1395,6 +1404,9 @@ fun WakeZzz(
                 lastMs = frameMs
                 timeState.floatValue = base + (frameMs - startMs) / 1000f
             }
+            // Sleep between ticks instead of waking every vsync
+            // to discard three frames in four (see RisingParticles).
+            kotlinx.coroutines.delay(25L)
         }
     }
     // Wake shock, then the fall (user, 2026-12-13): a small

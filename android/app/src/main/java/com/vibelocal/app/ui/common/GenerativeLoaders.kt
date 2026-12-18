@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.BlendMode
@@ -212,13 +213,22 @@ fun SkeletonLines(
             alphaState.floatValue = 0.55f
             return@LaunchedEffect
         }
-        val startMs = System.currentTimeMillis()
+        var startMs = -1L
         while (true) {
-            val phase = ((System.currentTimeMillis() - startMs) % 2200L) / 1100f
-            val triangle = if (phase < 1f) phase else 2f - phase
-            alphaState.floatValue =
-                0.45f + 0.30f * FastOutSlowInEasing.transform(triangle)
-            delay(33L)
+            // Frame-aligned tick, then sleep: a bare delay(33)
+            // loop woke mid-frame and its layer invalidation
+            // bought a whole extra frame on the efficiency
+            // cores; riding the vsync merges the breath into
+            // frames that are happening anyway. Same bars,
+            // same alpha range, same easing.
+            withFrameMillis { frameMs ->
+                if (startMs < 0L) startMs = frameMs
+                val phase = ((frameMs - startMs) % 2200L) / 1100f
+                val triangle = if (phase < 1f) phase else 2f - phase
+                alphaState.floatValue =
+                    0.45f + 0.30f * FastOutSlowInEasing.transform(triangle)
+            }
+            delay(25L)
         }
     }
     Column(

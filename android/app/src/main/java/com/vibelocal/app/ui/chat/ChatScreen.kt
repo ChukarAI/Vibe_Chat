@@ -1334,18 +1334,26 @@ fun ChatScreen(
     CompositionLocalProvider(
         LocalVibeAnimationsVisible provides true,
         // Glass re-records only while content actually moves
-        // (scroll, or the ~50 ms around a streaming publish /
+        // (scroll, or the ~20 ms around a streaming publish /
         // content change); a static page — and the gaps between
         // publishes while generating — reuses the last recorded
-        // backdrop. The window must stay shorter than the 100 ms
-        // publish interval: at 150 ms it never expired during
-        // generation and every animation frame re-recorded the
-        // full list. Read in the draw phase, so scroll
+        // backdrop. The window must cover the first frame after
+        // the publish (two vsyncs at 120 Hz) yet stay shorter
+        // than the 33 ms animation tick: at 50 ms the lava /
+        // metal / skeleton tick between publishes re-recorded
+        // the full ~2.4 MP list and every glass slice for a
+        // backdrop that had not changed, on the same cores the
+        // model decodes on (fresh-chat decode 8.2 tok/s with
+        // the UI sharing a performance core, 2026-12-18). If a
+        // frame ever lands past the window the slice simply
+        // refreshes at the next publish or scroll — refraction
+        // lagging one publish is invisible, the effect itself
+        // is untouched. Read in the draw phase, so scroll
         // start/stop never recomposes chat.
         LocalGlassContentMoving provides {
             listState.isScrollInProgress ||
                 SystemClock.elapsedRealtime() -
-                    glassContentChangedAtMs < 50L
+                    glassContentChangedAtMs < 20L
         },
     ) {
     Box(
@@ -1572,7 +1580,7 @@ fun ChatScreen(
                         val glassMoving =
                             listState.isScrollInProgress ||
                                 SystemClock.elapsedRealtime() -
-                                    glassContentChangedAtMs < 50L
+                                    glassContentChangedAtMs < 20L
                         if (glassBackdropActive && glassMoving) {
                             chatBackdrop.record(
                                 size = IntSize(
