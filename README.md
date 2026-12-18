@@ -100,10 +100,18 @@ curl http://127.0.0.1:20129/v1/embeddings \
 
 The native Kotlin + Jetpack Compose app lives in [`android/`](android/README.md). It is a chat-first local AI app (package `com.vibelocal.app`, minSdk 26, targetSdk 35, arm64); debug builds are published on the [`v0.1.0` release](https://github.com/ChukarAI/Vibe_Local/releases/tag/v0.1.0) as `vibe-local-android-debug.apk`, with the commit stamped into the version name (`1.0.0+<sha>`).
 
+| Chat — Frosted | Chat — Glass + animated background | Chat — Glass |
+|---|---|---|
+| ![Chat, Frosted surface](docs/screenshots/chat-frosted.png) | ![Chat, Glass surface with animated background](docs/screenshots/chat-glass-animated.png) | ![Chat, Glass surface](docs/screenshots/chat-glass.png) |
+
+| Auto-tune "Best setup" | Auto-tune results |
+|---|---|
+| ![Auto-tune sweep](docs/screenshots/autotune-1.png) | ![Auto-tune recommendation](docs/screenshots/autotune-2.png) |
+
 Current state:
 
 - **Chat** — streaming replies, thinking levels per model (read from the GGUF chat template), reply/quote, reactions, markdown tables with horizontal scroll, attachments with a vision gate (image models need a matching mmproj), voice input, and a plain non-Pro mode for non-technical users; technical detail (metadata, context, thinking wheel) is Pro-mode only. Profile/connector context is admitted into the prompt only when the message actually needs it.
-- **Engines, packaged in the APK** — llama.cpp CPU/Hexagon (`libllama_server.so`, HTP v73/v75/v79/v81 for Snapdragon NPU), llama.cpp Vulkan (`libllama_server_vulkan.so`, GPU offload with honest CPU fallback), and bitnet.cpp (`libbitnet_server.so`, I2_S). Inference runs below UI scheduling priority so scrolling stays smooth during decode. Heat never unloads or blocks the model — a fire warning only.
+- **Engines, packaged in the APK** — llama.cpp CPU/Hexagon (`libllama_server.so`, HTP v73/v75/v79/v81 for Snapdragon NPU), llama.cpp Vulkan (`libllama_server_vulkan.so`, GPU offload with honest CPU fallback), and bitnet.cpp (`libbitnet_server.so`, I2_S). Chat inference is pinned to the performance cores (2 threads on a 2-big-core phone, strict per-core mask) while the UI spreads across the efficiency cores with a frame-band frequency boost during generation, so both big cores stay free for the model without exiling the UI to idle clocks; per-message Pro metadata reports the real threads/cores/nice/UI mask that were applied, never an assumed one. Measured on a Nothing Phone 2a (Dimensity 7200 Pro, LFM3-1.7B Q4_K_M): ~10 tok/s chat decode with the UI fully on efficiency cores (UI choppy in that configuration), 8.2 tok/s fresh-chat with one perf core shared back to the UI (smooth), vs ~11.7 tok/s sustained in the Auto-tune benchmark probe; the spread-plus-boost balance is the current build and its on-device number is still being collected. Heat never unloads or blocks the model — a fire warning only, and the phone did not heat up in these runs.
 - **Models** — curated catalog, installed/remote tabs, friendly folders inside `Vibe Local` (Chat models, Vision models, Text to speech, Speech to text, Image generation, Video generation; guidance only, a model added anywhere works).
 - **Device benchmark (Vibe Bench)** — Quick/Standard/Full tiers, context locked to 8192, CPU / GPU (Vulkan) / Hybrid / NPU backends, server-computed Device/Run Score (never estimated locally), manual opt-in submission with exact payload preview. **Auto-tune "Best setup"** sweeps GPU layer fractions and CPU thread counts with cool-downs, end-of-sweep retry and outlier retest, then recommends Fastest / Coolest setups. **Speculative decoding** (draft model, length, backend) is in Pro settings, with a benchmark sweep.
 - **Connectors** — opt-in, default-off tools for the local model (gallery, calendar, contacts, files, reminders, location, web search/fetch, Phone control via Accessibility), each action approval-gated; Gmail is honestly not connected until OAuth exists.
