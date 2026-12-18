@@ -5694,7 +5694,7 @@ private fun tableColumnWidths(
     fontScale: Float,
 ): List<Dp> {
     fun plain(cell: String): String =
-        cell.replace("**", "").replace("`", "").trim()
+        BR_TAG.replace(cell.replace("**", "").replace("`", ""), " ").trim()
     fun estimate(text: String, header: Boolean): Float {
         var width = 0f
         for (ch in text) {
@@ -5972,6 +5972,9 @@ private fun splitMarkdownBlocks(text: String): List<MarkdownBlock> {
 
 private val NUMBERED_ITEM = Regex("""^(\d+)[.)] (.+)$""")
 
+/** HTML line-break tag as emitted by some model templates. */
+private val BR_TAG = Regex("""(?i)<br\s*/?>""")
+
 /**
  * Inline formatting for one paragraph: **bold**, *italic* / _italic_,
  * `inline code`. A marker only counts when it can open (next char is
@@ -6002,6 +6005,16 @@ private fun inlineAnnotated(text: String): AnnotatedString {
 
     while (i < text.length) {
         when {
+            // HTML line breaks are Markdown too: some templates
+            // (MiniCPM5) emit literal <br/> between lines, which
+            // rendered as visible tag text. Outside backticks
+            // (the code branch below consumes its span whole) a
+            // <br>, <br/> or <br /> is a line break.
+            text[i] == '<' && BR_TAG.matchAt(text, i) != null -> {
+                val tag = BR_TAG.matchAt(text, i)!!.value
+                appendRun("\n")
+                i += tag.length
+            }
             text.startsWith("**", i) -> {
                 if (bold && canClose(text, i)) {
                     bold = false; i += 2

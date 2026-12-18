@@ -824,10 +824,79 @@ fn read_chat_sse(
     Ok(out)
 }
 
+/// Everything one streamed raw `/completion` response carried
+/// (bitnet.cpp): concatenated content deltas plus the final
+/// chunk (timings / token counts / stop_type live there).
+#[derive(Debug)]
+struct StreamedCompletion {
+    content: String,
+    final_chunk: Option<serde_json::Value>,
+    cancelled: bool,
+}
+
+/// Read a llama.cpp `/completion` SSE stream: `data: {"content":
+/// "<delta>", "stop": false}` chunks, ending with a `stop: true`
+/// chunk carrying timings/counts (its content, when present, is
+/// the last delta). Deltas go through the [`ThinkRouter`] as they
+/// arrive — this is what ends the zero-token "Reading..." hang:
+/// the first token reaches the UI after prefill, not after the
+/// whole reply. A sink returning false stops the read (closing
+/// the connection stops generation) and the partial is returned
+/// cancelled. EOF without a stop chunk is an honest error.
+fn read_completion_sse(
+    reader: impl BufRead,
+    strip: bool,
+    on_delta: &ChatDeltaCallback,
+) -> anyhow::Result<StreamedCompletion> {
+    let mut out = StreamedCompletion {
+        content: String::new(),
+        final_chunk: None,
+        cancelled: false,
+    };
+    let mut router = ThinkRouter::new(strip);
+    for line in reader.lines() {
+        let line = line?;
+        let Some(data) = line.trim().strip_prefix("data:") else {
+            continue;
+        };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" {
+            continue;
+        }
+        let json: serde_json::Value = serde_json::from_str(data)
+            .map_err(|e| anyhow::anyhow!("malformed stream chunk from server: {e}"))?;
+        if let Some(message) = json["error"]["message"]
+            .as_str()
+            .or_else(|| json["error"].as_str())
+        {
+            anyhow::bail!("server stream error: {message}");
+        }
+        let content = json["content"].as_str().unwrap_or("");
+        if !content.is_empty() {
+            out.content.push_str(content);
+            if !router.push(content, on_delta.as_ref()) {
+                out.cancelled = true;
+                return Ok(out);
+            }
+        }
+        if json["stop"].as_bool() == Some(true) {
+            out.final_chunk = Some(json);
+            break;
+        }
+    }
+    if out.final_chunk.is_none() {
+        anyhow::bail!("stream ended before the reply completed (server stopped mid-reply)");
+    }
+    if !router.finish(on_delta.as_ref()) {
+        out.cancelled = true;
+    }
+    Ok(out)
+}
+
 /// Emit a finished reply as one delta, through the think router
 /// so a `<think>` block still lands on the thinking side. For the
-/// engines with no verified streaming shape (BitNet sidecar,
-/// builtin fallback): the reply appears when it is done — honest,
+/// engines with no streaming shape (builtin fallback):
+/// the reply appears when it is done — honest,
 /// never fake typing. A cancel answer here cannot un-generate
 /// anything, so it is ignored and the reply is not marked
 /// cancelled.
@@ -4081,11 +4150,17 @@ fn load_bitnet_model(
     #[cfg(unix)]
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
+    let threads = resolve_threads_for_host(req.n_threads);
+    let threads_batch = resolve_batch_threads_for_host(req.n_threads);
+    let topology = host_topology();
     for arg in crate::bitnet::server_args(
         &req.path,
         config.internal_port,
         req.ctx,
-        Some(resolve_threads_for_host(req.n_threads)),
+        threads,
+        threads_batch,
+        perf_cpu_mask(topology, threads).as_deref(),
+        perf_cpu_mask(topology, threads_batch).as_deref(),
     ) {
         cmd.arg(arg);
     }
@@ -4275,16 +4350,23 @@ type ChatOutcome = (String, u64, u64, f64, f64, u64, f64, String, u64);
 
 /// BitNet chat via raw `/completion` with the model's own template
 /// (see `crate::bitnet::completion_prompt` for why the OpenAI chat
-/// endpoint is not used). Empty content retries once with a minimal
-/// last-user-only prompt; a second empty is an honest error quoting
-/// the server detail/stderr, never silence.
+/// endpoint is not used). When a delta sink is present the request
+/// STREAMS: the previous non-streaming shape held the UI on
+/// "Reading..." with zero tokens for the entire generation
+/// (225 s on device, Stop ineffective) because the only reply
+/// object arrived after prefill + up to 512 I2_S decode tokens.
+/// Empty content retries once with a minimal last-user-only
+/// prompt; a second empty is an honest error quoting the server
+/// detail/stderr, never silence. Returns (outcome, cancelled).
 fn bitnet_chat(
     model: &LoadedModel,
     messages: &[ChatMessage],
     max_tokens: u32,
     sampling: &SamplingParams,
     port: u16,
-) -> anyhow::Result<ChatOutcome> {
+    strip: bool,
+    on_delta: Option<&ChatDeltaCallback>,
+) -> anyhow::Result<(ChatOutcome, bool)> {
     let pairs: Vec<(String, String)> = messages
         .iter()
         .map(|m| (m.role.clone(), m.content.clone()))
@@ -4293,67 +4375,102 @@ fn bitnet_chat(
         .resolve_for_model("bitnet")
         .temperature
         .unwrap_or(0.7);
-    let attempt = |pairs: &[(String, String)]| -> anyhow::Result<serde_json::Value> {
-        let (prompt, n_predict) =
-            crate::bitnet::completion_prompt(pairs, model.req.ctx, max_tokens);
-        eprintln!(
-            "[vibe-engine] bitnet completion: prompt_chars={} n_predict={} ctx={}",
-            prompt.len(),
-            n_predict,
-            model.req.ctx
-        );
-        let url = format!("http://127.0.0.1:{port}/completion");
-        let resp = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .build()
-            .post(&url)
-            .send_json(crate::bitnet::completion_body(
-                &prompt,
+    // One attempt: (final chunk JSON, raw content, cancelled).
+    let attempt =
+        |pairs: &[(String, String)]| -> anyhow::Result<(serde_json::Value, String, bool)> {
+            let (prompt, n_predict) =
+                crate::bitnet::completion_prompt(pairs, model.req.ctx, max_tokens);
+            eprintln!(
+                "[vibe-engine] bitnet completion: prompt_chars={} n_predict={} ctx={} stream={}",
+                prompt.len(),
                 n_predict,
-                temperature,
-            ));
-        match resp {
-            Ok(resp) => Ok(resp.into_json()?),
-            Err(ureq::Error::Status(code, resp)) => {
-                let detail = resp
-                    .into_json::<serde_json::Value>()
-                    .ok()
-                    .and_then(|json| {
-                        json["error"]["message"]
-                            .as_str()
-                            .or_else(|| json["error"].as_str())
-                            .map(str::to_string)
-                    })
-                    .unwrap_or_else(|| "no error detail from server".to_string());
-                let tail = model
-                    .stderr_tail
-                    .as_ref()
-                    .map(stderr_tail_text)
-                    .unwrap_or_default();
-                anyhow::bail!("bitnet-server chat request failed (HTTP {code}): {detail}{tail}")
+                model.req.ctx,
+                on_delta.is_some()
+            );
+            let url = format!("http://127.0.0.1:{port}/completion");
+            let resp = ureq::AgentBuilder::new()
+                .timeout_connect(Duration::from_secs(10))
+                .build()
+                .post(&url)
+                .send_json(crate::bitnet::completion_body(
+                    &prompt,
+                    n_predict,
+                    temperature,
+                    on_delta.is_some(),
+                ));
+            let resp = match resp {
+                Ok(resp) => resp,
+                Err(ureq::Error::Status(code, resp)) => {
+                    let detail = resp
+                        .into_json::<serde_json::Value>()
+                        .ok()
+                        .and_then(|json| {
+                            json["error"]["message"]
+                                .as_str()
+                                .or_else(|| json["error"].as_str())
+                                .map(str::to_string)
+                        })
+                        .unwrap_or_else(|| "no error detail from server".to_string());
+                    let tail = model
+                        .stderr_tail
+                        .as_ref()
+                        .map(stderr_tail_text)
+                        .unwrap_or_default();
+                    anyhow::bail!("bitnet-server chat request failed (HTTP {code}): {detail}{tail}")
+                }
+                Err(e) => {
+                    let tail = model
+                        .stderr_tail
+                        .as_ref()
+                        .map(stderr_tail_text)
+                        .unwrap_or_default();
+                    anyhow::bail!("bitnet-server chat request failed: {e}{tail}")
+                }
+            };
+            match on_delta {
+                Some(cb) => {
+                    // A fork that ignores `stream` answers plain JSON;
+                    // honour it instead of failing the reply.
+                    let is_sse = resp
+                        .header("content-type")
+                        .is_some_and(|ct| ct.contains("text/event-stream"));
+                    if is_sse {
+                        let streamed =
+                            read_completion_sse(BufReader::new(resp.into_reader()), strip, cb)?;
+                        let content = streamed.content;
+                        let json = streamed
+                            .final_chunk
+                            .unwrap_or_else(|| serde_json::json!({ "content": content }));
+                        Ok((json, content, streamed.cancelled))
+                    } else {
+                        let json: serde_json::Value = resp.into_json()?;
+                        let content = json["content"].as_str().unwrap_or("").to_string();
+                        emit_single_delta(Some(cb), &content, strip);
+                        Ok((json, content, false))
+                    }
+                }
+                None => {
+                    let json: serde_json::Value = resp.into_json()?;
+                    let content = json["content"].as_str().unwrap_or("").to_string();
+                    Ok((json, content, false))
+                }
             }
-            Err(e) => {
-                let tail = model
-                    .stderr_tail
-                    .as_ref()
-                    .map(stderr_tail_text)
-                    .unwrap_or_default();
-                anyhow::bail!("bitnet-server chat request failed: {e}{tail}")
-            }
-        }
-    };
-    let mut json = attempt(&pairs)?;
-    let mut text = json["content"].as_str().unwrap_or("").trim().to_string();
-    if text.is_empty() {
+        };
+    let (mut json, raw, mut cancelled) = attempt(&pairs)?;
+    let mut text = raw.trim().to_string();
+    if text.is_empty() && !cancelled {
         // Minimal retry: last user turn only, no system/history —
         // isolates template/context overload from a dead engine.
         if let Some(last_user) = pairs.iter().rev().find(|(r, _)| r == "user") {
             eprintln!("[vibe-engine] bitnet empty reply, retrying minimal prompt");
-            json = attempt(std::slice::from_ref(last_user))?;
-            text = json["content"].as_str().unwrap_or("").trim().to_string();
+            let (retry_json, retry_raw, retry_cancelled) =
+                attempt(std::slice::from_ref(last_user))?;
+            json = retry_json;
+            cancelled = retry_cancelled;
+            text = retry_raw.trim().to_string();
         }
     }
-    if text.is_empty() {
+    if text.is_empty() && !cancelled {
         let tail = model
             .stderr_tail
             .as_ref()
@@ -4384,15 +4501,18 @@ fn bitnet_chat(
         "stop".to_string()
     };
     Ok((
-        text,
-        tokens,
-        prompt_tokens,
-        prompt_speed,
-        decode_speed,
-        prefill_tokens,
-        prefill_secs,
-        finish,
-        0,
+        (
+            text,
+            tokens,
+            prompt_tokens,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            finish,
+            0,
+        ),
+        cancelled,
     ))
 }
 
@@ -4431,23 +4551,22 @@ fn chat_with(
         draft_tokens,
         draft_accepted,
     ) = if model.engine == "bitnet-server" {
-        // No verified streaming shape on the bitnet.cpp fork:
-        // generate as today, emit the finished reply as one
-        // delta. A stop during BitNet generation therefore
-        // still waits for the reply (the UI discards it) —
-        // same as before streaming existed.
+        // Streamed like llama.cpp (raw /completion SSE): tokens
+        // reach the UI as they decode and Stop closes the stream.
         let (
-            text,
-            tokens,
-            prompt_tokens,
-            prompt_speed,
-            decode_speed,
-            prefill_tokens,
-            prefill_secs,
-            finish,
-            reasoning,
-        ) = bitnet_chat(model, messages, max_tokens, sampling, port)?;
-        emit_single_delta(on_delta, &text, strip);
+            (
+                text,
+                tokens,
+                prompt_tokens,
+                prompt_speed,
+                decode_speed,
+                prefill_tokens,
+                prefill_secs,
+                finish,
+                reasoning,
+            ),
+            cancelled,
+        ) = bitnet_chat(model, messages, max_tokens, sampling, port, strip, on_delta)?;
         (
             text,
             tokens,
@@ -4458,7 +4577,7 @@ fn chat_with(
             prefill_secs,
             finish,
             reasoning,
-            false,
+            cancelled,
             None,
             None,
         )
@@ -6199,6 +6318,80 @@ mod tests {
         engine.shutdown();
     }
 
+    /// Streaming BitNet end to end: the request must ask for
+    /// `stream: true` and deltas must arrive per chunk (the
+    /// 225 s zero-token hang was the non-streaming shape).
+    #[cfg(unix)]
+    #[test]
+    fn bitnet_streaming_end_to_end() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = synthetic_gguf(dir.path(), "ggml-model-i2_s.gguf", "bitnet");
+        let fake = dir.path().join("bitnet-server");
+        std::fs::write(
+            &fake,
+            "#!/usr/bin/env python3\n\
+             import sys, json\n\
+             from http.server import BaseHTTPRequestHandler, HTTPServer\n\
+             port = int(sys.argv[sys.argv.index('--port') + 1])\n\
+             class H(BaseHTTPRequestHandler):\n\
+             \x20   def log_message(self, *a): pass\n\
+             \x20   def do_GET(self):\n\
+             \x20       body = b'{\"status\":\"ok\"}'\n\
+             \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\
+             \x20       self.send_header('Content-Length', str(len(body))); self.end_headers()\n\
+             \x20       self.wfile.write(body)\n\
+             \x20   def do_POST(self):\n\
+             \x20       n = int(self.headers.get('Content-Length', 0))\n\
+             \x20       req = json.loads(self.rfile.read(n) or b'{}')\n\
+             \x20       assert self.path == '/completion', self.path\n\
+             \x20       assert req.get('stream') is True, req\n\
+             \x20       self.send_response(200)\n\
+             \x20       self.send_header('Content-Type','text/event-stream')\n\
+             \x20       self.end_headers()\n\
+             \x20       for chunk in [{'content':'bit','stop':False},\n\
+             \x20                     {'content':'net hello','stop':False},\n\
+             \x20                     {'content':'','stop':True,'stop_type':'eos',\n\
+             \x20                      'tokens_predicted':2,'tokens_evaluated':3}]:\n\
+             \x20           self.wfile.write(('data: ' + json.dumps(chunk) + '\\n\\n').encode())\n\
+             \x20           self.wfile.flush()\n\
+             HTTPServer(('127.0.0.1', port), H).serve_forever()\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: None,
+            vulkan_llama_server_path: None,
+            bitnet_server_path: Some(fake),
+            android_lib_dir: None,
+            internal_port: 20204,
+            idle_secs: 300,
+        });
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap();
+        let (cb, seen) = collecting_deltas();
+        let reply = engine
+            .chat_messages_streaming(
+                vec![ChatMessage::text("user", "hi")],
+                true,
+                32,
+                SamplingParams::default(),
+                cb,
+            )
+            .unwrap();
+        assert_eq!(reply.text, "bitnet hello");
+        assert!(!reply.cancelled);
+        let deltas = seen.lock().unwrap();
+        assert_eq!(deltas.len(), 2, "per-chunk deltas, got {deltas:?}");
+        assert_eq!(visible_text(&deltas), "bitnet hello");
+        drop(deltas);
+        engine.shutdown();
+    }
+
     type SeenDeltas = Arc<Mutex<Vec<(String, bool)>>>;
 
     /// Collecting delta sink for the streaming tests:
@@ -6336,6 +6529,34 @@ mod tests {
         let errored = "data: {\"error\":{\"message\":\"context full\"}}\n\n";
         let err = read_chat_sse(std::io::Cursor::new(errored), true, &cb).unwrap_err();
         assert!(err.to_string().contains("context full"), "got {err}");
+    }
+
+    #[test]
+    fn read_completion_sse_streams_deltas_and_final_chunk() {
+        let sse = concat!(
+            "data: {\"content\":\"bit\",\"stop\":false}\n\n",
+            "data: {\"content\":\"net hello\",\"stop\":false}\n\n",
+            "data: {\"content\":\"\",\"stop\":true,\"stop_type\":\"eos\",\"tokens_predicted\":2,\"tokens_evaluated\":3,\"timings\":{\"prompt_n\":3,\"prompt_ms\":30.0,\"predicted_n\":2,\"predicted_ms\":100.0}}\n\n",
+        );
+        let (cb, seen) = collecting_deltas();
+        let out = read_completion_sse(std::io::Cursor::new(sse), true, &cb).unwrap();
+        assert_eq!(out.content, "bitnet hello");
+        assert!(!out.cancelled);
+        assert_eq!(out.final_chunk.unwrap()["tokens_predicted"], 2);
+        assert_eq!(visible_text(&seen.lock().unwrap()), "bitnet hello");
+        // Cancel stops at the sink; EOF without stop errors.
+        let cb: ChatDeltaCallback = Arc::new(|_, _| false);
+        let out = read_completion_sse(std::io::Cursor::new(sse), true, &cb).unwrap();
+        assert!(out.cancelled);
+        assert_eq!(out.content, "bit");
+        let (cb, _) = collecting_deltas();
+        let err = read_completion_sse(
+            std::io::Cursor::new("data: {\"content\":\"hi\",\"stop\":false}\n\n"),
+            true,
+            &cb,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("stream ended"), "got {err}");
     }
 
     /// Fake llama-server whose chat endpoint runs `post_body`
@@ -6539,7 +6760,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn bitnet_streaming_emits_one_delta_and_load_stages_are_real() {
+    fn bitnet_json_fallback_emits_one_delta_and_load_stages_are_real() {
         let dir = tempfile::tempdir().unwrap();
         let (engine, model_path) = fake_bitnet_engine(
             dir.path(),
@@ -6561,7 +6782,7 @@ mod tests {
         assert_eq!(
             *seen.lock().unwrap(),
             vec![("bitnet hello".to_string(), false)],
-            "BitNet emits the finished reply as a single delta"
+            "a fork ignoring stream (plain JSON) still emits one delta"
         );
         // Reload with stage reporting: spawn -> health wait -> ready.
         engine.unload();

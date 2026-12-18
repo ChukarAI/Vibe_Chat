@@ -136,7 +136,12 @@ pub fn completion_prompt(
 /// Minimal `/completion` body: only fields every llama.cpp fork
 /// accepts. No top_k/min_p/penalties/grammar/tools — unsupported
 /// fields are a rejection risk on the older fork for zero gain here.
-pub fn completion_body(prompt: &str, n_predict: u32, temperature: f64) -> serde_json::Value {
+pub fn completion_body(
+    prompt: &str,
+    n_predict: u32,
+    temperature: f64,
+    stream: bool,
+) -> serde_json::Value {
     serde_json::json!({
         "prompt": prompt,
         "n_predict": n_predict,
@@ -144,7 +149,12 @@ pub fn completion_body(prompt: &str, n_predict: u32, temperature: f64) -> serde_
         "top_p": 0.9,
         "stop": ["<|eot_id|>", "<|end_of_text|>"],
         "cache_prompt": false,
-        "stream": false,
+        // Streaming is load-bearing, not cosmetic: without it the
+        // UI sits on "Reading..." with zero tokens for the WHOLE
+        // generation (measured on device: 225 s, no token, Stop
+        // ineffective), because the single JSON reply only arrives
+        // after prefill + up to 512 decode tokens on I2_S.
+        "stream": stream,
     })
 }
 
@@ -213,16 +223,24 @@ pub fn route_backend(info: &GgufInfo, path: &Path) -> BackendKind {
     BackendKind::Llama
 }
 
-/// Command-line arguments for the bitnet.cpp server. Deliberately the
-/// small common subset of the llama-server flags bitnet.cpp's older
-/// llama.cpp fork supports: model, host, port, context, threads.
+/// Command-line arguments for the bitnet.cpp server. The packaged
+/// fork is a modern llama.cpp (verified in the shipped binary's
+/// strings: --threads-batch/--cpu-mask/--cpu-strict all exist), so
+/// it gets the SAME placement as llama-server. It previously got
+/// only `--threads`: prefill fell back to the server default pool
+/// and no worker was masked to the performance cores, so on a
+/// heterogeneous phone the ggml barrier waited on efficiency-core
+/// workers every token — the 225 s zero-token "Reading..." hang.
 /// No `-ngl` (CPU-only kernels), no mmproj/draft/embedding (the
 /// supervisor rejects those requests for BitNet models honestly).
 pub fn server_args(
     model_path: &str,
     internal_port: u16,
     ctx: u32,
-    threads: Option<u32>,
+    threads: u32,
+    threads_batch: u32,
+    cpu_mask: Option<&str>,
+    cpu_mask_batch: Option<&str>,
 ) -> Vec<String> {
     let mut args = vec![
         "-m".to_string(),
@@ -233,10 +251,24 @@ pub fn server_args(
         internal_port.to_string(),
         "-c".to_string(),
         ctx.to_string(),
+        "-np".to_string(),
+        "1".to_string(),
+        "--threads".to_string(),
+        threads.to_string(),
+        "--threads-batch".to_string(),
+        threads_batch.to_string(),
     ];
-    if let Some(n) = threads {
-        args.push("--threads".into());
-        args.push(n.to_string());
+    if let Some(mask) = cpu_mask {
+        args.push("--cpu-mask".into());
+        args.push(mask.to_string());
+        args.push("--cpu-strict".into());
+        args.push("1".into());
+    }
+    if let Some(mask) = cpu_mask_batch {
+        args.push("--cpu-mask-batch".into());
+        args.push(mask.to_string());
+        args.push("--cpu-strict-batch".into());
+        args.push("1".into());
     }
     args
 }
@@ -460,8 +492,8 @@ mod tests {
     }
 
     #[test]
-    fn server_args_are_the_common_subset() {
-        let args = server_args("m.gguf", 20130, 4096, Some(4));
+    fn server_args_match_llama_placement() {
+        let args = server_args("m.gguf", 20130, 2048, 2, 2, Some("c0"), Some("c0"));
         assert_eq!(
             args,
             vec![
@@ -472,13 +504,28 @@ mod tests {
                 "--port",
                 "20130",
                 "-c",
-                "4096",
+                "2048",
+                "-np",
+                "1",
                 "--threads",
-                "4"
+                "2",
+                "--threads-batch",
+                "2",
+                "--cpu-mask",
+                "c0",
+                "--cpu-strict",
+                "1",
+                "--cpu-mask-batch",
+                "c0",
+                "--cpu-strict-batch",
+                "1",
             ]
         );
-        let args = server_args("m.gguf", 20130, 4096, None);
-        assert!(!args.iter().any(|a| a == "--threads"));
+        let args = server_args("m.gguf", 20130, 2048, 4, 6, None, None);
+        assert!(!args.iter().any(|a| a == "--cpu-mask"));
         assert!(!args.iter().any(|a| a == "-ngl"));
+        // Streaming flag is explicit both ways.
+        assert_eq!(completion_body("p", 8, 0.7, true)["stream"], true);
+        assert_eq!(completion_body("p", 8, 0.7, false)["stream"], false);
     }
 }
