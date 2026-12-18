@@ -744,21 +744,28 @@ fun LavaOrbDisc(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val visible = LocalVibeAnimationsVisible.current
+    val listScrolling = LocalChatListScrolling.current
     val timeState = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reduced, resumed, visible) {
         if (reduced || !resumed || !visible) return@LaunchedEffect
         val startMs = System.currentTimeMillis()
         val base = timeState.floatValue
         while (true) {
-            // ~30 fps by deadline, not frame-gate + sleep:
+            // ~30 fps by deadline, ~10 fps while the chat
+            // list scrolls (awaitAnimationTick, user idea
+            // 2026-12-18) — not frame-gate + sleep:
             // withFrameMillis then delay(33) quantised to the
             // next vsync after the sleep, and a busy main
             // thread could turn that into a few fps during
             // generation. Updating the draw-phase clock on a
             // plain deadline lets the next presented frame
             // pick it up; missed deadlines are skipped, never
-            // burst-caught-up. Same visual rate/effect.
-            kotlinx.coroutines.delay(33L)
+            // burst-caught-up. Phase is wall-clock elapsed,
+            // so the coarser scroll tick only updates less
+            // often: blobs keep their speed and position, no
+            // jump when scrolling starts or stops, and full
+            // rate resumes as soon as it stops.
+            awaitAnimationTick(listScrolling)
             timeState.floatValue =
                 base + (System.currentTimeMillis() - startMs) / 1000f
         }

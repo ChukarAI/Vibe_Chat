@@ -225,6 +225,7 @@ import com.vibelocal.app.ui.common.DecodeText
 import com.vibelocal.app.ui.common.SkeletonLines
 import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.LavaOrbDisc
+import com.vibelocal.app.ui.common.LocalChatListScrolling
 import com.vibelocal.app.ui.common.LocalGlassContentMoving
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.ChatBackgroundPattern
@@ -969,6 +970,16 @@ fun ChatScreen(
     val fontScale = state.chatFontSizeSp / ChatFontSize.MEDIUM.bodySp
 
     val listState = rememberLazyListState()
+    // Stable reader over the same scroll signal the follow
+    // collector and the glass backdrop already use, provided
+    // below as LocalChatListScrolling: the lava/metal clocks
+    // poll it on their own tick and drop to ~10 fps while the
+    // list scrolls. Stable identity, so providing it never
+    // recomposes the consumers; polling it subscribes to
+    // nothing — no new collector, nothing per frame.
+    val chatListScrolling = remember(listState) {
+        { listState.isScrollInProgress }
+    }
     // Live-bubble follow (user, 2026-12-14): while the model
     // thinks / answers, the growing bubble stays pinned to the
     // bottom so the newest lines are readable with no manual
@@ -1380,6 +1391,11 @@ fun ChatScreen(
     // inside the consumers.
     CompositionLocalProvider(
         LocalVibeAnimationsVisible provides true,
+        // Lava orb + liquid-metal rings tick at ~10 fps while
+        // the message list scrolls, full ~30 fps otherwise
+        // (user idea, 2026-12-18). Same effects, same speed —
+        // only fewer re-draws competing with the scroll.
+        LocalChatListScrolling provides chatListScrolling,
         // Glass re-records only while content actually moves
         // (scroll, or the ~20 ms around a streaming publish /
         // content change); a static page — and the gaps between

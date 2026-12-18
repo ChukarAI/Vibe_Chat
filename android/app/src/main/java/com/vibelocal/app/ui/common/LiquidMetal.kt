@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.vibelocal.app.ui.theme.LocalVibeDark
+import kotlinx.coroutines.delay
 
 /**
  * Liquid-metal ring (visual-effects round, 2026-12-12).
@@ -72,6 +73,9 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  *   the lifecycle drops below RESUMED, and when [active] is
  *   false. The clock state is read in the draw phase
  *   only, so frames invalidate drawing, never recomposition.
+ *   While the chat list scrolls the clock ticks at ~10 fps
+ *   instead of ~30 fps (see [LocalChatListScrolling]) — same
+ *   flow speed and contrast, fewer re-draws; it never freezes.
  *
  * Applied tastefully to primary actions only: the active send
  * disc, the drawer New chat capsule, the Models Download pill,
@@ -89,6 +93,44 @@ import com.vibelocal.app.ui.theme.LocalVibeDark
  * covers the page completely.
  */
 val LocalVibeAnimationsVisible = compositionLocalOf { true }
+
+/**
+ * Whether the chat message list is actively scrolling, as a
+ * reader the decorative clocks poll on their own tick (the
+ * [LocalGlassContentMoving] pattern — no new collector, and
+ * reading it never recomposes chat). Chat provides a stable
+ * reader over its LazyListState; everywhere else the default
+ * keeps full rate. While it reads true, the lava orb and the
+ * liquid-metal ring tick at ~10 fps instead of ~30 fps (user
+ * idea, 2026-12-18): the effects keep moving at the same
+ * speed and strength — nothing freezes or lightens — they
+ * just re-draw less often while the list owns the frame
+ * budget.
+ */
+val LocalChatListScrolling = compositionLocalOf<() -> Boolean> { { false } }
+
+/**
+ * One decorative-animation tick: 33 ms (~30 fps) normally,
+ * 99 ms (~10 fps) while [listScrolling] reads true. The
+ * wait is sliced at 33 ms so a scroll that stops mid-tick
+ * returns to full rate within one slice instead of waiting
+ * out the whole 99 ms, and a scroll that starts mid-tick
+ * stretches that tick. Slices only re-read the flag — no
+ * state write, no draw invalidation until the tick lands.
+ * Callers derive phase from wall-clock / integrated dt, so
+ * the coarser tick changes update rate only, never phase:
+ * no jump or reset when scrolling starts or stops.
+ */
+internal suspend fun awaitAnimationTick(listScrolling: () -> Boolean) {
+    var waitedMs = 0L
+    while (true) {
+        val targetMs = if (listScrolling()) 99L else 33L
+        if (waitedMs >= targetMs) return
+        val sliceMs = minOf(33L, targetMs - waitedMs)
+        delay(sliceMs)
+        waitedMs += sliceMs
+    }
+}
 
 /** True while the lifecycle is at least RESUMED (animation gate). */
 @Composable
@@ -282,6 +324,7 @@ fun Modifier.liquidMetalRing(
     val reduced = rememberReducedMotion()
     val resumed = rememberLifecycleResumed()
     val visible = LocalVibeAnimationsVisible.current
+    val listScrolling = LocalChatListScrolling.current
     val timeState = remember { mutableFloatStateOf(0f) }
 
     // Shader creation can fail on odd drivers; never let it take
@@ -319,15 +362,20 @@ fun Modifier.liquidMetalRing(
         if (!animate || !resumed) return@LaunchedEffect
         var lastMs = System.currentTimeMillis()
         while (true) {
-            // ~30 fps by deadline. Frame-gate + sleep
-            // quantised to the vsync after the sleep and, on a
-            // busy main thread during generation, dropped to
-            // a few fps (the background field measured ~3).
-            // A plain deadline updates the draw-phase clock;
-            // the next presented frame picks it up and missed
-            // deadlines skip instead of bursting. Phase still
-            // integrates dt x rate, so speed changes never jump.
-            kotlinx.coroutines.delay(33L)
+            // ~30 fps by deadline, ~10 fps while the chat
+            // list scrolls (awaitAnimationTick). Frame-gate +
+            // sleep quantised to the vsync after the sleep
+            // and, on a busy main thread during generation,
+            // dropped to a few fps (the background field
+            // measured ~3). A plain deadline updates the
+            // draw-phase clock; the next presented frame
+            // picks it up and missed deadlines skip instead
+            // of bursting. Phase still integrates dt x rate,
+            // so the longer scroll tick advances the band by
+            // the same amount per second — coarser updates,
+            // never a jump, and full rate resumes the moment
+            // scrolling stops.
+            awaitAnimationTick(listScrolling)
             val nowMs = System.currentTimeMillis()
             val dt = (nowMs - lastMs) / 1000f
             lastMs = nowMs
