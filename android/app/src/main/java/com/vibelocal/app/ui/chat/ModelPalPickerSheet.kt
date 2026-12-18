@@ -105,6 +105,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.bottomScrollFade
 import com.vibelocal.app.ui.common.topScrollFade
 
 /** Sheet enter: slides down from above the screen in 350 ms. */
@@ -382,6 +383,14 @@ fun ModelPalPickerSheet(
                         .weight(1f, fill = false)
                         .heightIn(max = listMaxHeight)
                         .topScrollFade(
+                            pickerScrollState,
+                            background = MaterialTheme.colorScheme.surface,
+                        )
+                        // Same fade at the bottom (user,
+                        // 2026-12-18): the last visible row
+                        // was hard-cut above "More models"
+                        // while more models waited below.
+                        .bottomScrollFade(
                             pickerScrollState,
                             background = MaterialTheme.colorScheme.surface,
                         )

@@ -127,6 +127,7 @@ import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.WarningBanner
+import com.vibelocal.app.ui.common.bottomScrollFade
 import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.connectors.ConnectorsScreen
 import com.vibelocal.app.ui.connectors.ConnectorsViewModel
@@ -1253,6 +1254,10 @@ private fun DrawerContent(
             modifier = Modifier
                 .weight(1f)
                 .topScrollFade(drawerListState, background = sidebarBackground())
+                // Same fade at the bottom (user, 2026-12-18):
+                // rows were hard-cut above the Search pill
+                // while more waited below.
+                .bottomScrollFade(drawerListState, background = sidebarBackground())
                 // 24 dp side padding, measured from the Kimi drawer
                 // reference: icon glyphs start x~57 px, labels
                 // x~118 px on a 920 px (411 dp) shot = 25.5/53 dp —

@@ -511,24 +511,53 @@ fun Modifier.bottomScrollFade(
     lazyListState: LazyListState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier = drawWithContent {
-    drawContent()
-    val heightPx = height.toPx()
-    if (heightPx <= 0f) return@drawWithContent
+): Modifier = bottomScrollFadePx(background, height) { heightPx ->
     val info = lazyListState.layoutInfo
     val last = info.visibleItemsInfo.lastOrNull()
-        ?: return@drawWithContent
+        ?: return@bottomScrollFadePx 0f
     // Remaining scroll in px: unbounded while items below
     // the last visible one are still unmeasured, then the
     // exact overshoot of the final item past the viewport.
-    val remainingPx = if (last.index < info.totalItemsCount - 1) {
+    if (last.index < info.totalItemsCount - 1) {
         heightPx
     } else {
         (last.offset + last.size - info.viewportEndOffset)
             .toFloat()
             .coerceIn(0f, heightPx)
     }
-    val alpha = (remainingPx / heightPx).coerceIn(0f, 1f)
+}
+
+@Composable
+fun Modifier.bottomScrollFade(
+    scrollState: ScrollState,
+    background: Color = MaterialTheme.colorScheme.background,
+    height: Dp = 40.dp,
+): Modifier = bottomScrollFadePx(background, height) { heightPx ->
+    // maxValue is Int.MAX_VALUE until the scrollable first
+    // measures; no fade before that, so a short list never
+    // flashes one. After measuring it is the exact remaining
+    // scroll, 0 when everything fits.
+    if (scrollState.maxValue == Int.MAX_VALUE) {
+        0f
+    } else {
+        (scrollState.maxValue - scrollState.value)
+            .toFloat()
+            .coerceIn(0f, heightPx)
+    }
+}
+
+private fun Modifier.bottomScrollFadePx(
+    background: Color,
+    height: Dp,
+    // Remaining scroll in px, bounded by the fade height
+    // passed in. Read inside drawWithContent so scrolling
+    // invalidates only the draw, never recomposition.
+    remainingPx: (heightPx: Float) -> Float,
+): Modifier = drawWithContent {
+    drawContent()
+    val heightPx = height.toPx()
+    if (heightPx <= 0f) return@drawWithContent
+    val alpha = (remainingPx(heightPx) / heightPx).coerceIn(0f, 1f)
     if (alpha > 0.003f) {
         drawRect(
             brush = Brush.verticalGradient(
