@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -124,6 +125,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -134,6 +137,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -141,6 +145,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
@@ -1025,21 +1030,20 @@ fun ChatScreen(
     }
 
     LaunchedEffect(listState) {
+        // Only the three decisions below are consumed, so the
+        // flow carries those booleans — not the raw distance /
+        // last-visible index, which change on every scroll
+        // frame and used to run this collector (and its state
+        // writes) at panel rate on the efficiency cores while
+        // the user scrolled a busy chat during generation.
+        // distinctUntilChanged then drops the repeats: the
+        // collector runs on scroll start/settle and on the
+        // two threshold crossings, nothing else.
         snapshotFlow {
-            Triple(
-                listState.isScrollInProgress,
-                distanceToBottomPx(),
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index,
-            )
-        }.collect { (scrolling, distance, lastVisibleIndex) ->
-            // Scroll just settled: one final backdrop record so
-            // the glass slices land on the exact resting bubbles,
-            // not the ~40 fps sample from a frame or two earlier.
-            if (wasScrolling.value && !scrolling) {
-                glassContentChangedAtMs = SystemClock.elapsedRealtime()
-            }
-            wasScrolling.value = scrolling
-            viewModel.setChatScrolling(scrolling)
+            val distance = distanceToBottomPx()
+            val info = listState.layoutInfo
+            val lastVisibleIndex =
+                info.visibleItemsInfo.lastOrNull()?.index
             // Far from the bottom means the threshold really is
             // exceeded: the measured distance when the last item
             // is composed, or — when it is not — at least ~15
@@ -1047,33 +1051,44 @@ fun ChatScreen(
             // bubble and gap, so 15 of them clear 560 dp). A
             // small scroll-up that merely pushes the last bubble
             // out of composition must not summon the disc.
-            if (scrollButtonReady.value &&
-                listState.layoutInfo.visibleItemsInfo.isNotEmpty()
-            ) {
-                val itemsBelow = if (lastVisibleIndex == null) {
-                    0
-                } else {
-                    listState.layoutInfo.totalItemsCount - 1 -
-                        lastVisibleIndex
-                }
-                showScrollToBottom =
-                    (distance != null &&
+            val itemsBelow = if (lastVisibleIndex == null) {
+                0
+            } else {
+                info.totalItemsCount - 1 - lastVisibleIndex
+            }
+            Triple(
+                listState.isScrollInProgress,
+                distance != null && distance <= followThresholdPx,
+                info.visibleItemsInfo.isNotEmpty() &&
+                    ((distance != null &&
                         distance > scrollToBottomThresholdPx) ||
-                    itemsBelow >= 15
+                        itemsBelow >= 15),
+            )
+        }.distinctUntilChanged()
+            .collect { (scrolling, atBottom, farFromBottom) ->
+                // Scroll just settled: one final backdrop record so
+                // the glass slices land on the exact resting bubbles,
+                // not the ~40 fps sample from a frame or two earlier.
+                if (wasScrolling.value && !scrolling) {
+                    glassContentChangedAtMs = SystemClock.elapsedRealtime()
+                }
+                wasScrolling.value = scrolling
+                viewModel.setChatScrolling(scrolling)
+                if (scrollButtonReady.value) {
+                    showScrollToBottom = farFromBottom
+                }
+                when {
+                    // At the bottom: follow (re-)engages, however
+                    // we got here — user scroll, opening a chat,
+                    // or our own pin landing.
+                    atBottom -> followLiveBubble = true
+                    // The user scrolled away from the bottom:
+                    // respect it until they come back. Layout
+                    // growth alone (not scrolling) never
+                    // disengages — that growth is what we follow.
+                    scrolling -> followLiveBubble = false
+                }
             }
-            when {
-                // At the bottom: follow (re-)engages, however
-                // we got here — user scroll, opening a chat,
-                // or our own pin landing.
-                distance != null && distance <= followThresholdPx ->
-                    followLiveBubble = true
-                // The user scrolled away from the bottom:
-                // respect it until they come back. Layout
-                // growth alone (not scrolling) never
-                // disengages — that growth is what we follow.
-                scrolling -> followLiveBubble = false
-            }
-        }
     }
     // Explicit scroll to the newest message: the scroll-to-
     // bottom disc, and sending a message while scrolled up
@@ -2478,26 +2493,43 @@ private fun Modifier.chatListFadingEdges(
             if (reducedMotion) snap() else tween(280, easing = FastOutSlowInEasing),
         )
     }
-    return drawWithContent {
+    // Cached brushes: this draw runs every scroll frame, and
+    // rebuilding two gradient brushes per frame was pure
+    // allocation churn. The strength rides in drawRect's
+    // alpha instead of the gradient stops — same picture.
+    return drawWithCache {
+        val fadePx = fadeHeight.toPx()
+        val topBrush = fadeColor?.let { color ->
+            // Gradient of the page colour itself (transparent
+            // stop keeps the same hue — no grey fringe).
+            Brush.verticalGradient(
+                0f to color,
+                1f to color.copy(alpha = 0f),
+                startY = 0f,
+                endY = fadePx,
+            )
+        }
+        val bottomBrush = fadeColor?.let { color ->
+            Brush.verticalGradient(
+                0f to color.copy(alpha = 0f),
+                1f to color,
+                startY = size.height - fadePx,
+                endY = size.height,
+            )
+        }
+        onDrawWithContent {
         val top = topStrength.value
         val bottom = bottomStrength.value
         if (top <= 0.003f && bottom <= 0.003f) {
             drawContent()
-            return@drawWithContent
+            return@onDrawWithContent
         }
-        val fadePx = fadeHeight.toPx()
-        if (fadeColor != null) {
+        if (topBrush != null && bottomBrush != null) {
             drawContent()
-            // Gradient of the page colour itself (transparent
-            // stop keeps the same hue — no grey fringe).
             if (top > 0.003f) {
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to fadeColor.copy(alpha = top),
-                        1f to fadeColor.copy(alpha = 0f),
-                        startY = 0f,
-                        endY = fadePx,
-                    ),
+                    brush = topBrush,
+                    alpha = top,
                     size = androidx.compose.ui.geometry.Size(
                         size.width, fadePx,
                     ),
@@ -2505,19 +2537,15 @@ private fun Modifier.chatListFadingEdges(
             }
             if (bottom > 0.003f) {
                 drawRect(
-                    brush = Brush.verticalGradient(
-                        0f to fadeColor.copy(alpha = 0f),
-                        1f to fadeColor.copy(alpha = bottom),
-                        startY = size.height - fadePx,
-                        endY = size.height,
-                    ),
+                    brush = bottomBrush,
+                    alpha = bottom,
                     topLeft = Offset(0f, size.height - fadePx),
                     size = androidx.compose.ui.geometry.Size(
                         size.width, fadePx,
                     ),
                 )
             }
-            return@drawWithContent
+            return@onDrawWithContent
         }
         drawIntoCanvas { canvas ->
             canvas.saveLayer(Rect(Offset.Zero, size), Paint())
@@ -2545,6 +2573,7 @@ private fun Modifier.chatListFadingEdges(
                 )
             }
             canvas.restore()
+        }
         }
     }
 }
@@ -3161,6 +3190,53 @@ private fun StreamingBubble(
     }
 }
 
+/** Measured bubble width for the badge/selection overlay.
+ * The state is read in this scope only (see bubbleWidthState
+ * in MessageBubble): a width landing after first layout
+ * recomposes the overlay, never the bubble above it. */
+@Composable
+private fun BubbleOverlayWidth(
+    widthPx: State<Int>,
+    content: @Composable (Dp) -> Unit,
+) {
+    val density = LocalDensity.current
+    val widthDp = if (widthPx.value > 0) {
+        with(density) { widthPx.value.toDp() }
+    } else {
+        320.dp
+    }
+    content(widthDp)
+}
+
+/** Swipe-to-reply arrow slot. [progress] is read here, in
+ * this small scope, so a drag frame recomposes the arrow
+ * alone — never the bubble beside it. */
+@Composable
+private fun RowScope.SwipeReplyArrow(progress: () -> Float) {
+    val swipeProgress = progress()
+    if (swipeProgress > 0f) {
+        Box(
+            modifier = Modifier
+                .width(40.dp * swipeProgress)
+                .align(Alignment.CenterVertically)
+                .alpha(swipeProgress)
+                .graphicsLayer {
+                    val scale = 0.8f + 0.2f * swipeProgress
+                    scaleX = scale
+                    scaleY = scale
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_reply),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
@@ -3219,7 +3295,13 @@ private fun MessageBubble(
         selectionToolbar.hide()
         selectionResetKey++
     }
-    BackHandler(enabled = selectionToolbar.hasSelection) { clearSelection() }
+    // Only the bubble holding a selection needs the back
+    // handler; registering one per bubble made every bubble
+    // entering during a scroll pay for a callback that can
+    // only ever fire on the selected one.
+    if (selectionToolbar.hasSelection) {
+        BackHandler { clearSelection() }
+    }
     // Register with the chat-wide coordinator while this
     // bubble holds the selection, so a tap anywhere outside
     // it clears it and a new selection elsewhere replaces it.
@@ -3241,8 +3323,12 @@ private fun MessageBubble(
     // animates at rest).
     var popKey by remember { mutableStateOf(0) }
     val badgePop = remember { Animatable(1f) }
-    LaunchedEffect(popKey) {
-        if (popKey > 0) {
+    // Effects launch only when they have work: an entering
+    // bubble used to start three coroutines (pop, halo,
+    // selection) that immediately no-oped, on the same
+    // efficiency cores the scroll frames need.
+    if (popKey > 0) {
+        LaunchedEffect(popKey) {
             badgePop.snapTo(1.3f)
             badgePop.animateTo(1f, spring(stiffness = Spring.StiffnessMediumLow))
         }
@@ -3251,8 +3337,8 @@ private fun MessageBubble(
     // jumped to, holds, then melts away. Reduced motion
     // shows it steady and drops it without the pulse.
     val haloAlpha = remember { Animatable(0f) }
-    LaunchedEffect(highlightKey) {
-        if (highlightKey > 0) {
+    if (highlightKey > 0) {
+        LaunchedEffect(highlightKey) {
             if (reducedMotion) {
                 haloAlpha.snapTo(1f)
                 delay(1800)
@@ -3263,10 +3349,12 @@ private fun MessageBubble(
                 delay(1100)
                 haloAlpha.animateTo(0f, tween(800, easing = EaseOutQuint))
             }
-        } else {
-            // A second jump moved the halo elsewhere (or it
-            // ended): never leave this bubble glowing at the
-            // alpha the cancelled pulse stopped at.
+        }
+    } else if (haloAlpha.targetValue != 0f || haloAlpha.isRunning) {
+        // A second jump moved the halo elsewhere (or it
+        // ended): never leave this bubble glowing at the
+        // alpha the cancelled pulse stopped at.
+        LaunchedEffect(highlightKey) {
             haloAlpha.snapTo(0f)
         }
     }
@@ -3352,22 +3440,26 @@ private fun MessageBubble(
         object { var value = Float.NaN }
     }
     // Measured bubble width: the reaction badge anchors to the
-    // bubble's own end, not the 320 dp column's.
-    var bubbleWidthPx by remember { mutableIntStateOf(0) }
+    // bubble's own end, not the 320 dp column's. Held as a
+    // State object and read only inside BubbleOverlayWidth,
+    // so the first layout of an entering bubble recomposes
+    // the small badge/pill overlay alone — reading it here
+    // rebuilt the whole bubble, markdown included, a second
+    // time in the middle of the scroll that brought it in.
+    val bubbleWidthState = remember { mutableIntStateOf(0) }
     // Bounds inflated a little: the selection handles sit on
     // the bubble's edge and a tap on one must not read as
     // tap-elsewhere.
     val selectionBoundsInflatePx = with(density) { 56.dp.toPx() }
-    LaunchedEffect(selectionToolbar.hasSelection) {
-        if (selectionToolbar.hasSelection) {
+    if (selectionToolbar.hasSelection) {
+        DisposableEffect(selectionOwner) {
             selectionCoordinator.register(
                 selectionOwner,
                 clearSelection,
             ) {
                 selectionBounds.value?.inflate(selectionBoundsInflatePx)
             }
-        } else {
-            selectionCoordinator.unregister(selectionOwner)
+            onDispose { selectionCoordinator.unregister(selectionOwner) }
         }
     }
     val swipeOffset = remember { Animatable(0f) }
@@ -3469,27 +3561,11 @@ private fun MessageBubble(
                 // is unchanged. A user bubble also nudges up to 16 dp — the
                 // room it has to the screen edge — an assistant bubble is
                 // pushed by the growing slot instead.
-                val swipeProgress = (swipeOffset.value / swipeTriggerPx).coerceIn(0f, 1f)
-                if (swipeProgress > 0f) {
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp * swipeProgress)
-                            .align(Alignment.CenterVertically)
-                            .alpha(swipeProgress)
-                            .graphicsLayer {
-                                val scale = 0.8f + 0.2f * swipeProgress
-                                scaleX = scale
-                                scaleY = scale
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_keyline_reply),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                // Read inside the arrow's own scope: reading the
+                // offset here recomposed the whole bubble row —
+                // markdown included — on every drag frame.
+                SwipeReplyArrow {
+                    (swipeOffset.value / swipeTriggerPx).coerceIn(0f, 1f)
                 }
                 // Align the column's children to the bubble's side:
                 // badge/selection rows can widen this column to
@@ -3679,7 +3755,7 @@ private fun MessageBubble(
                             .onGloballyPositioned {
                                 bubbleWindowX.value = it.positionInWindow().x
                             }
-                            .onSizeChanged { bubbleWidthPx = it.width }
+                            .onSizeChanged { bubbleWidthState.intValue = it.width }
                             .offset {
                                 val nudge = if (isUser) {
                                     minOf(swipeOffset.value, swipeNudgePx)
@@ -3768,11 +3844,7 @@ private fun MessageBubble(
                     // corner. The box reserves the badge's
                     // 33 dp when the pill is hidden, exactly as
                     // the badge row did before.
-                    val bubbleWidthDp = if (bubbleWidthPx > 0) {
-                        with(density) { bubbleWidthPx.toDp() }
-                    } else {
-                        320.dp
-                    }
+                    BubbleOverlayWidth(bubbleWidthState) { bubbleWidthDp ->
                     // Room for the pill (192 dp) beside the
                     // badge's 48 dp column.
                     val pillBesideBadge = bubbleWidthDp >= 240.dp
@@ -3985,6 +4057,7 @@ private fun MessageBubble(
                                 }
                             }
                         }
+                    }
                     }
             }
         }
@@ -4780,6 +4853,7 @@ private fun EmojiPickerSheet(
  * selection clears the previous one, so handles never stack
  * on two messages.
  */
+@Stable
 private class MessageSelectionCoordinator {
     private var owner: Any? = null
     private var clearActive: (() -> Unit)? = null
@@ -4831,6 +4905,7 @@ private class MessageSelectionCoordinator {
  * action row can Copy the selected part, or Quote it (copy, then
  * read the excerpt back from the clipboard — the toolbar API does
  * not hand over the selected text directly). */
+@Stable
 private class SelectionActionToolbar : TextToolbar {
     var hasSelection by mutableStateOf(false)
         private set
@@ -5101,6 +5176,23 @@ private fun StreamingMessageContent(
     }
 }
 
+/** One markdown block, wrapped in the Cascade reveal only
+ * while a reveal is actually running ([elapsedMs] non-null).
+ * At rest the content renders directly — no extra Box per
+ * block for every bubble scrolling into view. */
+@Composable
+private fun CascadeMaybe(
+    index: Int,
+    elapsedMs: Float?,
+    content: @Composable () -> Unit,
+) {
+    if (elapsedMs == null) {
+        content()
+    } else {
+        CascadeUnit(index = index, elapsedMs = elapsedMs, content = content)
+    }
+}
+
 /** Renders plain text with ``` fenced code blocks kept as monospace blocks. */
 /**
  * Renders a Markdown subset, hand-rolled (no library): fenced code
@@ -5123,6 +5215,52 @@ private fun MessageContent(
     // scroll fade. Transparent = no fade.
     tableFadeColor: Color = Color.Transparent,
 ) {
+    // Cascade reveal only for a just-landed reply. History,
+    // user and error bubbles (the overwhelming majority, and
+    // every bubble entering during a scroll) skip the clock,
+    // its effects and the per-block wrapper entirely — they
+    // used to pay for all three to render instantly anyway.
+    if (revealKey == null) {
+        MessageContentBlocks(
+            text = text,
+            fontScale = fontScale,
+            onShareText = onShareText,
+            streaming = streaming,
+            cascadeElapsed = null,
+            tableFadeColor = tableFadeColor,
+        )
+    } else {
+        // Blocks fade/rise in a quick stagger (see
+        // GenerativeLoaders). The full reply is laid out from
+        // the first frame — honest reveal of a finished reply,
+        // not fake streaming. Reduced motion = instant inside
+        // the clock.
+        val cascadeElapsed = rememberCascadeElapsedMs(
+            enabled = true,
+            key = revealKey,
+            onFinished = onRevealFinished,
+        )
+        MessageContentBlocks(
+            text = text,
+            fontScale = fontScale,
+            onShareText = onShareText,
+            streaming = streaming,
+            cascadeElapsed = cascadeElapsed,
+            tableFadeColor = tableFadeColor,
+        )
+    }
+}
+
+@Composable
+private fun MessageContentBlocks(
+    text: String,
+    fontScale: Float,
+    onShareText: (String) -> Unit,
+    streaming: Boolean,
+    // Null = no reveal: blocks render directly, no wrapper.
+    cascadeElapsed: Float?,
+    tableFadeColor: Color,
+) {
     val parsed = remember(text, streaming) {
         if (streaming) {
             MarkdownCache.parseStreaming(text)
@@ -5132,16 +5270,6 @@ private fun MessageContent(
     }
     val segments = parsed.first
     val parsedBlocks = parsed.second
-    // Cascade reveal for a just-landed reply: blocks fade/rise in
-    // a quick stagger (see GenerativeLoaders). The full reply is
-    // laid out from the first frame — honest reveal of a finished
-    // reply, not fake streaming. No key (history, user, error)
-    // or reduced motion = instant.
-    val cascadeElapsed = rememberCascadeElapsedMs(
-        enabled = revealKey != null,
-        key = revealKey,
-        onFinished = onRevealFinished,
-    )
     var cascadeUnit = 0
     // The font-size setting scales the base size; headers and code
     // scale by the same factor, so the hierarchy keeps its proportions.
@@ -5152,7 +5280,7 @@ private fun MessageContent(
         for ((segmentIndex, segment) in segments.withIndex()) {
             val (isCode, content) = segment
             if (isCode) {
-                CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                     CodeBlock(content = content, fontScale = fontScale, onShareText = onShareText)
                 }
             } else {
@@ -5164,7 +5292,7 @@ private fun MessageContent(
                                 2 -> MaterialTheme.typography.titleMedium
                                 else -> MaterialTheme.typography.titleSmall
                             }
-                            CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                            CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 Text(
                                     text = remember(block.text) { MarkdownCache.annotated(block.text) },
                                     style = style.copy(
@@ -5177,7 +5305,7 @@ private fun MessageContent(
                         is MarkdownBlock.List -> {
                             Column(modifier = Modifier.padding(start = 8.dp)) {
                                 for (item in block.items) {
-                                    CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                                    CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                         Row {
                                             Text(
                                                 text = item.marker,
@@ -5195,7 +5323,7 @@ private fun MessageContent(
                             }
                         }
                         is MarkdownBlock.Table -> {
-                            CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                            CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 MarkdownTableView(
                                     table = block.table,
                                     fontScale = fontScale,
@@ -5205,7 +5333,7 @@ private fun MessageContent(
                             }
                         }
                         is MarkdownBlock.Paragraph -> {
-                            CascadeUnit(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
+                            CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
                                 Text(text = remember(block.text) { MarkdownCache.annotated(block.text) }, style = bodyStyle)
                             }
                         }
@@ -5630,8 +5758,13 @@ private fun CodeBlock(content: String, fontScale: Float, onShareText: (String) -
  * of re-parsing on the main thread mid-scroll. Keyed by the
  * text itself; the caps bound retained strings. */
 private object MarkdownCache {
-    private const val MAX_PARSED = 96
-    private const val MAX_ANNOTATED = 256
+    // Sized for a busy chat scrolled end to end during
+    // generation: at 96 parsed messages a long history
+    // evicted entries the user was about to scroll back
+    // into, re-parsing them mid-scroll on the efficiency
+    // cores. Retained strings are a few hundred KB total.
+    private const val MAX_PARSED = 192
+    private const val MAX_ANNOTATED = 512
     private val parsed = object :
         LinkedHashMap<String, Pair<List<Pair<Boolean, String>>, List<List<MarkdownBlock>>>>(
             16, 0.75f, true,

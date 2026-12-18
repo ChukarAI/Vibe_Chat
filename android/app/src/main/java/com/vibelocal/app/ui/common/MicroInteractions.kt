@@ -71,18 +71,36 @@ val EaseOutExpo = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
 /** Gentle in-out for slow loops (sleeping-message breathing). */
 val EaseInOutSoft = CubicBezierEasing(0.42f, 0f, 0.58f, 1f)
 
-/** True when the system animator duration scale is 0 (reduced motion). */
+/** True when the system animator duration scale is 0 (reduced motion).
+ * Cached process-wide for a second: this is read by every
+ * message bubble and most effects, and each uncached read is
+ * a Settings provider query — a scroll bringing in a dozen
+ * bubbles paid a dozen queries mid-frame. A one-second cache
+ * still picks up an animator-scale change essentially
+ * immediately (the old code only re-read on recomposition
+ * of each consumer anyway). */
 @Composable
 fun rememberReducedMotion(): Boolean {
     val context = LocalContext.current
     return remember(context) {
-        Settings.Global.getFloat(
-            context.contentResolver,
-            Settings.Global.ANIMATOR_DURATION_SCALE,
-            1f,
-        ) == 0f
+        val now = android.os.SystemClock.elapsedRealtime()
+        val cached = reducedMotionCache
+        if (cached != null && now - cached.second < 1_000L) {
+            cached.first
+        } else {
+            val value = Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+            reducedMotionCache = value to now
+            value
+        }
     }
 }
+
+@Volatile
+private var reducedMotionCache: Pair<Boolean, Long>? = null
 
 /**
  * A button label that swaps with the text-swap timing (220 ms in /

@@ -13,10 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -238,7 +235,14 @@ fun Modifier.vibeGlassBackdrop(
             },
         )
     }
-    var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    // Plain holder, not snapshot state: the coordinates are
+    // read only in the draw phase below, and a state write
+    // on every layout scheduled a redundant redraw of every
+    // glass surface. Layout changes invalidate draw on
+    // their own; the drawer slide invalidates via pageShift.
+    val coords = remember {
+        object { var value: LayoutCoordinates? = null }
+    }
     val view = LocalView.current
     val pageShift = LocalGlassPageShift.current
     // Composition-phase read (see LocalGlassPageShift): every
@@ -271,7 +275,7 @@ fun Modifier.vibeGlassBackdrop(
         }
     }
     return this
-        .onGloballyPositioned { coords = it }
+        .onGloballyPositioned { coords.value = it }
         .clip(shape)
         .drawWithContent {
             // Re-draw while the page slides over the drawer
@@ -283,7 +287,7 @@ fun Modifier.vibeGlassBackdrop(
             // ancestor page transform at draw time, unlike a
             // Rect captured in onGloballyPositioned, which
             // does not re-fire for a graphicsLayer slide.
-            val b = coords?.takeIf { it.isAttached }?.boundsInWindow()
+            val b = coords.value?.takeIf { it.isAttached }?.boundsInWindow()
             // Keep drawing the last recorded band while the
             // strength fades out, so the tint melts away
             // instead of cutting off with [active].
