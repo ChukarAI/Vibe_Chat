@@ -249,6 +249,20 @@ const val AI_REACTION_INVITE: String =
         "refer to it only very lightly, now and then."
 
 /**
+ * Compact invite for BitNet (bitnet.cpp): the full invite is
+ * 798 chars of meta-instruction and dominated a 5-token request
+ * on device (2026-12-18) — the ternary model looped
+ * paraphrasing it instead of writing the poem. The weak-signal
+ * reading guidance is omitted here because [reactionNote]
+ * already carries it on the turn a user reaction is reported.
+ */
+const val AI_REACTION_INVITE_COMPACT: String =
+    "Reaction instruction: usually add no reaction. Rarely, if the user's latest " +
+        "message is funny, sad, impressive, or warm, end your reply with one marker " +
+        "like [react:❤️], choosing only from 👍 ❤️ 😂 😮 😢 🙏 🔥. Otherwise add " +
+        "nothing after your last sentence. Never explain the marker."
+
+/**
  * Trailing marker spellings small models actually emit. The
  * canonical invite asks for `[react:<emoji>]`, but on-device
  * LFM3 produced `[react:😊 ]` — an emoji outside the quick seven

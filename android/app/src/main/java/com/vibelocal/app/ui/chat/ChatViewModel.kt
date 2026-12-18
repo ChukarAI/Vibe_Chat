@@ -27,6 +27,7 @@ import com.vibelocal.app.core.trimTextToTokenBudget
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.ReplyReference
 import com.vibelocal.app.core.AI_REACTION_INVITE
+import com.vibelocal.app.core.AI_REACTION_INVITE_COMPACT
 import com.vibelocal.app.core.ReactionUsage
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.decodeReactionUsage
@@ -2364,7 +2365,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }
             if (_state.value.aiReactionsEnabled) {
                 if (isNotEmpty()) append("\n\n")
-                append(AI_REACTION_INVITE)
+                // BitNet gets the compact invite: the full
+                // 798-char paragraph dominated its prompt and
+                // it looped paraphrasing it (2026-12-18).
+                append(
+                    if (status?.engine == "bitnet-server") {
+                        AI_REACTION_INVITE_COMPACT
+                    } else {
+                        AI_REACTION_INVITE
+                    },
+                )
             }
             // Connector tools: only relevant, toggled-on and
             // permission-granted groups are taught. A relevant

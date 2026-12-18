@@ -6182,7 +6182,7 @@ mod tests {
              \x20       n = int(self.headers.get('Content-Length', 0))\n\
              \x20       req = json.loads(self.rfile.read(n) or b'{}')\n\
              \x20       assert self.path == '/completion', self.path\n\
-             \x20       assert '<|begin_of_text|>' in req['prompt'] and req['prompt'].endswith('Assistant:'), req\n\
+             \x20       assert '<|begin_of_text|>' in req['prompt'] and req['prompt'].endswith('Assistant: ') and req['parse_special'] is True, req\n\
              \x20       body = json.dumps({'content':'bitnet hello','tokens_predicted':2,\n\
              \x20           'tokens_evaluated':3,'stop_type':'eos'}).encode()\n\
              \x20       self.send_response(200); self.send_header('Content-Type','application/json')\n\

@@ -1,4 +1,5 @@
 import com.vibelocal.app.core.AI_REACTION_INVITE
+import com.vibelocal.app.core.AI_REACTION_INVITE_COMPACT
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.MEANING_GLOSS
 import com.vibelocal.app.core.ReactionUsage
@@ -523,6 +524,13 @@ fun main() {
         false,
     )
 
+
+    // Compact BitNet invite: marker + all 7, no weak-signal
+    // paragraph to loop on, far shorter than the full invite.
+    check("compact invite has marker", AI_REACTION_INVITE_COMPACT.contains("[react:❤️]"), true)
+    check("compact invite lists all 7", QUICK_REACTIONS.all { AI_REACTION_INVITE_COMPACT.contains(it) }, true)
+    check("compact invite has no weak signal", AI_REACTION_INVITE_COMPACT.contains("weak signal"), false)
+    check("compact invite is compact", AI_REACTION_INVITE_COMPACT.length < AI_REACTION_INVITE.length / 2, true)
 
     // --- 11. Payload assembly: notes ride inside the next user turn ---
     // The on-device failure (2026-12-12): note as its own user turn
