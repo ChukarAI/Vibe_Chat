@@ -240,9 +240,10 @@ const val AI_REACTION_INVITE: String =
         "at all — reacting to every message is wrong. Only when the user's latest message " +
         "genuinely calls for one — something funny, sad, impressive, warm, or worth " +
         "celebrating — you may end your reply with exactly one marker on its own at the " +
-        "very end, like [react:❤️]. Choose only from 👍 ❤️ 😂 😮 😢 🙏 🔥, or end with no " +
-        "marker at all. Never put the marker anywhere except the very end of your reply, " +
-        "and never explain it. If the user reacted to one of your messages, read what it " +
+        "very end, like [react:❤️]. Choose only from 👍 ❤️ 😂 😮 😢 🙏 🔥. If none of them " +
+        "fits, add nothing at all after your last sentence. Never put the marker anywhere " +
+        "except the very end of your reply, and never explain it. If the user reacted to " +
+        "one of your messages, read what it " +
         "means — a negative reaction means they disagreed or did not like it — but treat " +
         "it as a weak signal: the user's own words carry more weight than a reaction, and " +
         "refer to it only very lightly, now and then."
@@ -273,6 +274,25 @@ private val AI_REACTION_TRAILING_MARKER = Regex(
 )
 
 /**
+ * The "no reaction" decision, literalised. Told it may end with
+ * no marker, the on-device model instead ended replies with a
+ * bracketed `[no marker]` / `[no marker needed]` token (seen on
+ * the user's phone 2026-12-18, at the end of a poem, and in
+ * earlier replies) — machinery in the bubble, exactly what the
+ * marker parser exists to prevent. The invite no longer uses
+ * that phrasing, and this pattern strips the token if a model
+ * emits it anyway: bracketed/wrapped variants of "no marker",
+ * "no reaction marker", "no reaction" (each optionally
+ * "needed/required/necessary"), plus an unbracketed
+ * "no marker needed" on its own line. Trailing only, like the
+ * reaction marker; a real sentence that merely contains the
+ * words ("No marker is needed here.") does not match.
+ */
+private val AI_NO_MARKER_TRAILING = Regex(
+    """(?is)(?:>\s*)?(?:\*\*|__|\*|_|~~|`|'|"|“|‘)?(?:[\[({<【]{1,2}\s*no[\s\-]+(?:(?:reaction[\s\-]+)?marker|reaction)(?:\s+(?:needed|required|necessary))?\s*[\]\)}>】]{1,2}|(?:^|\n)\s*no[\s\-]+(?:reaction[\s\-]+)?marker\s+(?:needed|required|necessary))(?:\*\*|__|\*|_|~~|`|'|"|”|’)?[.!?…。！？]*[\s\u200B\uFEFF]*$""",
+)
+
+/**
  * Parses trailing AI-reaction marker(s) out of a model reply.
  *
  * Returns (visible text, reaction). Rules:
@@ -287,6 +307,9 @@ private val AI_REACTION_TRAILING_MARKER = Regex(
  *   empty marker is not a reaction — the text is returned as-is.
  * - Consecutive trailing markers are all stripped; the last one
  *   is the reaction.
+ * - A trailing literalised "no marker" token (see
+ *   [AI_NO_MARKER_TRAILING]) is stripped the same way and yields
+ *   no reaction, alone or next to a real marker.
  * - A reply that is ONLY marker(s) yields no reaction and the text
  *   is returned as-is (stripping it would leave an empty reply).
  * - The marker is never part of the stored message text, never
@@ -299,15 +322,67 @@ fun parseAiReactionMarker(content: String): Pair<String, String?> {
         trimEnd { it.isWhitespace() || it == '\u200B' || it == '\uFEFF' }
     var remaining = content.trimMarkerEnd()
     var reaction: String? = null
+    var stripped = false
     while (true) {
+        val noMarker = AI_NO_MARKER_TRAILING.find(remaining)
+        if (noMarker != null) {
+            remaining = remaining.substring(0, noMarker.range.first).trimMarkerEnd()
+            if (remaining.isBlank()) return content to null
+            stripped = true
+            continue
+        }
         val match = AI_REACTION_TRAILING_MARKER.find(remaining) ?: break
         val raw = match.groupValues[1].ifEmpty { match.groupValues[2] }
         val emoji = parseReactionEmoji(raw) ?: break
         if (reaction == null) reaction = emoji
         remaining = remaining.substring(0, match.range.first).trimMarkerEnd()
         if (remaining.isBlank()) return content to null
+        stripped = true
     }
-    return if (reaction == null) content to null else remaining to reaction
+    return if (!stripped) content to null else remaining to reaction
+}
+
+/**
+ * What the streaming bubble may show for [text] so far: complete
+ * trailing marker machinery (a real `[react:<emoji>]` or a
+ * literalised `[no marker]`) is stripped via
+ * [parseAiReactionMarker], and a trailing PARTIAL token — the
+ * stream has delivered "[no mar" but not yet the rest — is held
+ * back instead of flashing machinery that the finished reply
+ * will not contain. Display-only: the underlying stream buffer
+ * is untouched, so if the next tokens turn the partial into
+ * real text ("[notebook]…"), it appears then. A partial only
+ * counts at a word boundary (start, or after whitespace), so
+ * text like "array[no" is never held.
+ */
+fun stripStreamingReactionMarker(text: String): String {
+    val shown = parseAiReactionMarker(text).first
+    val partials = listOf(
+        "[no marker needed]", "[no marker]", "[no reaction]",
+        // Never a complete token itself: every proper prefix of
+        // it, "[react:" included, is a partial worth holding.
+        "[react:]",
+    )
+    val wrappers = listOf("", "*", "**", "_", "__", "`", "~~")
+    // Longest held suffix wins; a suffix must be a proper prefix
+    // of a candidate token (a complete token was stripped above,
+    // unless it is the whole reply).
+    var holdFrom = -1
+    for (wrapper in wrappers) {
+        for (token in partials) {
+            val candidate = wrapper + token
+            val maxLen = minOf(candidate.length - 1, shown.length)
+            for (len in maxLen downTo 2) {
+                val start = shown.length - len
+                if (start > 0 && !shown[start - 1].isWhitespace()) continue
+                if (shown.regionMatches(start, candidate, 0, len, ignoreCase = true)) {
+                    if (holdFrom < 0 || start < holdFrom) holdFrom = start
+                    break
+                }
+            }
+        }
+    }
+    return if (holdFrom < 0) shown else shown.substring(0, holdFrom).trimEnd()
 }
 
 /**

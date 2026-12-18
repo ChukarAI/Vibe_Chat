@@ -210,13 +210,17 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                             ?.let { parseReactionEmoji(it) },
                     )
                     // Repair replies saved before the marker parser
-                    // accepted model variants (e.g. `[react:😊 ]`):
-                    // strip the visible machinery and put its emoji
-                    // on the preceding user message as the badge.
+                    // accepted model variants (e.g. `[react:😊 ]`),
+                    // and replies carrying a literalised
+                    // `[no marker]` token: strip the visible
+                    // machinery and put a real marker's emoji on
+                    // the preceding user message as the badge.
                     if (role == ChatRoles.ASSISTANT) {
                         val (clean, aiReaction) = parseAiReactionMarker(content)
-                        if (aiReaction != null) {
+                        if (clean != content) {
                             message = message.copy(content = clean)
+                        }
+                        if (aiReaction != null) {
                             val lastUser = messages.indexOfLast {
                                 it.role == ChatRoles.USER && !it.isError
                             }

@@ -35,6 +35,7 @@ import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.stripStreamingReactionMarker
 import com.vibelocal.app.core.isToolCallWrapper
 import com.vibelocal.app.core.looksLikeToolCallStart
 import com.vibelocal.app.core.parseToolCall
@@ -1212,6 +1213,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                     looksLikeToolCallStart(publishedVisible)
                                 ) {
                                     ""
+                                } else if (
+                                    _state.value.aiReactionsEnabled
+                                ) {
+                                    // Reaction-marker machinery
+                                    // (a trailing [react:<emoji>],
+                                    // or the literalised [no marker]
+                                    // small models emit) is not
+                                    // reply text: keep complete and
+                                    // partial tokens out of the
+                                    // streaming bubble too, not
+                                    // only out of the stored reply.
+                                    stripStreamingReactionMarker(
+                                        publishedVisible,
+                                    )
                                 } else {
                                     publishedVisible
                                 }
@@ -1466,18 +1481,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         // Sampling metadata is what was sent, not
                         // whatever the settings stand at now.
                         val gen = generationAtSend
-                        // AI reaction (item 3): when AI reactions are
-                        // enabled, a well-formed trailing marker on
-                        // the reply is parsed off and shown on the
-                        // user message it reacts to. The marker never
-                        // enters the stored text. When disabled, or
-                        // the marker is missing/malformed, the text
-                        // stands as-is and there is no reaction.
-                        val (parsedContent, aiReaction) =
-                            if (_state.value.aiReactionsEnabled && !stats.cancelled) {
+                        // AI reaction (item 3): a well-formed
+                        // trailing marker on the reply is parsed
+                        // off and, when AI reactions are enabled,
+                        // shown on the user message it reacts to.
+                        // The marker never enters the stored text.
+                        // The parse runs even when disabled so a
+                        // literalised [no marker] token (the model
+                        // writing its "no reaction" decision into
+                        // the reply) is stripped either way; only
+                        // the badge is gated on the setting. A
+                        // missing/malformed marker leaves the text
+                        // as-is and there is no reaction.
+                        val (parsedContent, parsedReaction) =
+                            if (!stats.cancelled) {
                                 parseAiReactionMarker(stats.content)
                             } else {
                                 stats.content to null
+                            }
+                        val aiReaction =
+                            if (_state.value.aiReactionsEnabled) {
+                                parsedReaction
+                            } else {
+                                null
                             }
                         // Partial replies — cut at the token cap, or
                         // stopped by the user — show the real text

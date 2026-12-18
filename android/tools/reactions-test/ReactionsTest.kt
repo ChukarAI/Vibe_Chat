@@ -12,6 +12,7 @@ import com.vibelocal.app.core.encodeReactionUsage
 import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.stripStreamingReactionMarker
 import com.vibelocal.app.core.parseReactionEmoji
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.assembleReactionTurns
@@ -320,6 +321,97 @@ fun main() {
     val emojiAfter = "Nice [react:😊] 😊"
     check("marker emoji after untouched", parseAiReactionMarker(emojiAfter), emojiAfter to null)
 
+    // --- 5b. Literalised "no marker" tokens (2026-12-18) ---
+    // Told it may end with no marker, the model wrote the
+    // decision into the reply: "[no marker]" / "[no marker
+    // needed]" at the end of a poem. Stripped, no reaction.
+    check(
+        "no marker stripped",
+        parseAiReactionMarker("A quiet poem ends here.\n[no marker]"),
+        "A quiet poem ends here." to null,
+    )
+    check(
+        "no marker needed stripped",
+        parseAiReactionMarker("Done [no marker needed]"),
+        "Done" to null,
+    )
+    check(
+        "no marker case/wrapper stripped",
+        parseAiReactionMarker("Done **[No Marker]**"),
+        "Done" to null,
+    )
+    check(
+        "no reaction stripped",
+        parseAiReactionMarker("Done (no reaction needed)."),
+        "Done" to null,
+    )
+    check(
+        "no marker own line stripped",
+        parseAiReactionMarker("Done\nno marker needed"),
+        "Done" to null,
+    )
+    check(
+        "no marker after real marker",
+        parseAiReactionMarker("Nice [react:🔥] [no marker]"),
+        "Nice" to "🔥",
+    )
+    check(
+        "no marker before real marker",
+        parseAiReactionMarker("Nice [no marker] [react:🔥]"),
+        "Nice" to "🔥",
+    )
+    val noMarkerMid = "The [no marker] token is machinery"
+    check(
+        "no marker mid-text untouched",
+        parseAiReactionMarker(noMarkerMid),
+        noMarkerMid to null,
+    )
+    val noMarkerSentence = "No marker is needed here."
+    check(
+        "no marker sentence untouched",
+        parseAiReactionMarker(noMarkerSentence),
+        noMarkerSentence to null,
+    )
+    val noMarkerOnly = "[no marker]"
+    check(
+        "no marker only reply untouched",
+        parseAiReactionMarker(noMarkerOnly),
+        noMarkerOnly to null,
+    )
+
+    // Streaming display: complete tokens stripped, partial
+    // tokens held back, real text restored once disambiguated.
+    check(
+        "stream complete no marker stripped",
+        stripStreamingReactionMarker("Poem ends [no marker]"),
+        "Poem ends",
+    )
+    check(
+        "stream partial no marker held",
+        stripStreamingReactionMarker("Poem ends [no mar"),
+        "Poem ends",
+    )
+    check(
+        "stream partial react held",
+        stripStreamingReactionMarker("Nice [react:"),
+        "Nice",
+    )
+    check(
+        "stream complete react stripped",
+        stripStreamingReactionMarker("Nice [react:🔥]"),
+        "Nice",
+    )
+    check(
+        "stream disambiguated text shown",
+        stripStreamingReactionMarker("See the [notebook]"),
+        "See the [notebook]",
+    )
+    check(
+        "stream plain untouched",
+        stripStreamingReactionMarker("Just streaming text"),
+        "Just streaming text",
+    )
+
     // --- 6. Variant normalisation (display-only) ---
     check("tone thumbs", normalizeReaction("👍🏽"), "👍")
     check("tone clap", normalizeReaction("👏🏻"), "👏")
@@ -385,7 +477,10 @@ fun main() {
     check("invite has marker example", AI_REACTION_INVITE.contains("[react:❤️]"), true)
     check("invite lists all 7", QUICK_REACTIONS.all { AI_REACTION_INVITE.contains(it) }, true)
     check("invite never says love", AI_REACTION_INVITE.contains("love"), false)
-    check("invite says or nothing", AI_REACTION_INVITE.contains("or end with no marker"), true)
+    // The invite must not hand the model a phrase it can
+    // literalise into a "[no marker]" token (2026-12-18).
+    check("invite says add nothing", AI_REACTION_INVITE.contains("add nothing at all"), true)
+    check("invite never says no marker", AI_REACTION_INVITE.contains("no marker"), false)
     // The sparing rule (user's rule, 2026-12-11): the model must NOT
     // react to every message — only rarely, only when a reaction
     // genuinely fits, and most replies must have none at all.
