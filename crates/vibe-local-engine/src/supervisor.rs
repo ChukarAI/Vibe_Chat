@@ -2806,6 +2806,13 @@ fn ui_generation_cores(topology: &CpuTopology) -> Vec<u32> {
     let mut cores = eff;
     cores.push(*shared);
     cores.sort_unstable();
+    // A mask covering every core restricts nothing (single
+    // performance core beside the efficiency cluster): touching
+    // affinity then only risks a metadata claim that no real
+    // balancing happened. Report none instead.
+    if cores.len() as u32 >= topology.cores {
+        return Vec::new();
+    }
     cores
 }
 
@@ -2842,53 +2849,68 @@ fn ui_generation_cores(topology: &CpuTopology) -> Vec<u32> {
 /// Inference nice -2 stays below display priority -4, so on
 /// the shared core a frame preempts, completes, and the worker
 /// resumes — priority decides latency, affinity caps the total
-/// stolen time. Background hwui raster tasks have no frame
-/// deadline and stay on the efficiency cores alone. Part of
+/// stolen time. The hwui raster tasks get the same mask, not
+/// efficiency exile: rasterising the glass backdrop is on the
+/// frame critical path, and the cap that protects decode is
+/// per-core, not per-thread — however many UI threads share
+/// the mask, together they can still occupy at most the one
+/// shared performance core. Part of
 /// the 7.5 -> 10 gain was also the top-k-first sampler order,
 /// which stays, so decode does not depend on total UI exile.
 /// Best-effort: an OS refusal leaves the thread where it was
 /// and reports no applied cores for it.
 struct UiAffinityGuard {
-    saved: Vec<(i32, Vec<u32>)>,
+    /// (tid, original mask, applied mask, comm at engage time)
+    saved: Vec<(i32, Vec<u32>, Vec<u32>, String)>,
     applied_cores: Vec<u32>,
 }
 
 impl UiAffinityGuard {
     fn engage() -> Self {
         let topology = host_topology();
-        let deadline = ui_generation_cores(topology);
-        let background = efficiency_cores(topology);
+        let mask = ui_generation_cores(topology);
         let mut guard = Self {
             saved: Vec::new(),
             applied_cores: Vec::new(),
         };
-        if deadline.is_empty() {
+        if mask.is_empty() {
             return guard;
         }
         for (tid, is_deadline) in ui_thread_ids() {
-            let mask = if is_deadline { &deadline } else { &background };
-            if mask.is_empty() {
-                continue;
-            }
             let Some(original) = thread_affinity(tid) else {
                 continue;
             };
-            if set_thread_affinity(tid, mask) {
+            if set_thread_affinity(tid, &mask) {
                 // Verify, do not assume: Android cpusets/task
                 // profiles can widen or refuse a mask, and the
                 // metadata must only claim cores that stuck.
                 match thread_affinity(tid) {
                     Some(now) if !now.is_empty() && now.iter().all(|c| mask.contains(c)) => {
-                        guard.saved.push((tid, original));
-                        for cpu in mask {
-                            if !guard.applied_cores.contains(cpu) {
-                                guard.applied_cores.push(*cpu);
+                        // Only the deadline band (main/RenderThread)
+                        // counts toward the reported ui cores, and
+                        // only the mask that actually stuck — if
+                        // just a raster task moved, or the OS
+                        // narrowed the mask, metadata must not
+                        // claim the full requested band.
+                        if is_deadline {
+                            for cpu in &now {
+                                if !guard.applied_cores.contains(cpu) {
+                                    guard.applied_cores.push(*cpu);
+                                }
                             }
                         }
+                        guard.saved.push((
+                            tid,
+                            original,
+                            now,
+                            thread_comm(tid).unwrap_or_default(),
+                        ));
                     }
                     other => {
                         eprintln!("[vibe-engine] ui affinity tid {tid} did not stick: {other:?}");
-                        let _ = set_thread_affinity(tid, &original);
+                        if !set_thread_affinity(tid, &original) {
+                            eprintln!("[vibe-engine] ui affinity tid {tid} restore failed");
+                        }
                     }
                 }
             }
@@ -2900,17 +2922,49 @@ impl UiAffinityGuard {
 
 impl Drop for UiAffinityGuard {
     fn drop(&mut self) {
-        for (tid, cores) in self.saved.drain(..) {
-            let _ = set_thread_affinity(tid, &cores);
+        let pid = std::process::id() as i32;
+        for (tid, original, applied, comm) in self.saved.drain(..) {
+            // A render/raster thread can die during a long
+            // generation and its tid be reused by an unrelated
+            // thread; never stamp the saved mask onto that.
+            // The main thread (tid == pid) cannot be reused
+            // while this process lives.
+            if tid != pid && !comm.is_empty() && thread_comm(tid).as_deref() != Some(comm.as_str())
+            {
+                continue;
+            }
+            // If the system changed the mask meanwhile (cpuset
+            // foreground/background transition), its newer
+            // decision wins over our stale original.
+            match thread_affinity(tid) {
+                Some(now) if now.iter().all(|c| applied.contains(c)) => {
+                    let _ = set_thread_affinity(tid, &original);
+                }
+                _ => {}
+            }
         }
     }
 }
 
+/// Kernel comm name of one of this process's threads.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn thread_comm(tid: i32) -> Option<String> {
+    std::fs::read_to_string(format!("/proc/self/task/{tid}/comm"))
+        .ok()
+        .map(|comm| comm.trim().to_string())
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn thread_comm(_tid: i32) -> Option<String> {
+    None
+}
+
 /// Thread ids of this process's UI/render threads, by kernel
-/// comm name, each flagged deadline (main/RenderThread: frame
-/// work, gets the shared performance core) or background
-/// (hwui raster tasks: efficiency cores only). GC/JIT/worker
-/// threads keep the scheduler's choice.
+/// comm name, each flagged deadline (main/RenderThread) or
+/// raster (hwui tasks). Both bands get the same generation
+/// mask; the flag only decides which threads count toward the
+/// reported ui cores. GC/JIT/worker threads keep the
+/// scheduler's choice.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn ui_thread_ids() -> Vec<(i32, bool)> {
     // The main thread's tid is the pid. Its comm on Android is
@@ -2929,11 +2983,11 @@ fn ui_thread_ids() -> Vec<(i32, bool)> {
         else {
             continue;
         };
-        let Ok(comm) = std::fs::read_to_string(entry.path().join("comm")) else {
+        let Some(comm) = thread_comm(tid) else {
             continue;
         };
         if tid != pid
-            && let Some(is_deadline) = ui_thread_deadline(comm.trim())
+            && let Some(is_deadline) = ui_thread_deadline(&comm)
         {
             tids.push((tid, is_deadline));
         }
@@ -2946,7 +3000,7 @@ fn ui_thread_ids() -> Vec<(i32, bool)> {
     Vec::new()
 }
 
-/// Some(true) = deadline band, Some(false) = background raster,
+/// Some(true) = deadline band, Some(false) = raster band,
 /// None = not a UI thread we move.
 fn ui_thread_deadline(comm: &str) -> Option<bool> {
     match comm {
@@ -6621,8 +6675,9 @@ mod tests {
     fn ui_thread_comm_matches_render_band_only() {
         // Main thread is found by tid == pid (its Android comm is
         // the package name); comm matching covers the render band.
-        // Deadline threads get the shared performance core,
-        // background raster tasks stay on efficiency cores.
+        // Deadline band counts toward reported ui cores; raster
+        // tasks share the same mask (cap is per-core) but do not
+        // count toward the claim.
         assert_eq!(ui_thread_deadline("RenderThread"), Some(true));
         assert_eq!(ui_thread_deadline("main"), Some(true));
         assert_eq!(ui_thread_deadline("hwuiTask0"), Some(false));
@@ -6702,6 +6757,13 @@ mod tests {
             perf_cores: vec![4, 5, 6, 7],
         };
         assert_eq!(ui_generation_cores(&wide), vec![0, 1, 2, 3, 4]);
+        // Single performance core: eff + shared = every core, a
+        // no-op mask must not be applied or claimed.
+        let single = CpuTopology {
+            cores: 8,
+            perf_cores: vec![7],
+        };
+        assert!(ui_generation_cores(&single).is_empty());
         assert_eq!(resolve_threads_topology(None, &topology), 2);
         assert_eq!(resolve_batch_threads_topology(None, &topology), 2);
         let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);
