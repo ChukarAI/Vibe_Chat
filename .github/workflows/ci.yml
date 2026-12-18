@@ -134,6 +134,7 @@ jobs:
           test -f android/app/src/main/jniLibs/arm64-v8a/libllama_server.so || { echo "libllama_server.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so || { echo "libllama_server_vulkan.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libvibe_local_jni.so || { echo "libvibe_local_jni.so missing after cargo-ndk"; exit 1; }
+          test -f android/app/src/main/jniLibs/arm64-v8a/libbitnet_server.so || { echo "libbitnet_server.so missing after cargo-ndk"; exit 1; }
           ls -la android/app/src/main/jniLibs/arm64-v8a/
           # The committed Vulkan binary must really link Vulkan and
           # be 16K-page aligned (Android 15+ 16K devices refuse to
@@ -163,6 +164,7 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_server.so" || { echo "APK is missing lib/arm64-v8a/libllama_server.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_server_vulkan.so" || { echo "APK is missing lib/arm64-v8a/libllama_server_vulkan.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libvibe_local_jni.so" || { echo "APK is missing lib/arm64-v8a/libvibe_local_jni.so"; exit 1; }
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libbitnet_server.so" || { echo "APK is missing lib/arm64-v8a/libbitnet_server.so"; exit 1; }
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload debug APK
@@ -204,6 +206,10 @@ jobs:
 
       - name: Apply ARM NEON I2_S kernel patch
         run: |
+          # The patched kernel hardcodes ACT_PARALLEL semantics
+          # (one weight row x nrc activation rows); fail loudly
+          # if upstream ever drops that define.
+          grep -q '^#define ACT_PARALLEL' bitnet-upstream/include/gemm-config.h || { echo "ACT_PARALLEL define gone upstream; NEON patch semantics invalid"; exit 1; }
           git -C bitnet-upstream/3rdparty/llama.cpp apply --check \
             "$GITHUB_WORKSPACE/patches/bitnet-i2s-arm-neon.patch"
           git -C bitnet-upstream/3rdparty/llama.cpp apply \
@@ -237,6 +243,8 @@ jobs:
             -DLLAMA_BUILD_TOOLS=ON \
             -DLLAMA_BUILD_COMMON=ON \
             -DGGML_OPENMP=OFF \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384" \
             -G "Unix Makefiles"
           # The fork's server target name varies by version
           # (llama-server vs server): discover it, log candidates.
@@ -253,10 +261,25 @@ jobs:
           cp "$BIN" bitnet-out/libbitnet_server.so
           chmod 755 bitnet-out/libbitnet_server.so
           file bitnet-out/libbitnet_server.so
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-            -h bitnet-out/libbitnet_server.so | grep -i machine
-          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" \
-            -d bitnet-out/libbitnet_server.so | grep NEEDED || true
+          READELF="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          # Assertions, not logs: AArch64, system-only NEEDED
+          # (static c++_static; a libc++_shared entry would mean
+          # the sidecar cannot exec from nativeLibraryDir), and
+          # 16K-page LOAD alignment like the Vulkan binary.
+          "$READELF" -h bitnet-out/libbitnet_server.so | grep -q 'Machine:.*AArch64' || { echo "libbitnet_server.so is not AArch64"; exit 1; }
+          "$READELF" -d bitnet-out/libbitnet_server.so | grep NEEDED
+          if "$READELF" -d bitnet-out/libbitnet_server.so | grep NEEDED | grep -vqE 'libc\.so|libm\.so|libdl\.so'; then echo "libbitnet_server.so has non-system NEEDED entries"; exit 1; fi
+          python3 - "$READELF" bitnet-out/libbitnet_server.so <<'EOF'
+          import subprocess, sys
+          out = subprocess.check_output([sys.argv[1], "-lW", sys.argv[2]], text=True)
+          loads = [line.split() for line in out.splitlines() if line.strip().startswith("LOAD")]
+          assert loads, "no LOAD segments"
+          for seg in loads:
+              align = int(seg[-1], 16)
+              assert align >= 16384, f"LOAD segment align {seg[-1]} < 16K (16384)"
+          print(f"16K alignment ok: {len(loads)} LOAD segments")
+          EOF
+          sha256sum bitnet-out/libbitnet_server.so
           ls -la bitnet-out/
 
       - name: Upload libbitnet_server.so

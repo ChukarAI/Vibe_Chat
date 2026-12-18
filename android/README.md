@@ -211,7 +211,10 @@ it exactly like llama-server and reports `engine: "bitnet-server"`.
   its `3rdparty/llama.cpp` submodule is the isHuangXin fork at
   `390c307752ab78fd8189f359d6954c9ba1be74af`.
 - **Build:** the `bitnet-server-android` CI job builds it with NDK
-  r27c, `arm64-v8a`, `android-26`, `c++_static`, static, Release,
+  r27c, `arm64-v8a`, `android-28` (the fork's mtmd subprocess
+  code needs `posix_spawn`, API 28+; BitNet therefore needs
+  Android 9+ even though the app itself is minSdk 26),
+  `c++_static`, static, Release,
   I2_S kernels (`BITNET_ARM_TL1=OFF` — I2_S runs on every ARM64 CPU;
   TL1 needs model-shape codegen and is a follow-up), strips it, and
   uploads `libbitnet_server.so`. Before building, CI applies
@@ -223,9 +226,11 @@ it exactly like llama-server and reports `engine: "bitnet-server"`.
   them). The patch adds a NEON kernel with the correct interleaved
   layout. Commit that artifact into
   `android/app/src/main/jniLibs/arm64-v8a/` (mode 755) like
-  `libllama_server.so`. **Until that binary is committed, BitNet
-  models fail at load with an honest "binary not found" error** —
-  they never fall back to llama-server or micro-eval.
+  `libllama_server.so`, recording the CI run + sha256 in the
+  commit message. **An APK built before that replacement still
+  ships the previous binary** — check the commit, not just the
+  file's presence. BitNet models never fall back to
+  llama-server or micro-eval.
 - **Routing** (`crate::bitnet::route_backend`): GGUF architecture
   `bitnet`, or bitnet.cpp file conventions (`ggml-model-i2_s.gguf`,
   `*-tl1.gguf`, `BitNet-b1.58-*`) go to bitnet.cpp. Everything else

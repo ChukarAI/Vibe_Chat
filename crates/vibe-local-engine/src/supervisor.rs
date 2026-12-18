@@ -4167,6 +4167,14 @@ fn load_bitnet_model(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
         );
     }
+    if let Some(api) = crate::bitnet::android_api_level()
+        && api < crate::bitnet::BITNET_MIN_ANDROID_API
+    {
+        anyhow::bail!(
+            "BitNet needs Android 9 (API {}) or newer; this device is API {api}",
+            crate::bitnet::BITNET_MIN_ANDROID_API
+        );
+    }
     let Some(binary) = crate::bitnet::resolve_server_path(
         config.bitnet_server_path.as_ref(),
         config.android_lib_dir.as_deref(),
@@ -4405,10 +4413,14 @@ fn bitnet_chat(
         .iter()
         .map(|m| (m.role.clone(), m.content.clone()))
         .collect();
-    let temperature = sampling
-        .resolve_for_model("bitnet")
-        .temperature
-        .unwrap_or(0.7);
+    let resolved = sampling.resolve_for_model("bitnet");
+    let defaults = crate::bitnet::CompletionSampling::default();
+    let completion_sampling = crate::bitnet::CompletionSampling {
+        temperature: resolved.temperature.unwrap_or(defaults.temperature),
+        top_p: resolved.top_p.unwrap_or(defaults.top_p),
+        top_k: resolved.top_k.unwrap_or(defaults.top_k),
+        repeat_penalty: resolved.repeat_penalty.unwrap_or(defaults.repeat_penalty),
+    };
     // One attempt: (final chunk JSON, raw content, cancelled).
     let attempt =
         |pairs: &[(String, String)]| -> anyhow::Result<(serde_json::Value, String, bool)> {
@@ -4429,7 +4441,7 @@ fn bitnet_chat(
                 .send_json(crate::bitnet::completion_body(
                     &prompt,
                     n_predict,
-                    temperature,
+                    completion_sampling,
                     on_delta.is_some(),
                 ));
             let resp = match resp {

@@ -54,6 +54,28 @@ pub const BITNET_SERVER_ANDROID_LIB: &str = "libbitnet_server.so";
 pub const BITNET_MAX_CTX: u32 = 2048;
 /// Reply cap for BitNet: the 2048 window must hold prompt + reply.
 pub const BITNET_MAX_TOKENS: u32 = 512;
+/// The packaged sidecar is built for android-28 (the fork's mtmd
+/// subprocess code needs `posix_spawn`, API 28+), so on API 26/27
+/// it cannot exec even though the app itself is minSdk 26.
+pub const BITNET_MIN_ANDROID_API: u32 = 28;
+
+/// Android API level via getprop (None off Android / unreadable —
+/// unknown never blocks a load, the spawn error stays honest).
+pub fn android_api_level() -> Option<u32> {
+    #[cfg(target_os = "android")]
+    {
+        std::process::Command::new("getprop")
+            .arg("ro.build.version.sdk")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .and_then(|s| s.trim().parse().ok())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        None
+    }
+}
 
 /// Format messages in BitNet b1.58's OWN chat template
 /// (`<|begin_of_text|>System: …<|eot_id|>User: …<|eot_id|>Assistant:`)
@@ -67,7 +89,7 @@ pub const BITNET_MAX_TOKENS: u32 = 512;
 /// trained on, and it answers with immediate EOS — silence. The raw
 /// completion prompt is exact by construction.
 ///
-/// Budget: prompt chars are capped at ~3 chars/token of
+/// Budget: prompt bytes are capped at ~2.5 bytes/token of
 /// (ctx − reply − margin); the system prompt is shortened first,
 /// then oldest turns drop, the last user turn always survives
 /// (head-truncated if enormous). Image parts never reach here —
@@ -79,7 +101,7 @@ pub fn completion_prompt(
 ) -> (String, u32) {
     let n_predict = max_tokens.clamp(1, BITNET_MAX_TOKENS);
     let ctx = ctx.clamp(512, BITNET_MAX_CTX);
-    let budget_chars = ((ctx.saturating_sub(n_predict + 64)) as usize) * 3;
+    let budget_chars = ((ctx.saturating_sub(n_predict + 64)) as usize) * 5 / 2;
     let clean = |t: &str| {
         t.replace("<|eot_id|>", "")
             .replace("<|begin_of_text|>", "")
@@ -133,21 +155,50 @@ pub fn completion_prompt(
     (prompt, n_predict)
 }
 
+/// Sampling forwarded to the BitNet `/completion` endpoint.
+/// Previously only temperature (clamped to 1.0, half the app
+/// range) and a hardcoded top_p reached the server, so the
+/// user's top_k/repeat-penalty settings silently did nothing
+/// on BitNet models.
+#[derive(Debug, Clone, Copy)]
+pub struct CompletionSampling {
+    pub temperature: f64,
+    pub top_p: f64,
+    pub top_k: i64,
+    pub repeat_penalty: f64,
+}
+
+impl Default for CompletionSampling {
+    fn default() -> Self {
+        // Canonical app defaults (vibe-local-sampling).
+        Self {
+            temperature: 0.7,
+            top_p: 0.8,
+            top_k: 20,
+            repeat_penalty: 1.12,
+        }
+    }
+}
+
 /// Minimal `/completion` body: only fields every llama.cpp fork
-/// accepts. No top_k/min_p/penalties/grammar/tools — unsupported
-/// fields are a rejection risk on the older fork for zero gain here.
+/// accepts. No min_p/grammar/tools — unsupported fields are a
+/// rejection risk on the older fork for zero gain here.
 pub fn completion_body(
     prompt: &str,
     n_predict: u32,
-    temperature: f64,
+    sampling: CompletionSampling,
     stream: bool,
 ) -> serde_json::Value {
     serde_json::json!({
         "prompt": prompt,
         "n_predict": n_predict,
-        "temperature": temperature.clamp(0.0, 1.0),
-        "top_p": 0.9,
-        "stop": ["<|eot_id|>", "<|end_of_text|>"],
+        "temperature": sampling.temperature.clamp(0.0, 2.0),
+        "top_p": sampling.top_p.clamp(0.01, 1.0),
+        "top_k": sampling.top_k.clamp(0, 1000),
+        "repeat_penalty": sampling.repeat_penalty.clamp(0.0, 2.0),
+        // "\nUser:" stops a continuation that invents the next
+        // turn when the model misses its <|eot_id|>.
+        "stop": ["<|eot_id|>", "<|end_of_text|>", "\nUser:"],
         // Reuse the slot KV for the common prefix: with false,
         // every turn re-prefilled system + whole history from
         // scratch, which on the scalar ARM I2_S kernel meant
@@ -483,7 +534,11 @@ mod tests {
         }
         many.push(("user".into(), "final question".into()));
         let (prompt, _) = completion_prompt(&many, 2048, 512);
-        assert!(prompt.len() <= (2048 - 512 - 64) * 3, "{}", prompt.len());
+        assert!(
+            prompt.len() <= (2048 - 512 - 64) * 5 / 2,
+            "{}",
+            prompt.len()
+        );
         assert!(prompt.contains("final question"));
         assert!(prompt.ends_with("Assistant:"));
         // Special-token injection in user text is stripped.
@@ -529,10 +584,16 @@ mod tests {
         assert!(!args.iter().any(|a| a == "--cpu-mask"));
         assert!(!args.iter().any(|a| a == "-ngl"));
         // Streaming flag is explicit both ways.
-        assert_eq!(completion_body("p", 8, 0.7, true)["stream"], true);
-        assert_eq!(completion_body("p", 8, 0.7, false)["stream"], false);
+        let body = completion_body("p", 8, CompletionSampling::default(), true);
+        assert_eq!(body["stream"], true);
+        assert_eq!(body["temperature"], 0.7);
+        assert_eq!(body["top_k"], 20);
+        assert_eq!(
+            completion_body("p", 8, CompletionSampling::default(), false)["stream"],
+            false
+        );
         // Chat reuses the KV prefix; re-prefilling the whole
         // history every turn was minutes on the phone.
-        assert_eq!(completion_body("p", 8, 0.7, true)["cache_prompt"], true);
+        assert_eq!(body["cache_prompt"], true);
     }
 }
