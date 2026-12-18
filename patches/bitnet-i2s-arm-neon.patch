@@ -1,0 +1,157 @@
+diff --git a/ggml/src/ggml-cpu/quants.c b/ggml/src/ggml-cpu/quants.c
+--- a/ggml/src/ggml-cpu/quants.c
++++ b/ggml/src/ggml-cpu/quants.c
+@@ -1490,20 +1490,110 @@ static void ggml_vec_dot_i2_i8_s_1x1(int n, float * s, size_t bs, const void * v
+         int sumi = hsum_i32_8(accu);
+         s[row] = (float)sumi;
+     }
++#elif defined(__aarch64__) && defined(__ARM_NEON)
++    // ARM NEON path (Vibe Local patch). Upstream shipped only an
++    // AVX2 kernel here; on ARM this fell through to a scalar loop
++    // that was both ~20x slower (minutes of prefill for a 2.4B
++    // model on a phone) and wrong: it read the packed weights as
++    // sequential 2-bit fields and applied the {-1,0,+1} map,
++    // while the I2_S layout is 128-value blocks interleaved into
++    // 32 bytes (byte gp holds positions gp, 32+gp, 64+gp, 96+gp;
++    // see dequantize_row_i2_s) and every caller post-processes
++    // the RAW code dot product with (sum - act_sum) * scale.
++    //
++    // Semantics are the ACT_PARALLEL ones the GEMM caller uses:
++    // one weight row (vx) against nrc activation rows (vy, stride
++    // by), results at s[col * bs]. nrc == 1 (GEMV / generic
++    // vec_dot) is the same shape with a single column.
++    const uint8_t * x = (const uint8_t *)vx;
++    const int8_t *  y = (const int8_t *)vy;
++    const uint8x16_t mask = vdupq_n_u8(0x03);
++    const int nb = n / 128;
++
++    for (int col = 0; col < nrc; col += 4) {
++        const int8_t * yc[4];
++        int32x4_t acc[4];
++        for (int c = 0; c < 4; c++) {
++            yc[c]  = y + (size_t)(col + c < nrc ? col + c : col) * by;
++            acc[c] = vdupq_n_s32(0);
++        }
++        for (int b = 0; b < nb; b++) {
++            const uint8x16_t p0 = vld1q_u8(x + b * 32);
++            const uint8x16_t p1 = vld1q_u8(x + b * 32 + 16);
++            int16x8_t acc16[4];
++            for (int c = 0; c < 4; c++) {
++                acc16[c] = vdupq_n_s16(0);
++            }
++            // One 32-value segment: shift picks the code field,
++            // OFF is the segment's first position in the block.
++#if defined(__ARM_FEATURE_DOTPROD)
++#define GGML_I2S_NEON_KC(SHIFT, OFF, C) do { \
++                if (col + (C) < nrc) { \
++                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p0, SHIFT), mask)); \
++                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p1, SHIFT), mask)); \
++                    acc[C] = vdotq_s32(acc[C], w0, vld1q_s8(yc[C] + b * 128 + OFF)); \
++                    acc[C] = vdotq_s32(acc[C], w1, vld1q_s8(yc[C] + b * 128 + OFF + 16)); \
++                } \
++            } while (0)
++#else
++#define GGML_I2S_NEON_KC(SHIFT, OFF, C) do { \
++                if (col + (C) < nrc) { \
++                    const int8x16_t w0 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p0, SHIFT), mask)); \
++                    const int8x16_t w1 = vreinterpretq_s8_u8(vandq_u8(vshrq_n_u8(p1, SHIFT), mask)); \
++                    const int8x16_t y0 = vld1q_s8(yc[C] + b * 128 + OFF); \
++                    const int8x16_t y1 = vld1q_s8(yc[C] + b * 128 + OFF + 16); \
++                    acc16[C] = vmlal_s8(acc16[C], vget_low_s8(w0), vget_low_s8(y0)); \
++                    acc16[C] = vmlal_high_s8(acc16[C], w0, y0); \
++                    acc16[C] = vmlal_s8(acc16[C], vget_low_s8(w1), vget_low_s8(y1)); \
++                    acc16[C] = vmlal_high_s8(acc16[C], w1, y1); \
++                } \
++            } while (0)
++#endif
++#define GGML_I2S_NEON_K(SHIFT, OFF) do { \
++                GGML_I2S_NEON_KC(SHIFT, OFF, 0); \
++                GGML_I2S_NEON_KC(SHIFT, OFF, 1); \
++                GGML_I2S_NEON_KC(SHIFT, OFF, 2); \
++                GGML_I2S_NEON_KC(SHIFT, OFF, 3); \
++            } while (0)
++            GGML_I2S_NEON_K(6, 0);
++            GGML_I2S_NEON_K(4, 32);
++            GGML_I2S_NEON_K(2, 64);
++            GGML_I2S_NEON_K(0, 96);
++#undef GGML_I2S_NEON_K
++#undef GGML_I2S_NEON_KC
++#if !defined(__ARM_FEATURE_DOTPROD)
++            // int16 lanes hold at most 16 products of |code*y| <=
++            // 254 per block, far from overflow; widen per block.
++            for (int c = 0; c < 4; c++) {
++                acc[c] = vaddq_s32(acc[c],
++                    vaddq_s32(vmovl_s16(vget_low_s16(acc16[c])),
++                              vmovl_high_s16(acc16[c])));
++            }
++#endif
++        }
++        for (int c = 0; c < 4 && col + c < nrc; c++) {
++            int32_t sum = vaddlvq_s32(acc[c]);
++            // Tail past the last full 128 block (BitNet shapes are
++            // multiples of 128; this keeps odd n correct anyway).
++            for (int i = nb * 128; i < n; i++) {
++                const int pos = i - nb * 128;
++                const int code = (x[nb * 32 + (pos % 32)] >> (6 - 2 * (pos / 32))) & 0x03;
++                sum += code * yc[c][i];
++            }
++            s[(col + c) * bs] = (float)sum;
++        }
++    }
+ #else
+-    // Scalar fallback
++    // Scalar fallback: same ACT_PARALLEL semantics and raw-code
++    // interleaved layout as the NEON path above.
+     const uint8_t * x = (const uint8_t *)vx;
+     const int8_t * y  = (const int8_t *)vy;
+-    static const int map2bit[4] = { -1, 0, 1, 0 };
+-    for (int row = 0; row < nrc; row++) {
++    for (int col = 0; col < nrc; col++) {
++        const int8_t * yc = y + (size_t)col * by;
+         int32_t sum = 0;
+         for (int i = 0; i < n; i++) {
+-            int byte_idx = i / 4;
+-            int bit_pos = 6 - 2 * (i % 4);
+-            int w = map2bit[(x[row * (n/4) + byte_idx] >> bit_pos) & 0x03];
+-            sum += w * y[i];
++            const int pos = i % 128;
++            const int code = (x[(i / 128) * 32 + (pos % 32)] >> (6 - 2 * (pos / 32))) & 0x03;
++            sum += code * yc[i];
+         }
+-        s[row] = (float)sum;
++        s[col * bs] = (float)sum;
+     }
+ #endif
+ }
+diff --git a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1236,13 +1236,13 @@
+                     const char * src1_col_de = (const char *)wdata + (i11 * nb11 / 4);
+                     float * dst_col = (float *)((char *)dst->data + (i1 * nb1 + i2 * nb2 + i3 * nb3));
+ 
+-                    if (iir0 + blck_0 - 1 < ir0_end) {
+-                        // Fast path: process 16 rows at once
+-                        vec_dot(ne00, &tmp[0], 1,
+-                            src0_row + iir0 * nb01 / 4, nb01,
+-                            src1_col_de, 0, 16);
+-                        for (int row = 0; row < 16; row++) {
+-                            tmp[row] = (tmp[row] - act_sums[i1]) / (act_scales[i1]) * (*scale);
+-                        }
+-                    } else {
++                    {
++                        // vec_dot I2_S semantics are ACT_PARALLEL
++                        // (one weight row x nrc activation rows);
++                        // the old 16-weight-rows-at-once call only
++                        // matched the AVX2 kernel. Dense 2D weights
++                        // never reach this chunk path (the GEMM
++                        // fast path returns first); keep it correct
++                        // per row for any other shape.
+                         // Slow path: process rows one by one
+                         for (int64_t ir0 = iir0; ir0 < iir0 + blck_0 && ir0 < ir0_end; ++ir0) {
+                             vec_dot(ne00, &tmp[ir0 - iir0], 0,
+                                 src0_row + ir0 * nb01 / 4, 0,
+                                 src1_col_de, 0, 1);
+                             tmp[ir0 - iir0] = (tmp[ir0 - iir0] - act_sums[i1]) / (act_scales[i1]) * (*scale);
+                         }
+                     }

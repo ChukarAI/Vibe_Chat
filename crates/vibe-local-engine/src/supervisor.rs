@@ -2536,9 +2536,7 @@ fn status_of(
         n_threads: loaded
             .as_ref()
             .map(|m| resolve_threads_for_host(m.req.n_threads)),
-        n_threads_batch: loaded
-            .as_ref()
-            .map(|m| resolve_batch_threads_for_host(m.req.n_threads)),
+        n_threads_batch: loaded.as_ref().map(batch_threads_for),
         perf_cores: loaded
             .as_ref()
             .map(|m| masked_perf_cores(&m.req))
@@ -2825,6 +2823,39 @@ fn resolve_batch_threads_topology(requested: Option<u32>, topology: &CpuTopology
 
 fn resolve_batch_threads_for_host(requested: Option<u32>) -> u32 {
     resolve_batch_threads_topology(requested, host_topology())
+}
+
+/// BitNet prompt-processing threads. Unlike llama.cpp chat —
+/// where widening prefill onto efficiency cores measured slower
+/// once the UI competed — BitNet prefill is the bottleneck phase
+/// (the ARM I2_S kernel path is far weaker per core than
+/// llama.cpp's Q4 kernels; on the phone it was minutes), and it
+/// is brief: the UI only shows Reading while it runs. So the
+/// default path prefills on cores-2 (6 on an 8-core phone, no
+/// perf mask — the pool spreads), while decode keeps the
+/// performance-core placement. An explicit user setting is
+/// honoured exactly, like everywhere else.
+fn resolve_bitnet_batch_threads_topology(requested: Option<u32>, topology: &CpuTopology) -> u32 {
+    let cores = topology.cores.max(1);
+    match requested {
+        Some(_) => resolve_threads_topology(requested, topology),
+        None => cores.saturating_sub(2).clamp(2.min(cores), 8),
+    }
+}
+
+fn resolve_bitnet_batch_threads_for_host(requested: Option<u32>) -> u32 {
+    resolve_bitnet_batch_threads_topology(requested, host_topology())
+}
+
+/// Batch threads a loaded model actually spawned with, by engine
+/// — status and chat metadata read it from here so the number
+/// shown is the number spawned.
+fn batch_threads_for(model: &LoadedModel) -> u32 {
+    if model.engine == "bitnet-server" {
+        resolve_bitnet_batch_threads_for_host(model.req.n_threads)
+    } else {
+        resolve_batch_threads_for_host(model.req.n_threads)
+    }
 }
 
 /// llama-server `--cpu-mask` hex for the performance cores, when
@@ -4151,7 +4182,10 @@ fn load_bitnet_model(
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
     let threads = resolve_threads_for_host(req.n_threads);
-    let threads_batch = resolve_batch_threads_for_host(req.n_threads);
+    // Prefill spreads wider than decode for BitNet (see
+    // resolve_bitnet_batch_threads_topology); the batch mask then
+    // only applies when that count still fits the perf cores.
+    let threads_batch = resolve_bitnet_batch_threads_for_host(req.n_threads);
     let topology = host_topology();
     for arg in crate::bitnet::server_args(
         &req.path,
@@ -4807,7 +4841,7 @@ fn chat_with(
         draft_tokens,
         draft_accepted,
         n_threads: Some(resolve_threads_for_host(model.req.n_threads)),
-        n_threads_batch: Some(resolve_batch_threads_for_host(model.req.n_threads)),
+        n_threads_batch: Some(batch_threads_for(model)),
         perf_cores: masked_perf_cores(&model.req),
         inference_nice: child_nice(model),
         ui_cores: Vec::new(),
@@ -7164,6 +7198,11 @@ mod tests {
         assert_eq!(efficiency_cores(&single), vec![0, 1, 2, 3, 4, 5, 6]);
         assert_eq!(resolve_threads_topology(None, &topology), 2);
         assert_eq!(resolve_batch_threads_topology(None, &topology), 2);
+        // BitNet prefill spreads to cores-2 on the same phone
+        // (decode stays 2); an explicit setting is honoured.
+        assert_eq!(resolve_bitnet_batch_threads_topology(None, &topology), 6);
+        assert_eq!(resolve_bitnet_batch_threads_topology(Some(2), &topology), 2);
+        assert_eq!(perf_cpu_mask(&topology, 6), None);
         let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);
         let joined = args.join(" ");
         assert!(joined.contains("--threads 2"), "{joined}");

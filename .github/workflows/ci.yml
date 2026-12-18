@@ -180,6 +180,13 @@ jobs:
   # fail honestly at load ("binary not found"), never fall back.
   # I2_S kernels (BITNET_ARM_TL1=OFF): I2_S runs on every ARM64 CPU;
   # TL1 needs model-shape-specific codegen headers and is a follow-up.
+  # patches/bitnet-i2s-arm-neon.patch is applied to the fork first:
+  # upstream's I2_S vec_dot has an AVX2 kernel only, so on ARM it
+  # fell through to a scalar loop that was ~20x slower (minutes of
+  # prefill on a phone) and read the packed layout wrong. The patch
+  # adds a NEON kernel with the correct interleaved layout. After a
+  # green run the artifact must be committed into jniLibs by hand —
+  # an APK built before that still ships the old scalar binary.
   bitnet-server-android:
     name: bitnet-server-android (bitnet.cpp arm64)
     runs-on: ubuntu-latest
@@ -194,6 +201,13 @@ jobs:
           ref: 0b341e582afbf9e1011f24744b554c96a3477eb5
           path: bitnet-upstream
           submodules: recursive
+
+      - name: Apply ARM NEON I2_S kernel patch
+        run: |
+          git -C bitnet-upstream/3rdparty/llama.cpp apply --check \
+            "$GITHUB_WORKSPACE/patches/bitnet-i2s-arm-neon.patch"
+          git -C bitnet-upstream/3rdparty/llama.cpp apply \
+            "$GITHUB_WORKSPACE/patches/bitnet-i2s-arm-neon.patch"
 
       - name: Install Android NDK r27
         run: |

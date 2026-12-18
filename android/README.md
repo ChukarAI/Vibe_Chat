@@ -214,7 +214,14 @@ it exactly like llama-server and reports `engine: "bitnet-server"`.
   r27c, `arm64-v8a`, `android-26`, `c++_static`, static, Release,
   I2_S kernels (`BITNET_ARM_TL1=OFF` — I2_S runs on every ARM64 CPU;
   TL1 needs model-shape codegen and is a follow-up), strips it, and
-  uploads `libbitnet_server.so`. Commit that artifact into
+  uploads `libbitnet_server.so`. Before building, CI applies
+  `patches/bitnet-i2s-arm-neon.patch` to the fork: upstream's I2_S
+  `vec_dot` has an AVX2 kernel only, so on ARM it fell through to a
+  scalar loop that read the packed layout wrong and took minutes
+  of prefill on a phone (the NEON kernels in upstream
+  `src/ggml-bitnet-mad.cpp` are never compiled — no target lists
+  them). The patch adds a NEON kernel with the correct interleaved
+  layout. Commit that artifact into
   `android/app/src/main/jniLibs/arm64-v8a/` (mode 755) like
   `libllama_server.so`. **Until that binary is committed, BitNet
   models fail at load with an honest "binary not found" error** —

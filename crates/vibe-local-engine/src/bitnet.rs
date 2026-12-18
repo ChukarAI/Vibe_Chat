@@ -148,7 +148,11 @@ pub fn completion_body(
         "temperature": temperature.clamp(0.0, 1.0),
         "top_p": 0.9,
         "stop": ["<|eot_id|>", "<|end_of_text|>"],
-        "cache_prompt": false,
+        // Reuse the slot KV for the common prefix: with false,
+        // every turn re-prefilled system + whole history from
+        // scratch, which on the scalar ARM I2_S kernel meant
+        // minutes before the first token of every reply.
+        "cache_prompt": true,
         // Streaming is load-bearing, not cosmetic: without it the
         // UI sits on "Reading..." with zero tokens for the WHOLE
         // generation (measured on device: 225 s, no token, Stop
@@ -527,5 +531,8 @@ mod tests {
         // Streaming flag is explicit both ways.
         assert_eq!(completion_body("p", 8, 0.7, true)["stream"], true);
         assert_eq!(completion_body("p", 8, 0.7, false)["stream"], false);
+        // Chat reuses the KV prefix; re-prefilling the whole
+        // history every turn was minutes on the phone.
+        assert_eq!(completion_body("p", 8, 0.7, true)["cache_prompt"], true);
     }
 }
