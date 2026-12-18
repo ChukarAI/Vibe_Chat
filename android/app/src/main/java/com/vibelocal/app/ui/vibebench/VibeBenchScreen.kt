@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.selection.selectable
@@ -48,6 +49,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.luminance
@@ -167,8 +169,13 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
 
         item {
             SectionCard(title = stringResource(R.string.vb_backend_title)) {
+                // Plain CPU/GPU/NPU only: Auto-tune (Hybrid) and
+                // Speculative moved to Settings → Performance
+                // (user, 2026-12-18).
                 BackendSegmented(
-                    options = state.backendOptions,
+                    options = state.backendOptions.filter {
+                        it.backend != BenchmarkBackend.HYBRID
+                    },
                     backend = state.backend,
                     enabled = !state.running,
                     onBackend = vm::setBackend,
@@ -185,42 +192,11 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (state.backend == BenchmarkBackend.HYBRID) {
-                    // Auto-tune is the primary Hybrid path: sweep
-                    // 0/25/50/75/100% GPU layers and keep the
-                    // best. Manual fraction is Pro-only.
-                    Text(
-                        text = stringResource(R.string.vb_backend_autotune_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (state.proMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.vb_backend_manual_hybrid),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VibeSwitch(
-                                checked = state.manualHybrid,
-                                onCheckedChange = vm::setManualHybrid,
-                                enabled = !state.running,
-                            )
-                        }
-                        if (state.manualHybrid) {
-                            HybridFractionSegmented(
-                                fraction = state.hybridFraction,
-                                enabled = !state.running,
-                                onFraction = vm::setHybridFraction,
-                            )
-                        }
-                    }
-                }
                 state.backendOptions
-                    .filter { !it.available }
+                    .filter {
+                        !it.available &&
+                            it.backend != BenchmarkBackend.HYBRID
+                    }
                     .forEach { option ->
                         Text(
                             text = backendUnavailableText(
@@ -241,141 +217,9 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
             }
         }
 
-        if (state.proMode) {
-            item {
-                SectionCard(
-                    title = stringResource(R.string.vb_speculative_title),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(
-                                R.string.settings_speculative,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        VibeSwitch(
-                            checked = state.speculativeEnabled,
-                            onCheckedChange = vm::setSpeculativeEnabled,
-                            enabled = !state.running,
-                        )
-                    }
-                    Text(
-                        text = stringResource(
-                            R.string.vb_speculative_detail,
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme
-                            .onSurfaceVariant,
-                    )
-                    if (state.speculativeEnabled) {
-                        Text(
-                            text = stringResource(
-                                R.string.vb_speculative_draft,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        // Draft picker: every model except the
-                        // main one being benchmarked.
-                        ModelSelector(
-                            models = state.models.filter {
-                                it.path != state.selectedPath
-                            },
-                            makers = state.makers,
-                            selectedPath = state.draftPath,
-                            enabled = !state.running,
-                            onSelect = vm::setDraftPath,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = stringResource(
-                                    R.string.vb_speculative_sweep,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                            )
-                            VibeSwitch(
-                                checked = state.speculativeSweep,
-                                onCheckedChange = vm::setSpeculativeSweep,
-                                enabled = !state.running,
-                            )
-                        }
-                        if (state.speculativeSweep) {
-                            Text(
-                                text = stringResource(
-                                    R.string.vb_speculative_sweep_detail,
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
-                            )
-                        } else {
-                            Text(
-                                text = stringResource(
-                                    R.string.vb_speculative_length,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            SpeculativeSegmented(
-                                labels = SPECULATIVE_DRAFT_LENGTHS
-                                    .map { it.toString() },
-                                selectedIndex = SPECULATIVE_DRAFT_LENGTHS
-                                    .indexOf(state.draftLength)
-                                    .coerceAtLeast(0),
-                                enabled = !state.running,
-                                onSelect = { index ->
-                                    vm.setDraftLength(
-                                        SPECULATIVE_DRAFT_LENGTHS[index],
-                                    )
-                                },
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                R.string.settings_draft_backend,
-                            ),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        SpeculativeSegmented(
-                            labels = listOf(
-                                stringResource(R.string.vb_backend_cpu),
-                                stringResource(R.string.vb_backend_vulkan),
-                                stringResource(
-                                    R.string.settings_draft_backend_hybrid,
-                                ),
-                            ),
-                            selectedIndex = DraftBackend.entries
-                                .indexOf(state.draftBackend)
-                                .coerceAtLeast(0),
-                            enabled = !state.running,
-                            onSelect = { index ->
-                                vm.setDraftBackend(
-                                    DraftBackend.entries[index],
-                                )
-                            },
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.settings_draft_backend_hint,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme
-                                .onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
         item {
             VibePrimaryButton(
-                onClick = vm::run,
+                onClick = vm::runBenchmark,
                 enabled = !state.running && state.selectedPath != null,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -393,373 +237,8 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
             item { ErrorBanner(error) }
         }
 
-        if (state.autotunePoints.isNotEmpty()) {
-            item {
-                SectionCard(title = stringResource(R.string.vb_autotune_title)) {
-                    state.autotunePoints.forEach { point ->
-                        val pct = (point.requestedFraction * 100).roundToInt()
-                        val best = state.autotuneBestKey?.let {
-                            it.requestedFraction == point.requestedFraction &&
-                                it.threads == point.threads &&
-                                it.stage == point.stage
-                        } == true
-                        Text(
-                            text = if (point.result != null) {
-                                stringResource(
-                                    R.string.vb_autotune_point_threads,
-                                    pct,
-                                    point.threads,
-                                    point.result.prefillTps,
-                                    point.result.decodeTps,
-                                ) + when (point.stage) {
-                                    // Same setup measured again in a
-                                    // later stage: label it, or the
-                                    // duplicate line reads as a bug.
-                                    "threads" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_threads,
-                                    )
-                                    "sustained" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_sustained,
-                                    )
-                                    "retry" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_retry,
-                                    )
-                                    "retest" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_retest,
-                                    )
-                                    else -> ""
-                                } + if (best) {
-                                    " · " + stringResource(R.string.vb_autotune_best)
-                                } else {
-                                    ""
-                                }
-                            } else {
-                                stringResource(
-                                    R.string.vb_autotune_point_failed,
-                                    pct,
-                                    point.threads,
-                                    point.error ?: stringResource(
-                                        R.string.vb_autotune_point_invalid,
-                                    ),
-                                ) + when (point.stage) {
-                                    "retry" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_retry,
-                                    )
-                                    "retest" -> " · " + stringResource(
-                                        R.string.vb_autotune_point_stage_retest,
-                                    )
-                                    else -> ""
-                                }
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (best) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
-                        point.result?.let { r ->
-                            if (r.gpuLayersOffloaded != null && r.gpuLayersTotal != null) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.vb_gpu_layers_actual,
-                                        r.gpuLayersOffloaded,
-                                        r.gpuLayersTotal,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                    state.autotuneStage?.let { stage ->
-                        Text(
-                            text = stage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    // Fastest (sustained winner) / Coolest cards,
-                    // each applicable as chat-load defaults by
-                    // explicit tap only.
-                    listOf(
-                        Triple(state.autotuneFastest, R.string.vb_autotune_fastest, false),
-                        Triple(state.autotuneCoolest, R.string.vb_autotune_coolest, true),
-                    ).forEach { (card, titleRes, isCoolest) ->
-                        if (card?.result != null) {
-                            Text(
-                                text = stringResource(titleRes),
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(
-                                text = stringResource(
-                                    R.string.vb_autotune_setup_line,
-                                    (card.requestedFraction * 100).roundToInt(),
-                                    card.threads,
-                                    card.result.prefillTps,
-                                    card.result.decodeTps,
-                                ),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            if (!isCoolest) {
-                                Text(
-                                    text = stringResource(
-                                        R.string.vb_autotune_fastest_explanation,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                            }
-                            card.result.let { r ->
-                                if (r.gpuLayersOffloaded != null &&
-                                    r.gpuLayersTotal != null
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.vb_gpu_layers_actual,
-                                            r.gpuLayersOffloaded,
-                                            r.gpuLayersTotal,
-                                        ),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme
-                                            .onSurfaceVariant,
-                                    )
-                                }
-                            }
-                            // Thermal/sustained data behind the
-                            // secondary ranking, shown on the
-                            // card instead of staying implicit.
-                            if (!isCoolest && card.stage == "sustained") {
-                                Text(
-                                    text = stringResource(
-                                        R.string
-                                            .vb_autotune_sustained_workload,
-                                        autotuneWorkloadSeconds(
-                                            card.result.prefillTps,
-                                            card.result.decodeTps,
-                                        ),
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                text = stringResource(
-                                    R.string.vb_autotune_thermal_state,
-                                    stringResource(
-                                        when (card.thermalRank) {
-                                            0 -> R.string.vb_thermal_nominal
-                                            1 -> R.string.vb_thermal_fair
-                                            2 -> R.string.vb_thermal_serious
-                                            else ->
-                                                R.string.vb_thermal_critical
-                                        },
-                                    ),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme
-                                    .onSurfaceVariant,
-                            )
-                            card.tempRiseC?.let { rise ->
-                                Text(
-                                    text = stringResource(
-                                        if (card.stage == "sustained") {
-                                            R.string
-                                                .vb_autotune_temp_rise_sustained
-                                        } else {
-                                            R.string.vb_autotune_temp_rise
-                                        },
-                                        rise,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme
-                                        .onSurfaceVariant,
-                                )
-                            }
-                            val applied = state.autotuneApplied ==
-                                if (isCoolest) "coolest" else "fastest"
-                            TextButton(
-                                onClick = { vm.applyAutotuneDefaults(isCoolest) },
-                                enabled = !state.running && !applied,
-                            ) {
-                                Text(
-                                    stringResource(
-                                        if (applied) {
-                                            R.string.vb_autotune_applied
-                                        } else {
-                                            R.string.vb_autotune_apply
-                                        },
-                                    ),
-                                )
-                            }
-                        }
-                    }
-                    state.autotuneNote?.let { note ->
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.speculativePoints.isNotEmpty() ||
-            state.speculativeStage != null
-        ) {
-            item {
-                SectionCard(
-                    title = stringResource(R.string.vb_speculative_title),
-                ) {
-                    state.speculativePoints.forEach { point ->
-                        val best =
-                            state.speculativeBestLength == point.draftMax
-                        Text(
-                            text = if (point.result != null) {
-                                stringResource(
-                                    R.string.vb_speculative_point,
-                                    point.draftMax,
-                                    point.result.prefillTps,
-                                    point.result.decodeTps,
-                                ) + if (best) {
-                                    " · " + stringResource(
-                                        R.string.vb_autotune_best,
-                                    )
-                                } else {
-                                    ""
-                                }
-                            } else {
-                                stringResource(
-                                    R.string.vb_speculative_point_failed,
-                                    point.draftMax,
-                                )
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (best) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            },
-                        )
-                    }
-                    state.speculativeStage?.let { stage ->
-                        Text(
-                            text = stage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme
-                                .onSurfaceVariant,
-                        )
-                    }
-                    state.speculativeNote?.let { note ->
-                        Text(
-                            text = note,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme
-                                .onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        state.result?.let { result ->
-            item { ResultCard(result) }
-
-            // Server-computed Device Score, shown only after the
-            // server accepts the submission and returns one. A
-            // queued/offline run shows no score (never estimated).
-            state.deviceScore?.let { score ->
-                item { DeviceScoreCard(score, result) }
-            }
-
-            item {
-                SectionCard(title = stringResource(R.string.vb_profile_label)) {
-                    // Real device only (HF-1.3): no profile picker. The run
-                    // is submitted under the device that ran it, measured
-                    // from Build.
-                    Text(
-                        text = DeviceProfile.deviceLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                    Text(
-                        text = stringResource(R.string.vb_submit_consent),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (state.payloadPreview == null) {
-                        state.payloadBlockReason?.let { reason ->
-                            Text(
-                                text = stringResource(R.string.vb_payload_blocked, reason),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    state.payloadPreview?.let { payload ->
-                        var showPayload by remember { mutableStateOf(false) }
-                        TextButton(onClick = { showPayload = !showPayload }) {
-                            Text(
-                                stringResource(
-                                    if (showPayload) R.string.vb_payload_hide else R.string.vb_payload_show,
-                                ),
-                            )
-                        }
-                        if (showPayload) {
-                            Text(
-                                text = stringResource(R.string.vb_payload_preview),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Text(text = payload, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                    QueuedSubmissions(state, vm)
-                    TextButton(onClick = vm::resetInstallId) {
-                        Text(stringResource(R.string.vb_reset_install_id))
-                    }
-                    VibePrimaryButton(
-                        onClick = vm::submit,
-                        enabled = !state.submitting && !state.submitted,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (state.submitting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.vb_submitting))
-                        } else {
-                            Text(stringResource(R.string.vb_submit))
-                        }
-                    }
-                    if (state.submitted && state.deviceScore == null) {
-                        Text(
-                            text = stringResource(R.string.vb_device_score_unavailable),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (state.submitted) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_keyline_circle_check),
-                                contentDescription = null,
-                                tint = statusOkColor(),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(stringResource(R.string.vb_submitted), color = statusOkColor())
-                        }
-                    }
-                }
-            }
+        if (state.resultRunType == "speed_test") {
+            benchResultItems(state, vm)
         }
 
         if (state.result == null && !state.running && state.selectedPath == null) {
@@ -769,7 +248,7 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
         // Queued (old) submissions are retryable without a current
         // result on screen — they are not part of any run shown
         // here, and delivering them marks nothing as submitted.
-        if (state.result == null &&
+        if ((state.result == null || state.resultRunType != "speed_test") &&
             (state.queuedCount > 0 || (state.queuedRetryDelivered ?: 0) > 0)
         ) {
             item {
@@ -822,6 +301,679 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
     }
 }
 
+
+/** Quant of the selected model, for backend availability text. */
+private fun selectedQuant(state: VibeBenchUiState): String? =
+    state.selectedPath?.let { path ->
+        benchmarkQuant(
+            metadataQuant = state.modelQuants[path],
+            filenameQuant = state.models
+                .firstOrNull { it.path == path }
+                ?.let { parseModelDisplayName(it.name).quant },
+        )
+    }
+
+/**
+ * Auto-tune tool card (Settings → Performance, moved out of
+ * Benchmark 2026-12-18): sweep GPU split + CPU threads, or the
+ * Pro manual Hybrid fraction as a single run. The sweep points
+ * and Fastest/Coolest cards render below it via
+ * [autotunePointsItem]; Apply stays an explicit tap there.
+ */
+@Composable
+internal fun AutotuneToolCard(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    val hybrid = state.backendOptions
+        .firstOrNull { it.backend == BenchmarkBackend.HYBRID }
+    SectionCard(
+        title = stringResource(R.string.vb_backend_hybrid),
+        shape = shape,
+    ) {
+        Text(
+            text = stringResource(R.string.vb_backend_autotune_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (hybrid != null && !hybrid.available) {
+            Text(
+                text = backendUnavailableText(hybrid, selectedQuant(state)),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (state.proMode) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.vb_backend_manual_hybrid),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                VibeSwitch(
+                    checked = state.manualHybrid,
+                    onCheckedChange = vm::setManualHybrid,
+                    enabled = !state.running,
+                )
+            }
+            if (state.manualHybrid) {
+                HybridFractionSegmented(
+                    fraction = state.hybridFraction,
+                    enabled = !state.running,
+                    onFraction = vm::setHybridFraction,
+                )
+            }
+        }
+        VibePrimaryButton(
+            onClick = vm::runAutotuneTool,
+            enabled = !state.running &&
+                state.selectedPath != null &&
+                hybrid?.available == true,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                stringResource(
+                    if (state.proMode && state.manualHybrid) {
+                        R.string.vb_hybrid_run
+                    } else {
+                        R.string.vb_autotune_run
+                    },
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Speculative tool card (Settings → Performance, moved out of
+ * Benchmark 2026-12-18): Pro draft configuration plus the
+ * main-model backend the run loads on (Hybrid = manual
+ * fraction here, never the Auto-tune sweep).
+ */
+@Composable
+internal fun SpeculativeToolCard(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    SectionCard(
+        title = stringResource(R.string.vb_speculative_title),
+        shape = shape,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.settings_speculative,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            VibeSwitch(
+                checked = state.speculativeEnabled,
+                onCheckedChange = vm::setSpeculativeEnabled,
+                enabled = !state.running,
+            )
+        }
+        Text(
+            text = stringResource(
+                R.string.vb_speculative_detail,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme
+                .onSurfaceVariant,
+        )
+        if (state.speculativeEnabled) {
+            Text(
+                text = stringResource(
+                    R.string.vb_speculative_draft,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            // Draft picker: every model except the
+            // main one being benchmarked.
+            ModelSelector(
+                models = state.models.filter {
+                    it.path != state.selectedPath
+                },
+                makers = state.makers,
+                selectedPath = state.draftPath,
+                enabled = !state.running,
+                onSelect = vm::setDraftPath,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.vb_speculative_sweep,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                VibeSwitch(
+                    checked = state.speculativeSweep,
+                    onCheckedChange = vm::setSpeculativeSweep,
+                    enabled = !state.running,
+                )
+            }
+            if (state.speculativeSweep) {
+                Text(
+                    text = stringResource(
+                        R.string.vb_speculative_sweep_detail,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme
+                        .onSurfaceVariant,
+                )
+            } else {
+                Text(
+                    text = stringResource(
+                        R.string.vb_speculative_length,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                SpeculativeSegmented(
+                    labels = SPECULATIVE_DRAFT_LENGTHS
+                        .map { it.toString() },
+                    selectedIndex = SPECULATIVE_DRAFT_LENGTHS
+                        .indexOf(state.draftLength)
+                        .coerceAtLeast(0),
+                    enabled = !state.running,
+                    onSelect = { index ->
+                        vm.setDraftLength(
+                            SPECULATIVE_DRAFT_LENGTHS[index],
+                        )
+                    },
+                )
+            }
+            Text(
+                text = stringResource(
+                    R.string.settings_draft_backend,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            SpeculativeSegmented(
+                labels = listOf(
+                    stringResource(R.string.vb_backend_cpu),
+                    stringResource(R.string.vb_backend_vulkan),
+                    stringResource(
+                        R.string.settings_draft_backend_hybrid,
+                    ),
+                ),
+                selectedIndex = DraftBackend.entries
+                    .indexOf(state.draftBackend)
+                    .coerceAtLeast(0),
+                enabled = !state.running,
+                onSelect = { index ->
+                    vm.setDraftBackend(
+                        DraftBackend.entries[index],
+                    )
+                },
+            )
+            Text(
+                text = stringResource(
+                    R.string.settings_draft_backend_hint,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme
+                    .onSurfaceVariant,
+            )
+        }
+        Text(
+            text = stringResource(R.string.vb_speculative_main_backend),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        BackendSegmented(
+            options = state.backendOptions,
+            backend = state.toolBackend,
+            enabled = !state.running,
+            onBackend = vm::setToolBackend,
+            hybridLabelRes = R.string.vb_backend_hybrid_label,
+        )
+        if (state.toolBackend == BenchmarkBackend.HYBRID) {
+            HybridFractionSegmented(
+                fraction = state.hybridFraction,
+                enabled = !state.running,
+                onFraction = vm::setHybridFraction,
+            )
+        }
+        state.backendOptions
+            .filter { !it.available }
+            .forEach { option ->
+                Text(
+                    text = backendUnavailableText(
+                        option,
+                        selectedQuant(state),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        VibePrimaryButton(
+            onClick = vm::runSpeculativeTool,
+            enabled = !state.running &&
+                state.selectedPath != null &&
+                state.speculativeEnabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.vb_speculative_run))
+        }
+    }
+}
+
+/** Auto-tune sweep points + Fastest/Coolest cards. */
+internal fun LazyListScope.autotunePointsItem(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    if (state.autotunePoints.isNotEmpty()) {
+        item {
+            SectionCard(
+                title = stringResource(R.string.vb_autotune_title),
+                shape = shape,
+            ) {
+                state.autotunePoints.forEach { point ->
+                    val pct = (point.requestedFraction * 100).roundToInt()
+                    val best = state.autotuneBestKey?.let {
+                        it.requestedFraction == point.requestedFraction &&
+                            it.threads == point.threads &&
+                            it.stage == point.stage
+                    } == true
+                    Text(
+                        text = if (point.result != null) {
+                            stringResource(
+                                R.string.vb_autotune_point_threads,
+                                pct,
+                                point.threads,
+                                point.result.prefillTps,
+                                point.result.decodeTps,
+                            ) + when (point.stage) {
+                                // Same setup measured again in a
+                                // later stage: label it, or the
+                                // duplicate line reads as a bug.
+                                "threads" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_threads,
+                                )
+                                "sustained" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_sustained,
+                                )
+                                "retry" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_retry,
+                                )
+                                "retest" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_retest,
+                                )
+                                else -> ""
+                            } + if (best) {
+                                " · " + stringResource(R.string.vb_autotune_best)
+                            } else {
+                                ""
+                            }
+                        } else {
+                            stringResource(
+                                R.string.vb_autotune_point_failed,
+                                pct,
+                                point.threads,
+                                point.error ?: stringResource(
+                                    R.string.vb_autotune_point_invalid,
+                                ),
+                            ) + when (point.stage) {
+                                "retry" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_retry,
+                                )
+                                "retest" -> " · " + stringResource(
+                                    R.string.vb_autotune_point_stage_retest,
+                                )
+                                else -> ""
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (best) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                    point.result?.let { r ->
+                        if (r.gpuLayersOffloaded != null && r.gpuLayersTotal != null) {
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_gpu_layers_actual,
+                                    r.gpuLayersOffloaded,
+                                    r.gpuLayersTotal,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+                state.autotuneStage?.let { stage ->
+                    Text(
+                        text = stage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                // Fastest (sustained winner) / Coolest cards,
+                // each applicable as chat-load defaults by
+                // explicit tap only.
+                listOf(
+                    Triple(state.autotuneFastest, R.string.vb_autotune_fastest, false),
+                    Triple(state.autotuneCoolest, R.string.vb_autotune_coolest, true),
+                ).forEach { (card, titleRes, isCoolest) ->
+                    if (card?.result != null) {
+                        Text(
+                            text = stringResource(titleRes),
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.vb_autotune_setup_line,
+                                (card.requestedFraction * 100).roundToInt(),
+                                card.threads,
+                                card.result.prefillTps,
+                                card.result.decodeTps,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        if (!isCoolest) {
+                            Text(
+                                text = stringResource(
+                                    R.string.vb_autotune_fastest_explanation,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                        card.result.let { r ->
+                            if (r.gpuLayersOffloaded != null &&
+                                r.gpuLayersTotal != null
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.vb_gpu_layers_actual,
+                                        r.gpuLayersOffloaded,
+                                        r.gpuLayersTotal,
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                        }
+                        // Thermal/sustained data behind the
+                        // secondary ranking, shown on the
+                        // card instead of staying implicit.
+                        if (!isCoolest && card.stage == "sustained") {
+                            Text(
+                                text = stringResource(
+                                    R.string
+                                        .vb_autotune_sustained_workload,
+                                    autotuneWorkloadSeconds(
+                                        card.result.prefillTps,
+                                        card.result.decodeTps,
+                                    ),
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                        Text(
+                            text = stringResource(
+                                R.string.vb_autotune_thermal_state,
+                                stringResource(
+                                    when (card.thermalRank) {
+                                        0 -> R.string.vb_thermal_nominal
+                                        1 -> R.string.vb_thermal_fair
+                                        2 -> R.string.vb_thermal_serious
+                                        else ->
+                                            R.string.vb_thermal_critical
+                                    },
+                                ),
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                        card.tempRiseC?.let { rise ->
+                            Text(
+                                text = stringResource(
+                                    if (card.stage == "sustained") {
+                                        R.string
+                                            .vb_autotune_temp_rise_sustained
+                                    } else {
+                                        R.string.vb_autotune_temp_rise
+                                    },
+                                    rise,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme
+                                    .onSurfaceVariant,
+                            )
+                        }
+                        val applied = state.autotuneApplied ==
+                            if (isCoolest) "coolest" else "fastest"
+                        TextButton(
+                            onClick = { vm.applyAutotuneDefaults(isCoolest) },
+                            enabled = !state.running && !applied,
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (applied) {
+                                        R.string.vb_autotune_applied
+                                    } else {
+                                        R.string.vb_autotune_apply
+                                    },
+                                ),
+                            )
+                        }
+                    }
+                }
+                state.autotuneNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Speculative sweep points. */
+internal fun LazyListScope.speculativePointsItem(
+    state: VibeBenchUiState,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    if (state.speculativePoints.isNotEmpty() ||
+        state.speculativeStage != null
+    ) {
+        item {
+            SectionCard(
+                title = stringResource(R.string.vb_speculative_title),
+                shape = shape,
+            ) {
+                state.speculativePoints.forEach { point ->
+                    val best =
+                        state.speculativeBestLength == point.draftMax
+                    Text(
+                        text = if (point.result != null) {
+                            stringResource(
+                                R.string.vb_speculative_point,
+                                point.draftMax,
+                                point.result.prefillTps,
+                                point.result.decodeTps,
+                            ) + if (best) {
+                                " · " + stringResource(
+                                    R.string.vb_autotune_best,
+                                )
+                            } else {
+                                ""
+                            }
+                        } else {
+                            stringResource(
+                                R.string.vb_speculative_point_failed,
+                                point.draftMax,
+                            )
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (best) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                    )
+                }
+                state.speculativeStage?.let { stage ->
+                    Text(
+                        text = stage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                }
+                state.speculativeNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Measured result + server score + manual submission, shared
+ * by Benchmark (plain runs) and Settings → Performance
+ * (Auto-tune/Speculative runs); each surface shows only its
+ * own result via `resultRunType`.
+ */
+internal fun LazyListScope.benchResultItems(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    state.result?.let { result ->
+        item { ResultCard(result) }
+
+        // Server-computed Device Score, shown only after the
+        // server accepts the submission and returns one. A
+        // queued/offline run shows no score (never estimated).
+        state.deviceScore?.let { score ->
+            item { DeviceScoreCard(score, result) }
+        }
+
+        item {
+            SectionCard(
+                title = stringResource(R.string.vb_profile_label),
+                shape = shape,
+            ) {
+                // Real device only (HF-1.3): no profile picker. The run
+                // is submitted under the device that ran it, measured
+                // from Build.
+                Text(
+                    text = DeviceProfile.deviceLabel,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    text = stringResource(R.string.vb_submit_consent),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (state.payloadPreview == null) {
+                    state.payloadBlockReason?.let { reason ->
+                        Text(
+                            text = stringResource(R.string.vb_payload_blocked, reason),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                state.payloadPreview?.let { payload ->
+                    var showPayload by remember { mutableStateOf(false) }
+                    TextButton(onClick = { showPayload = !showPayload }) {
+                        Text(
+                            stringResource(
+                                if (showPayload) R.string.vb_payload_hide else R.string.vb_payload_show,
+                            ),
+                        )
+                    }
+                    if (showPayload) {
+                        Text(
+                            text = stringResource(R.string.vb_payload_preview),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(text = payload, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                QueuedSubmissions(state, vm)
+                TextButton(onClick = vm::resetInstallId) {
+                    Text(stringResource(R.string.vb_reset_install_id))
+                }
+                VibePrimaryButton(
+                    onClick = vm::submit,
+                    enabled = !state.submitting && !state.submitted,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (state.submitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.vb_submitting))
+                    } else {
+                        Text(stringResource(R.string.vb_submit))
+                    }
+                }
+                if (state.submitted && state.deviceScore == null) {
+                    Text(
+                        text = stringResource(R.string.vb_device_score_unavailable),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (state.submitted) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_circle_check),
+                            contentDescription = null,
+                            tint = statusOkColor(),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(stringResource(R.string.vb_submitted), color = statusOkColor())
+                    }
+                }
+            }
+        }
+    }
+}
+
 /**
  * Offline queue note + explicit retry. Delivered queued runs are
  * reported as exactly that — never as the current run submitted,
@@ -860,7 +1012,7 @@ private fun QueuedSubmissions(state: VibeBenchUiState, vm: VibeBenchViewModel) {
  * competing with its own progress UI for CPU.
  */
 @Composable
-private fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
+internal fun BenchmarkProgressCard(vm: VibeBenchViewModel) {
     val progress by vm.progress.collectAsStateWithLifecycle()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val filled = MaterialTheme.colorScheme.primary
@@ -940,7 +1092,7 @@ private fun HistoryRow(
  * so the glider stays exact; reduced motion snaps.
  */
 @Composable
-private fun ModelSelector(
+internal fun ModelSelector(
     models: List<ModelFile>,
     makers: Map<String, String?>,
     selectedPath: String?,
@@ -1534,11 +1686,15 @@ private fun SpeculativeSegmented(
 }
 
 @Composable
-private fun BackendSegmented(
+internal fun BackendSegmented(
     options: List<BenchmarkBackendOption>,
     backend: BenchmarkBackend,
     enabled: Boolean,
     onBackend: (BenchmarkBackend) -> Unit,
+    // The Hybrid segment reads "Auto-tune" where it arms the
+    // sweep and plain "Hybrid" where it is the manual split
+    // (Speculative main backend).
+    hybridLabelRes: Int = R.string.vb_backend_hybrid,
 ) {
     if (options.isEmpty()) return
     val reduced = rememberReducedMotion()
@@ -1614,7 +1770,7 @@ private fun BackendSegmented(
                             when (option.backend) {
                                 BenchmarkBackend.CPU -> R.string.vb_backend_cpu
                                 BenchmarkBackend.VULKAN -> R.string.vb_backend_vulkan
-                                BenchmarkBackend.HYBRID -> R.string.vb_backend_hybrid
+                                BenchmarkBackend.HYBRID -> hybridLabelRes
                                 BenchmarkBackend.NPU -> R.string.vb_backend_npu
                             },
                         ),

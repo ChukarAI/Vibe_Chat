@@ -59,6 +59,8 @@ import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.Pal
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.ui.pals.AssistantListContent
+import com.vibelocal.app.ui.vibebench.PerformanceSettingsPage
+import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.NavigationGuard
@@ -85,7 +87,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
 enum class SettingsPage {
     PROFILE, ASSISTANT, GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA,
     INTERFACE, PRIVACY, HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN,
-    ARCHIVED,
+    ARCHIVED, PERFORMANCE,
 }
 
 @Composable
@@ -116,6 +118,9 @@ fun SettingsScreen(
     onSubPageOpenChanged: (Boolean) -> Unit = {},
     initialPage: SettingsPage? = null,
     onInitialPageConsumed: () -> Unit = {},
+    // Shared with the Benchmark destination: Auto-tune and
+    // Speculative run from Settings → Performance now.
+    performanceVm: VibeBenchViewModel? = null,
     modifier: Modifier = Modifier,
     viewModel: SettingsViewModel = viewModel(factory = SettingsViewModel.Factory),
 ) {
@@ -266,6 +271,16 @@ fun SettingsScreen(
                 titleRes = R.string.settings_section_benchmark,
                 rows = listOf(
                     LandingRow(R.drawable.ic_keyline_zap, R.string.tab_vibebench, onNavigateVibeBench),
+                ),
+            ),
+            LandingSection(
+                titleRes = R.string.settings_section_performance,
+                rows = listOf(
+                    LandingRow(
+                        R.drawable.ic_keyline_cpu,
+                        R.string.settings_performance_tools,
+                        onClick = { openPage(SettingsPage.PERFORMANCE) },
+                    ),
                 ),
             ),
             LandingSection(
@@ -435,6 +450,7 @@ fun SettingsScreen(
             onStartAssistantChat = onStartAssistantChat,
             onNavigatePage = { openPage(it) },
             providerDetail = providerDetail,
+            performanceVm = performanceVm,
             onOpenProviderDetail = {
                 if (NavigationGuard.tryNavigate()) providerDetail = true
             },
@@ -665,6 +681,7 @@ private fun SettingsSubPage(
     onNavigatePage: (SettingsPage) -> Unit = {},
     providerDetail: Boolean = false,
     onOpenProviderDetail: () -> Unit = {},
+    performanceVm: VibeBenchViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -731,6 +748,9 @@ private fun SettingsSubPage(
                 SettingsPage.HTTPS_PROXY -> HttpsProxyPage(state, viewModel)
                 SettingsPage.REMOTE_LAN -> RemoteLanPage(state, viewModel)
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
+                SettingsPage.PERFORMANCE -> performanceVm?.let {
+                    PerformanceSettingsPage(it)
+                }
             }
             SettingsTopFade(
                 offsetPx = { contentFade.offsetPx },
@@ -756,6 +776,7 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
     SettingsPage.HTTPS_PROXY -> R.string.settings_page_proxy
     SettingsPage.REMOTE_LAN -> R.string.settings_page_remote_lan
     SettingsPage.ARCHIVED -> R.string.settings_archived_title
+    SettingsPage.PERFORMANCE -> R.string.settings_page_performance
 }
 
 /**

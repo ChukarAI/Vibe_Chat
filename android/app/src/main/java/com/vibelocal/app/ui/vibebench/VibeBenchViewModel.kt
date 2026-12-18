@@ -147,6 +147,11 @@ data class VibeBenchUiState(
     /** CPU/Vulkan/NPU availability for the selected model, with
      *  the honest reason for each unavailable one. */
     val backendOptions: List<BenchmarkBackendOption> = emptyList(),
+    /** Main-model backend for the Speculative tool in Settings
+     *  (CPU/GPU/manual Hybrid/NPU). Kept apart from [backend] so
+     *  the Benchmark screen's plain CPU/GPU/NPU choice and the
+     *  Settings tools never leak into each other's runs. */
+    val toolBackend: BenchmarkBackend = BenchmarkBackend.CPU,
     /** Requested GPU layer fraction for a manual Hybrid run
      *  (25/50/75%, Pro mode only); the result reports the
      *  measured fraction. */
@@ -182,7 +187,9 @@ data class VibeBenchUiState(
     val speculativeBestLength: Int? = null,
     val speculativeStage: String? = null,
     val speculativeNote: String? = null,
-    /** run_type of the result on screen (speed_test/autotune/speculative). */
+    /** Which surface the result on screen belongs to:
+     *  speed_test = Benchmark, autotune/speculative = the
+     *  Settings → Performance tools. */
     val resultRunType: String = "speed_test",
     /** Exact payload v2 JSON shown to the user before submission. */
     val payloadPreview: String? = null,
@@ -389,9 +396,26 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun setBackend(backend: BenchmarkBackend) {
+        // Benchmark is plain CPU/GPU/NPU only (user, 2026-12-18):
+        // Auto-tune/Hybrid moved to Settings → Performance, so a
+        // Hybrid pick can never arm a sweep from this screen.
+        if (backend == BenchmarkBackend.HYBRID) return
         _state.update { state ->
             val option = state.backendOptions.firstOrNull { it.backend == backend }
             if (option?.available == true) state.copy(backend = backend) else state
+        }
+    }
+
+    /** Main backend for the Settings Speculative tool; Hybrid
+     *  here means the manual fraction, never the Auto-tune sweep. */
+    fun setToolBackend(backend: BenchmarkBackend) {
+        _state.update { state ->
+            val option = state.backendOptions.firstOrNull { it.backend == backend }
+            if (option?.available == true) {
+                state.copy(toolBackend = backend)
+            } else {
+                state
+            }
         }
     }
 
@@ -422,6 +446,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         )
         _state.update { current ->
             val keep = !initial &&
+                current.backend != BenchmarkBackend.HYBRID &&
                 options.firstOrNull { it.backend == current.backend }?.available == true
             current.copy(
                 proMode = container.prefs.proMode,
@@ -446,6 +471,9 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     current.draftBackend
                 },
                 manualHybrid = current.manualHybrid && container.prefs.proMode,
+                toolBackend = current.toolBackend.takeIf { tool ->
+                    options.firstOrNull { it.backend == tool }?.available == true
+                } ?: BenchmarkBackend.CPU,
                 backendOptions = options,
                 backend = if (keep) {
                     current.backend
@@ -714,7 +742,20 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         return payload.getOrNull() to payload.exceptionOrNull()?.message
     }
 
-    fun run() {
+    /** Which surface a run belongs to (user, 2026-12-18):
+     *  Benchmark is the plain speed run; Auto-tune and
+     *  Speculative live in Settings → Performance. The mode is
+     *  explicit at the call site so leftover tool state can
+     *  never turn a Benchmark run into a sweep. */
+    private enum class BenchRunMode { BENCHMARK, AUTOTUNE, SPECULATIVE }
+
+    fun runBenchmark() = run(BenchRunMode.BENCHMARK)
+
+    fun runAutotuneTool() = run(BenchRunMode.AUTOTUNE)
+
+    fun runSpeculativeTool() = run(BenchRunMode.SPECULATIVE)
+
+    private fun run(mode: BenchRunMode) {
         val s = _state.value
         val path = s.selectedPath
         if (path == null) {
@@ -722,10 +763,35 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         if (s.running) return
-        val autotune = s.backend == BenchmarkBackend.HYBRID &&
-            !(s.proMode && s.manualHybrid)
-        val speculative = s.proMode && s.speculativeEnabled
+        val manualHybrid = mode == BenchRunMode.AUTOTUNE &&
+            s.proMode && s.manualHybrid
+        val autotune = mode == BenchRunMode.AUTOTUNE && !manualHybrid
+        val speculative = mode == BenchRunMode.SPECULATIVE
+        // The backend this run actually loads on. Auto-tune and
+        // manual Hybrid are Hybrid by definition; Speculative
+        // uses its own Settings selector; Benchmark never Hybrid.
+        val effectiveBackend = when (mode) {
+            BenchRunMode.AUTOTUNE -> BenchmarkBackend.HYBRID
+            BenchRunMode.SPECULATIVE -> s.toolBackend
+            BenchRunMode.BENCHMARK -> s.backend
+                .takeIf { it != BenchmarkBackend.HYBRID }
+                ?: BenchmarkBackend.CPU
+        }
+        if (mode == BenchRunMode.AUTOTUNE) {
+            val hybrid = s.backendOptions
+                .firstOrNull { it.backend == BenchmarkBackend.HYBRID }
+            if (hybrid?.available != true) {
+                _state.update {
+                    it.copy(
+                        error = container.appContext
+                            .getString(R.string.vb_backend_hybrid_unavailable),
+                    )
+                }
+                return
+            }
+        }
         if (speculative) {
+            if (!s.proMode || !s.speculativeEnabled) return
             val draft = s.draftPath
             if (draft.isNullOrBlank() || draft == path ||
                 s.models.none { it.path == draft }
@@ -738,16 +804,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 return
             }
-            if (autotune) {
-                _state.update {
-                    it.copy(
-                        error = container.appContext
-                            .getString(R.string.vb_speculative_hybrid),
-                    )
-                }
-                return
-            }
-            if (s.backend == BenchmarkBackend.NPU) {
+            if (effectiveBackend == BenchmarkBackend.NPU) {
                 _state.update {
                     it.copy(
                         error = container.appContext
@@ -757,37 +814,82 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 return
             }
         }
+        // Snapshot the run's own backend into the state the
+        // sweep/single paths read, so they never see the other
+        // surface's selector.
+        val runState = s.copy(backend = effectiveBackend)
         _state.update {
             it.copy(
                 running = true, result = null, error = null,
                 submitted = false, entryJson = null,
                 payloadPreview = null, payloadBlockReason = null, deviceScore = null,
                 queuedRetryDelivered = null,
-                autotunePoints = emptyList(),
-                autotuneBestKey = null,
-                autotuneNote = null,
+                // Only the tool that is running clears its own
+                // points; the other tool's last sweep stays.
+                autotunePoints = if (mode == BenchRunMode.AUTOTUNE) {
+                    emptyList()
+                } else {
+                    it.autotunePoints
+                },
+                autotuneBestKey = if (mode == BenchRunMode.AUTOTUNE) {
+                    null
+                } else {
+                    it.autotuneBestKey
+                },
+                autotuneNote = if (mode == BenchRunMode.AUTOTUNE) {
+                    null
+                } else {
+                    it.autotuneNote
+                },
                 autotuneStage = null,
-                autotuneFastest = null,
-                autotuneCoolest = null,
-                autotuneApplied = null,
-                speculativePoints = emptyList(),
-                speculativeBestLength = null,
+                autotuneFastest = if (mode == BenchRunMode.AUTOTUNE) {
+                    null
+                } else {
+                    it.autotuneFastest
+                },
+                autotuneCoolest = if (mode == BenchRunMode.AUTOTUNE) {
+                    null
+                } else {
+                    it.autotuneCoolest
+                },
+                autotuneApplied = if (mode == BenchRunMode.AUTOTUNE) {
+                    null
+                } else {
+                    it.autotuneApplied
+                },
+                speculativePoints = if (speculative) {
+                    emptyList()
+                } else {
+                    it.speculativePoints
+                },
+                speculativeBestLength = if (speculative) {
+                    null
+                } else {
+                    it.speculativeBestLength
+                },
                 speculativeStage = null,
-                speculativeNote = null,
-                resultRunType = when {
-                    autotune -> "autotune"
-                    speculative -> "speculative"
-                    else -> "speed_test"
+                speculativeNote = if (speculative) {
+                    null
+                } else {
+                    it.speculativeNote
+                },
+                // Which surface shows the result: manual Hybrid
+                // is a Settings tool run even though its payload
+                // run_type stays speed_test.
+                resultRunType = when (mode) {
+                    BenchRunMode.AUTOTUNE -> "autotune"
+                    BenchRunMode.SPECULATIVE -> "speculative"
+                    BenchRunMode.BENCHMARK -> "speed_test"
                 },
             )
         }
         val conditionsStart = sampleConditions()
         if (autotune) {
-            runAutotune(s, path, conditionsStart)
+            runAutotune(runState, path, conditionsStart)
             return
         }
         if (speculative && s.speculativeSweep) {
-            runSpeculativeSweep(s, path, conditionsStart)
+            runSpeculativeSweep(runState, path, conditionsStart)
             return
         }
         viewModelScope.launch {
@@ -809,8 +911,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             val result = container.repository.runVibeBench(
                 path,
                 s.budgetSecs,
-                s.backend,
-                gpuOffloadFraction = if (s.backend == BenchmarkBackend.HYBRID) {
+                effectiveBackend,
+                gpuOffloadFraction = if (effectiveBackend == BenchmarkBackend.HYBRID) {
                     s.hybridFraction
                 } else {
                     null
@@ -866,7 +968,6 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
     }
-
 
     /**
      * Auto-tune "Best setup" (primary Hybrid path, ~4 minutes),

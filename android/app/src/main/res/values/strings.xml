@@ -1006,6 +1006,9 @@
     <string name="settings_section_services">Local services</string>
     <string name="settings_section_diagnostics">Diagnostics</string>
     <string name="settings_section_benchmark">Benchmark</string>
+    <string name="settings_section_performance">Performance</string>
+    <string name="settings_page_performance">Performance</string>
+    <string name="settings_performance_tools">Auto-tune &amp; Speculative</string>
     <string name="settings_section_about">About</string>
     <string name="settings_page_general">General</string>
     <string name="settings_page_providers">Providers</string>
@@ -1242,7 +1245,12 @@
     <string name="vb_speculative_stage_probe">Probing draft length %1$d…</string>
     <string name="vb_speculative_stage_sustained">Sustained winner (draft %1$d)…</string>
     <string name="vb_speculative_sustained_failed">Sustained run did not complete; showing the winner probe</string>
-    <string name="vb_speculative_hybrid">Speculative does not combine with Auto-tune; pick CPU, GPU, or manual Hybrid</string>
+    <string name="vb_autotune_run">Run Auto-tune</string>
+    <string name="vb_hybrid_run">Run Hybrid</string>
+    <string name="vb_speculative_run">Run Speculative</string>
+    <string name="vb_backend_hybrid_label">Hybrid</string>
+    <string name="vb_speculative_main_backend">Main backend</string>
+    <string name="vb_speculative_pro_hint">Turn on Pro mode in My Profile to use speculative decoding.</string>
     <string name="vb_speculative_npu">Speculative decoding needs CPU, GPU, or Hybrid — not NPU</string>
     <string name="vb_result_speculative">Speculative</string>
     <string name="vb_result_draft">Draft</string>

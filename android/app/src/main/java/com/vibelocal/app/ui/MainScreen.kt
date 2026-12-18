@@ -941,6 +941,7 @@ fun MainScreen() {
                             onSubPageOpenChanged = { childBackOpen = it },
                             initialPage = settingsStartPage,
                             onInitialPageConsumed = { settingsStartPage = null },
+                            performanceVm = vibeBenchVm,
                             viewModel = settingsVm,
                         )
                         VibeDestination.INFO -> AppInfoScreen(
