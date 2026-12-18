@@ -767,53 +767,6 @@ fun LavaOrbDisc(
     val discModifier = modifier
         .size(40.dp)
         .liquidMetalRing(CircleShape, animated = true, fast = true)
-        .drawWithContent {
-                // Lava blobs: three soft radial washes orbiting
-                // the centre at different radii/speeds. The clock
-                // is read here, in the draw phase, so frames
-                // invalidate drawing only — never recomposition.
-                val t = if (reduced) 1.7f else timeState.floatValue
-                val centre = Offset(size.width / 2f, size.height / 2f)
-                val blobs = listOf(
-                    Triple(0.30f, 0.55f, 0.85f),
-                    Triple(0.42f, -0.38f, 0.65f),
-                    Triple(0.20f, 0.95f, 0.55f),
-                )
-                blobs.forEachIndexed { index, (orbit, speed, blobScale) ->
-                    val angle = t * speed + index * (2f * PI.toFloat() / 3f)
-                    val blobCentre = Offset(
-                        centre.x + cos(angle) * size.width * orbit * 0.5f,
-                        centre.y + sin(angle) * size.height * orbit * 0.5f,
-                    )
-                    val radius = (size.width * 0.42f * blobScale).coerceAtLeast(1f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            // Fade to same hue alpha 0 — fading
-                            // to Color.Transparent (transparent
-                            // black) darkens coloured blobs.
-                            colorStops = arrayOf(
-                                0f to when {
-                                    index == 1 -> Color.White.copy(alpha = 0.8f)
-                                    dark ->
-                                        deepAccent.copy(alpha = 0.55f)
-                                    else -> accent.copy(alpha = 0.45f)
-                                },
-                                1f to when {
-                                    index == 1 -> Color.White.copy(alpha = 0f)
-                                    dark ->
-                                        deepAccent.copy(alpha = 0f)
-                                    else -> accent.copy(alpha = 0f)
-                                },
-                            ),
-                            center = blobCentre,
-                            radius = radius,
-                        ),
-                        radius = radius,
-                        center = blobCentre,
-                    )
-                }
-                drawContent()
-            }
     Surface(
         shape = CircleShape,
         color = bubble,
@@ -829,7 +782,69 @@ fun LavaOrbDisc(
             },
         ),
     ) {
-        Box(contentAlignment = Alignment.Center) { content() }
+        // The blobs draw on the INNER box, over the Surface's
+        // opaque bubble fill and under the glyph. They used to
+        // draw in the disc modifier chain, outside the Surface:
+        // drawContent() there paints the Surface background
+        // AFTER the blobs, so the fill covered them completely
+        // and no lava was ever visible (user, 2026-12-18).
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .drawWithContent {
+                    // Lava blobs: three soft radial washes
+                    // orbiting the centre at different
+                    // radii/speeds. The clock is read here, in
+                    // the draw phase, so frames invalidate
+                    // drawing only — never recomposition.
+                    val t = if (reduced) 1.7f else timeState.floatValue
+                    val centre = Offset(size.width / 2f, size.height / 2f)
+                    val blobs = listOf(
+                        Triple(0.30f, 0.55f, 0.85f),
+                        Triple(0.42f, -0.38f, 0.65f),
+                        Triple(0.20f, 0.95f, 0.55f),
+                    )
+                    blobs.forEachIndexed { index, (orbit, speed, blobScale) ->
+                        val angle = t * speed + index * (2f * PI.toFloat() / 3f)
+                        val blobCentre = Offset(
+                            centre.x + cos(angle) * size.width * orbit * 0.5f,
+                            centre.y + sin(angle) * size.height * orbit * 0.5f,
+                        )
+                        val radius = (size.width * 0.42f * blobScale)
+                            .coerceAtLeast(1f)
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                // Fade to same hue alpha 0 — fading
+                                // to Color.Transparent (transparent
+                                // black) darkens coloured blobs.
+                                colorStops = arrayOf(
+                                    0f to when {
+                                        index == 1 ->
+                                            Color.White.copy(alpha = 0.8f)
+                                        dark ->
+                                            deepAccent.copy(alpha = 0.55f)
+                                        else -> accent.copy(alpha = 0.45f)
+                                    },
+                                    1f to when {
+                                        index == 1 ->
+                                            Color.White.copy(alpha = 0f)
+                                        dark ->
+                                            deepAccent.copy(alpha = 0f)
+                                        else -> accent.copy(alpha = 0f)
+                                    },
+                                ),
+                                center = blobCentre,
+                                radius = radius,
+                            ),
+                            radius = radius,
+                            center = blobCentre,
+                        )
+                    }
+                    drawContent()
+                },
+            contentAlignment = Alignment.Center,
+        ) { content() }
     }
 }
 
