@@ -91,7 +91,7 @@ curl http://127.0.0.1:20129/v1/embeddings \
 `POST /api/load` (and JNI `loadModel`) accept a `LoadRequest` JSON:
 
 - `ctx: 0` (or omitted) **auto-sizes the context window**: the largest GGUF-estimated window (2k/4k/8k/16k, capped at the model's trained length) whose RAM estimate fits live free VRAM (GPU offload) or free RAM (CPU), minus a 512MB safety margin.
-- `draft_model_path` (+ optional `draft_ngl`, `draft_max`, default 8) enables **native llama.cpp speculative decoding** via `--model-draft` / `--gpu-layers-draft` / `--draft-max`.
+- `draft_model_path` (+ optional `draft_ngl`, `draft_max`, default 8) enables **native llama.cpp speculative decoding** via `--spec-draft-model` / `--spec-draft-ngl` / `--spec-draft-n-max`.
 - `mmproj_path` loads a **multimodal projector** GGUF via `--mmproj` for vision models. It is validated exactly like the draft model: the file must exist and carry a valid GGUF header, or the load is rejected before anything spawns. `GET /api/status` reports `has_vision: true`, and `GET /v1/models` marks the model with `"mmproj": true`.
 - `embedding: true` loads the model in **embedding mode** via `--embedding`, so llama-server serves real model embeddings on `POST /v1/embeddings`. Reported as `has_embeddings: true` in `/api/status` and `"embedding": true` in `/v1/models`.
 - `POST /api/prewarm {"path": …}` loads a model **in the background**: `202 {"state":"loading"}` when a load starts, `200 {"state":"already_loaded"}` when resident, `409` when another prewarm is in flight. Chat and Vibe Bench stay responsive while the load runs; a concurrent Vibe Bench run also gets `409` instead of queueing behind a benchmark.

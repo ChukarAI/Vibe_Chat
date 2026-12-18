@@ -176,7 +176,7 @@ settings(key, value)
 - One worker thread owns all state; commands arrive over a **bounded `sync_channel(16)`**; replies use bounded `sync_channel(1)` with timeouts.
 - `Load`: validates the GGUF header, then spawns `llama-server -m … --host 127.0.0.1 --port 20130 -ngl N -c CTX -np 1` with backend env (`CUDA_VISIBLE_DEVICES` / `GGML_VK_DEVICE`), polls `/health` up to 150s, kills the child on failure. Binary resolution: explicit > `VIBE_LLAMA_SERVER` > `PATH` > `./llama.cpp/build/bin`.
 - **Auto-context**: `LoadRequest.ctx == 0` picks the largest GGUF-estimated window (2k/4k/8k/16k, capped at the trained `context_length`) whose RAM estimate fits live free VRAM (when offloading) or free RAM, minus `CTX_SAFETY_MARGIN_MB = 512`. Nothing fits → smallest estimated window (or 2048), never invented capacity.
-- **Speculative decoding**: `LoadRequest.draft_model_path` (+ `draft_ngl`, `draft_max` default 8) adds `--model-draft` / `--gpu-layers-draft` / `--draft-max`; the draft GGUF header is validated like the main model.
+- **Speculative decoding**: `LoadRequest.draft_model_path` (+ `draft_ngl`, `draft_max` default 8) adds `--spec-draft-model` / `--spec-draft-ngl` / `--spec-draft-n-max`; the draft GGUF header is validated like the main model.
 - **Vision + embedding loads**: `LoadRequest.mmproj_path` adds `--mmproj` (validated like the draft model: must exist, valid GGUF header) and `LoadRequest.embedding: bool` adds `--embedding`. Both surface in `EngineStatus` as `has_vision` / `has_embeddings`, in `GET /api/status` under the same names, and in `GET /v1/models` (`"mmproj"` / `"embedding"` per model) — the flags the cluster capability probe consumes (§16.3).
 - **Embeddings**: `Engine::embeddings(Vec<String>)` (≤128 inputs, non-empty) runs through the same command channel and thermal gate as chat. llama-server mode proxies `/v1/embeddings` and re-orders vectors by their `index`; builtin mode returns `microeval::deterministic_embedding` vectors, labeled `builtin-microeval`.
 - **No binary → builtin micro-eval mode** (real deterministic engine, never a stub, always labeled).
@@ -421,8 +421,8 @@ live on the reference host (only RX 580 reported).
 ### 16.2 Speculative decoding, auto-context, prewarm
 
 `LoadRequest` gains `draft_model_path` / `draft_ngl` / `draft_max`
-(default 8) → llama-server `--model-draft` / `--gpu-layers-draft` /
-`--draft-max` (draft GGUF header validated). `ctx == 0` auto-sizes from
+(default 8) → llama-server `--spec-draft-model` / `--spec-draft-ngl` /
+`--spec-draft-n-max` (draft GGUF header validated). `ctx == 0` auto-sizes from
 GGUF RAM estimates vs live VRAM/RAM minus 512MB (§3.1).
 `POST /api/prewarm` loads in a background thread: the single-flight slot
 is claimed **before** `engine.status()` (which queues behind a running

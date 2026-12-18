@@ -113,7 +113,7 @@ pub struct LoadRequest {
     /// preserving a 512MB safety margin.
     #[serde(default)]
     pub ctx: u32,
-    /// Small draft GGUF for native speculative decoding (`--model-draft`).
+    /// Small draft GGUF for native speculative decoding (`--spec-draft-model`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_model_path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3380,11 +3380,11 @@ fn server_args_topology(
         args.push(t.clone());
     }
     if let Some(draft) = &req.draft_model_path {
-        args.push("--model-draft".into());
+        args.push("--spec-draft-model".into());
         args.push(draft.clone());
-        args.push("--gpu-layers-draft".into());
+        args.push("--spec-draft-ngl".into());
         args.push(req.draft_ngl.unwrap_or(0).to_string());
-        args.push("--draft-max".into());
+        args.push("--spec-draft-n-max".into());
         args.push(req.draft_max.unwrap_or(DEFAULT_DRAFT_MAX).to_string());
     }
     if let Some(mmproj) = &req.mmproj_path {
@@ -7101,6 +7101,28 @@ mod tests {
         let n = req.normalized().unwrap();
         assert_eq!(n.draft_backend.as_deref(), Some("cpu"));
         assert_eq!(n.draft_ngl, Some(0));
+        // Bundled llama-server removed --draft-max (and the other
+        // legacy draft spellings are aliases at best); the spawn
+        // args must use the --spec-draft-* names it accepts.
+        let mut req = req_for(8192, 0, "cpu");
+        req.draft_model_path = Some("d.gguf".into());
+        req.draft_max = Some(6);
+        let args = server_args(&req.normalized().unwrap(), 20130, 8);
+        for flag in [
+            "--spec-draft-model",
+            "--spec-draft-ngl",
+            "--spec-draft-n-max",
+        ] {
+            assert!(args.iter().any(|a| a == flag), "missing {flag}: {args:?}");
+        }
+        for flag in ["--model-draft", "--gpu-layers-draft", "--draft-max"] {
+            assert!(!args.iter().any(|a| a == flag), "removed {flag}: {args:?}");
+        }
+        let n_max = args
+            .iter()
+            .position(|a| a == "--spec-draft-n-max")
+            .map(|i| args[i + 1].as_str());
+        assert_eq!(n_max, Some("6"));
     }
 
     #[test]
