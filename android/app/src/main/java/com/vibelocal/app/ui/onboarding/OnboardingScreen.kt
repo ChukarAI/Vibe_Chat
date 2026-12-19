@@ -220,6 +220,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                     )
                     OnboardingStep.TUNE -> TuneStep(
                         state = state,
+                        downloads = downloads,
                         selectedFilename = selectedFilename,
                         modelPath = { entry -> vm.modelPath(entry) },
                         onContinue = { step = OnboardingStep.SURVEY },
@@ -922,17 +923,17 @@ private fun TuneStep(
                 BalloonCta(stringResource(R.string.onboarding_continue), onContinue)
             }
             bench.autotuneFastest != null && !bench.running -> {
-                BalloonCta(stringResource(R.string.onboarding_tune_apply_fastest)) {
+                BalloonCta(stringResource(R.string.onboarding_tune_apply_fastest), onClick = {
                     benchVm.applyAutotuneDefaults(coolest = false)
-                }
+                })
                 Spacer(Modifier.height(6.dp))
                 BalloonGhost(stringResource(R.string.onboarding_continue), onContinue)
             }
             path != null && !bench.running -> {
-                BalloonCta(stringResource(R.string.onboarding_tune_run)) {
+                BalloonCta(stringResource(R.string.onboarding_tune_run), onClick = {
                     benchVm.select(path)
                     benchVm.runAutotuneTool()
-                }
+                })
                 Spacer(Modifier.height(6.dp))
                 BalloonGhost(stringResource(R.string.onboarding_tune_later), onContinue)
             }
@@ -1011,9 +1012,9 @@ private fun SurveyStep(
             fontSize = 12.5.sp,
         )
         Spacer(Modifier.weight(1f))
-        BalloonCta(stringResource(R.string.onboarding_continue)) {
+        BalloonCta(stringResource(R.string.onboarding_continue), onClick = {
             onDone(name, picks, style)
-        }
+        })
         Spacer(Modifier.height(16.dp))
     }
 }
