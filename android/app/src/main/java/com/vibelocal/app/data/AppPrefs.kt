@@ -238,6 +238,14 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_ONBOARDING_DONE, false)
         set(value) = sp.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 
+    /** Highest onboarding flow version completed/skipped
+     *  (0 = none). The old welcome only set [onboardingDone],
+     *  so existing installs read 0 here and see the new flow
+     *  once; see ONBOARDING_FLOW_VERSION. */
+    var onboardingFlowVersion: Int
+        get() = sp.getInt(KEY_ONBOARDING_FLOW_VERSION, 0)
+        set(value) = sp.edit().putInt(KEY_ONBOARDING_FLOW_VERSION, value).apply()
+
     /** Onboarding step the user reached (WELCOME / CHECK / MODEL /
      * TUNE / SURVEY / MORPH): a process kill mid-onboarding
      * resumes at that step instead of restarting at Welcome.
@@ -798,6 +806,7 @@ class AppPrefs(context: Context) {
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"
         private const val KEY_GENERATION_PRESET = "generation_preset_json"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_ONBOARDING_FLOW_VERSION = "onboarding_flow_version"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"
         private val ONBOARDING_STEPS = setOf(
             "WELCOME", "CHECK", "MODEL", "TUNE", "SURVEY", "MORPH",

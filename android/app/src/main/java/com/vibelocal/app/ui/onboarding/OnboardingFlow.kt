@@ -7,6 +7,18 @@ package com.vibelocal.app.ui.onboarding
  * Kept Android-free so the ordering/ranking rules are testable
  * without a device; the screen renders, this decides.
  */
+/** Current onboarding flow version. Version 1 was the old
+ *  single welcome screen; its `onboarding_done` flag is already
+ *  true on every existing install, so gating the Balloon flow
+ *  (check -> model -> tune -> survey -> morph) on that flag
+ *  meant existing users never saw it. The flow therefore gates
+ *  on this version instead: anyone below it sees the new flow
+ *  once, fresh installs included. */
+const val ONBOARDING_FLOW_VERSION = 2
+
+fun shouldShowOnboarding(completedFlowVersion: Int): Boolean =
+    completedFlowVersion < ONBOARDING_FLOW_VERSION
+
 enum class OnboardingStep {
     WELCOME, CHECK, MODEL, TUNE, SURVEY, MORPH;
 

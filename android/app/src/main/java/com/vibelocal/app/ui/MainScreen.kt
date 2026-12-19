@@ -147,7 +147,9 @@ import com.vibelocal.app.ui.logs.LogsViewModel
 import com.vibelocal.app.ui.monitor.MonitorUiState
 import com.vibelocal.app.ui.monitor.SystemMonitorScreen
 import com.vibelocal.app.ui.monitor.SystemMonitorViewModel
+import com.vibelocal.app.ui.onboarding.ONBOARDING_FLOW_VERSION
 import com.vibelocal.app.ui.onboarding.OnboardingScreen
+import com.vibelocal.app.ui.onboarding.shouldShowOnboarding
 import com.vibelocal.app.ui.pals.PalsScreen
 import com.vibelocal.app.ui.pals.PalsViewModel
 import com.vibelocal.app.ui.projects.ProjectEditorDialog
@@ -351,8 +353,13 @@ fun MainScreen() {
             )
         }
     }
-    // First run: one welcome screen, then never again.
-    var showOnboarding by rememberSaveable { mutableStateOf(!container.prefs.onboardingDone) }
+    // First run of the current flow version, then never again.
+    // Versioned, not the old onboardingDone flag: that flag was
+    // already true on existing installs, which hid the new
+    // survey flow from everyone who upgraded.
+    var showOnboarding by rememberSaveable {
+        mutableStateOf(shouldShowOnboarding(container.prefs.onboardingFlowVersion))
+    }
 
     // Idle auto-unload only counts while the app is in the background:
     // the model stays loaded while the app is open, and unloads after
@@ -518,6 +525,7 @@ fun MainScreen() {
 
     fun finishOnboarding(dest: VibeDestination) {
         container.prefs.onboardingDone = true
+        container.prefs.onboardingFlowVersion = ONBOARDING_FLOW_VERSION
         showOnboarding = false
         navigateTo(dest)
     }
