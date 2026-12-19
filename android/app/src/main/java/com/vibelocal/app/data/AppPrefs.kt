@@ -81,6 +81,54 @@ class AppPrefs(context: Context) {
         get() = sp.getInt(KEY_GRID_WORKERS, 2).coerceIn(1, 16)
         set(value) = sp.edit().putInt(KEY_GRID_WORKERS, value.coerceIn(1, 16)).apply()
 
+    /**
+     * Vibe Grid role of this device: true (default) = hub — the
+     * one device with the full UI that controls devices, models,
+     * roles and permissions. False = node — a simple status
+     * screen (status, role, loaded model) while a hub elsewhere
+     * drives it. The hub role is transferable: flip this on the
+     * new hub and off here.
+     */
+    var gridHubMode: Boolean
+        get() = sp.getBoolean(KEY_GRID_HUB_MODE, true)
+        set(value) = sp.edit().putBoolean(KEY_GRID_HUB_MODE, value).apply()
+
+    /** Name this device shows to the grid (device list, BLE
+     * advertising). Blank = the node name the agent reports. */
+    var gridDisplayName: String
+        get() = sp.getString(KEY_GRID_DISPLAY_NAME, "") ?: ""
+        set(value) = sp.edit().putString(KEY_GRID_DISPLAY_NAME, value.trim()).apply()
+
+    /**
+     * User priority for chat on the grid: node id tapped in the
+     * device list (e.g. the PC first, the phone only if the PC
+     * is off). Blank = no preference, the coordinator chooses.
+     */
+    var gridPreferredNodeId: String
+        get() = sp.getString(KEY_GRID_PREFERRED_NODE, "") ?: ""
+        set(value) = sp.edit().putString(KEY_GRID_PREFERRED_NODE, value.trim()).apply()
+
+    /**
+     * Standing approval for large transfers (photo batches, big
+     * files, film) over Wi-Fi. Default OFF: small things (text,
+     * commands, wake, 1–2 photos under ~1 MB) travel over
+     * Bluetooth without asking; anything large needs this
+     * approval plus the user's permission at send time.
+     */
+    var gridWifiApproved: Boolean
+        get() = sp.getBoolean(KEY_GRID_WIFI_APPROVED, false)
+        set(value) = sp.edit().putBoolean(KEY_GRID_WIFI_APPROVED, value).apply()
+
+    /**
+     * Keep this device's models loaded and ready at all times.
+     * Default OFF (opt-in only): models — STT and vision on a
+     * weak phone especially — load on request and unload when
+     * idle, which saves battery and RAM.
+     */
+    var gridAlwaysReady: Boolean
+        get() = sp.getBoolean(KEY_GRID_ALWAYS_READY, false)
+        set(value) = sp.edit().putBoolean(KEY_GRID_ALWAYS_READY, value).apply()
+
     /** Hugging Face access token (optional; unlocks gated models in search). */
     var hfToken: String
         get() = sp.getString(KEY_HF_TOKEN, "") ?: ""
@@ -689,6 +737,11 @@ class AppPrefs(context: Context) {
         private const val KEY_GRID_COORDINATOR = "grid_coordinator"
         private const val KEY_GRID_KEY = "grid_key"
         private const val KEY_GRID_WORKERS = "grid_workers"
+        private const val KEY_GRID_HUB_MODE = "grid_hub_mode"
+        private const val KEY_GRID_DISPLAY_NAME = "grid_display_name"
+        private const val KEY_GRID_PREFERRED_NODE = "grid_preferred_node_id"
+        private const val KEY_GRID_WIFI_APPROVED = "grid_wifi_approved"
+        private const val KEY_GRID_ALWAYS_READY = "grid_always_ready"
         private const val KEY_HF_TOKEN = "hf_token"
         private const val KEY_DEFAULT_NGL = "default_ngl"
         private const val KEY_DEFAULT_CTX = "default_ctx"

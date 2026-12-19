@@ -7,6 +7,8 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.GridBleDevice
+import com.vibelocal.app.core.GridBleTransport
 import com.vibelocal.app.core.GridForegroundService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -90,6 +92,16 @@ data class GridPlan(
     }
 }
 
+/** One model a device offers, by task. [loaded] = resident now;
+ * otherwise it loads on demand, one at a time. [alwaysReady] is
+ * the owner's opt-in to keep it resident despite battery/RAM. */
+data class GridModelInfo(
+    val name: String,
+    val task: String,
+    val loaded: Boolean,
+    val alwaysReady: Boolean,
+)
+
 data class GridNode(
     val id: String,
     val name: String,
@@ -106,7 +118,24 @@ data class GridNode(
     val speedFactor: Double,
     val done: Long,
     val failed: Long,
-)
+    // Device-list fields (hub/node spec). All optional on the
+    // wire: older nodes send none of them and still show.
+    /** phone | pc | laptop | server | sensor ("" = unknown). */
+    val deviceKind: String = "",
+    /** Owner-chosen name; falls back to [name], then [id]. */
+    val displayName: String = "",
+    /** Roles this device can serve: llm, vision, stt, … */
+    val capabilities: List<String> = emptyList(),
+    /** Models on this device, each with its task. */
+    val models: List<GridModelInfo> = emptyList(),
+    /** True when this device can take the hub role. */
+    val hubCapable: Boolean = false,
+) {
+    val label: String get() = displayName.ifEmpty { name.ifEmpty { id } }
+}
+
+/** Chat-on-grid lifecycle; the screen maps these to strings. */
+enum class GridChatPhase { IDLE, SUBMITTING, WAITING, DONE, FAILED, TIMED_OUT }
 
 data class GridJob(
     val id: String,
@@ -147,6 +176,29 @@ data class GridUiState(
     val artifactJobId: String? = null,
     val artifactText: String? = null,
     val coordinatorLanUrl: String? = null,
+    // Grid setup (hub/node spec), persisted in AppPrefs.
+    /** True = this device is the hub (full UI); false = node. */
+    val hubMode: Boolean = true,
+    val displayName: String = "",
+    /** Standing approval for large Wi-Fi transfers. */
+    val wifiApproved: Boolean = false,
+    /** Opt-in: keep models resident instead of load-on-request. */
+    val alwaysReady: Boolean = false,
+    /** User's first-choice node id for chat ("" = no preference). */
+    val preferredNodeId: String = "",
+    // Nearby (BLE) discovery + pairing.
+    val bleDevices: List<GridBleDevice> = emptyList(),
+    val bleScanning: Boolean = false,
+    val bleAdvertising: Boolean = false,
+    val bleError: String? = null,
+    val bleSelectedAddress: String? = null,
+    val blePairingCode: String? = null,
+    val blePairedAddresses: Set<String> = emptySet(),
+    // Chat on the grid (non-streaming llm_batch round trip).
+    val chatPhase: GridChatPhase = GridChatPhase.IDLE,
+    val chatJobId: String? = null,
+    val chatAnswer: String? = null,
+    val chatError: String? = null,
 ) {
     companion object {
         /** Capability labels the worker can advertise (Wave 4 Task 2). */
@@ -173,6 +225,11 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             coordinator = container.prefs.gridCoordinator,
             key = container.prefs.gridKey,
             workers = container.prefs.gridWorkers,
+            hubMode = container.prefs.gridHubMode,
+            displayName = container.prefs.gridDisplayName,
+            wifiApproved = container.prefs.gridWifiApproved,
+            alwaysReady = container.prefs.gridAlwaysReady,
+            preferredNodeId = container.prefs.gridPreferredNodeId,
         )
     )
     val state: StateFlow<GridUiState> = _state.asStateFlow()
@@ -203,6 +260,214 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 capabilities = if (label in it.capabilities) it.capabilities - label else it.capabilities + label,
             )
         }
+    }
+
+    // ---------------------------------------------------- grid setup
+
+    fun setHubMode(hub: Boolean) {
+        container.prefs.gridHubMode = hub
+        _state.update { it.copy(hubMode = hub) }
+    }
+
+    fun setDisplayName(name: String) {
+        container.prefs.gridDisplayName = name
+        _state.update { it.copy(displayName = name) }
+    }
+
+    fun setWifiApproved(approved: Boolean) {
+        container.prefs.gridWifiApproved = approved
+        _state.update { it.copy(wifiApproved = approved) }
+    }
+
+    fun setAlwaysReady(ready: Boolean) {
+        container.prefs.gridAlwaysReady = ready
+        _state.update { it.copy(alwaysReady = ready) }
+    }
+
+    /**
+     * User priority: tap a device to make it the first choice
+     * for chat (PC first, phone if the PC is off); tap it again
+     * to clear the preference. Persisted across launches.
+     */
+    fun togglePreferredNode(nodeId: String) {
+        val next = if (_state.value.preferredNodeId == nodeId) "" else nodeId
+        container.prefs.gridPreferredNodeId = next
+        _state.update { it.copy(preferredNodeId = next) }
+    }
+
+    // ---------------------------------------------------- nearby (BLE)
+
+    private val ble: GridBleTransport by lazy { GridBleTransport(container.appContext) }
+
+    fun bleHasPermissions(): Boolean = ble.hasPermissions()
+
+    fun bleRequiredPermissions(): Array<String> = ble.requiredPermissions()
+
+    fun blePermissionDenied() {
+        _state.update { it.copy(bleError = "permission_denied", bleScanning = false) }
+    }
+
+    fun startBleScan() {
+        if (_state.value.bleScanning) return
+        _state.update { it.copy(bleError = null, bleDevices = emptyList()) }
+        ble.startScan { device ->
+            _state.update { s ->
+                val known = s.bleDevices.filterNot { it.address == device.address }
+                s.copy(
+                    bleDevices = known + device,
+                    blePairedAddresses = s.blePairedAddresses +
+                        listOfNotNull(device.address.takeIf { ble.isPaired(it) }),
+                )
+            }
+        }.onSuccess {
+            _state.update { it.copy(bleScanning = true) }
+        }.onFailure { e ->
+            _state.update { it.copy(bleScanning = false, bleError = e.message ?: "Bluetooth scan failed") }
+        }
+    }
+
+    fun stopBleScan() {
+        ble.stopScan()
+        _state.update { it.copy(bleScanning = false) }
+    }
+
+    fun setBleAdvertising(on: Boolean) {
+        if (!on) {
+            ble.stopAdvertising()
+            _state.update { it.copy(bleAdvertising = false) }
+            return
+        }
+        val name = _state.value.displayName.ifBlank { "Vibe device" }
+        ble.startAdvertising(name)
+            .onSuccess { _state.update { it.copy(bleAdvertising = true, bleError = null) } }
+            .onFailure { e ->
+                _state.update { it.copy(bleAdvertising = false, bleError = e.message ?: "Bluetooth advertising failed") }
+            }
+    }
+
+    /** Tap a nearby device: show the confirmation code that must
+     * match the code on that device before pairing. */
+    fun selectBleDevice(device: com.vibelocal.app.core.GridBleDevice) {
+        val code = device.deviceId?.let { ble.pairingCodeForDevice(it) }
+            ?: ble.pairingCodeFor(device.address)
+        _state.update {
+            it.copy(bleSelectedAddress = device.address, blePairingCode = code)
+        }
+    }
+
+    fun ownBlePairingCode(): String = ble.ownPairingCode()
+
+    fun confirmBlePairing(address: String) {
+        ble.markPaired(address)
+        _state.update { it.copy(blePairedAddresses = it.blePairedAddresses + address) }
+    }
+
+    // ---------------------------------------------------- chat on grid
+
+    private var chatJob: Job? = null
+
+    /**
+     * One prompt to the grid as a single llm_batch job
+     * (required_capability=llm, meta priority_nodes=<preferred>
+     * when the user picked a first-choice device), then poll
+     * the job until done/failed (bounded ~4 minutes) and show
+     * the artifact's answer. Non-streaming by design — the UI
+     * labels it as such.
+     */
+    fun sendGridChat(prompt: String) {
+        val text = prompt.trim()
+        if (text.isEmpty() || _state.value.chatPhase == GridChatPhase.SUBMITTING ||
+            _state.value.chatPhase == GridChatPhase.WAITING
+        ) return
+        chatJob?.cancel()
+        chatJob = viewModelScope.launch {
+            _state.update {
+                it.copy(chatPhase = GridChatPhase.SUBMITTING, chatAnswer = null, chatError = null, chatJobId = null)
+            }
+            val meta = JSONObject()
+            val preferred = _state.value.preferredNodeId
+            if (preferred.isNotBlank()) meta.put("priority_nodes", preferred)
+            val body = JSONObject()
+                .put("kind", "llm_batch")
+                .put("params", JSONObject())
+                .put("meta", meta)
+                .put("replicate", false)
+                .put("priority", 5)
+                .put("required_capability", "llm")
+                .put(
+                    "input",
+                    android.util.Base64.encodeToString(text.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP),
+                )
+            val submitted = container.repository.gridSubmitJob(body)
+            val jobId = submitted.getOrNull()?.optJSONObject("job")?.optString("id").orEmpty()
+            if (submitted.isFailure || jobId.isEmpty()) {
+                _state.update {
+                    it.copy(
+                        chatPhase = GridChatPhase.FAILED,
+                        chatError = submitted.exceptionOrNull()?.message ?: "coordinator did not return a job id",
+                    )
+                }
+                return@launch
+            }
+            _state.update { it.copy(chatPhase = GridChatPhase.WAITING, chatJobId = jobId) }
+            refresh(silent = true)
+            // Bounded poll: 120 × 2 s. The regular fleet poll keeps
+            // the Jobs card honest meanwhile.
+            repeat(120) {
+                delay(2000)
+                val status = container.repository.gridStatus().getOrNull()
+                val jobs = status?.optJSONObject("state")?.optJSONArray("jobs")
+                var jobState: String? = null
+                var jobError = ""
+                if (jobs != null) for (i in 0 until jobs.length()) {
+                    val j = jobs.optJSONObject(i) ?: continue
+                    if (j.optString("id") == jobId) {
+                        jobState = j.optString("status")
+                        jobError = j.optString("error")
+                    }
+                }
+                when (jobState) {
+                    "done" -> {
+                        val artifact = container.repository.gridJobArtifact(jobId)
+                        _state.update {
+                            it.copy(
+                                chatPhase = if (artifact.isSuccess) GridChatPhase.DONE else GridChatPhase.FAILED,
+                                chatAnswer = artifact.getOrNull()?.let { raw -> stripLlmReport(raw) },
+                                chatError = artifact.exceptionOrNull()?.message,
+                            )
+                        }
+                        refresh(silent = true)
+                        return@launch
+                    }
+                    "failed", "cancelled" -> {
+                        _state.update {
+                            it.copy(
+                                chatPhase = GridChatPhase.FAILED,
+                                chatError = jobError.ifEmpty { "job $jobState" },
+                            )
+                        }
+                        refresh(silent = true)
+                        return@launch
+                    }
+                }
+            }
+            _state.update { it.copy(chatPhase = GridChatPhase.TIMED_OUT) }
+        }
+    }
+
+    /**
+     * The llm_batch artifact is a markdown report (header stats,
+     * then per-prompt Prompt/Response sections). For a single
+     * chat prompt, show just the response; anything unexpected
+     * falls back to the raw text.
+     */
+    private fun stripLlmReport(raw: String): String {
+        val marker = "**Response:**"
+        val start = raw.indexOf(marker)
+        if (start < 0) return raw.trim().take(20000)
+        val rest = raw.substring(start + marker.length)
+        val end = rest.indexOf("\n---")
+        return (if (end >= 0) rest.substring(0, end) else rest).trim().take(20000)
     }
 
     /** UDP-broadcast for LAN coordinators (VIBE_GRID_DISCOVER_V1, :20132). */
@@ -252,6 +517,69 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     fun onHidden() {
         pollJob?.cancel()
         pollJob = null
+        // Scanning is a foreground activity; advertising (if the
+        // user turned it on) keeps running so a hub can find us.
+        if (_state.value.bleScanning) stopBleScan()
+    }
+
+    /**
+     * Tolerant node parsing: every device-list field is optional
+     * and may sit in `caps` or at node level. Older nodes (no
+     * device_kind / display_name / capabilities / models /
+     * hub_capable) still parse and show with what they send —
+     * `loaded_models` (plain names) stands in for `models`.
+     */
+    private fun parseNode(n: JSONObject): GridNode {
+        val c = n.optJSONObject("caps") ?: JSONObject()
+        fun str(key: String): String = c.optString(key).ifEmpty { n.optString(key) }
+        fun bool(key: String): Boolean = c.optBoolean(key) || n.optBoolean(key)
+        fun stringList(key: String): List<String> {
+            val arr = c.optJSONArray(key) ?: n.optJSONArray(key) ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.isNotEmpty() } }
+        }
+        val models = mutableListOf<GridModelInfo>()
+        val ma = c.optJSONArray("models") ?: n.optJSONArray("models")
+        if (ma != null) for (i in 0 until ma.length()) {
+            val m = ma.optJSONObject(i) ?: continue
+            val name = m.optString("name")
+            if (name.isEmpty()) continue
+            models.add(
+                GridModelInfo(
+                    name = name,
+                    task = m.optString("task"),
+                    loaded = m.optBoolean("loaded"),
+                    alwaysReady = m.optBoolean("always_ready"),
+                )
+            )
+        }
+        if (models.isEmpty()) {
+            // Legacy shape: resident model names only, task unknown.
+            stringList("loaded_models").forEach { name ->
+                models.add(GridModelInfo(name = name, task = "", loaded = true, alwaysReady = false))
+            }
+        }
+        return GridNode(
+            id = n.optString("id"),
+            name = n.optString("name"),
+            os = c.optString("os"),
+            arch = c.optString("arch"),
+            cores = c.optInt("cores"),
+            memMb = c.optLong("mem_mb"),
+            batteryPct = c.optInt("battery_pct", -1),
+            onBattery = c.optBoolean("on_battery"),
+            tempC = c.optDouble("temp_c", -1.0),
+            hasLlm = c.optBoolean("has_local_llm"),
+            online = n.optBoolean("online"),
+            paused = n.optString("paused"),
+            speedFactor = n.optDouble("speed_factor", 0.0),
+            done = n.optLong("done"),
+            failed = n.optLong("failed"),
+            deviceKind = str("device_kind"),
+            displayName = str("display_name"),
+            capabilities = stringList("capabilities"),
+            models = models,
+            hubCapable = bool("hub_capable"),
+        )
     }
 
     fun refresh(silent: Boolean = false) {
@@ -263,27 +591,8 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                     val nodes = mutableListOf<GridNode>()
                     val na = st.optJSONArray("nodes")
                     if (na != null) for (i in 0 until na.length()) {
-                        val n = na.getJSONObject(i)
-                        val c = n.optJSONObject("caps") ?: JSONObject()
-                        nodes.add(
-                            GridNode(
-                                id = n.optString("id"),
-                                name = n.optString("name"),
-                                os = c.optString("os"),
-                                arch = c.optString("arch"),
-                                cores = c.optInt("cores"),
-                                memMb = c.optLong("mem_mb"),
-                                batteryPct = c.optInt("battery_pct", -1),
-                                onBattery = c.optBoolean("on_battery"),
-                                tempC = c.optDouble("temp_c", -1.0),
-                                hasLlm = c.optBoolean("has_local_llm"),
-                                online = n.optBoolean("online"),
-                                paused = n.optString("paused"),
-                                speedFactor = n.optDouble("speed_factor", 0.0),
-                                done = n.optLong("done"),
-                                failed = n.optLong("failed"),
-                            )
-                        )
+                        val n = na.optJSONObject(i) ?: continue
+                        nodes.add(parseNode(n))
                     }
                     val jobs = mutableListOf<GridJob>()
                     val ja = st.optJSONArray("jobs")

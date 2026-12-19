@@ -1,6 +1,9 @@
 package com.vibelocal.app.ui.grid
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,6 +60,7 @@ import com.vibelocal.app.ui.theme.statusOkColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import com.vibelocal.app.ui.common.VibeCheckbox
 import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.topScrollFade
 
@@ -94,9 +98,17 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
         // onto the wrong card or resetting it.
         state.error?.let { item(key = "error") { ErrorBanner(it) } }
 
+        // Node mode: the simple status card leads — status, role
+        // and loaded model are all a node needs to show.
+        if (!state.hubMode) {
+            item(key = "node_status") { NodeStatusCard(state) }
+        }
+        item(key = "setup") { SetupCard(state, vm) }
         item(key = "connection") { ConnectionCard(state, vm) }
+        item(key = "devices") { DevicesCard(state, vm) }
+        item(key = "nearby") { NearbyCard(state, vm) }
+        item(key = "grid_chat") { GridChatCard(state, vm) }
         item(key = "worker") { WorkerCard(state, vm) }
-        item(key = "fleet") { FleetCard(state) }
         item(key = "planner") { PlannerCard(state, vm) }
         item(key = "jobs") { JobsCard(state, vm) }
         item(key = "submit") { SubmitCard(state, vm) }
@@ -237,8 +249,143 @@ private fun WorkerCard(state: GridUiState, vm: GridViewModel) {
 }
 
 @Composable
-private fun FleetCard(state: GridUiState) {
-    SectionCard(title = stringResource(R.string.grid_fleet)) {
+private fun SetupSwitchRow(
+    label: String,
+    help: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                help,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        VibeSwitch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun SetupCard(state: GridUiState, vm: GridViewModel) {
+    // Local field state, written through on every change (the
+    // connection card's pattern), so typing never fights state.
+    var name by rememberSaveable { mutableStateOf(state.displayName) }
+    SectionCard(title = stringResource(R.string.grid_setup)) {
+        SetupSwitchRow(
+            label = stringResource(R.string.grid_hub_mode),
+            help = stringResource(
+                if (state.hubMode) R.string.grid_hub_mode_help else R.string.grid_node_mode_help
+            ),
+            checked = state.hubMode,
+            onCheckedChange = { vm.setHubMode(it) },
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it; vm.setDisplayName(it) },
+            label = { Text(stringResource(R.string.grid_display_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        SetupSwitchRow(
+            label = stringResource(R.string.grid_wifi_approved),
+            help = stringResource(R.string.grid_wifi_approved_help),
+            checked = state.wifiApproved,
+            onCheckedChange = { vm.setWifiApproved(it) },
+        )
+        SetupSwitchRow(
+            label = stringResource(R.string.grid_always_ready),
+            help = stringResource(R.string.grid_always_ready_help),
+            checked = state.alwaysReady,
+            onCheckedChange = { vm.setAlwaysReady(it) },
+        )
+    }
+}
+
+/**
+ * Node mode's whole face: status, role, loaded model — big and
+ * plain. The hub elsewhere does the controlling.
+ */
+@Composable
+private fun NodeStatusCard(state: GridUiState) {
+    val me = state.nodes.firstOrNull { it.id == state.agentNodeId }
+    val loaded = me?.models?.firstOrNull { it.loaded }
+    SectionCard(title = stringResource(R.string.grid_node_status)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_smartphone),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(28.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    state.displayName.ifEmpty { me?.label ?: stringResource(R.string.grid_node_status) },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    stringResource(
+                        if (state.agentRunning) R.string.grid_node_working else R.string.grid_node_waiting
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (state.agentRunning) statusOkColor() else statusWarningColor(),
+                )
+            }
+            GuardBadge(
+                text = stringResource(if (state.agentRunning) R.string.grid_online else R.string.grid_offline),
+                color = if (state.agentRunning) statusOkColor() else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            stringResource(
+                R.string.grid_node_role,
+                state.capabilities.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                    ?: me?.capabilities?.takeIf { it.isNotEmpty() }?.joinToString(", ")
+                    ?: stringResource(R.string.grid_node_role_auto),
+            ),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            if (loaded != null) {
+                stringResource(R.string.grid_node_loaded_model, loaded.name)
+            } else {
+                stringResource(R.string.grid_node_no_model)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Keyline icon for a device kind; old nodes without a kind are
+ * guessed from their OS, anything else gets the grid mark. */
+private fun deviceIconRes(node: GridNode): Int = when (node.deviceKind.lowercase()) {
+    "phone", "smartphone", "mobile" -> R.drawable.ic_keyline_smartphone
+    "pc", "desktop", "monitor", "computer" -> R.drawable.ic_keyline_monitor
+    "laptop", "notebook" -> R.drawable.ic_keyline_laptop
+    "server" -> R.drawable.ic_keyline_server
+    "sensor", "iot", "esp32", "arduino" -> R.drawable.ic_keyline_sensor
+    else -> when {
+        node.os.contains("android", true) -> R.drawable.ic_keyline_smartphone
+        node.os.isNotEmpty() -> R.drawable.ic_keyline_monitor
+        else -> R.drawable.ic_keyline_grid_2x2
+    }
+}
+
+@Composable
+private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
+    SectionCard(title = stringResource(R.string.grid_devices)) {
+        Text(
+            stringResource(R.string.grid_devices_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         if (state.nodes.isEmpty()) {
             Text(
                 stringResource(R.string.grid_no_nodes),
@@ -247,12 +394,45 @@ private fun FleetCard(state: GridUiState) {
             )
         }
         state.nodes.forEach { n ->
-            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            val preferred = n.id.isNotEmpty() && n.id == state.preferredNodeId
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (preferred) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                        } else {
+                            Color.Transparent
+                        }
+                    )
+                    .clickable { if (n.id.isNotEmpty()) vm.togglePreferredNode(n.id) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(n.name.ifEmpty { n.id }, fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurface)
+                    Icon(
+                        painter = painterResource(deviceIconRes(n)),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
                     Spacer(Modifier.width(8.dp))
+                    Text(
+                        n.label,
+                        fontWeight = if (preferred) FontWeight.SemiBold else FontWeight.Normal,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (preferred) {
+                        GuardBadge(stringResource(R.string.grid_preferred_badge), MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (n.hubCapable) {
+                        GuardBadge(stringResource(R.string.grid_hub_badge), MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                    }
                     GuardBadge(
-                        text = if (n.online) "online" else "offline",
+                        text = stringResource(if (n.online) R.string.grid_online else R.string.grid_offline),
                         color = if (n.online) statusOkColor() else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (n.paused.isNotEmpty()) {
@@ -267,10 +447,23 @@ private fun FleetCard(state: GridUiState) {
                         GuardBadge("LLM :20129", MaterialTheme.colorScheme.primary)
                     }
                 }
+                if (n.capabilities.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 4.dp),
+                    ) {
+                        n.capabilities.forEach { cap ->
+                            GuardBadge(cap, MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+                val ram = if (n.memMb >= 1024) "%.1f GB RAM".format(n.memMb / 1024.0) else "${n.memMb} MB RAM"
                 val battery = if (n.batteryPct >= 0) " · battery ${n.batteryPct}%${if (n.onBattery) " (on battery)" else ""}" else ""
                 val temp = if (n.tempC >= 0) " · ${n.tempC.toInt()}°C" else ""
                 Text(
-                    "${n.os}/${n.arch} · ${n.cores} cores · ${n.memMb} MB$battery$temp",
+                    "${n.os}/${n.arch} · ${n.cores} cores · $ram$battery$temp",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -279,7 +472,257 @@ private fun FleetCard(state: GridUiState) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Models on this device, by task. Loaded = resident
+                // now; the rest load on demand, one at a time.
+                n.models.forEach { m ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(top = 3.dp),
+                    ) {
+                        Text(
+                            if (m.task.isNotEmpty()) "${m.name} · ${m.task}" else m.name,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
+                        when {
+                            m.alwaysReady -> GuardBadge(
+                                stringResource(R.string.grid_model_always_ready),
+                                statusOkColor(),
+                            )
+                            m.loaded -> GuardBadge(
+                                stringResource(R.string.grid_model_loaded),
+                                statusOkColor(),
+                            )
+                            else -> GuardBadge(
+                                stringResource(R.string.grid_model_on_request),
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
+        }
+        if (state.preferredNodeId.isNotEmpty()) {
+            val label = state.nodes.firstOrNull { it.id == state.preferredNodeId }?.label
+                ?: state.preferredNodeId
+            Text(
+                stringResource(R.string.grid_preferred_line, label),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
+    // Which BLE action waits on the permission grant: "scan" or
+    // "advertise". The launcher result resumes it.
+    var pendingAction by rememberSaveable { mutableStateOf("") }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants.isNotEmpty() && grants.values.all { it }
+        if (granted) {
+            when (pendingAction) {
+                "scan" -> vm.startBleScan()
+                "advertise" -> vm.setBleAdvertising(true)
+            }
+        } else {
+            vm.blePermissionDenied()
+        }
+        pendingAction = ""
+    }
+    fun withBlePermission(action: String, run: () -> Unit) {
+        if (vm.bleHasPermissions()) {
+            run()
+        } else {
+            pendingAction = action
+            permissionLauncher.launch(vm.bleRequiredPermissions())
+        }
+    }
+    SectionCard(title = stringResource(R.string.grid_nearby)) {
+        Text(
+            stringResource(R.string.grid_nearby_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.bleScanning) {
+                OutlinedButton(onClick = { vm.stopBleScan() }) {
+                    Text(stringResource(R.string.grid_ble_stop_scan))
+                }
+                Text(
+                    stringResource(R.string.grid_ble_scanning),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                VibePrimaryButton(onClick = { withBlePermission("scan") { vm.startBleScan() } }) {
+                    Text(stringResource(R.string.grid_ble_scan))
+                }
+            }
+        }
+        SetupSwitchRow(
+            label = stringResource(R.string.grid_ble_advertise),
+            help = stringResource(R.string.grid_ble_advertise_help),
+            checked = state.bleAdvertising,
+            onCheckedChange = { on ->
+                if (on) {
+                    withBlePermission("advertise") { vm.setBleAdvertising(true) }
+                } else {
+                    vm.setBleAdvertising(false)
+                }
+            },
+        )
+        if (state.bleAdvertising) {
+            Text(
+                stringResource(R.string.grid_ble_pairing_code, vm.ownBlePairingCode()),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                stringResource(R.string.grid_ble_pairing_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        state.bleError?.let { err ->
+            Text(
+                if (err == "permission_denied") {
+                    stringResource(R.string.grid_ble_permission_denied)
+                } else {
+                    err
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        if (state.bleDevices.isEmpty() && !state.bleScanning) {
+            Text(
+                stringResource(R.string.grid_ble_none),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        state.bleDevices.forEach { d ->
+            val selected = d.address == state.bleSelectedAddress
+            val paired = d.address in state.blePairedAddresses
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
+                        } else {
+                            Color.Transparent
+                        }
+                    )
+                    .clickable { vm.selectBleDevice(d) }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_keyline_bluetooth),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        d.displayName?.takeIf { it.isNotEmpty() }
+                            ?: stringResource(R.string.grid_ble_unnamed),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (paired) {
+                        GuardBadge(stringResource(R.string.grid_ble_paired), statusOkColor())
+                    }
+                }
+                Text(
+                    "${d.address} · ${d.rssi} dBm",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (selected) {
+                    state.blePairingCode?.let { code ->
+                        Text(
+                            stringResource(R.string.grid_ble_pairing_code, code),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        Text(
+                            stringResource(R.string.grid_ble_pairing_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!paired) {
+                        VibePrimaryButton(
+                            onClick = { vm.confirmBlePairing(d.address) },
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) { Text(stringResource(R.string.grid_ble_confirm_pairing)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
+    var prompt by rememberSaveable { mutableStateOf("") }
+    val sending = state.chatPhase == GridChatPhase.SUBMITTING ||
+        state.chatPhase == GridChatPhase.WAITING
+    SectionCard(title = stringResource(R.string.grid_chat)) {
+        Text(
+            stringResource(R.string.grid_chat_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it },
+            label = { Text(stringResource(R.string.grid_chat_prompt)) },
+            minLines = 2,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        VibePrimaryButton(
+            onClick = { vm.sendGridChat(prompt) },
+            enabled = !sending && prompt.isNotBlank(),
+        ) { Text(stringResource(R.string.grid_chat_send)) }
+        when (state.chatPhase) {
+            GridChatPhase.SUBMITTING -> Text(
+                stringResource(R.string.grid_chat_submitting),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GridChatPhase.WAITING -> Text(
+                stringResource(R.string.grid_chat_waiting, state.chatJobId ?: "…"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            GridChatPhase.FAILED -> Text(
+                stringResource(R.string.grid_chat_failed, state.chatError ?: "?"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+            GridChatPhase.TIMED_OUT -> Text(
+                stringResource(R.string.grid_chat_timeout),
+                style = MaterialTheme.typography.bodySmall,
+                color = statusWarningColor(),
+            )
+            GridChatPhase.DONE, GridChatPhase.IDLE -> Unit
+        }
+        state.chatAnswer?.let { answer ->
+            Text(
+                answer,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }

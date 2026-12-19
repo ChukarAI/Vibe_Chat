@@ -44,6 +44,25 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Re-arm model reminders after reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Vibe Grid BLE transport (core/GridBle.kt): advertises only the
+         Vibe Grid service UUID, never the phone Bluetooth name.
+         neverForLocation: scan results are not used to derive location.
+         Legacy permissions cover API <= 30 (scan there also needs the
+         fine-location permission declared above). -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
 
     <!-- Speech recognition service visibility (Android 11+):
          SpeechRecognizer.createSpeechRecognizer needs this query
