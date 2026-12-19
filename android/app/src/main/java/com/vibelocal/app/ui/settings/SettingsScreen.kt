@@ -329,6 +329,17 @@ fun SettingsScreen(
                 it.id == container.prefs.activeAssistantId
             } ?: pals.firstOrNull()
         }
+        // Search must also find the top three and Voice: they are
+        // not in [sections], so without this typing "profile" or
+        // "voice" hid existing pages and said "no results".
+        val topThreeMatches = query.isBlank() || listOf(
+            R.string.settings_my_profile,
+            R.string.settings_page_assistant,
+            R.string.settings_page_hardware,
+        ).any { stringResource(it).contains(query, ignoreCase = true) }
+        val voiceMatches = query.isNotBlank() &&
+            stringResource(R.string.settings_page_voice)
+                .contains(query, ignoreCase = true)
         val landingFade = rememberSettingsScrollFade()
         Box(
             modifier = modifier
@@ -352,7 +363,7 @@ fun SettingsScreen(
                 item {
                     SettingsTopBar(onBack = onBack)
                 }
-                if (query.isBlank()) {
+                if (topThreeMatches) {
                     item {
                         SettingsTopThree(
                             profile = topProfile,
@@ -363,7 +374,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                if (filteredSections.isEmpty()) {
+                if (filteredSections.isEmpty() && !topThreeMatches && !voiceMatches) {
                     item {
                         Text(
                             text = stringResource(R.string.settings_search_no_results),
@@ -371,6 +382,18 @@ fun SettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 16.dp),
                         )
+                    }
+                }
+                if (voiceMatches) {
+                    item {
+                        SettingsGroupCard {
+                            SettingsRow(
+                                R.drawable.ic_keyline_mic,
+                                stringResource(R.string.settings_page_voice),
+                                null,
+                                onClick = { openPage(SettingsPage.VOICE) },
+                            )
+                        }
                     }
                 }
                 filteredSections.forEach { section ->
