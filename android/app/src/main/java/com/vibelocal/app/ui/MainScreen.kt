@@ -933,7 +933,6 @@ fun MainScreen() {
                             onNavigateScan = { goTo(VibeDestination.SCAN) },
                             onNavigateLaunch = { goTo(VibeDestination.LAUNCH) },
                             onNavigateGrid = { goTo(VibeDestination.GRID) },
-                            onNavigateVibeBench = { goTo(VibeDestination.VIBEBENCH) },
                             onNavigateLogs = { goTo(VibeDestination.LOGS) },
                             onNavigateProjects = { goTo(VibeDestination.PROJECTS) },
                             onNavigateInfo = { goTo(VibeDestination.INFO) },

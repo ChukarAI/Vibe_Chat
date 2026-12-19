@@ -103,7 +103,6 @@ fun SettingsScreen(
     onNavigateScan: () -> Unit = {},
     onNavigateLaunch: () -> Unit = {},
     onNavigateGrid: () -> Unit = {},
-    onNavigateVibeBench: () -> Unit = {},
     onNavigateLogs: () -> Unit = {},
     onNavigateProjects: () -> Unit = {},
     onNavigateInfo: () -> Unit = {},
@@ -234,6 +233,16 @@ fun SettingsScreen(
                 ),
             ),
             LandingSection(
+                titleRes = R.string.settings_section_performance,
+                rows = listOf(
+                    LandingRow(
+                        R.drawable.ic_keyline_cpu,
+                        R.string.settings_performance_tools,
+                        onClick = { openPage(SettingsPage.PERFORMANCE) },
+                    ),
+                ),
+            ),
+            LandingSection(
                 titleRes = R.string.settings_group_workspace,
                 rows = listOf(
                     LandingRow(R.drawable.ic_keyline_plug, R.string.settings_page_connectors, onNavigateConnectors),
@@ -265,22 +274,6 @@ fun SettingsScreen(
                 rows = listOf(
                     LandingRow(R.drawable.ic_keyline_file_text, R.string.tab_logs, onNavigateLogs),
                     LandingRow(R.drawable.ic_keyline_gauge, R.string.tab_system_monitor, onNavigateMonitor),
-                ),
-            ),
-            LandingSection(
-                titleRes = R.string.settings_section_benchmark,
-                rows = listOf(
-                    LandingRow(R.drawable.ic_keyline_zap, R.string.tab_vibebench, onNavigateVibeBench),
-                ),
-            ),
-            LandingSection(
-                titleRes = R.string.settings_section_performance,
-                rows = listOf(
-                    LandingRow(
-                        R.drawable.ic_keyline_cpu,
-                        R.string.settings_performance_tools,
-                        onClick = { openPage(SettingsPage.PERFORMANCE) },
-                    ),
                 ),
             ),
             LandingSection(

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
@@ -212,6 +213,11 @@ private fun SplashOverlay(
             modifier = Modifier
                 .size(288.dp)
                 .graphicsLayer {
+                    // Cache the vector mark once at rest size and
+                    // scale that texture: without an offscreen
+                    // layer the path re-rasterises at up to ~15x
+                    // every frame, which is the heavy part.
+                    compositingStrategy = CompositingStrategy.Offscreen
                     val scale = scaleFor(progress.floatValue, targetScale)
                     scaleX = scale
                     scaleY = scale
