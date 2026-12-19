@@ -626,6 +626,8 @@ class VibeRepository(
         if (!nativeAvailable) {
             return@withContext Result.failure(IOException("Grid worker requires the native engine"))
         }
+        // Back the llm capability: agent probes/serves :20129.
+        ensureLocalServer()
         val dir = dataDirs.dataDirPath
         bridgeToResult(
             SafeBridge.clusterAgentStart(
@@ -646,6 +648,13 @@ class VibeRepository(
         if (!nativeAvailable) {
             return@withContext Result.failure(IOException("Grid discovery requires the native engine"))
         }
+        // Many Android Wi-Fi stacks filter broadcast replies without this.
+        val wm = context.applicationContext
+            .getSystemService(Context.WIFI_SERVICE) as? android.net.wifi.WifiManager
+        val lock = wm?.createMulticastLock("vibe-grid-discover")?.apply {
+            setReferenceCounted(false); acquire()
+        }
+        try {
         bridgeToResult(SafeBridge.clusterDiscoverJson(timeoutMs)) { data ->
             val urls = mutableListOf<String>()
             val arr = data as? org.json.JSONArray
@@ -656,6 +665,9 @@ class VibeRepository(
                 if (host.isNotBlank()) urls.add("http://$host:$port")
             }
             urls.distinct()
+        }
+        } finally {
+            try { lock?.release() } catch (e: Exception) { }
         }
     }
 
@@ -715,25 +727,20 @@ class VibeRepository(
         }
     }
 
-    private suspend fun gridHttpGet(path: String): Result<Any> {
-        val saved = http.token
-        http.token = prefs.gridKey
-        try {
-            return http.getJson(prefs.gridCoordinator, path)
-        } finally {
-            http.token = saved
-        }
+    /** Finished job output (artifact), as text for display. */
+    suspend fun gridJobArtifact(jobId: String): Result<String> = withContext(Dispatchers.IO) {
+        http.getText(prefs.gridCoordinator, "/api/v1/jobs/$jobId/artifact", gridHeaders())
     }
 
-    private suspend fun gridHttpPost(path: String, body: JSONObject): Result<Any> {
-        val saved = http.token
-        http.token = prefs.gridKey
-        try {
-            return http.postJson(prefs.gridCoordinator, path, body)
-        } finally {
-            http.token = saved
-        }
-    }
+    private fun gridHeaders(): Map<String, String> =
+        prefs.gridKey.takeIf { it.isNotBlank() }
+            ?.let { mapOf("X-Compost-Key" to it) } ?: emptyMap()
+
+    private suspend fun gridHttpGet(path: String): Result<Any> =
+        http.getJson(prefs.gridCoordinator, path, gridHeaders())
+
+    private suspend fun gridHttpPost(path: String, body: JSONObject): Result<Any> =
+        http.postJson(prefs.gridCoordinator, path, body, gridHeaders())
 
     companion object {
         const val DEFAULT_PORT = 20129

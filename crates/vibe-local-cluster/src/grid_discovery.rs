@@ -80,11 +80,14 @@ pub fn discover(timeout: Duration) -> Vec<serde_json::Value> {
     };
     let _ = sock.set_broadcast(true);
     let _ = sock.set_read_timeout(Some(Duration::from_millis(200)));
-    for target in [
-        format!("255.255.255.255:{DISCOVER_PORT}"),
-        format!("127.0.0.1:{DISCOVER_PORT}"),
-    ] {
-        let _ = sock.send_to(DISCOVER_MAGIC.as_bytes(), &target);
+    // Probe three times: single UDP broadcasts are routinely dropped.
+    for _ in 0..3 {
+        for target in [
+            format!("255.255.255.255:{DISCOVER_PORT}"),
+            format!("127.0.0.1:{DISCOVER_PORT}"),
+        ] {
+            let _ = sock.send_to(DISCOVER_MAGIC.as_bytes(), &target);
+        }
     }
     let deadline = Instant::now() + timeout;
     let mut out: Vec<serde_json::Value> = Vec::new();

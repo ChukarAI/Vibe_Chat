@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.GridForegroundService
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -143,10 +144,13 @@ data class GridUiState(
     val busy: Boolean = false,
     val error: String? = null,
     val submitStatus: String? = null,
+    val artifactJobId: String? = null,
+    val artifactText: String? = null,
+    val coordinatorLanUrl: String? = null,
 ) {
     companion object {
         /** Capability labels the worker can advertise (Wave 4 Task 2). */
-        val CAPABILITY_OPTIONS = listOf("llm", "vision", "embed_rag", "stt", "tts")
+        val CAPABILITY_OPTIONS = listOf("llm", "vision", "embed_rag")
 
         val MOE_MODELS = listOf(
             "OLMoE-1B-7B-0924-Instruct",
@@ -155,6 +159,11 @@ data class GridUiState(
             "DeepSeek-V2-Lite-16B",
         )
     }
+}
+
+fun normalizeCoordinator(url: String): String {
+    val u = url.trim().trimEnd('/')
+    return if (u.isEmpty() || u.contains("://")) u else "http://$u"
 }
 
 class GridViewModel(private val container: AppContainer) : ViewModel() {
@@ -171,9 +180,12 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     private var pollJob: Job? = null
 
     fun setCoordinator(url: String) {
-        container.prefs.gridCoordinator = url.trim()
-        _state.update { it.copy(coordinator = url.trim()) }
+        val normalized = normalizeCoordinator(url)
+        container.prefs.gridCoordinator = normalized
+        _state.update { it.copy(coordinator = normalized) }
     }
+
+
 
     fun setKey(key: String) {
         container.prefs.gridKey = key.trim()
@@ -206,8 +218,10 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                             discoverNote = if (urls.isEmpty()) "none" else null,
                         )
                     }
-                    // A single answer is unambiguous: fill the field.
-                    if (urls.size == 1) setCoordinator(urls[0])
+                    if (urls.size == 1) {
+                        setCoordinator(urls[0])
+                        refresh()
+                    }
                 }
                 .onFailure { e ->
                     _state.update { it.copy(discovering = false, error = e.message) }
@@ -290,12 +304,12 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                         )
                     }
                     _state.update {
-                        it.copy(nodes = nodes, jobs = jobs, connected = true, busy = false, error = null)
+                        it.copy(nodes = nodes, jobs = jobs, connected = true, busy = if (silent) it.busy else false, error = null)
                     }
                 }
                 .onFailure { e ->
                     _state.update {
-                        it.copy(connected = false, busy = false, error = if (silent) it.error else e.message)
+                        it.copy(connected = false, busy = if (silent) it.busy else false, error = if (silent) it.error else e.message)
                     }
                 }
         }
@@ -306,6 +320,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(busy = true, error = null) }
             container.repository.gridAgentStart(_state.value.workers, _state.value.capabilities.toList())
                 .onSuccess { data ->
+                    GridForegroundService.start(container.appContext)
                     _state.update {
                         it.copy(agentRunning = true, agentNodeId = data.optString("node_id"), busy = false)
                     }
@@ -319,6 +334,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             container.repository.gridAgentStop()
             _state.update { it.copy(agentRunning = false, agentNodeId = null) }
+            if (!_state.value.coordinatorRunning) GridForegroundService.stop(container.appContext)
             refresh()
         }
     }
@@ -328,9 +344,16 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(busy = true, error = null) }
             container.repository.gridCoordinatorStart(addr, protectArtifacts)
                 .onSuccess { data ->
+                    GridForegroundService.start(container.appContext)
+                    val port = data.optInt("port")
+                    setCoordinator("http://127.0.0.1:$port")
                     _state.update {
-                        it.copy(coordinatorRunning = true, coordinatorPort = data.optInt("port"), busy = false)
+                        it.copy(
+                            coordinatorRunning = true, coordinatorPort = port, busy = false,
+                            coordinatorLanUrl = lanIp()?.let { ip -> "http://$ip:$port" },
+                        )
                     }
+                    refresh()
                 }
                 .onFailure { e -> _state.update { it.copy(busy = false, error = e.message) } }
         }
@@ -339,7 +362,26 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     fun stopCoordinator() {
         viewModelScope.launch {
             container.repository.gridCoordinatorStop()
-            _state.update { it.copy(coordinatorRunning = false, coordinatorPort = null) }
+            _state.update { it.copy(coordinatorRunning = false, coordinatorPort = null, coordinatorLanUrl = null) }
+            if (!_state.value.agentRunning) GridForegroundService.stop(container.appContext)
+        }
+    }
+
+    private fun lanIp(): String? = try {
+        java.net.NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+            ?.hostAddress
+    } catch (e: Exception) { null }
+
+    fun fetchArtifact(jobId: String) {
+        viewModelScope.launch {
+            container.repository.gridJobArtifact(jobId)
+                .onSuccess { text ->
+                    _state.update { it.copy(artifactJobId = jobId, artifactText = text.take(20000)) }
+                }
+                .onFailure { e -> _state.update { it.copy(error = e.message) } }
         }
     }
 
@@ -373,13 +415,20 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 if (kind == "llm_batch" && verify) meta.put("mode", "verify")
+                val requiredCap = when (kind) {
+                    "llm_batch" -> "llm"
+                    "vision_batch" -> "vision"
+                    "embed_batch" -> "embed_rag"
+                    else -> null
+                }
                 val body = JSONObject()
                     .put("kind", kind)
                     .put("params", params)
                     .put("meta", meta)
                     .put("replicate", replicate)
                     .put("priority", priority.coerceIn(0, 10))
-                if (kind == "wordcount" || kind == "llm_batch") {
+                if (requiredCap != null) body.put("required_capability", requiredCap)
+                if (kind in listOf("wordcount", "llm_batch", "vision_batch", "embed_batch")) {
                     require(input.isNotBlank()) { "$kind requires input text" }
                     body.put("input", android.util.Base64.encodeToString(input.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP))
                 }

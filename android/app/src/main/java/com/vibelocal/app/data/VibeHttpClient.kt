@@ -36,13 +36,34 @@ class VibeHttpClient {
 
     // ------------------------------------------------------------------ core
 
-    suspend fun getJson(base: String, path: String): Result<Any> =
-        withContext(Dispatchers.IO) { request(base, path, "GET", null) }
+    suspend fun getJson(base: String, path: String, headers: Map<String, String> = emptyMap()): Result<Any> =
+        withContext(Dispatchers.IO) { request(base, path, "GET", null, headers) }
 
-    suspend fun postJson(base: String, path: String, body: JSONObject?): Result<Any> =
-        withContext(Dispatchers.IO) { request(base, path, "POST", body) }
+    suspend fun postJson(base: String, path: String, body: JSONObject?, headers: Map<String, String> = emptyMap()): Result<Any> =
+        withContext(Dispatchers.IO) { request(base, path, "POST", body, headers) }
 
-    private fun request(base: String, path: String, method: String, body: JSONObject?): Result<Any> {
+    /** Raw text GET (job artifacts are not JSON). */
+    suspend fun getText(base: String, path: String, headers: Map<String, String> = emptyMap()): Result<String> =
+        withContext(Dispatchers.IO) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = URL(base.trimEnd('/') + path).openConnection() as HttpURLConnection
+                conn.connectTimeout = CONNECT_TIMEOUT_MS
+                conn.readTimeout = LONG_READ_TIMEOUT_MS
+                headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
+                val code = conn.responseCode
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                if (code in 200..299) Result.success(text)
+                else Result.failure(IOException("HTTP $code: ${extractErrorMessage(text)}"))
+            } catch (e: Exception) {
+                Result.failure(e)
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+    private fun request(base: String, path: String, method: String, body: JSONObject?, headers: Map<String, String> = emptyMap()): Result<Any> {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(base.trimEnd('/') + path)
@@ -59,9 +80,12 @@ class VibeHttpClient {
             }
             conn.requestMethod = method
             conn.setRequestProperty("Accept", "application/json")
-            token?.takeIf { it.isNotBlank() }?.let {
-                conn.setRequestProperty("X-Vibe-Local-Token", it)
+            if (headers.isEmpty()) {
+                token?.takeIf { it.isNotBlank() }?.let {
+                    conn.setRequestProperty("X-Vibe-Local-Token", it)
+                }
             }
+            headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
             if (method == "POST") {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json")

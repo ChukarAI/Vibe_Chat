@@ -36,6 +36,8 @@ pub struct AgentConfig {
     /// Explicit capability labels to advertise ("llm", "vision", ...).
     /// Empty = auto-detect from the local environment.
     pub capabilities: Vec<String>,
+    /// Max time to wait for the coordinator on join; zero = retry forever (CLI).
+    pub join_timeout: Duration,
 }
 
 impl Default for AgentConfig {
@@ -51,6 +53,7 @@ impl Default for AgentConfig {
             heartbeat_every: Duration::from_secs(5),
             caps_override: None,
             capabilities: Vec::new(),
+            join_timeout: Duration::ZERO,
         }
     }
 }
@@ -96,6 +99,16 @@ impl Drop for AgentHandle {
     }
 }
 
+/// Accept "host:port", "http://host:port/" etc. — one canonical form.
+pub fn normalize_coordinator(url: &str) -> String {
+    let u = url.trim().trim_end_matches('/');
+    if u.is_empty() || u.contains("://") {
+        u.to_string()
+    } else {
+        format!("http://{u}")
+    }
+}
+
 fn backoff_full_jitter(attempt: u32) -> Duration {
     let base = Duration::from_secs(1);
     let max_wait = Duration::from_secs(32);
@@ -108,6 +121,7 @@ fn backoff_full_jitter(attempt: u32) -> Duration {
 
 /// Start the agent loop on background threads; returns a stoppable handle.
 pub fn start_agent(mut cfg: AgentConfig) -> anyhow::Result<Arc<AgentHandle>> {
+    cfg.coordinator = normalize_coordinator(&cfg.coordinator);
     anyhow::ensure!(!cfg.coordinator.is_empty(), "--coordinator URL is required");
     cfg.workers = cfg.workers.clamp(1, 16);
     if cfg.heartbeat_every.is_zero() {
@@ -277,6 +291,7 @@ impl Agent {
     }
 
     fn join(&self) -> anyhow::Result<()> {
+        let started = std::time::Instant::now();
         let mut attempt = 0u32;
         loop {
             if self.stop.load(Ordering::SeqCst) {
@@ -310,6 +325,13 @@ impl Agent {
                 Err(e) => {
                     eprintln!("[agent] waiting for coordinator: {e}");
                 }
+            }
+            if !self.cfg.join_timeout.is_zero() && started.elapsed() >= self.cfg.join_timeout {
+                anyhow::bail!(
+                    "coordinator {} unreachable after {:?} — check the URL and that it is running",
+                    self.cfg.coordinator,
+                    self.cfg.join_timeout
+                );
             }
             let wait = backoff_full_jitter(attempt);
             attempt += 1;
@@ -661,6 +683,28 @@ mod tests {
             let d = backoff_full_jitter(attempt);
             assert!(d <= Duration::from_secs(32));
         }
+    }
+
+    #[test]
+    fn coordinator_url_normalized() {
+        assert_eq!(
+            normalize_coordinator("192.168.1.5:7900/"),
+            "http://192.168.1.5:7900"
+        );
+        assert_eq!(normalize_coordinator(" http://h:7900/ "), "http://h:7900");
+        assert_eq!(normalize_coordinator(""), "");
+    }
+
+    #[test]
+    fn join_timeout_is_bounded() {
+        let cfg = AgentConfig {
+            coordinator: "127.0.0.1:1".into(),
+            join_timeout: Duration::from_millis(300),
+            ..Default::default()
+        };
+        let t = std::time::Instant::now();
+        assert!(start_agent(cfg).is_err());
+        assert!(t.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

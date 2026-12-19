@@ -934,6 +934,7 @@ fn api_cluster_agent_start(
             node_id_file: dir.join(".vibe-node-id").to_string_lossy().into_owned(),
             workers: workers.clamp(1, 16) as usize,
             capabilities: capabilities.clone(),
+            join_timeout: std::time::Duration::from_secs(20),
             ..Default::default()
         })?;
         let node_id = handle.node_id();

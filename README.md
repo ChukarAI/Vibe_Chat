@@ -1,4 +1,6 @@
-# Vibe Local
+# Vibe Chat
+
+> Renamed from Vibe Local for the 1 Jan 2027 launch; the repository becomes `Vibe_Chat` later. Engine, Vibe Grid and Vibe Bench names are unchanged.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024_edition-orange.svg)](https://www.rust-lang.org/)

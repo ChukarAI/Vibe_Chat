@@ -120,14 +120,15 @@ private fun ConnectionCard(state: GridUiState, vm: GridViewModel) {
     SectionCard(title = stringResource(R.string.grid_connection)) {
         OutlinedTextField(
             value = url,
-            onValueChange = { url = it },
+            onValueChange = { url = it; vm.setCoordinator(it) },
             label = { Text(stringResource(R.string.grid_coordinator_url)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = key,
-            onValueChange = { key = it },
+            onValueChange = { key = it; vm.setKey(it) },
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             label = { Text(stringResource(R.string.grid_fleet_key)) },
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
@@ -469,6 +470,16 @@ private fun JobsCard(state: GridUiState, vm: GridViewModel) {
                     fontSize = 12.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (j.status == "done") {
+                    OutlinedButton(onClick = { vm.fetchArtifact(j.id) }) {
+                        Text("Result", fontSize = 12.sp)
+                    }
+                    if (state.artifactJobId == j.id) {
+                        state.artifactText?.let { txt ->
+                            Text(txt, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
                 if (j.status == "queued" || j.status == "running") {
                     OutlinedButton(onClick = { vm.cancelJob(j.id) }) {
                         Text(stringResource(R.string.grid_cancel), fontSize = 12.sp)
@@ -489,7 +500,7 @@ private fun SubmitCard(state: GridUiState, vm: GridViewModel) {
     var verify by rememberSaveable { mutableStateOf(false) }
     var replicate by rememberSaveable { mutableStateOf(false) }
     var priority by rememberSaveable { mutableStateOf(0f) }
-    val kinds = listOf("primes", "mandelbrot", "moe_distributed", "wordcount", "llm_batch")
+    val kinds = listOf("primes", "mandelbrot", "moe_distributed", "wordcount", "llm_batch", "vision_batch", "embed_batch")
 
     SectionCard(title = stringResource(R.string.grid_submit)) {
         ExposedDropdownMenuBox(expanded = kindExpanded, onExpandedChange = { kindExpanded = it }) {
@@ -523,7 +534,7 @@ private fun SubmitCard(state: GridUiState, vm: GridViewModel) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (kind == "wordcount" || kind == "llm_batch") {
+        if (kind in listOf("wordcount", "llm_batch", "vision_batch", "embed_batch")) {
             OutlinedTextField(
                 value = input,
                 onValueChange = { input = it },
@@ -590,6 +601,7 @@ private fun CoordinatorCard(state: GridUiState, vm: GridViewModel) {
             }
             if (state.coordinatorRunning) {
                 InfoBanner(stringResource(R.string.grid_coordinator_running, state.coordinatorPort ?: 0))
+                state.coordinatorLanUrl?.let { Text(it, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
     }

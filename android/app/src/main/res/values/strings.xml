@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Vibe Local</string>
+    <string name="app_name">Vibe Chat</string>
 
     <!-- Tabs -->
     <string name="tab_scan">Scan &amp; Match</string>
@@ -662,7 +662,7 @@
     <string name="monitor_title">System Monitor</string>
     <string name="monitor_cpu_title">CPU</string>
     <string name="monitor_cpu">CPU usage</string>
-    <string name="monitor_cpu_app">Vibe Local CPU</string>
+    <string name="monitor_cpu_app">Vibe Chat CPU</string>
     <string name="monitor_cpu_app_note">This app plus its local inference server. System-wide CPU cannot be read: Android blocks it for regular apps.</string>
     <string name="monitor_gpu">GPU usage</string>
     <string name="monitor_gpu_unavailable">Not reported by this device</string>
@@ -763,8 +763,8 @@
     <string name="connectors_tool_not_connected">Not connected yet — no access</string>
     <string name="connectors_open_settings">Open system Settings</string>
     <string name="connectors_phone_title">Phone control</string>
-    <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like computer use. Off by default. It also needs the Vibe Local accessibility service switched on in system Settings, and every single action still asks for your Allow first — in chat, or from a notification while you are in the other app. Password fields are never read or typed into. Screen content goes to the local model only.</string>
-    <string name="connectors_phone_service_description">Lets Vibe Local\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action.</string>
+    <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like computer use. Off by default. It also needs the Vibe Chat accessibility service switched on in system Settings, and every single action still asks for your Allow first — in chat, or from a notification while you are in the other app. Password fields are never read or typed into. Screen content goes to the local model only.</string>
+    <string name="connectors_phone_service_description">Lets Vibe Chat\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action.</string>
     <string name="chat_phone_control_title">Phone control</string>
     <string name="chat_web_confirm_title">Web access</string>
     <string name="chat_phone_control_body">The model wants to do this:\n\n%1$s</string>
@@ -1190,7 +1190,7 @@
     <string name="settings_interface_reset_body">Restore the default theme (follow system) and display options.</string>
     <string name="settings_interface_reset">Reset to default</string>
     <string name="settings_privacy_body">Models run on-device; nothing is sent to a server unless you enable the LAN worker or point the app at a remote host.</string>
-    <string name="settings_privacy_analytics">Vibe Local collects no analytics. There is nothing to opt out of.</string>
+    <string name="settings_privacy_analytics">Vibe Chat collects no analytics. There is nothing to opt out of.</string>
     <string name="settings_hw_device">Device</string>
     <string name="settings_hw_android">Android</string>
     <string name="settings_hw_cpu">CPU</string>
@@ -1327,10 +1327,10 @@
     <string name="vb_submit_consent">Sending is optional. The payload has a random install ID you can reset — no IMEI, serial or account.</string>
 
     <!-- App info -->
-    <string name="info_title">About Vibe Local</string>
+    <string name="info_title">About Vibe Chat</string>
     <string name="info_version_title">Version</string>
-    <string name="info_version">Vibe Local %1$s</string>
-    <string name="info_logo_desc">Vibe Local logo</string>
+    <string name="info_version">Vibe Chat %1$s</string>
+    <string name="info_logo_desc">Vibe Chat logo</string>
     <string name="info_version_copy">Copy version</string>
     <string name="info_version_copied">Copied to clipboard.</string>
     <string name="info_about_title">About</string>
@@ -1342,7 +1342,7 @@
     <string name="info_link_llama_short">llama.cpp</string>
     <string name="info_link_llama">llama.cpp (inference engine)</string>
     <string name="info_license_title">Licence</string>
-    <string name="info_license">Vibe Local is licensed under the Apache License 2.0.</string>
+    <string name="info_license">Vibe Chat is licensed under the Apache License 2.0.</string>
 
     <!-- Navigation drawer -->
     <string name="drawer_new_chat">New chat</string>
@@ -1402,8 +1402,8 @@
     <string name="chats_empty">No chats yet. Start a new chat to see it here.</string>
     <string name="chats_no_match">No chats match \"%1$s\".</string>
 
-    <!-- Onboarding (§2.1): verified reference strings, name replaced by "Vibe Local" -->
-    <string name="onboarding_title">Meet Vibe Local.</string>
+    <!-- Onboarding (§2.1): verified reference strings, name replaced by "Vibe Chat" -->
+    <string name="onboarding_title">Meet Vibe Chat.</string>
     <string name="onboarding_lead">Your private, local AI.</string>
     <string name="onboarding_lead_detail">The simplest way to run open models on any hardware.</string>
     <string name="onboarding_safety">Small models (1–3B) run best on a phone. Bigger models need more RAM than a phone has — the app warns you before loading one.</string>
