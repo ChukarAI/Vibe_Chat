@@ -67,7 +67,9 @@ pub fn node_can_serve_task(caps: &Caps, task: &str) -> bool {
 
 /// Pick the node to run `task` on.
 ///
-/// Only online nodes that can serve the task are eligible. The user's
+/// Only online, unpaused nodes that can serve the task are eligible
+/// (a battery/thermal/user pause means the node must not be handed
+/// work, however preferred or fast it is). The user's
 /// priority list wins first — the earliest listed eligible node is
 /// chosen, falling back down the list (and then to unlisted nodes) when
 /// a preferred device is offline or cannot serve the task. Among
@@ -79,7 +81,7 @@ pub fn choose_node_for_task<'a>(
     task: &str,
     user_priority_node_ids: &[String],
 ) -> Option<&'a Node> {
-    let eligible = |n: &Node| n.online && node_can_serve_task(&n.caps, task);
+    let eligible = |n: &Node| n.online && n.paused.is_empty() && node_can_serve_task(&n.caps, task);
     for preferred_id in user_priority_node_ids {
         if let Some(node) = nodes.iter().find(|n| &n.id == preferred_id && eligible(n)) {
             return Some(node);
@@ -288,6 +290,24 @@ mod tests {
             "legacy"
         );
         assert!(choose_node_for_task(&nodes, "vision", &[]).is_none());
+    }
+
+    #[test]
+    fn choose_node_skips_paused_nodes() {
+        let mut phone = grid_node("phone", true, 9.0, vec![model("stt", "stt", true)]);
+        phone.paused = "battery 20% (<30%, on battery)".into();
+        let pc = grid_node("pc", true, 1.0, vec![model("stt", "stt", false)]);
+        let nodes = vec![phone, pc];
+        // Paused node loses despite priority, loaded model and score.
+        let priority = vec!["phone".to_string()];
+        assert_eq!(
+            choose_node_for_task(&nodes, "stt", &priority).unwrap().id,
+            "pc"
+        );
+        // All paused: nobody is chosen.
+        let mut nodes = nodes;
+        nodes[1].paused = "user pause".into();
+        assert!(choose_node_for_task(&nodes, "stt", &[]).is_none());
     }
 
     #[test]

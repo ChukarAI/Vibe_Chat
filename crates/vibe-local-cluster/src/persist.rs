@@ -14,6 +14,9 @@ use crate::proto::{Job, Task};
 
 pub const SNAPSHOT_VERSION: u32 = 4;
 const MIN_SUPPORTED: u32 = 3;
+/// Cap on decompressed snapshot size: a corrupt/hostile state file must
+/// not expand into unbounded memory on load.
+pub const MAX_SNAPSHOT_BYTES: u64 = 64 << 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PresetSpeedSample {
@@ -90,9 +93,25 @@ pub fn save(path: &Path, snap: &Snapshot) -> anyhow::Result<()> {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder.write_all(&json)?;
     let compressed = encoder.finish()?;
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, &compressed)?;
-    std::fs::rename(&tmp, path)?;
+    // Unique tmp name (pid + counter): concurrent saves — periodic
+    // reaper save racing the final shutdown save, or two coordinators
+    // pointed at one state file — must not interleave writes into the
+    // same tmp file and rename a torn snapshot into place.
+    static TMP_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = TMP_COUNTER.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let tmp = path.with_extension(format!("tmp-{}-{seq}", std::process::id()));
+    let write_tmp = || -> anyhow::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&compressed)?;
+        // Flush to disk before the rename so a crash cannot leave the
+        // renamed snapshot pointing at unwritten pages.
+        f.sync_all()?;
+        Ok(())
+    };
+    if let Err(e) = write_tmp().and_then(|()| std::fs::rename(&tmp, path).map_err(Into::into)) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e);
+    }
     Ok(())
 }
 
@@ -100,11 +119,16 @@ pub fn load(path: &Path) -> anyhow::Result<Option<Snapshot>> {
     if !path.is_file() {
         return Ok(None);
     }
-    let raw = std::fs::read(path)?;
-    let mut decoder = flate2::read::GzDecoder::new(&raw[..]);
+    let file = std::fs::File::open(path)?;
+    let decoder = flate2::read::GzDecoder::new(file);
     let mut json = Vec::new();
-    decoder.read_to_end(&mut json)?;
-    let snap: Snapshot = serde_json::from_slice(&json)?;
+    decoder
+        .take(MAX_SNAPSHOT_BYTES + 1)
+        .read_to_end(&mut json)?;
+    if json.len() as u64 > MAX_SNAPSHOT_BYTES {
+        anyhow::bail!("snapshot decompresses beyond {MAX_SNAPSHOT_BYTES} bytes — refusing to load");
+    }
+    let mut snap: Snapshot = serde_json::from_slice(&json)?;
     if snap.version < MIN_SUPPORTED || snap.version > SNAPSHOT_VERSION {
         anyhow::bail!(
             "snapshot version {} unsupported (need {}..={})",
@@ -113,6 +137,20 @@ pub fn load(path: &Path) -> anyhow::Result<Option<Snapshot>> {
             SNAPSHOT_VERSION
         );
     }
+    // job_seq must stay ahead of restored job ids (see Queue::restore,
+    // which enforces the same invariant for in-memory snapshots).
+    let max_restored_seq = snap
+        .jobs
+        .iter()
+        .filter_map(|rec| {
+            rec.job
+                .id
+                .rsplit_once('-')
+                .and_then(|(_, suffix)| suffix.parse::<u64>().ok())
+        })
+        .max()
+        .unwrap_or(0);
+    snap.job_seq = snap.job_seq.max(max_restored_seq);
     Ok(Some(snap))
 }
 
@@ -185,5 +223,60 @@ mod tests {
         assert_eq!(snap.version, 3);
         assert_eq!(snap.jobs[0].tasks[0].epoch, 0);
         assert!(snap.jobs[0].artifact.is_none());
+    }
+
+    fn minimal_snap(job_seq: u64, job_id: &str) -> Snapshot {
+        Snapshot {
+            version: SNAPSHOT_VERSION,
+            job_seq,
+            id_prefix: "job".into(),
+            learned_speeds: vec![],
+            jobs: vec![JobRecord {
+                job: Job {
+                    id: job_id.into(),
+                    kind: "primes".into(),
+                    status: "done".into(),
+                    ..Default::default()
+                },
+                order: vec![],
+                payloads: BTreeMap::new(),
+                payload_sizes: BTreeMap::new(),
+                reclaimed: false,
+                artifact: None,
+                artifact_type: String::new(),
+                artifact_ext: String::new(),
+                tasks: vec![],
+            }],
+        }
+    }
+
+    #[test]
+    fn save_leaves_no_tmp_and_load_bumps_job_seq() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json.gz");
+        // Counter lags the restored id: load must bump it past job-9.
+        save(&path, &minimal_snap(2, "job-9")).unwrap();
+        save(&path, &minimal_snap(2, "job-9")).unwrap();
+        let loaded = load(&path).unwrap().unwrap();
+        assert_eq!(loaded.job_seq, 9);
+        // No tmp litter from either save.
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["state.json.gz".to_string()]);
+    }
+
+    #[test]
+    fn load_rejects_oversized_decompression() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state.json.gz");
+        // >64MiB of zeros compresses tiny but must trip the cap.
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        encoder
+            .write_all(&vec![0u8; (MAX_SNAPSHOT_BYTES + 1) as usize])
+            .unwrap();
+        std::fs::write(&path, encoder.finish().unwrap()).unwrap();
+        assert!(load(&path).is_err());
     }
 }

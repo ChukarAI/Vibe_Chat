@@ -58,6 +58,65 @@ fn default_prompt() -> String {
     "Explain how sparse mixture-of-experts routing reduces decode latency on bandwidth-constrained devices.".into()
 }
 
+/// Roots a coordinator-supplied `gguf_path` may point into on this node:
+/// the models directory (VIBE_MODELS_DIR override, else the standard
+/// data-dir models folder), the app data dir, and the user's home.
+/// The path arrives inside a task envelope from the coordinator, so it
+/// must never be able to aim the agent at arbitrary files.
+fn gguf_allowed_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(dir) = std::env::var("VIBE_MODELS_DIR")
+        && !dir.is_empty()
+    {
+        roots.push(PathBuf::from(dir));
+    }
+    roots.push(vibe_local_core::resolve_models_dir(None, false));
+    roots.push(vibe_local_core::hardware::default_data_dir());
+    if let Ok(home) = std::env::var("HOME").or_else(|_| std::env::var("USERPROFILE"))
+        && !home.is_empty()
+    {
+        roots.push(PathBuf::from(home));
+    }
+    roots
+}
+
+/// Validate a coordinator-supplied GGUF path before opening it: must be
+/// an existing `.gguf` file, contain no `..` traversal, and resolve
+/// (symlinks included) under one of the allowed roots. Returns the
+/// canonical path, or None to fall back to routing_probe mode.
+fn validate_gguf_path(raw: &str, roots: &[PathBuf]) -> Option<PathBuf> {
+    if raw.is_empty() {
+        return None;
+    }
+    let path = PathBuf::from(raw);
+    if path
+        .components()
+        .any(|c| c == std::path::Component::ParentDir)
+    {
+        return None;
+    }
+    let is_gguf = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("gguf"));
+    if !is_gguf || !path.is_file() {
+        return None;
+    }
+    let canonical = path.canonicalize().ok()?;
+    // If no root is determinable on this machine, the .gguf + no-`..` +
+    // exists checks above are the floor; otherwise require containment.
+    let canonical_roots: Vec<PathBuf> =
+        roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+    if canonical_roots.is_empty()
+        || canonical_roots
+            .iter()
+            .any(|root| canonical.starts_with(root))
+    {
+        Some(canonical)
+    } else {
+        None
+    }
+}
+
 impl Preset for MoeDistributed {
     fn name(&self) -> &'static str {
         TASK_MOE_DISTRIBUTED
@@ -173,8 +232,18 @@ impl Preset for MoeDistributed {
             exec_millis: 0,
         };
 
-        let path = PathBuf::from(&env.gguf_path);
-        if !env.gguf_path.is_empty() && path.is_file() {
+        // The path is coordinator-supplied: only open it if it is a
+        // .gguf file under this node's models/app-data/home roots.
+        // Anything else falls back to routing_probe, exactly like a
+        // missing file did before.
+        let validated = validate_gguf_path(&env.gguf_path, &gguf_allowed_roots());
+        if !env.gguf_path.is_empty() && validated.is_none() {
+            eprintln!(
+                "[moe] gguf_path {:?} rejected (not a .gguf under models/app-data/home) — routing_probe",
+                env.gguf_path
+            );
+        }
+        if let Some(path) = validated {
             // Real weight streaming: read this shard's expert slices.
             let info = vibe_local_core::gguf::parse_file(&path)?;
             let (bytes, _touched) = moe_grid::page_in_experts(
@@ -370,6 +439,36 @@ mod tests {
         let (data, _) = MoeDistributed.execute(&tasks[0]).unwrap();
         let report: ShardReport = serde_json::from_slice(data.trim_ascii_end()).unwrap();
         assert_eq!(report.mode, "routing_probe");
+    }
+
+    #[test]
+    fn gguf_path_validation() {
+        let dir = tempfile::tempdir().unwrap();
+        let models = dir.path().join("models");
+        std::fs::create_dir_all(&models).unwrap();
+        let good = models.join("model-Q4_K_M.gguf");
+        std::fs::write(&good, b"GGUF").unwrap();
+        let roots = vec![models.clone()];
+        // Under an allowed root: accepted (canonicalized).
+        assert_eq!(
+            validate_gguf_path(good.to_str().unwrap(), &roots),
+            good.canonicalize().ok()
+        );
+        // Outside every root: rejected even though it exists and is .gguf.
+        let outside = dir.path().join("outside.gguf");
+        std::fs::write(&outside, b"GGUF").unwrap();
+        assert!(validate_gguf_path(outside.to_str().unwrap(), &roots).is_none());
+        // Non-.gguf inside the root: rejected.
+        let txt = models.join("notes.txt");
+        std::fs::write(&txt, b"x").unwrap();
+        assert!(validate_gguf_path(txt.to_str().unwrap(), &roots).is_none());
+        // Traversal component: rejected outright.
+        let traversal = format!("{}/../models/model-Q4_K_M.gguf", models.display());
+        assert!(validate_gguf_path(&traversal, &roots).is_none());
+        // Missing / empty: rejected (routing_probe fallback).
+        assert!(validate_gguf_path(models.join("nope.gguf").to_str().unwrap(), &roots).is_none());
+        assert!(validate_gguf_path("", &roots).is_none());
+        assert!(validate_gguf_path("/etc/passwd", &roots).is_none());
     }
 
     #[test]

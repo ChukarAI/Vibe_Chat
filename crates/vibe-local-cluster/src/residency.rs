@@ -39,7 +39,8 @@ impl Default for ModelResidency {
 
 impl ModelResidency {
     pub fn new(idle_unload_minutes: u64) -> Self {
-        Self::with_timeout(Duration::from_secs(idle_unload_minutes * 60))
+        // Saturating: an absurd configured value must not overflow-panic.
+        Self::with_timeout(Duration::from_secs(idle_unload_minutes.saturating_mul(60)))
     }
 
     pub fn with_timeout(idle_timeout: Duration) -> Self {
@@ -137,7 +138,15 @@ impl ModelResidency {
         let expired: Vec<String> = self
             .loaded
             .iter()
-            .filter(|(_, r)| !r.always_ready && now.duration_since(r.last_used) >= timeout)
+            .filter(|(_, r)| {
+                // checked_duration_since: `now` before last_used (clock
+                // step, synthetic instants in tests) means "not idle",
+                // never a panic.
+                !r.always_ready
+                    && now
+                        .checked_duration_since(r.last_used)
+                        .is_some_and(|idle| idle >= timeout)
+            })
             .map(|(name, _)| name.clone())
             .collect();
         for name in &expired {
@@ -263,6 +272,18 @@ mod tests {
         let evicted = r.request_load_at("llm-2b", false, now);
         assert_eq!(evicted, vec!["stt-small".to_string()]);
         assert_eq!(r.on_demand_model(), Some("llm-2b"));
+    }
+
+    #[test]
+    fn absurd_timeout_and_backwards_clock_do_not_panic() {
+        // Overflow-sized idle minutes saturate instead of panicking.
+        let mut r = ModelResidency::new(u64::MAX);
+        assert_eq!(r.idle_timeout(), Duration::from_secs(u64::MAX));
+        let start = t0();
+        r.request_load_at("stt-small", false, start + Duration::from_secs(3600));
+        // `now` before last_used: nothing expires, no panic.
+        assert!(r.expire_idle_at(start).is_empty());
+        assert!(r.is_loaded("stt-small"));
     }
 
     #[test]

@@ -25,6 +25,26 @@ pub const MAX_ATTEMPTS: u32 = 5;
 const RATE_ALPHA: f64 = 0.3;
 pub const SPEED_PRIOR_N: f64 = 3.0;
 pub const SPEED_ALPHA_EWMA: f64 = 0.3;
+/// Hard ceiling on self-reported worker parallelism per node. The agent
+/// already clamps to this; the coordinator must not trust the wire value.
+pub const MAX_WORKERS_PER_NODE: usize = 16;
+/// Settled (done/failed/cancelled) jobs retained for artifact fetch and
+/// status display. Older settled jobs — and their tasks — are pruned so a
+/// long-lived coordinator does not grow without bound. Active jobs are
+/// never pruned.
+pub const MAX_SETTLED_JOBS: usize = 50;
+/// Sane range for a learned speed ratio (est/actual). A single bogus
+/// sample (clock skew, near-zero exec time) must not poison lease math.
+pub const SPEED_FACTOR_MIN: f64 = 0.05;
+pub const SPEED_FACTOR_MAX: f64 = 20.0;
+
+fn clamp_speed_factor(raw: f64) -> f64 {
+    if raw.is_finite() {
+        raw.clamp(SPEED_FACTOR_MIN, SPEED_FACTOR_MAX)
+    } else {
+        1.0
+    }
+}
 
 pub type LeaseFn = Box<dyn Fn(&str, &Task) -> Duration + Send + Sync>;
 pub type ReplicaVerifier = Box<dyn Fn(&str, &[u8], &[u8]) -> bool + Send + Sync>;
@@ -62,6 +82,13 @@ struct JobState {
     done: bool,
     failed: bool,
     replicate: bool,
+    /// Monotonic insertion order (job ids are not reliably sortable
+    /// once restored/custom ids are involved).
+    created_seq: u64,
+    /// Settlement order assigned when pruning first observes the job
+    /// settled (0 = not yet observed). Retention keeps the most
+    /// recently settled jobs, whose artifacts users still fetch.
+    settled_seq: u64,
 }
 
 impl JobState {
@@ -71,6 +98,25 @@ impl JobState {
             && self.j.status != JOB_CANCELLED
             && self.j.status != JOB_DONE
     }
+
+    fn settled(&self) -> bool {
+        self.done
+            || self.failed
+            || matches!(
+                self.j.status.as_str(),
+                JOB_DONE | JOB_FAILED | JOB_CANCELLED
+            )
+    }
+}
+
+/// Outcome of a cancel request. Already-settled jobs are reported as
+/// such instead of falsely claiming this call cancelled them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CancelOutcome {
+    Cancelled,
+    /// Job had already settled; carries its actual final status.
+    AlreadySettled(String),
+    NotFound,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -80,6 +126,7 @@ struct SpeedSample {
 }
 
 fn fold_speed_sample(cur: f64, n: u32, raw: f64) -> (f64, u32) {
+    let raw = clamp_speed_factor(raw);
     if n == 0 {
         ((raw + SPEED_PRIOR_N * 1.0) / (1.0 + SPEED_PRIOR_N), 1)
     } else {
@@ -176,6 +223,8 @@ struct Inner {
     nodes: BTreeMap<String, NodeStat>,
     seq: u64,
     job_seq: u64,
+    job_order_seq: u64,
+    settle_seq: u64,
     id_prefix: String,
     allow_same_ip_replicate: bool,
     learn_by_key: BTreeMap<String, SpeedProfile>,
@@ -206,6 +255,8 @@ impl Queue {
                 nodes: BTreeMap::new(),
                 seq: 0,
                 job_seq: 0,
+                job_order_seq: 0,
+                settle_seq: 0,
                 id_prefix: "job".into(),
                 allow_same_ip_replicate: false,
                 learn_by_key: BTreeMap::new(),
@@ -392,6 +443,7 @@ impl Queue {
 
     pub fn add_job(&self, j: Job, tasks: Vec<Task>) -> Job {
         let mut inner = self.inner.lock().unwrap();
+        inner.job_order_seq += 1;
         let mut js = JobState {
             replicate: j.replicate,
             j,
@@ -401,6 +453,8 @@ impl Queue {
             reclaimed: false,
             done: false,
             failed: false,
+            created_seq: inner.job_order_seq,
+            settled_seq: 0,
         };
         for t in tasks {
             let idx = inner.tasks.len();
@@ -430,7 +484,65 @@ impl Queue {
             if js.replicate { " [replicated]" } else { "" }
         );
         inner.jobs.insert(out.id.clone(), js);
+        // Bound retained history: submitting new work is the natural
+        // moment to drop settled jobs beyond the retention cap.
+        Self::prune_settled_locked(&mut inner, MAX_SETTLED_JOBS);
         out
+    }
+
+    /// Prune settled jobs beyond the newest `keep`, including their
+    /// tasks. Active jobs are never pruned. Returns the pruned job ids
+    /// so callers can drop matching artifact-cache / metrics state.
+    pub fn prune_settled_jobs(&self, keep: usize) -> Vec<String> {
+        let mut inner = self.inner.lock().unwrap();
+        Self::prune_settled_locked(&mut inner, keep)
+    }
+
+    fn prune_settled_locked(inner: &mut Inner, keep: usize) -> Vec<String> {
+        // Stamp settlement order on jobs first observed settled since
+        // the last prune (creation order within one batch).
+        let mut newly: Vec<(u64, String)> = inner
+            .jobs
+            .values()
+            .filter(|js| js.settled() && js.settled_seq == 0)
+            .map(|js| (js.created_seq, js.j.id.clone()))
+            .collect();
+        newly.sort();
+        for (_, id) in newly {
+            inner.settle_seq += 1;
+            if let Some(js) = inner.jobs.get_mut(&id) {
+                js.settled_seq = inner.settle_seq;
+            }
+        }
+        let mut settled: Vec<(u64, String)> = inner
+            .jobs
+            .values()
+            .filter(|js| js.settled())
+            .map(|js| (js.settled_seq, js.j.id.clone()))
+            .collect();
+        if settled.len() <= keep {
+            return Vec::new();
+        }
+        settled.sort();
+        let pruned: Vec<String> = settled[..settled.len() - keep]
+            .iter()
+            .map(|(_, id)| id.clone())
+            .collect();
+        for id in &pruned {
+            inner.jobs.remove(id);
+        }
+        inner.tasks.retain(|qt| !pruned.contains(&qt.task.job_id));
+        inner.tasks_by_id = inner
+            .tasks
+            .iter()
+            .enumerate()
+            .map(|(i, qt)| (qt.task.id.clone(), i))
+            .collect();
+        eprintln!(
+            "[job] pruned {} settled job(s) beyond retention cap {keep}",
+            pruned.len()
+        );
+        pruned
     }
 
     fn can_execute(n: &NodeStat, t: &Task) -> bool {
@@ -466,7 +578,17 @@ impl Queue {
     // --- leasing ---
 
     pub fn lease(&self, node_id: &str, paused: &str) -> Option<Task> {
-        let batch = self.lease_batch(node_id, paused, 0, 1);
+        // Single-task convenience: ask for exactly one slot beyond what
+        // the coordinator already has leased to this node.
+        let in_flight = {
+            let inner = self.inner.lock().unwrap();
+            inner
+                .tasks
+                .iter()
+                .filter(|qt| qt.state == TaskState::Leased && qt.node_id == node_id)
+                .count()
+        };
+        let batch = self.lease_batch(node_id, paused, in_flight, in_flight + 1);
         batch.into_iter().next()
     }
 
@@ -477,12 +599,22 @@ impl Queue {
         running: usize,
         workers: usize,
     ) -> Vec<Task> {
-        let workers = workers.max(1);
+        // Never trust self-reported parallelism beyond the hard cap.
+        let workers = workers.clamp(1, MAX_WORKERS_PER_NODE);
+        let mut inner = self.inner.lock().unwrap();
+        // Coordinator-tracked in-flight leases are authoritative: a node
+        // that under-reports `running` (bug or malice) cannot accumulate
+        // leases beyond its worker count by polling repeatedly.
+        let in_flight = inner
+            .tasks
+            .iter()
+            .filter(|qt| qt.state == TaskState::Leased && qt.node_id == node_id)
+            .count();
+        let effective_running = running.max(in_flight);
         // A saturated node (running >= workers) gets nothing: forcing one
         // extra lease per poll would queue tasks whose lease deadlines tick
         // while they wait, causing spurious expiry failures under load.
-        let want = workers.saturating_sub(running);
-        let mut inner = self.inner.lock().unwrap();
+        let want = workers.saturating_sub(effective_running);
         // Order candidates by fit for this node before scanning: a node
         // that serves SDT/ternary work best sees those tasks first, so a
         // CPU-LUT phone takes the SDT task while a VRAM-backed PC takes
@@ -647,6 +779,9 @@ impl Queue {
     }
 
     pub fn renew_leases(&self, node_id: &str, refs: &[TaskLeaseRef]) -> usize {
+        if node_id.is_empty() {
+            return 0; // no wildcard node identity
+        }
         let now = Instant::now();
         let mut inner = self.inner.lock().unwrap();
         let Some(n) = inner.nodes.get_mut(node_id) else {
@@ -662,7 +797,10 @@ impl Queue {
                 let qt = &inner.tasks[idx];
                 qt.state == TaskState::Leased
                     && qt.node_id == node_id
-                    && (r.lease_epoch == 0 || r.lease_epoch == qt.epoch)
+                    // Epoch 0 is not a wildcard: real leases start at 1
+                    // and the agent always sends the epoch it was given.
+                    && r.lease_epoch != 0
+                    && r.lease_epoch == qt.epoch
                     && inner.jobs.get(&qt.task.job_id).is_some_and(|js| js.open())
                     && qt
                         .leased_at
@@ -692,15 +830,19 @@ impl Queue {
         }
         {
             let qt = &inner.tasks[idx];
-            if qt.state == TaskState::Done {
+            // A result is only accepted from the node currently holding
+            // the lease, presenting the exact epoch it was leased with.
+            // Epoch 0 / empty node_id are not wildcards, and a result for
+            // a queued (expired/requeued) or done task is stale. The
+            // real agent always sends its node id + lease epoch.
+            if res.node_id.is_empty() || res.lease_epoch == 0 {
                 return false;
             }
-            if res.lease_epoch != 0 && res.lease_epoch != qt.epoch {
-                return false; // stale epoch — never touch the active lessee
-            }
-            if qt.state == TaskState::Leased && !res.node_id.is_empty() && res.node_id != qt.node_id
+            if qt.state != TaskState::Leased
+                || qt.node_id != res.node_id
+                || qt.epoch != res.lease_epoch
             {
-                return false;
+                return false; // stale lease — never touch the active lessee
             }
         }
 
@@ -1020,22 +1162,24 @@ impl Queue {
         }
     }
 
-    pub fn cancel_job(&self, job_id: &str) -> bool {
+    pub fn cancel_job(&self, job_id: &str) -> CancelOutcome {
         let mut inner = self.inner.lock().unwrap();
         let Some(js) = inner.jobs.get(job_id) else {
-            return false;
+            return CancelOutcome::NotFound;
         };
-        if matches!(js.j.status.as_str(), JOB_DONE | JOB_FAILED | JOB_CANCELLED) {
-            return true;
+        if js.settled() {
+            return CancelOutcome::AlreadySettled(js.j.status.clone());
         }
         for qt in inner.tasks.iter_mut() {
             if qt.task.job_id == job_id && qt.state != TaskState::Done {
                 qt.state = TaskState::Done;
+                qt.deadline = None;
             }
         }
         inner.jobs.get_mut(job_id).unwrap().j.status = JOB_CANCELLED.into();
         eprintln!("[job] {job_id} cancelled by user");
-        true
+        Self::prune_settled_locked(&mut inner, MAX_SETTLED_JOBS);
+        CancelOutcome::Cancelled
     }
 
     // --- views ---
@@ -1222,7 +1366,17 @@ impl Queue {
 
     pub fn seed_learn_profiles(&self, profiles: Vec<SpeedProfile>) {
         let mut inner = self.inner.lock().unwrap();
-        for p in profiles {
+        for mut p in profiles {
+            // Persisted profiles are untrusted input on restore: keep
+            // factors in the same sane range live samples are clamped to.
+            if p.factor > 0.0 {
+                p.factor = clamp_speed_factor(p.factor);
+            }
+            for s in p.preset_speeds.values_mut() {
+                if s.factor > 0.0 {
+                    s.factor = clamp_speed_factor(s.factor);
+                }
+            }
             inner
                 .learn_by_key
                 .insert(profile_key(&p.node_uuid, &p.name), p);
@@ -1321,7 +1475,22 @@ impl Queue {
         if !snap.id_prefix.is_empty() {
             inner.id_prefix = snap.id_prefix.clone();
         }
-        inner.job_seq = snap.job_seq;
+        // job_seq must stay ahead of every restored job id, or the next
+        // submitted job would reuse an existing id and clobber it. A
+        // snapshot whose counter lags its ids (corruption, hand edit,
+        // older writer) is bumped past the highest restored suffix.
+        let max_restored_seq = snap
+            .jobs
+            .iter()
+            .filter_map(|rec| {
+                rec.job
+                    .id
+                    .rsplit_once('-')
+                    .and_then(|(_, suffix)| suffix.parse::<u64>().ok())
+            })
+            .max()
+            .unwrap_or(0);
+        inner.job_seq = snap.job_seq.max(max_restored_seq);
         for rec in &snap.jobs {
             let mut payload_sizes = rec.payload_sizes.clone();
             let mut payload_bytes = 0i64;
@@ -1331,6 +1500,7 @@ impl Queue {
             for sz in payload_sizes.values() {
                 payload_bytes += *sz as i64;
             }
+            inner.job_order_seq += 1;
             let mut js = JobState {
                 failed: rec.job.status == JOB_FAILED,
                 done: rec.job.status == JOB_DONE,
@@ -1340,6 +1510,8 @@ impl Queue {
                 payloads: rec.payloads.clone(),
                 payload_sizes,
                 reclaimed: rec.reclaimed,
+                created_seq: inner.job_order_seq,
+                settled_seq: 0,
             };
             js.j.payload_bytes = payload_bytes;
             for tr in &rec.tasks {
@@ -1374,6 +1546,7 @@ impl Queue {
             }
             inner.jobs.insert(js.j.id.clone(), js);
         }
+        Self::prune_settled_locked(&mut inner, MAX_SETTLED_JOBS);
         eprintln!("[persist] restored {} jobs", snap.jobs.len());
     }
 }
@@ -1647,8 +1820,9 @@ mod tests {
         // Same IP cannot lease it either.
         assert!(q.lease(&n3, "").is_none());
         // Result-time Sybil guard: a raced result from the same UUID is
-        // ignored without settling the task.
-        assert!(q.result_in(ResultMsg {
+        // rejected (the task is queued awaiting a confirmer, not leased
+        // to n2) without settling the task.
+        assert!(!q.result_in(ResultMsg {
             task_id: "t1".into(),
             node_id: n2.clone(),
             lease_epoch: t.lease_epoch,
@@ -1939,5 +2113,145 @@ mod tests {
         j.meta.insert(META_PRIORITY_NODES.into(), "n99, n98".into());
         q.add_job(j, vec![task("j1", "t1", 10)]);
         assert_eq!(q.lease(&pc, "").unwrap().id, "t1");
+    }
+
+    #[test]
+    fn workers_clamped_and_in_flight_capped() {
+        let q = Queue::new();
+        let n = q.join("pc", caps());
+        let tasks: Vec<Task> = (0..40).map(|i| task("j1", &format!("t{i}"), 10)).collect();
+        q.add_job(job("j1"), tasks);
+        // Absurd self-reported parallelism is clamped to the cap.
+        let batch = q.lease_batch(&n, "", 0, 100_000);
+        assert_eq!(batch.len(), MAX_WORKERS_PER_NODE);
+        // Under-reporting running=0 cannot accumulate more leases: the
+        // coordinator's own in-flight count saturates the node.
+        assert!(q.lease_batch(&n, "", 0, 100_000).is_empty());
+        assert!(q.lease_batch(&n, "", 0, 2).is_empty());
+    }
+
+    #[test]
+    fn result_and_heartbeat_wildcards_rejected() {
+        let q = Queue::new();
+        let n = q.join("pc", caps());
+        let other = q.join("other", caps());
+        q.add_job(job("j1"), vec![task("j1", "t1", 10), task("j1", "t2", 10)]);
+        let t = q.lease(&n, "").unwrap();
+        let mk = |node_id: &str, epoch: u64| ResultMsg {
+            task_id: t.id.clone(),
+            node_id: node_id.into(),
+            lease_epoch: epoch,
+            data: Some(b"42".to_vec()),
+            millis: 5,
+            ..Default::default()
+        };
+        // Epoch 0 and empty node are not wildcards; wrong node rejected.
+        assert!(!q.result_in(mk(&n, 0)));
+        assert!(!q.result_in(mk("", t.lease_epoch)));
+        assert!(!q.result_in(mk(&other, t.lease_epoch)));
+        // Heartbeat: epoch 0 / empty node renew nothing.
+        assert_eq!(
+            q.renew_leases(
+                &n,
+                &[TaskLeaseRef {
+                    task_id: t.id.clone(),
+                    lease_epoch: 0
+                }]
+            ),
+            0
+        );
+        assert_eq!(
+            q.renew_leases(
+                "",
+                &[TaskLeaseRef {
+                    task_id: t.id.clone(),
+                    lease_epoch: t.lease_epoch
+                }]
+            ),
+            0
+        );
+        // Legitimate holder + epoch still works for both.
+        assert_eq!(
+            q.renew_leases(
+                &n,
+                &[TaskLeaseRef {
+                    task_id: t.id.clone(),
+                    lease_epoch: t.lease_epoch
+                }]
+            ),
+            1
+        );
+        assert!(q.result_in(mk(&n, t.lease_epoch)));
+        // Result for a merely-queued task (never leased) is stale.
+        assert!(!q.result_in(ResultMsg {
+            task_id: "t2".into(),
+            node_id: n,
+            lease_epoch: 1,
+            data: Some(b"42".to_vec()),
+            millis: 5,
+            ..Default::default()
+        }));
+    }
+
+    #[test]
+    fn settled_jobs_pruned_active_kept() {
+        let q = Queue::new();
+        // One long-running active job that must survive pruning.
+        q.add_job(job("active"), vec![task("active", "ta", 10)]);
+        for i in 0..(MAX_SETTLED_JOBS + 10) {
+            let id = format!("job-{i}");
+            q.add_job(job(&id), vec![task(&id, &format!("t{i}"), 10)]);
+            assert_eq!(q.cancel_job(&id), CancelOutcome::Cancelled);
+        }
+        let snap = q.snapshot();
+        assert_eq!(snap.jobs.len(), MAX_SETTLED_JOBS + 1);
+        assert!(q.job_exists("active"));
+        // Oldest settled pruned incl. its task; newest retained.
+        assert!(!q.job_exists("job-0"));
+        assert!(q.task_by_id("t0").is_none());
+        let newest = format!("job-{}", MAX_SETTLED_JOBS + 9);
+        assert!(q.job_exists(&newest));
+        assert!(
+            q.task_by_id(&format!("t{}", MAX_SETTLED_JOBS + 9))
+                .is_some()
+        );
+        assert!(q.assemble_inputs(&newest).is_some());
+    }
+
+    #[test]
+    fn cancel_already_settled_is_distinct() {
+        let q = Queue::new();
+        q.add_job(job("j1"), vec![task("j1", "t1", 10)]);
+        assert_eq!(q.cancel_job("j1"), CancelOutcome::Cancelled);
+        assert_eq!(
+            q.cancel_job("j1"),
+            CancelOutcome::AlreadySettled(JOB_CANCELLED.into())
+        );
+        assert_eq!(q.cancel_job("nope"), CancelOutcome::NotFound);
+    }
+
+    #[test]
+    fn speed_factor_clamped() {
+        // Absurd raw ratio (est 1e9 ms, actual 1 ms) clamps to the cap
+        // before the prior fold: (20 + 3) / 4 = 5.75.
+        let (f, _) = fold_speed_sample(0.0, 0, 1e9);
+        assert!((f - 5.75).abs() < 1e-9, "factor {f}");
+        // Near-zero ratio clamps to the floor.
+        let (f, _) = fold_speed_sample(0.0, 0, 1e-9);
+        assert!((f - (SPEED_FACTOR_MIN + 3.0) / 4.0).abs() < 1e-9);
+        // Non-finite samples become neutral, never stored as-is.
+        let (f, _) = fold_speed_sample(0.0, 0, f64::INFINITY);
+        assert!((f - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn restore_bumps_job_seq_past_restored_ids() {
+        let q = Queue::new();
+        q.add_job(job("job-7"), vec![task("job-7", "t1", 10)]);
+        let mut snap = q.save();
+        snap.job_seq = 0; // corrupt/lagging counter
+        let q2 = Queue::new();
+        q2.restore(&snap);
+        assert_eq!(q2.next_job_id(), "job-8");
     }
 }

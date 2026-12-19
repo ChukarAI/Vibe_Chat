@@ -70,10 +70,18 @@ impl Default for AgentConfig {
     }
 }
 
+#[derive(Default)]
 struct AgentState {
     id: String,
     pending: Vec<ResultMsg>,
     executing: usize,
+    /// Leased tasks not yet executing: sitting in the worker channel or
+    /// held because the channel was full. They count toward `running`
+    /// so the poll loop cannot over-lease while workers are saturated.
+    queued: usize,
+    /// Leased tasks that did not fit the worker channel yet. Retried on
+    /// the next poll tick instead of blocking the poll loop.
+    held: Vec<Task>,
     inflight: BTreeMap<String, u64>,
     upload_err: u32,
 }
@@ -148,13 +156,7 @@ pub fn start_agent(mut cfg: AgentConfig) -> anyhow::Result<Arc<AgentHandle>> {
     let score = node::benchmarked();
     let agent = Arc::new(Agent {
         cfg,
-        state: Mutex::new(AgentState {
-            id: String::new(),
-            pending: Vec::new(),
-            executing: 0,
-            inflight: BTreeMap::new(),
-            upload_err: 0,
-        }),
+        state: Mutex::new(AgentState::default()),
         stop: Arc::new(AtomicBool::new(false)),
         caps_score: score,
         registry: Registry::with_defaults(),
@@ -377,7 +379,45 @@ impl Agent {
 
     fn executing_count(&self) -> usize {
         let s = self.state.lock().unwrap();
-        s.executing + s.pending.len()
+        // Queued/held leases count too: they already occupy worker
+        // slots, so reporting only executing+pending would let the
+        // coordinator lease a fresh batch every poll while the channel
+        // backlog grows and lease deadlines tick.
+        s.executing + s.queued + s.pending.len()
+    }
+
+    /// Move held tasks into the worker channel as far as it accepts
+    /// them right now. Never blocks: leftovers stay held (still counted
+    /// in `queued`, still heartbeated via `inflight`) for the next tick.
+    fn dispatch_held(&self, tx: &std::sync::mpsc::SyncSender<Task>) {
+        loop {
+            let task = {
+                let mut s = self.state.lock().unwrap();
+                if s.held.is_empty() {
+                    return;
+                }
+                s.held.remove(0)
+            };
+            match tx.try_send(task) {
+                Ok(()) => {}
+                Err(std::sync::mpsc::TrySendError::Full(task)) => {
+                    self.state.lock().unwrap().held.insert(0, task);
+                    return;
+                }
+                Err(std::sync::mpsc::TrySendError::Disconnected(task)) => {
+                    // Workers are gone (shutdown): un-count the lease so
+                    // state stays honest; the coordinator lease expires.
+                    let mut s = self.state.lock().unwrap();
+                    s.inflight.remove(&task.id);
+                    s.queued = s.queued.saturating_sub(1);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn held_count(&self) -> usize {
+        self.state.lock().unwrap().held.len()
     }
 
     fn congested(&self) -> bool {
@@ -385,6 +425,12 @@ impl Agent {
     }
 
     fn poll_and_work(&self, tx: &std::sync::mpsc::SyncSender<Task>) -> i64 {
+        // Drain previously held leases first; while any remain held the
+        // workers are saturated, so do not poll for more.
+        self.dispatch_held(tx);
+        if self.held_count() > 0 {
+            return 500;
+        }
         let caps = self.detect_caps();
         let body = PollRequest {
             node_id: self.node_id(),
@@ -424,33 +470,28 @@ impl Agent {
         if list.is_empty() {
             return pr.poll_after_ms.max(500);
         }
-        for t in list {
-            if self.stop.load(Ordering::SeqCst) {
-                return 0;
-            }
-            // Bounded dispatch: never block the poll loop forever.
-            let mut task = Some(t);
-            while let Some(t) = task.take() {
-                match tx.try_send(t) {
-                    Ok(()) => {}
-                    Err(std::sync::mpsc::TrySendError::Full(t)) => {
-                        task = Some(t);
-                        std::thread::sleep(Duration::from_millis(100));
-                        if self.stop.load(Ordering::SeqCst) {
-                            return 0;
-                        }
-                    }
-                    Err(std::sync::mpsc::TrySendError::Disconnected(_)) => return 0,
-                }
+        // Register every lease up front: queued count (so the next poll
+        // reports them as running) and inflight (so heartbeat renews
+        // queued leases too, not just executing ones).
+        {
+            let mut s = self.state.lock().unwrap();
+            for t in list {
+                s.inflight.insert(t.id.clone(), t.lease_epoch);
+                s.queued += 1;
+                s.held.push(t);
             }
         }
-        0
+        // Non-blocking dispatch; a full channel leaves tasks held for
+        // the next tick instead of stalling the poll loop indefinitely.
+        self.dispatch_held(tx);
+        if self.held_count() > 0 { 500 } else { 0 }
     }
 
     fn execute(&self, t: Task) {
         {
             let mut s = self.state.lock().unwrap();
             s.inflight.insert(t.id.clone(), t.lease_epoch);
+            s.queued = s.queued.saturating_sub(1);
             s.executing += 1;
         }
         let result =
@@ -590,6 +631,16 @@ impl Agent {
             req = self.authorize(req);
             match req.send_bytes(&body) {
                 Ok(_) => self.drop_result(&res.task_id),
+                // 409 = coordinator rejected the result as a stale lease
+                // (expired/reassigned/cancelled). The result is genuinely
+                // worthless now: drop it with a log, never retry-loop.
+                Err(ureq::Error::Status(409, _)) => {
+                    eprintln!(
+                        "[agent] result for {} rejected as stale lease (409) — dropping",
+                        res.task_id
+                    );
+                    self.drop_result(&res.task_id);
+                }
                 // Poison result (401/413/400): drop, never block the queue.
                 Err(ureq::Error::Status(code, _)) if code < 500 => {
                     eprintln!("[agent] result rejected HTTP {code} — dropping");
@@ -728,16 +779,54 @@ mod tests {
     }
 
     #[test]
+    fn queued_and_held_tasks_count_as_running_and_dispatch_never_blocks() {
+        let agent = Agent {
+            cfg: AgentConfig::default(),
+            state: Mutex::new(AgentState::default()),
+            stop: Arc::new(AtomicBool::new(false)),
+            caps_score: 1.0,
+            registry: Registry::with_defaults(),
+        };
+        // Simulate two leases registered by poll_and_work.
+        {
+            let mut s = agent.state.lock().unwrap();
+            for id in ["t1", "t2"] {
+                s.inflight.insert(id.into(), 1);
+                s.queued += 1;
+                s.held.push(Task {
+                    id: id.into(),
+                    lease_epoch: 1,
+                    ..Default::default()
+                });
+            }
+        }
+        assert_eq!(agent.executing_count(), 2);
+        // Channel capacity 1, already full: dispatch must return
+        // immediately with both tasks still held + counted + inflight
+        // (heartbeat renews them), not block the poll loop.
+        let (tx, _rx) = std::sync::mpsc::sync_channel::<Task>(1);
+        tx.try_send(Task::default()).unwrap();
+        let started = std::time::Instant::now();
+        agent.dispatch_held(&tx);
+        assert!(started.elapsed() < Duration::from_secs(1));
+        assert_eq!(agent.held_count(), 2);
+        assert_eq!(agent.executing_count(), 2);
+        assert_eq!(agent.state.lock().unwrap().inflight.len(), 2);
+        // With room, held tasks drain into the channel (still queued
+        // until a worker picks them up).
+        let (tx2, rx2) = std::sync::mpsc::sync_channel::<Task>(4);
+        agent.dispatch_held(&tx2);
+        assert_eq!(agent.held_count(), 0);
+        assert_eq!(agent.executing_count(), 2);
+        assert_eq!(rx2.try_recv().unwrap().id, "t1");
+        assert_eq!(rx2.try_recv().unwrap().id, "t2");
+    }
+
+    #[test]
     fn pause_reasons() {
         let agent = Agent {
             cfg: AgentConfig::default(),
-            state: Mutex::new(AgentState {
-                id: String::new(),
-                pending: Vec::new(),
-                executing: 0,
-                inflight: BTreeMap::new(),
-                upload_err: 0,
-            }),
+            state: Mutex::new(AgentState::default()),
             stop: Arc::new(AtomicBool::new(false)),
             caps_score: 1.0,
             registry: Registry::with_defaults(),

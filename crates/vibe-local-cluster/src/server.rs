@@ -24,7 +24,7 @@ use crate::proto::{
     SubmitJobRequest, SubmitJobResponse, TASK_EMBED_BATCH, TASK_LLM_BATCH, TASK_MOE_DISTRIBUTED,
     TASK_VISION_BATCH, TASK_WORDCOUNT,
 };
-use crate::scheduler::Queue;
+use crate::scheduler::{CancelOutcome, MAX_SETTLED_JOBS, Queue};
 use crate::workload::Registry;
 
 pub const MAX_BODY_BYTES: usize = 9 << 20;
@@ -32,9 +32,19 @@ pub const MAX_JOB_INPUT: usize = 8 << 20;
 pub const MAX_CONCURRENT_JOBS: usize = 8;
 pub const MAX_CACHED_ARTIFACTS: usize = 8;
 const PERSIST_EVERY: Duration = Duration::from_secs(10);
-const ARTIFACT_WAIT_CLIENT: Duration = Duration::from_secs(60);
+/// How long an artifact request may block an HTTP worker waiting for
+/// assembly. Clients poll job state and fetch the artifact once done
+/// (Kotlin does exactly this), so a long wait only pins one of the few
+/// workers; 5s covers the assembly lag after the final result lands.
+const ARTIFACT_WAIT_CLIENT: Duration = Duration::from_secs(5);
 const ARTIFACT_WAIT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const WORKER_THREADS: usize = 4;
+/// Per-read socket timeout (SO_RCVTIMEO on the listener, inherited by
+/// accepted sockets) against slow-loris connections.
+const SOCKET_READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Overall deadline for reading one request body, however slowly it
+/// drips in under the per-read timeout.
+const BODY_READ_DEADLINE: Duration = Duration::from_secs(120);
 
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
 
@@ -100,6 +110,10 @@ impl ArtifactCache {
     }
     fn get(&self, id: &str) -> Option<Arc<ArtifactState>> {
         self.arts.lock().unwrap().get(id).cloned()
+    }
+    fn remove(&self, id: &str) {
+        self.arts.lock().unwrap().remove(id);
+        self.lru.lock().unwrap().retain(|x| x != id);
     }
     fn touch(&self, id: &str) {
         {
@@ -173,7 +187,90 @@ impl Drop for CoordinatorHandle {
     }
 }
 
+/// Refuse to expose an open fleet: a non-loopback bind with no fleet
+/// key would let anyone on the network join, submit jobs and read
+/// artifacts. Loopback + empty key stays allowed for local-only use.
+/// This is the shared entry point for the CLI and the JNI/Android hub,
+/// so the guard lives here rather than in either caller.
+fn validate_bind(bind: SocketAddr, key: &str) -> anyhow::Result<()> {
+    if !bind.ip().is_loopback() && key.trim().is_empty() {
+        anyhow::bail!(
+            "refusing to start coordinator on non-loopback address {bind} with an empty fleet key: \
+             anyone on the network could join or submit jobs. Set a fleet key, or bind a loopback \
+             address (e.g. 127.0.0.1:7900) for local-only use"
+        );
+    }
+    Ok(())
+}
+
+/// Bind the listener ourselves so accepted sockets inherit a read
+/// timeout (tiny_http does not expose the socket). SO_RCVTIMEO is
+/// inherited across accept() on Linux/Android; where it is not, the
+/// chunked deadline in `read_body` still bounds body reads.
+fn bind_listener(bind: SocketAddr) -> anyhow::Result<std::net::TcpListener> {
+    let listener = std::net::TcpListener::bind(bind)
+        .map_err(|e| anyhow::anyhow!("cannot bind {bind}: {e}"))?;
+    set_listener_read_timeout(&listener, SOCKET_READ_TIMEOUT);
+    Ok(listener)
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))]
+fn set_listener_read_timeout(listener: &std::net::TcpListener, timeout: Duration) {
+    use std::os::unix::io::AsRawFd;
+    let tv = libc::timeval {
+        tv_sec: timeout.as_secs() as libc::time_t,
+        tv_usec: 0,
+    };
+    // SAFETY: fd is a live listener socket; tv points to a valid timeval
+    // for the duration of the call.
+    unsafe {
+        libc::setsockopt(
+            listener.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVTIMEO,
+            &tv as *const libc::timeval as *const libc::c_void,
+            std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+        );
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn set_listener_read_timeout(listener: &std::net::TcpListener, timeout: Duration) {
+    use std::os::windows::io::AsRawSocket;
+    // Winsock SO_RCVTIMEO takes a DWORD of milliseconds.
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn setsockopt(s: usize, level: i32, optname: i32, optval: *const u8, optlen: i32) -> i32;
+    }
+    const SOL_SOCKET: i32 = 0xffff;
+    const SO_RCVTIMEO: i32 = 0x1006;
+    let ms = timeout.as_millis() as u32;
+    // SAFETY: socket is a live listener; ms is a valid DWORD option value.
+    unsafe {
+        setsockopt(
+            listener.as_raw_socket() as usize,
+            SOL_SOCKET,
+            SO_RCVTIMEO,
+            &ms as *const u32 as *const u8,
+            std::mem::size_of::<u32>() as i32,
+        );
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "macos",
+    target_os = "android",
+    target_os = "windows"
+)))]
+fn set_listener_read_timeout(_listener: &std::net::TcpListener, _timeout: Duration) {}
+
 pub fn start_coordinator(opts: CoordinatorOptions) -> anyhow::Result<Arc<CoordinatorHandle>> {
+    let bind: SocketAddr = opts
+        .addr
+        .parse()
+        .map_err(|e| anyhow::anyhow!("bad --addr {}: {e}", opts.addr))?;
+    validate_bind(bind, &opts.key)?;
     let registry = Arc::new(Registry::with_defaults());
     let queue = Arc::new(Queue::new());
     queue.set_allow_same_ip_replicate(opts.allow_same_ip_replicate);
@@ -235,11 +332,9 @@ pub fn start_coordinator(opts: CoordinatorOptions) -> anyhow::Result<Arc<Coordin
         }
     }
 
-    let bind: SocketAddr = opts
-        .addr
-        .parse()
-        .map_err(|e| anyhow::anyhow!("bad --addr {}: {e}", opts.addr))?;
-    let server = Server::http(bind).map_err(|e| anyhow::anyhow!("cannot bind {bind}: {e}"))?;
+    let listener = bind_listener(bind)?;
+    let server = Server::from_listener(listener, None)
+        .map_err(|e| anyhow::anyhow!("cannot bind {bind}: {e}"))?;
     let port = match server.server_addr() {
         tiny_http::ListenAddr::IP(addr) => addr.port(),
         // The coordinator always binds an IP socket; this arm exists so
@@ -286,6 +381,7 @@ pub fn start_coordinator(opts: CoordinatorOptions) -> anyhow::Result<Arc<Coordin
                         metrics::set_requeued(coord.queue.requeued_total());
                         metrics::set_unsupported(coord.queue.unsupported_total());
                         coord.count_new_outcomes(&st.jobs);
+                        coord.prune_settled();
                         if coord.opts.state_path.is_some()
                             && last_persist.elapsed() >= PERSIST_EVERY
                         {
@@ -340,6 +436,31 @@ impl Coordinator {
             {
                 settled.insert(j.id.clone());
                 metrics::job_settled(&j.status);
+            }
+        }
+    }
+
+    /// Bound retained history: drop settled jobs beyond the retention
+    /// cap from the queue, the metrics settled-set, the artifact cache
+    /// and the on-disk artifact store. Recent settled jobs (the ones
+    /// whose artifacts users still fetch) are kept.
+    fn prune_settled(&self) {
+        let pruned = self.queue.prune_settled_jobs(MAX_SETTLED_JOBS);
+        if pruned.is_empty() {
+            return;
+        }
+        {
+            let mut settled = self.settled.lock().unwrap();
+            for id in &pruned {
+                settled.remove(id);
+            }
+        }
+        let disk_dir = self.artifact_disk_dir();
+        for id in &pruned {
+            self.cache.remove(id);
+            if let Some(dir) = &disk_dir {
+                let _ = std::fs::remove_file(dir.join(format!("{id}.bin")));
+                let _ = std::fs::remove_file(dir.join(format!("{id}.meta.json")));
             }
         }
     }
@@ -625,12 +746,27 @@ fn host_ok(req: &Request) -> bool {
 }
 
 /// Read the body, transparently decompressing gzip under a 9MiB cap.
+/// Reads are chunked against an overall deadline so a slow-drip client
+/// cannot pin an HTTP worker indefinitely (the listener's SO_RCVTIMEO
+/// bounds each individual read; this bounds the whole body).
 fn read_body(req: &mut Request) -> Result<Vec<u8>, (u16, String)> {
     let mut raw = Vec::new();
-    req.as_reader()
-        .take(MAX_BODY_BYTES as u64 + 1)
-        .read_to_end(&mut raw)
-        .map_err(|e| (400u16, format!("read error: {e}")))?;
+    let deadline = Instant::now() + BODY_READ_DEADLINE;
+    let mut reader = req.as_reader().take(MAX_BODY_BYTES as u64 + 1);
+    let mut chunk = [0u8; 8192];
+    loop {
+        if Instant::now() > deadline {
+            return Err((408, "request body read timed out".to_string()));
+        }
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(e) => return Err((400, format!("read error: {e}"))),
+        }
+        if raw.len() > MAX_BODY_BYTES {
+            break;
+        }
+    }
     if raw.len() > MAX_BODY_BYTES {
         return Err((413, format!("body exceeds {MAX_BODY_BYTES} bytes")));
     }
@@ -825,8 +961,17 @@ fn route(
                     res.pixels = None;
                 }
             }
-            coord.queue.result_in(res);
-            json_resp(200, json!({"status": "ok"}))
+            if coord.queue.result_in(res) {
+                json_resp(200, json!({"status": "ok"}))
+            } else {
+                // Stale/unknown lease: do not claim success. 409 tells
+                // the agent the result is genuinely worthless, and the
+                // agent drops it with a log instead of retrying.
+                json_resp(
+                    409,
+                    json!({"status": "rejected", "error": "stale or unknown lease"}),
+                )
+            }
         }
         (Method::Post, "/api/v1/jobs") => {
             metrics::count_route("submit");
@@ -913,7 +1058,14 @@ fn route(
                     .unwrap_or_else(|| "Q4_K_M".into());
                 let mut nodes = vec![moe_grid::local_grid_node()];
                 let state = coord.queue.snapshot();
-                nodes.extend(moe_grid::grid_nodes_from_state(&state, ""));
+                // Dedup the synthetic local node: if this machine also
+                // joined the fleet as an agent, plan for it once.
+                let local_uuid = nodes[0].node_uuid.clone();
+                nodes.extend(
+                    moe_grid::grid_nodes_from_state(&state, "")
+                        .into_iter()
+                        .filter(|n| local_uuid.is_empty() || n.node_uuid != local_uuid),
+                );
                 let ctx = job.width.max(512) as u64;
                 match moe_grid::plan_moe(&spec, &nodes, &quant, ctx, 5.0) {
                     Ok(plan) => {
@@ -948,13 +1100,29 @@ fn route(
             let job_id = p
                 .trim_start_matches("/api/v1/jobs/")
                 .trim_end_matches("/cancel");
-            if !coord.queue.cancel_job(job_id) {
-                return err_resp(404, &format!("unknown job {job_id}"));
+            match coord.queue.cancel_job(job_id) {
+                CancelOutcome::NotFound => err_resp(404, &format!("unknown job {job_id}")),
+                CancelOutcome::Cancelled => {
+                    coord.settle_artifact(job_id);
+                    json_resp(200, json!({"status": "cancelled", "job": job_id}))
+                }
+                // Already settled: report the actual final status
+                // instead of claiming this call cancelled it. Same JSON
+                // shape ({status, job}) plus an explicit flag.
+                CancelOutcome::AlreadySettled(status) => json_resp(
+                    200,
+                    json!({"status": status, "job": job_id, "already_settled": true}),
+                ),
             }
-            coord.settle_artifact(job_id);
-            json_resp(200, json!({"status": "cancelled", "job": job_id}))
         }
-        (Method::Get, "/api/v1/capabilities") => json_resp(200, coord.queue.capability_directory()),
+        (Method::Get, "/api/v1/capabilities") => {
+            // The directory leaks node IPs, LAN endpoints and loaded
+            // models: fleet-key gated whenever a key is configured.
+            if coord.keys.enabled() && !authed {
+                return unauthorized();
+            }
+            json_resp(200, coord.queue.capability_directory())
+        }
         (Method::Get, "/api/v1/state") => {
             metrics::count_route("state");
             let mut st = coord.queue.snapshot();
@@ -1035,7 +1203,9 @@ fn route(
                 .iter()
                 .filter(|n| n.online && n.caps.has_local_llm)
                 .count();
-            let mut resp = json!({
+            // Never reveal the on-disk state path: healthz is the one
+            // endpoint every LAN client may probe unauthenticated.
+            let resp = json!({
                 "status": "ok",
                 "version": crate::proto::VERSION,
                 "instance": coord.instance_id,
@@ -1046,16 +1216,16 @@ fn route(
                 "jobs_active": coord.queue.active_jobs(),
                 "persistence": coord.opts.state_path.is_some(),
             });
-            if let Some(p) = &coord.opts.state_path
-                && (!coord.keys.enabled() || !coord.opts.protect_artifacts || authed)
-            {
-                resp["state_path"] = json!(p.to_string_lossy());
-            }
             json_resp(200, resp)
         }
-        (Method::Get, "/metrics") => Response::from_data(metrics::render().into_bytes())
-            .with_status_code(200)
-            .with_header(header("Content-Type", "text/plain; version=0.0.4")),
+        (Method::Get, "/metrics") => {
+            if coord.keys.enabled() && !authed {
+                return unauthorized();
+            }
+            Response::from_data(metrics::render().into_bytes())
+                .with_status_code(200)
+                .with_header(header("Content-Type", "text/plain; version=0.0.4"))
+        }
         (Method::Get, "/") | (Method::Get, "/index.html") => {
             Response::from_data(DASHBOARD_HTML.as_bytes().to_vec())
                 .with_status_code(200)
@@ -1782,6 +1952,94 @@ mod tests {
                 .iter()
                 .all(|j| j.get("input").is_none())
         );
+        // Capabilities + metrics are fleet-key gated when a key is set.
+        for path in ["/api/v1/capabilities", "/metrics"] {
+            let err = ureq::get(&format!("{base}{path}")).call().unwrap_err();
+            assert!(
+                matches!(err, ureq::Error::Status(401, _)),
+                "{path} must require the fleet key"
+            );
+            let resp = ureq::get(&format!("{base}{path}"))
+                .set(auth::HEADER, "fleet-secret")
+                .call()
+                .unwrap();
+            assert_eq!(resp.status(), 200, "{path} with key");
+        }
+        // healthz never reveals the state path.
+        let health: serde_json::Value = ureq::get(&format!("{base}/healthz"))
+            .call()
+            .unwrap()
+            .into_json()
+            .unwrap();
+        assert!(health.get("state_path").is_none());
+        assert_eq!(health["persistence"], true);
+        handle.shutdown();
+    }
+
+    #[test]
+    fn non_loopback_bind_requires_fleet_key() {
+        // Open fleet on a LAN address is refused with a clear error.
+        let err = start_coordinator(CoordinatorOptions {
+            addr: "0.0.0.0:0".into(),
+            key: String::new(),
+            ..Default::default()
+        })
+        .err()
+        .expect("open non-loopback coordinator must be refused");
+        assert!(err.to_string().contains("empty fleet key"), "error: {err}");
+        // Loopback + empty key and non-loopback + key are both fine.
+        assert!(validate_bind("127.0.0.1:7900".parse().unwrap(), "").is_ok());
+        assert!(validate_bind("[::1]:7900".parse().unwrap(), "").is_ok());
+        assert!(validate_bind("0.0.0.0:7900".parse().unwrap(), "secret").is_ok());
+        assert!(validate_bind("192.168.1.5:7900".parse().unwrap(), "  ").is_err());
+    }
+
+    #[test]
+    fn stale_result_409_and_cancel_already_settled() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = start_coordinator(opts(dir.path())).unwrap();
+        let base = format!("http://127.0.0.1:{}", handle.port);
+        let submit: serde_json::Value = post(
+            &base,
+            "/api/v1/jobs",
+            json!({"kind": "primes", "params": {"limit": 1000}}),
+            None,
+        )
+        .into_json()
+        .unwrap();
+        let job_id = submit["job"]["id"].as_str().unwrap().to_string();
+        // Result from a node that never leased the task: 409, not ok.
+        let task_id = handle.coordinator.queue.assemble_inputs(&job_id).unwrap().1[0].clone();
+        let err = ureq::post(&format!("{base}/api/v1/result"))
+            .send_json(json!({"task_id": task_id, "node_id": "n999", "lease_epoch": 1, "data": "eA==", "millis": 1}))
+            .unwrap_err();
+        assert!(matches!(err, ureq::Error::Status(409, _)));
+        // Wildcard epoch/node also 409.
+        let err = ureq::post(&format!("{base}/api/v1/result"))
+            .send_json(json!({"task_id": task_id, "node_id": "", "lease_epoch": 0, "data": "eA==", "millis": 1}))
+            .unwrap_err();
+        assert!(matches!(err, ureq::Error::Status(409, _)));
+        // First cancel reports cancelled; second reports the settled
+        // status with already_settled instead of claiming cancelled.
+        let first: serde_json::Value = post(
+            &base,
+            &format!("/api/v1/jobs/{job_id}/cancel"),
+            json!({}),
+            None,
+        )
+        .into_json()
+        .unwrap();
+        assert_eq!(first["status"], "cancelled");
+        let second: serde_json::Value = post(
+            &base,
+            &format!("/api/v1/jobs/{job_id}/cancel"),
+            json!({}),
+            None,
+        )
+        .into_json()
+        .unwrap();
+        assert_eq!(second["status"], "cancelled");
+        assert_eq!(second["already_settled"], true);
         handle.shutdown();
     }
 

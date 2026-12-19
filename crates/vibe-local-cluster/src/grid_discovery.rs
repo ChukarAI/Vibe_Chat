@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 
 pub const DISCOVER_MAGIC: &str = "VIBE_GRID_DISCOVER_V1";
 pub const DISCOVER_PORT: u16 = 20132;
+/// Bound on collected discovery replies: a hostile/buggy LAN peer
+/// flooding replies must not grow the result Vec without limit.
+pub const MAX_DISCOVER_REPLIES: usize = 64;
 
 /// JSON reply body for a valid probe. `host` is the local IP the probe
 /// sender would route to (derived via a connected UDP socket — no packets).
@@ -92,31 +95,37 @@ pub fn discover(timeout: Duration) -> Vec<serde_json::Value> {
     let deadline = Instant::now() + timeout;
     let mut out: Vec<serde_json::Value> = Vec::new();
     let mut buf = [0u8; 2048];
-    while Instant::now() < deadline {
+    while Instant::now() < deadline && out.len() < MAX_DISCOVER_REPLIES {
         let Ok((n, _)) = sock.recv_from(&mut buf) else {
             continue;
         };
         let Ok(v) = serde_json::from_slice::<serde_json::Value>(&buf[..n]) else {
             continue;
         };
-        if v["service"].as_str() != Some("vibe-grid") {
-            continue;
-        }
-        let key = (
-            v["host"].as_str().unwrap_or("").to_string(),
-            v["coordinator_port"].as_u64().unwrap_or(0),
-        );
-        if out.iter().any(|prev| {
-            (
-                prev["host"].as_str().unwrap_or("").to_string(),
-                prev["coordinator_port"].as_u64().unwrap_or(0),
-            ) == key
-        }) {
-            continue;
-        }
-        out.push(v);
+        push_reply(&mut out, v);
     }
     out
+}
+
+/// Accept one discovery reply: vibe-grid service only, deduplicated by
+/// (host, coordinator_port), capped at [`MAX_DISCOVER_REPLIES`].
+fn push_reply(out: &mut Vec<serde_json::Value>, v: serde_json::Value) {
+    if v["service"].as_str() != Some("vibe-grid") || out.len() >= MAX_DISCOVER_REPLIES {
+        return;
+    }
+    let key = (
+        v["host"].as_str().unwrap_or("").to_string(),
+        v["coordinator_port"].as_u64().unwrap_or(0),
+    );
+    if out.iter().any(|prev| {
+        (
+            prev["host"].as_str().unwrap_or("").to_string(),
+            prev["coordinator_port"].as_u64().unwrap_or(0),
+        ) == key
+    }) {
+        return;
+    }
+    out.push(v);
 }
 
 #[cfg(test)]
@@ -133,6 +142,21 @@ mod tests {
         assert_eq!(v["coordinator_port"], 7900);
         assert_eq!(v["host"], "192.168.1.50");
         assert_eq!(v["version"], crate::proto::VERSION);
+    }
+
+    #[test]
+    fn replies_capped_and_deduped() {
+        let mut out = Vec::new();
+        for i in 0..(MAX_DISCOVER_REPLIES + 50) {
+            push_reply(&mut out, discovery_reply(7900 + i as u16, "192.168.1.5"));
+        }
+        assert_eq!(out.len(), MAX_DISCOVER_REPLIES);
+        // Duplicates and foreign services never take a slot.
+        let mut out = Vec::new();
+        push_reply(&mut out, discovery_reply(7900, "192.168.1.5"));
+        push_reply(&mut out, discovery_reply(7900, "192.168.1.5"));
+        push_reply(&mut out, serde_json::json!({"service": "other"}));
+        assert_eq!(out.len(), 1);
     }
 
     #[test]

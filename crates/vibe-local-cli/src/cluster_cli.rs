@@ -17,7 +17,8 @@ pub enum ClusterCommand {
     Coordinator {
         #[arg(long, default_value = "0.0.0.0:7900")]
         addr: String,
-        /// Fleet shared secret (X-Compost-Key); empty = open fleet
+        /// Fleet shared secret (X-Compost-Key); required for non-loopback
+        /// binds (empty key is only allowed on 127.0.0.1/::1)
         #[arg(long, default_value = "")]
         key: String,
         /// Require the fleet key on ALL artifact/tile reads
