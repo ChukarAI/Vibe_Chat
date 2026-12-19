@@ -3,7 +3,7 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- All-files access: the only way the default models folder
-         (/storage/emulated/0/Vibe Local) works with zero user
+         (/storage/emulated/0/Vibe Chat) works with zero user
          navigation — SAF cannot create a folder in the shared-storage
          root without the user picking it. The app is sideloaded
          directly, not via Play. Granted in system Settings; until it

@@ -32,12 +32,18 @@ import java.util.concurrent.Executors
  *      it. The picker exposes SD cards and USB flash drives as roots.
  *   2. An existing SAF data root's "<root>/models" (preserves the
  *      current OTG behaviour — nobody's models are silently moved).
- *   3. The default shared folder, "/storage/emulated/0/Vibe Local",
+ *   3. The default shared folder, "/storage/emulated/0/Vibe Chat",
  *      when all-files access ([Environment.isExternalStorageManager])
  *      is granted. The app is sideloaded, not via Play, so
  *      MANAGE_EXTERNAL_STORAGE is viable; it is the only way the
  *      default works with zero user navigation (SAF cannot create a
  *      folder in the shared-storage root without the user picking it).
+ *      Migration: the pre-rename default "/storage/emulated/0/Vibe
+ *      Local" is also scanned in this case (see
+ *      [legacyDefaultModelsDir]) so models downloaded before the
+ *      rename keep listing and loading. Files there are never
+ *      moved — Vibe Local is a separate product and may still use
+ *      that folder — and new downloads/imports land in "Vibe Chat".
  *   4. The app-private "<dataDir>/models".
  *
  * Inside the models folder, friendly category subfolders
@@ -99,7 +105,7 @@ class DataDirManager(
         val state: ModelsFolderState,
         val dir: File?,
         val treeUri: Uri?,
-        /** Path shown in the UI, e.g. "Internal storage/Vibe Local". */
+        /** Path shown in the UI, e.g. "Internal storage/Vibe Chat". */
         val displayPath: String,
         val fallbackPath: String? = null,
     )
@@ -443,6 +449,40 @@ class DataDirManager(
     }
 
     /**
+     * The pre-rename default folder ("Vibe Local"), scanned for
+     * migration when — and only when — the resolved folder is
+     * the new default ("Vibe Chat") in use. Models downloaded
+     * before the rename keep listing and loading from there;
+     * nothing is moved or copied, because Vibe Local is a
+     * separate product that may still use that folder, and new
+     * downloads/imports land in "Vibe Chat". On a name clash
+     * the "Vibe Chat" copy wins (it is scanned first); deleting
+     * or importing a filename also removes the legacy copy, so
+     * a shadow there can never resurface after a delete.
+     *
+     * A user-picked custom folder, a SAF data root, or the
+     * app-private fallback never scans it: those resolutions
+     * are an explicit choice (or no shared-storage access),
+     * and the models list must not silently merge in another
+     * folder's models.
+     */
+    private fun legacyDefaultModelsDir(info: ModelsFolderInfo): File? {
+        if (info.kind != ModelsFolderKind.DEFAULT_EXTERNAL) return null
+        if (info.state != ModelsFolderState.IN_USE) return null
+        val primary = info.dir ?: return null
+        val legacy = legacyExternalModelsDir()
+        if (!legacy.isDirectory) return null
+        val sameFolder = runCatching {
+            legacy.canonicalPath == primary.canonicalPath
+        }.getOrDefault(false)
+        return if (sameFolder) null else legacy
+    }
+
+    /** Scan roots in priority order: resolved folder, then legacy. */
+    private fun modelScanRoots(info: ModelsFolderInfo): List<File> =
+        listOfNotNull(info.dir, legacyDefaultModelsDir(info))
+
+    /**
      * Category subfolders inside the models folder. [folderName] is
      * the friendly name shown to (and created for) the user;
      * [legacyFolderNames] are older/technical names still scanned
@@ -470,7 +510,7 @@ class DataDirManager(
         val allFolderNames: List<String> get() = listOf(folderName) + legacyFolderNames
     }
 
-    /** Display path of a category subfolder, e.g. "Internal storage/Vibe Local/Text to speech". */
+    /** Display path of a category subfolder, e.g. "Internal storage/Vibe Chat/Text to speech". */
     fun categoryDisplayPath(category: ModelCategory): String {
         val info = modelsFolderInfo()
         val base = when (info.state) {
@@ -560,13 +600,14 @@ class DataDirManager(
             info.kind == ModelsFolderKind.SAF_DATA_ROOT
         val byName = LinkedHashMap<String, ModelFile>()
         var fsIncomplete = false
-        val dir = info.dir
-        if (dir != null) {
+        // Resolved folder first, then the legacy "Vibe Local"
+        // migration root — first copy of a filename wins.
+        for (root in modelScanRoots(info)) {
             runCatching {
                 val scan = ModelFolderScan.scanDirs(
-                    dir, ggufPriorityFolders, ggufOtherFolders,
+                    root, ggufPriorityFolders, ggufOtherFolders,
                 )
-                fsIncomplete = scan.incomplete
+                fsIncomplete = fsIncomplete || scan.incomplete
                 for (scanDir in scan.dirs) {
                     val files = ModelFolderScan.filesIn(scanDir, ".gguf")
                     if (files == null) {
@@ -760,13 +801,12 @@ class DataDirManager(
             "voice/stt"
         val byName = LinkedHashMap<String, SttModel>()
         var fsIncomplete = false
-        val dir = info.dir
-        if (dir != null) {
+        for (root in modelScanRoots(info)) {
             runCatching {
                 val scan = ModelFolderScan.scanDirs(
-                    dir, folders, includeRootAndTopLevel = false,
+                    root, folders, includeRootAndTopLevel = false,
                 )
-                fsIncomplete = scan.incomplete
+                fsIncomplete = fsIncomplete || scan.incomplete
                 for (scanDir in scan.dirs) {
                     val files = ModelFolderScan.filesIn(scanDir, ".bin")
                     if (files == null) {
@@ -829,13 +869,12 @@ class DataDirManager(
         val folders = ModelCategory.TEXT_TO_SPEECH.allFolderNames
         val byName = LinkedHashMap<String, VoiceModel>()
         var fsIncomplete = false
-        val dir = info.dir
-        if (dir != null) {
+        for (root in modelScanRoots(info)) {
             runCatching {
                 val scan = ModelFolderScan.scanDirs(
-                    dir, folders, includeRootAndTopLevel = false,
+                    root, folders, includeRootAndTopLevel = false,
                 )
-                fsIncomplete = scan.incomplete
+                fsIncomplete = fsIncomplete || scan.incomplete
                 for (scanDir in scan.dirs) {
                     val files = ModelFolderScan.filesIn(scanDir, ".onnx")
                     if (files == null) {
@@ -1042,11 +1081,13 @@ class DataDirManager(
     ): ModelFolderScan.DeleteResult {
         var deletedAny = false
         var remaining = 0
-        val dir = info.dir
-        if (dir != null) {
+        // Every scan root, legacy "Vibe Local" included: a
+        // shadow copy left there would resurface in the list
+        // as if the delete had not happened.
+        for (root in modelScanRoots(info)) {
             val fsResult = runCatching {
                 ModelFolderScan.deleteCopies(
-                    dir, ggufPriorityFolders, ggufOtherFolders,
+                    root, ggufPriorityFolders, ggufOtherFolders,
                     safeName, excludeFsPaths,
                 )
             }.getOrNull()
@@ -1119,11 +1160,24 @@ class DataDirManager(
         private const val MAX_SAF_SCAN_DIRS = 96
 
         /** Exact name of the default shared models folder. */
-        const val DEFAULT_MODELS_FOLDER_NAME = "Vibe Local"
+        const val DEFAULT_MODELS_FOLDER_NAME = "Vibe Chat"
 
-        /** Default shared models folder: /storage/emulated/0/Vibe Local. */
+        /**
+         * Exact name of the pre-rename default shared models
+         * folder, still scanned for migration (see
+         * [legacyDefaultModelsDir]). It is also the folder the
+         * separate Vibe Local product uses, so it is never
+         * renamed, moved, or written to by this app.
+         */
+        const val LEGACY_MODELS_FOLDER_NAME = "Vibe Local"
+
+        /** Default shared models folder: /storage/emulated/0/Vibe Chat. */
         fun defaultExternalModelsDir(): File =
             File(Environment.getExternalStorageDirectory(), DEFAULT_MODELS_FOLDER_NAME)
+
+        /** Pre-rename default folder: /storage/emulated/0/Vibe Local. */
+        fun legacyExternalModelsDir(): File =
+            File(Environment.getExternalStorageDirectory(), LEGACY_MODELS_FOLDER_NAME)
 
         /**
          * Reduces a model filename (from the HF API or a file picker) to a
@@ -1229,7 +1283,7 @@ class DataDirManager(
 
         /**
          * Short display form of a shared-storage path:
-         * /storage/emulated/0/Vibe Local -> "Internal storage/Vibe Local";
+         * /storage/emulated/0/Vibe Chat -> "Internal storage/Vibe Chat";
          * /storage/1234-ABCD/... -> "Storage/1234-ABCD/...".
          * App-private paths pass through unchanged.
          */
