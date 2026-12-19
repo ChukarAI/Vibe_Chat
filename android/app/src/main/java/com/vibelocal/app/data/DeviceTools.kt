@@ -1409,7 +1409,7 @@ class DeviceTools(
                 )
                 result.fold(
                     onSuccess = { artifact ->
-                        Ran locally on Worker node " +
+                        "Ran locally on Worker node " +
                             "${route.nodeLabel} (${route.kind}):\n" +
                             artifact.take(MAX_GRID_ARTIFACT_CHARS)
                     },
@@ -1418,7 +1418,7 @@ class DeviceTools(
                         // local failure: the prompt stays home
                         // unless the user asks again knowing
                         // the local run failed.
-                        Worker node job on ${route.nodeLabel} " +
+                        "Worker node job on ${route.nodeLabel} " +
                             "failed: ${e.message ?: "unknown error"}. " +
                             "It was NOT sent to an API provider; " +
                             "tell the user and let them decide " +

@@ -154,7 +154,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
             } else {
                 0.35f
             },
-            bubble = bubble,
+            bubble = bubble.asState(),
         )
 
         Column(
@@ -193,7 +193,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
             ) { current ->
                 when (current) {
                     OnboardingStep.WELCOME -> WelcomeStep(
-                        bubble = bubble,
+                        bubble = bubble.asState(),
                         onSwipeEnter = enterBubble,
                         onStart = { step = OnboardingStep.CHECK },
                     )
@@ -1269,7 +1269,7 @@ private fun MorphStep(onEnterChat: () -> Unit) {
             },
         )
         Spacer(Modifier.height(40.dp))
-        MorphCapsule(morph = morph, onEnterChat = onEnterChat)
+        MorphCapsule(morph = morph.asState(), onEnterChat = onEnterChat)
         Spacer(Modifier.weight(1f))
         BalloonCta(
             stringResource(R.string.onboarding_lets_go),
