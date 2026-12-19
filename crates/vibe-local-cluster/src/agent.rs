@@ -316,8 +316,12 @@ impl Agent {
                         return Ok(());
                     }
                 }
-                Ok(resp) if resp.status() == 401 => {
-                    anyhow::bail!("fleet rejected our key — check --key");
+                // ureq 2.x: >=400 arrives as Err(Status), not Ok.
+                Err(ureq::Error::Status(401, _)) => {
+                    anyhow::bail!("fleet rejected our key — check the fleet key");
+                }
+                Err(ureq::Error::Status(code, _)) if code < 500 => {
+                    anyhow::bail!("coordinator rejected join (HTTP {code})");
                 }
                 Ok(resp) => {
                     eprintln!("[agent] join HTTP {}", resp.status());
@@ -374,24 +378,19 @@ impl Agent {
             .send_json(serde_json::to_value(&body).unwrap_or_default())
         {
             Ok(r) => r,
-            Err(e) => {
-                eprintln!("[agent] poll failed: {e} — re-joining");
+            Err(ureq::Error::Status(404, _)) => {
                 let _ = self.join();
                 return 1000;
             }
-        };
-        match resp.status() {
-            404 => {
-                let _ = self.join();
-                return 1000;
-            }
-            401 => {
-                eprintln!("[agent] fleet rejected our key — check --key");
+            Err(ureq::Error::Status(401, _)) => {
+                eprintln!("[agent] fleet rejected our key — check the fleet key");
                 return 5000;
             }
-            200 => {}
-            _ => return 2000,
-        }
+            Err(e) => {
+                eprintln!("[agent] poll failed: {e}");
+                return 2000;
+            }
+        };
         let pr: PollResponse = match resp.into_json() {
             Ok(p) => p,
             Err(_) => return 2000,
@@ -564,18 +563,14 @@ impl Agent {
                 req = req.set("Content-Encoding", "gzip");
             }
             req = self.authorize(req);
-            let resp = match req.send_bytes(&body) {
-                Ok(r) => r,
-                Err(_) => return false,
-            };
-            match resp.status() {
-                200 => self.drop_result(&res.task_id),
-                401 => {
-                    eprintln!("[agent] fleet rejected our key — dropping queued results");
+            match req.send_bytes(&body) {
+                Ok(_) => self.drop_result(&res.task_id),
+                // Poison result (401/413/400): drop, never block the queue.
+                Err(ureq::Error::Status(code, _)) if code < 500 => {
+                    eprintln!("[agent] result rejected HTTP {code} — dropping");
                     self.drop_result(&res.task_id);
                 }
-                s if s < 500 => self.drop_result(&res.task_id),
-                _ => return false,
+                Err(_) => return false,
             }
         }
         true

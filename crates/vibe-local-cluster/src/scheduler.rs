@@ -937,17 +937,22 @@ impl Queue {
     pub fn reap(&self) {
         let now = Instant::now();
         let mut inner = self.inner.lock().unwrap();
-        let expired: Vec<usize> = inner
+        // Collect ids, not indices: fail_task requeues to front and
+        // shifts every index after it.
+        let expired: Vec<String> = inner
             .tasks
             .iter()
-            .enumerate()
-            .filter(|(_, qt)| qt.state == TaskState::Leased && qt.deadline.is_some_and(|d| now > d))
-            .map(|(i, _)| i)
+            .filter(|qt| qt.state == TaskState::Leased && qt.deadline.is_some_and(|d| now > d))
+            .map(|qt| qt.task.id.clone())
             .collect();
-        for idx in expired {
-            if inner.tasks[idx].state != TaskState::Leased {
+        for task_id in expired {
+            let Some(idx) = inner.tasks.iter().position(|qt| {
+                qt.task.id == task_id
+                    && qt.state == TaskState::Leased
+                    && qt.deadline.is_some_and(|d| now > d)
+            }) else {
                 continue;
-            }
+            };
             let holder = inner.tasks[idx].node_id.clone();
             if let Some(h) = inner.nodes.get_mut(&holder) {
                 h.failed += 1;

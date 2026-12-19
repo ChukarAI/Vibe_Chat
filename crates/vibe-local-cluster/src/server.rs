@@ -138,6 +138,7 @@ pub struct Coordinator {
 
 pub struct CoordinatorHandle {
     pub port: u16,
+    bind_ip: std::net::IpAddr,
     pub coordinator: Arc<Coordinator>,
     stop: Arc<AtomicBool>,
     workers: Mutex<Vec<std::thread::JoinHandle<()>>>,
@@ -150,7 +151,7 @@ impl CoordinatorHandle {
             return;
         }
         for _ in 0..WORKER_THREADS {
-            if let Ok(mut stream) = std::net::TcpStream::connect(("127.0.0.1", self.port)) {
+            if let Ok(mut stream) = std::net::TcpStream::connect((self.bind_ip, self.port)) {
                 use std::io::Write;
                 let _ =
                     stream.write_all(b"GET /__vibe_shutdown HTTP/1.1\r\nHost: localhost\r\n\r\n");
@@ -318,6 +319,11 @@ pub fn start_coordinator(opts: CoordinatorOptions) -> anyhow::Result<Arc<Coordin
 
     Ok(Arc::new(CoordinatorHandle {
         port,
+        bind_ip: if bind.ip().is_unspecified() {
+            std::net::IpAddr::from([127, 0, 0, 1])
+        } else {
+            bind.ip()
+        },
         coordinator,
         stop,
         workers: Mutex::new(workers),
@@ -858,7 +864,11 @@ fn route(
                         ),
                     );
                 }
-                job.required_capability = Some(cap.clone());
+                // Preset stamp (vision/embed/llm) is a safety floor:
+                // submitter may add a requirement, never downgrade it.
+                if job.required_capability.is_none() {
+                    job.required_capability = Some(cap.clone());
+                }
             }
             job.meta = req.meta.clone();
             if !req.mode.is_empty() {
