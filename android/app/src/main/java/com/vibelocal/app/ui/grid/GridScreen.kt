@@ -608,7 +608,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                         }
                     }
                 }
-                val ram = if (n.memMb >= 1024) "%.1f GB RAM".format(n.memMb / 1024.0) else "${n.memMb} MB RAM"
+                val ram = if (n.memMb >= 1024) "%.1f GB RAM".format(java.util.Locale.US, n.memMb / 1024.0) else "${n.memMb} MB RAM"
                 val battery = if (n.batteryPct >= 0) " · battery ${n.batteryPct}%${if (n.onBattery) " (on battery)" else ""}" else ""
                 val temp = if (n.tempC >= 0) " · ${n.tempC.toInt()}°C" else ""
                 Text(
@@ -617,7 +617,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "speed ×${"%.2f".format(n.speedFactor)} · done ${n.done} · failed ${n.failed}",
+                    "speed ×${"%.2f".format(java.util.Locale.US, n.speedFactor)} · done ${n.done} · failed ${n.failed}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -994,7 +994,7 @@ private fun PlannerCard(state: GridUiState, vm: GridViewModel) {
                 stringResource(
                     R.string.grid_plan_summary,
                     plan.routedExperts, plan.expertsPerToken,
-                    "%.1f".format(plan.estDecodeTps), "%.2f".format(plan.estSpeedup),
+                    "%.1f".format(java.util.Locale.US, plan.estDecodeTps), "%.2f".format(java.util.Locale.US, plan.estSpeedup),
                 ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,

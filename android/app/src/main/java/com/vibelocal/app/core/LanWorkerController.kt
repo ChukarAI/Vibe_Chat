@@ -102,6 +102,6 @@ class LanWorkerController(
     private fun generateToken(): String {
         val bytes = ByteArray(16)
         SecureRandom().nextBytes(bytes)
-        return bytes.joinToString("") { "%02x".format(it) }
+        return bytes.joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 }

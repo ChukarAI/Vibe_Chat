@@ -392,7 +392,7 @@ class AgentWorkspace(private val dataDirs: DataDirManager) {
     fun rootIdForPath(path: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         val hash = digest.digest(path.path.toByteArray(StandardCharsets.UTF_8))
-        return "root-" + hash.joinToString("") { "%02x".format(it) }
+        return "root-" + hash.joinToString("") { "%02x".format(java.util.Locale.US, it) }
     }
 
     private fun expandHome(raw: String): String {

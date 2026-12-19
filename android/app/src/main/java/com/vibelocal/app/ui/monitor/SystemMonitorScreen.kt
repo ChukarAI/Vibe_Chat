@@ -127,7 +127,7 @@ fun SystemMonitorScreen(
             state.cpuPercent?.let { cpuPercent ->
                 KeyValueRow(
                     stringResource(R.string.monitor_cpu_app),
-                    "%.2f%%".format(cpuPercent),
+                    "%.2f%%".format(java.util.Locale.US, cpuPercent),
                 )
             }
             Text(
@@ -179,7 +179,7 @@ fun SystemMonitorScreen(
             )
             KeyValueRow(
                 stringResource(R.string.monitor_ram_percent),
-                "%.2f%%".format(state.ramPercent),
+                "%.2f%%".format(java.util.Locale.US, state.ramPercent),
             )
             if (state.storageTotalBytes > 0) {
                 KeyValueRow(
@@ -260,13 +260,13 @@ fun SystemMonitorScreen(
                 state.wifiRssiDbm?.let { wifiRssiDbm ->
                     KeyValueRow(
                         stringResource(R.string.monitor_wifi_signal),
-                        "%d dBm".format(wifiRssiDbm),
+                        "%d dBm".format(java.util.Locale.US, wifiRssiDbm),
                     )
                 }
                 state.wifiLinkSpeedMbps?.let { wifiLinkSpeedMbps ->
                     KeyValueRow(
                         stringResource(R.string.monitor_wifi_speed),
-                        "%d Mbps".format(wifiLinkSpeedMbps),
+                        "%d Mbps".format(java.util.Locale.US, wifiLinkSpeedMbps),
                     )
                 }
                 state.wifiBand?.let { wifiBand ->
@@ -329,13 +329,13 @@ fun SystemMonitorScreen(
                 state.usbVoltageVolts?.let { usbVoltageVolts ->
                     KeyValueRow(
                         stringResource(R.string.monitor_usb_voltage),
-                        "%.2f V".format(usbVoltageVolts),
+                        "%.2f V".format(java.util.Locale.US, usbVoltageVolts),
                     )
                 }
                 when {
                     state.usbCurrentMa != null -> KeyValueRow(
                         stringResource(R.string.monitor_usb_current),
-                        "%d mA".format(state.usbCurrentMa),
+                        "%d mA".format(java.util.Locale.US, state.usbCurrentMa),
                     )
                     !state.batteryCharging -> KeyValueRow(
                         stringResource(R.string.monitor_usb_current),

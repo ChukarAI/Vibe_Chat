@@ -58,7 +58,7 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                     digest.update(buffer, 0, read)
                 }
             }
-            digest.digest().joinToString("") { "%02x".format(it) }.take(16)
+            digest.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }.take(16)
         }.getOrNull() ?: return@withContext null
         try {
             cache.put(key, prefix)

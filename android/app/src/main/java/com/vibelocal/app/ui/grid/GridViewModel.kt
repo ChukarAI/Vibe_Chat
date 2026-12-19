@@ -625,10 +625,10 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 check(reply == "OK") { "unexpected reply: $reply" }
             }
             val ms = (System.nanoTime() - start) / 1e6
-            "wifi,$size,${"%.1f".format(ms)},${"%.3f".format(size * 8 / 1e6 / (ms / 1000))},ok,"
+            "wifi,$size,${"%.1f".format(java.util.Locale.US, ms)},${"%.3f".format(java.util.Locale.US, size * 8 / 1e6 / (ms / 1000))},ok,"
         } catch (e: Exception) {
             val ms = (System.nanoTime() - start) / 1e6
-            "wifi,$size,${"%.1f".format(ms)},0,failed,${e.message?.replace(',', ';')}"
+            "wifi,$size,${"%.1f".format(java.util.Locale.US, ms)},0,failed,${e.message?.replace(',', ';')}"
         }
     }
 
@@ -644,11 +644,11 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         // (or anything not containing OK): that is a failure,
         // not a successful transfer.
         return if (reply != null && reply.contains("OK") && !reply.startsWith("ERROR")) {
-            "ble,$size,${"%.1f".format(ms)},${"%.3f".format(size * 8 / 1e6 / (ms / 1000))},ok,"
+            "ble,$size,${"%.1f".format(java.util.Locale.US, ms)},${"%.3f".format(java.util.Locale.US, size * 8 / 1e6 / (ms / 1000))},ok,"
         } else {
             val why = result.exceptionOrNull()?.message
                 ?: "unexpected reply: ${reply?.take(80)}"
-            "ble,$size,${"%.1f".format(ms)},0,failed,${why.replace(',', ';')}"
+            "ble,$size,${"%.1f".format(java.util.Locale.US, ms)},0,failed,${why.replace(',', ';')}"
         }
     }
 
@@ -998,7 +998,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 .onFailure { e ->
                     // Still running: keep the state (and the Stop
                     // button) honest and surface why.
-                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop worker") }
+                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop Worker node") }
                 }
         }
     }
@@ -1020,7 +1020,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             return
         }
         val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
-        setKey(bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) })
+        setKey(bytes.joinToString("") { "%02x".format(java.util.Locale.US, it.toInt() and 0xFF) })
     }
 
     fun startCoordinator(addr: String, protectArtifacts: Boolean) {

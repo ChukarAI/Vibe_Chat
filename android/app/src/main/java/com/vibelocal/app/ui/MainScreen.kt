@@ -1787,7 +1787,7 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
             StatusCell(
                 iconRes = R.drawable.ic_keyline_cpu,
                 label = stringResource(R.string.strip_cpu_app),
-                value = state.cpuPercent?.let { "%.0f".format(it) },
+                value = state.cpuPercent?.let { "%.0f".format(java.util.Locale.US, it) },
                 fraction = (state.cpuPercent ?: 0.0) / 100.0,
                 ringDiameter = ringDiameter,
                 modifier = Modifier.weight(1f),
@@ -1795,7 +1795,7 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
             StatusCell(
                 iconRes = R.drawable.ic_keyline_circuit_board,
                 label = stringResource(R.string.strip_ram),
-                value = "%.0f".format(state.ramPercent),
+                value = "%.0f".format(java.util.Locale.US, state.ramPercent),
                 fraction = state.ramPercent / 100.0,
                 ringDiameter = ringDiameter,
                 modifier = Modifier.weight(1f),
@@ -1812,7 +1812,7 @@ private fun LiveStatusStrip(state: MonitorUiState, modifier: Modifier = Modifier
                 iconRes = R.drawable.ic_keyline_thermometer,
                 label = stringResource(R.string.strip_temp),
                 value = state.batteryTempCelsius?.let {
-                    "%.0f".format(state.temperatureUnit.convert(it))
+                    "%.0f".format(java.util.Locale.US, state.temperatureUnit.convert(it))
                 },
                 fraction = ((state.batteryTempCelsius ?: 15.0) - 15.0) /
                     (state.tempRingCeilingCelsius - 15.0).coerceAtLeast(1.0),

@@ -1,9 +1,128 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!--
+  Persian (fa). Digits stay Latin app-wide (nu-latn, see
+  AppLanguage) so numbers never mix Persian/Latin in one row.
+  Coverage: drawer + Settings landing + language page — the
+  surfaces a Persian user sees first. Untranslated strings
+  fall back to English until they are translated; do not add
+  a lone translated label to an otherwise English page.
+-->
 <resources>
+    <!-- Language -->
     <string name="settings_section_language">زبان</string>
     <string name="settings_page_language">زبان</string>
     <string name="settings_language_system">پیش‌فرض سیستم</string>
     <string name="settings_language_english">English</string>
     <string name="settings_language_persian">فارسی</string>
-    <string name="settings_language_note">متن از زبان شما پیروی می‌کند. چیدمان همیشه چپ‌به‌راست می‌ماند، حتی برای زبان‌های راست‌به‌چپ.</string>
+    <string name="settings_language_note">متن از زبان شما پیروی می‌کند و عددها همیشه لاتین می‌مانند. چیدمان همیشه چپ‌به‌راست می‌ماند، حتی برای زبان‌های راست‌به‌چپ.</string>
+
+    <!-- Drawer -->
+    <string name="drawer_new_chat">چت جدید</string>
+    <string name="chat_new">چت جدید</string>
+    <string name="drawer_temporary_chat">چت موقت</string>
+    <string name="drawer_models">مدل‌ها</string>
+    <string name="tab_skills">مهارت‌ها</string>
+    <string name="tab_connectors">اتصال‌ها</string>
+    <string name="settings_section_benchmark">بنچمارک</string>
+    <string name="drawer_workspace">فضای کاری</string>
+    <string name="drawer_new_workspace">فضای کاری جدید</string>
+    <string name="drawer_chat_history">تاریخچه چت</string>
+    <string name="drawer_search_chats">جستجوی چت‌ها</string>
+    <string name="drawer_done">تمام</string>
+    <string name="drawer_select">انتخاب</string>
+    <string name="drawer_select_all">انتخاب همه</string>
+    <string name="drawer_delete_selected">حذف</string>
+    <string name="drawer_export_selected">خروجی</string>
+    <string name="drawer_export_all">خروجی همه</string>
+    <string name="drawer_import">ورود</string>
+    <string name="drawer_group_pinned">سنجاق‌شده</string>
+    <string name="drawer_group_today">امروز</string>
+    <string name="drawer_group_yesterday">دیروز</string>
+    <string name="drawer_group_week">این هفته</string>
+    <string name="drawer_group_last_week">هفته گذشته</string>
+    <string name="drawer_group_older">قدیمی‌تر</string>
+    <string name="drawer_unpin">برداشتن سنجاق</string>
+    <string name="drawer_pin">سنجاق</string>
+    <string name="drawer_rename">تغییر نام</string>
+    <string name="drawer_archive">بایگانی</string>
+    <string name="drawer_duplicate">تکثیر</string>
+    <string name="drawer_export">خروجی</string>
+    <string name="drawer_select_item">انتخاب</string>
+    <string name="drawer_delete">حذف</string>
+    <string name="drawer_branched">چت شاخه‌ای</string>
+    <string name="drawer_import_failed">ورود آن فایل ممکن نشد.</string>
+    <string name="drawer_import_done">%1$d چت وارد شد.</string>
+
+    <!-- Drawer status strip (CPU/RAM/NPU stay Latin acronyms) -->
+    <string name="strip_cpu_app">CPU اپ</string>
+    <string name="strip_battery">باتری</string>
+    <string name="strip_temp">دما</string>
+    <string name="strip_npu_not_detected">شناسایی نشد</string>
+
+    <!-- Settings landing -->
+    <string name="settings_title">تنظیمات</string>
+    <string name="tab_settings">تنظیمات</string>
+    <string name="common_back">برگشت</string>
+    <string name="common_dismiss">بستن</string>
+    <string name="settings_my_profile">پروفایل من</string>
+    <string name="settings_my_profile_sub">به مدل بگو کی هستی</string>
+    <string name="settings_page_assistant">دستیار من</string>
+    <string name="settings_my_assistant_sub">%1$s فعال است</string>
+    <string name="settings_page_hardware">دستگاه من</string>
+    <string name="settings_group_prefs">ترجیحات</string>
+    <string name="settings_page_general">عمومی</string>
+    <string name="settings_page_attachments">پیوست‌ها</string>
+    <string name="settings_page_interface">شخصی‌سازی</string>
+    <string name="settings_section_models">مدل‌ها و دانلودها</string>
+    <string name="tab_downloads">دانلودها</string>
+    <string name="tab_scan">اسکن و تطبیق</string>
+    <string name="tab_launch">اجرا</string>
+    <string name="models_folder_title">پوشه مدل‌ها</string>
+    <string name="models_folder_permission_needed">دسترسی به فایل‌ها لازم است</string>
+    <string name="models_folder_unavailable">پوشه مدل‌ها در دسترس نیست</string>
+    <string name="settings_section_performance">عملکرد</string>
+    <string name="settings_page_performance">عملکرد</string>
+    <string name="settings_performance_tools">Auto-tune و Speculative</string>
+    <string name="settings_group_workspace">فضای کاری</string>
+    <string name="settings_page_connectors">اتصال‌ها</string>
+    <string name="settings_page_skills">مهارت‌ها</string>
+    <string name="tab_projects">پروژه‌ها</string>
+    <string name="settings_archived_title">چت‌های بایگانی‌شده</string>
+    <string name="settings_group_engine">موتور و شبکه</string>
+    <string name="settings_page_providers">ارائه‌دهنده‌ها</string>
+    <string name="settings_page_api">ارائه‌دهنده‌های API</string>
+    <string name="settings_page_media">رسانه</string>
+    <string name="settings_page_privacy">حریم خصوصی</string>
+    <string name="settings_page_extensions">افزونه‌ها</string>
+    <string name="settings_page_proxy">پروکسی HTTPS</string>
+    <string name="settings_page_remote_lan">LAN از راه دور</string>
+    <string name="settings_page_voice">صدا</string>
+    <string name="settings_section_services">سرویس‌های محلی</string>
+    <string name="tab_local_api">API محلی</string>
+    <string name="settings_page_local_api">سرور API محلی</string>
+    <string name="settings_page_mcp">سرورهای MCP</string>
+    <string name="tab_grid">Vibe Grid</string>
+    <string name="settings_section_diagnostics">عیب‌یابی</string>
+    <string name="tab_logs">گزارش‌ها</string>
+    <string name="tab_system_monitor">مانیتور سیستم</string>
+    <string name="settings_section_about">درباره</string>
+    <string name="tab_info">اطلاعات اپ</string>
+    <!-- Grid: Master = Vibe Chat, Worker nodes = Vibe Local -->
+    <string name="grid_setup">تنظیمات Grid</string>
+    <string name="grid_settings_row">Master / Worker nodeها</string>
+    <string name="grid_hub_mode">حالت Master (Vibe Chat)</string>
+    <string name="grid_hub_mode_help">این دستگاه Master است: کنترل کامل Worker nodeها، مدل‌ها، نقش‌ها و اجازه‌ها اینجاست. خاموشش کنی این دستگاه Worker node (Vibe Local) می‌شود و Master هدایتش می‌کند. نقش Master قابل جابه‌جایی است.</string>
+    <string name="grid_node_mode_help">حالت Worker (Vibe Local): این دستگاه برای Master کار می‌کند و فقط وضعیت، نقش و مدل لودشده‌اش را نشان می‌دهد. برای کنترل Grid از اینجا حالت Master را روشن کن.</string>
+    <string name="grid_display_name">اسم این دستگاه در Grid</string>
+    <string name="grid_wifi_approved">انتقال بزرگ با Wi-Fi مجاز باشد</string>
+    <string name="grid_always_ready">مدل‌ها همیشه آماده بمانند</string>
+    <string name="grid_node_status">این Worker node</string>
+    <string name="grid_node_working">در حال کار برای Master</string>
+    <string name="grid_node_waiting">در انتظار — Worker node هنوز شروع نشده</string>
+    <string name="grid_devices">Worker nodeها</string>
+    <string name="grid_hub_badge">Master</string>
+    <string name="grid_online">آنلاین</string>
+    <string name="grid_offline">آفلاین</string>
+    <string name="settings_search_hint">جستجو در تنظیمات</string>
+    <string name="settings_search_no_results">تنظیماتی با جستجوی شما پیدا نشد.</string>
 </resources>

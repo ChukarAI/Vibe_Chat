@@ -388,8 +388,8 @@ private fun ModelInventoryRow(
 }
 
 private fun formatSize(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> "%.2f GB".format(bytes / 1_073_741_824.0)
-    bytes >= 1_048_576L -> "%.0f MB".format(bytes / 1_048_576.0)
-    bytes >= 1_024L -> "%.0f KB".format(bytes / 1_024.0)
+    bytes >= 1_073_741_824L -> "%.2f GB".format(java.util.Locale.US, bytes / 1_073_741_824.0)
+    bytes >= 1_048_576L -> "%.0f MB".format(java.util.Locale.US, bytes / 1_048_576.0)
+    bytes >= 1_024L -> "%.0f KB".format(java.util.Locale.US, bytes / 1_024.0)
     else -> "$bytes B"
 }

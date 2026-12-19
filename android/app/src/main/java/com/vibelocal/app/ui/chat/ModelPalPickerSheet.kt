@@ -873,7 +873,7 @@ fun ModelPalPickerSheet(
                         Text(
                             text = stringResource(
                                 R.string.picker_context_tokens,
-                                "%,d".format(state.ctx),
+                                "%,d".format(java.util.Locale.US, state.ctx),
                             ),
                             style = MaterialTheme.typography.bodyLarge.copy(
                                 fontWeight = FontWeight.Light,
@@ -1491,7 +1491,7 @@ private fun ThinkingLevelWheel(
                 val b = com.vibelocal.app.core.ThinkingLevels
                     .budgetFor(modelLevels[selectedIndex], contextTokens)
                 if (b > 0) stringResource(
-                    R.string.picker_thinking_budget_sub, "%,d".format(b),
+                    R.string.picker_thinking_budget_sub, "%,d".format(java.util.Locale.US, b),
                 ) else stringResource(R.string.picker_thinking_off_sub)
             } else if (ownLevels) {
                 null

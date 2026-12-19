@@ -120,7 +120,7 @@ internal fun yamlDoubleQuoted(value: String): String {
             '\t' -> out.append("\\t")
             else -> {
                 if (ch.isISOControl()) {
-                    out.append("\\u%04x".format(ch.code))
+                    out.append("\\u%04x".format(java.util.Locale.US, ch.code))
                 } else {
                     out.append(ch)
                 }

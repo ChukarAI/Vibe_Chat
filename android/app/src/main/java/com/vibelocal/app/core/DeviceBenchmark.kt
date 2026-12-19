@@ -379,7 +379,7 @@ object DeviceBenchmarkPayload {
                 '\n' -> out.append("\\n")
                 '\r' -> out.append("\\r")
                 '\t' -> out.append("\\t")
-                else -> if (c < ' ') out.append("\\u%04x".format(c.code)) else out.append(c)
+                else -> if (c < ' ') out.append("\\u%04x".format(java.util.Locale.US, c.code)) else out.append(c)
             }
         }
         return out.append('"').toString()

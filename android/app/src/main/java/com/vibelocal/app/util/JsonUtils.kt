@@ -78,5 +78,5 @@ fun formatBytes(bytes: Long): String {
         value /= 1024.0
         unit++
     }
-    return if (unit == 0) "${bytes} B" else String.format("%.2f %s", value, units[unit])
+    return if (unit == 0) "${bytes} B" else String.format(java.util.Locale.US, "%.2f %s", value, units[unit])
 }

@@ -29,9 +29,9 @@ data class VibeBenchRecord(
 ) {
     fun toShareText(): String = buildString {
         append("Vibe Bench: ").append(model).append("\n")
-        append("Prefill ").append("%.1f".format(prefillTps)).append(" tok/s · ")
-        append("Decode ").append("%.1f".format(decodeTps)).append(" tok/s\n")
-        append("Time to first token ").append("%.0f".format(ttftMs)).append(" ms · ")
+        append("Prefill ").append("%.1f".format(java.util.Locale.US, prefillTps)).append(" tok/s · ")
+        append("Decode ").append("%.1f".format(java.util.Locale.US, decodeTps)).append(" tok/s\n")
+        append("Time to first token ").append("%.0f".format(java.util.Locale.US, ttftMs)).append(" ms · ")
         append("Peak RAM ").append(peakRamMb).append(" MB\n")
         append("Backend ").append(backend).append(" · Engine ").append(engine)
         append(" · ").append(provenance)

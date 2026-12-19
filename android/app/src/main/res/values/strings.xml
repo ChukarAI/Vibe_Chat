@@ -301,8 +301,9 @@
 
     <!-- Vibe Grid (Wi-Fi MoE & Cluster) -->
     <string name="tab_grid">Vibe Grid</string>
+    <string name="grid_settings_row">Master / Worker nodes</string>
     <string name="grid_title">Vibe Grid — Wi-Fi MoE &amp; Cluster</string>
-    <string name="grid_subtitle">Distributed compute across phones + PCs. Sparse MoE experts shard over Wi-Fi; workers connect outward — no inbound ports.</string>
+    <string name="grid_subtitle">The Master (Vibe Chat) controls Worker nodes (Vibe Local) on phones + PCs. Sparse MoE experts shard over Wi-Fi; Worker nodes connect outward — no inbound ports.</string>
     <string name="grid_connection">Coordinator connection</string>
     <string name="grid_coordinator_url">Coordinator URL (http://pc-ip:7900)</string>
     <string name="grid_fleet_key">Fleet key (X-Compost-Key)</string>
@@ -311,7 +312,7 @@
     <string name="grid_discovering">Listening for coordinators…</string>
     <string name="grid_discovered_none">No coordinators answered — type the URL manually.</string>
     <string name="grid_capabilities">Advertised capabilities</string>
-    <string name="grid_capabilities_help">Selected roles are advertised to the fleet when the worker starts. None selected = auto-detect (llm / vision / embed_rag from the local server).</string>
+    <string name="grid_capabilities_help">Selected roles are advertised to the Master when the Worker node starts. None selected = auto-detect (llm / vision / embed_rag from the local server).</string>
     <string name="grid_api_providers">API providers</string>
     <string name="grid_api_providers_help">External OpenAI-compatible providers the chat model may use through Grid &amp; API providers in Connectors — only when no local device can do the task, and only after you Allow each call in chat. Local devices always run first. Keys stay on this phone and are never shown to the model.</string>
     <string name="grid_api_name">Name (e.g. OpenAI)</string>
@@ -324,20 +325,20 @@
     <string name="grid_api_invalid">Fill name, an http(s) base URL, model, and at least one known capability.</string>
     <string name="grid_connected">Connected</string>
     <string name="grid_disconnected">Coordinator unreachable</string>
-    <string name="grid_worker">This phone as worker</string>
-    <string name="grid_worker_help">Joins the fleet and pulls tasks outward over Wi-Fi. Battery &lt;30% and thermal guards pause work automatically; leases renew every 5s so throttled phones are never falsely reaped.</string>
-    <string name="grid_workers_label">Worker concurrency: %1$d</string>
-    <string name="grid_start_worker">Start worker</string>
-    <string name="grid_stop_worker">Stop worker</string>
-    <string name="grid_worker_running">Worker joined as %1$s</string>
-    <string name="grid_fleet">Fleet</string>
-    <string name="grid_no_nodes">No nodes have joined yet.</string>
+    <string name="grid_worker">This phone as a Worker node (Vibe Local)</string>
+    <string name="grid_worker_help">Joins the Master and pulls tasks outward over Wi-Fi. Battery &lt;30% and thermal guards pause work automatically; leases renew every 5s so throttled phones are never falsely reaped.</string>
+    <string name="grid_workers_label">Worker tasks at once: %1$d</string>
+    <string name="grid_start_worker">Start Worker node</string>
+    <string name="grid_stop_worker">Stop Worker node</string>
+    <string name="grid_worker_running">Worker node joined as %1$s</string>
+    <string name="grid_fleet">Worker nodes</string>
+    <string name="grid_no_nodes">No Worker nodes have joined yet.</string>
     <string name="grid_planner">MoE expert shard plan</string>
     <string name="grid_model">Model</string>
     <string name="grid_context">Context length</string>
     <string name="grid_plan_button">Plan MoE</string>
-    <string name="grid_plan_summary">%1$d experts · top-%2$d per token · est %3$s tok/s · %4$s× vs single node</string>
-    <string name="grid_draft_nodes">Speculative draft nodes: %1$s</string>
+    <string name="grid_plan_summary">%1$d experts · top-%2$d per token · est %3$s tok/s · %4$s× vs single Worker node</string>
+    <string name="grid_draft_nodes">Speculative draft Worker nodes: %1$s</string>
     <string name="grid_jobs">Jobs</string>
     <string name="grid_no_jobs">No jobs yet.</string>
     <string name="grid_cancel">Cancel</string>
@@ -346,11 +347,11 @@
     <string name="grid_params">Params (KEY=value, space separated)</string>
     <string name="grid_input_text">Input text</string>
     <string name="grid_verify_mode">llm_batch verify mode (offline)</string>
-    <string name="grid_replicate">Replicate (2-node agreement)</string>
+    <string name="grid_replicate">Replicate (2-Worker agreement)</string>
     <string name="grid_priority">Priority: %1$d</string>
     <string name="grid_submit_button">Submit job</string>
     <string name="grid_coordinator_mode">Coordinator mode (advanced)</string>
-    <string name="grid_coordinator_help">Host the fleet brain on this device. Other phones and PCs join as workers.</string>
+    <string name="grid_coordinator_help">Host the Master coordinator on this device. Other phones and PCs join as Worker nodes (Vibe Local).</string>
     <string name="grid_show">Show</string>
     <string name="grid_hide">Hide</string>
     <string name="grid_listen_addr">Listen address</string>
@@ -359,31 +360,31 @@
     <string name="grid_stop_coordinator">Stop coordinator</string>
     <string name="grid_coordinator_running">Coordinator listening on port %1$d</string>
     <string name="grid_setup">Grid setup</string>
-    <string name="grid_hub_mode">Hub mode</string>
-    <string name="grid_hub_mode_help">This device is the hub: the full controls for devices, models, roles and permissions live here. Turn it off and this device becomes a node with a simple status screen, driven by the hub. The hub role can move — turn hub mode on there and off here.</string>
-    <string name="grid_node_mode_help">Node mode: this device works for the hub and shows only its status, role and loaded model. Turn hub mode on to control the grid from here.</string>
+    <string name="grid_hub_mode">Master mode (Vibe Chat)</string>
+    <string name="grid_hub_mode_help">This device is the Master: the full controls for Worker nodes, models, roles and permissions live here. Turn it off and this device becomes a Worker node (Vibe Local) with a simple status screen, driven by the Master. The Master role can move — turn Master mode on in another Vibe Chat and off here.</string>
+    <string name="grid_node_mode_help">Worker mode (Vibe Local): this device works for the Master and shows only its status, role and loaded model. Turn Master mode on to control the grid from here.</string>
     <string name="grid_display_name">This device\'s name on the grid</string>
     <string name="grid_wifi_approved">Allow large transfers over Wi-Fi</string>
     <string name="grid_wifi_approved_help">Photo batches, large files and film move over Wi-Fi only — and only with this approval plus your permission when sending. Text, commands, wake-ups and 1–2 photos (under about 1 MB) travel over Bluetooth without asking.</string>
     <string name="grid_always_ready">Keep models always ready</string>
     <string name="grid_always_ready_help">Off (recommended): models load on request, one at a time — speech and vision on a weaker phone only when asked — and unload when idle. On: models stay loaded for instant answers, at a steady battery and memory cost.</string>
-    <string name="grid_node_status">This device</string>
-    <string name="grid_node_working">Working for the hub</string>
-    <string name="grid_node_waiting">Waiting — worker not started yet</string>
+    <string name="grid_node_status">This Worker node</string>
+    <string name="grid_node_working">Working for the Master</string>
+    <string name="grid_node_waiting">Waiting — Worker node not started yet</string>
     <string name="grid_node_role">Role: %1$s</string>
     <string name="grid_node_role_auto">auto-detected from the local server</string>
     <string name="grid_node_loaded_model">Loaded model: %1$s</string>
-    <string name="grid_node_no_model">No model loaded — models load on request from the hub.</string>
-    <string name="grid_devices">Devices</string>
-    <string name="grid_devices_help">Tap a device to make it your first choice for chat. If it is off, another device that can do the task takes over.</string>
+    <string name="grid_node_no_model">No model loaded — models load on request from the Master.</string>
+    <string name="grid_devices">Worker nodes</string>
+    <string name="grid_devices_help">Tap a Worker node to make it your first choice for chat. If it is off, another Worker that can do the task takes over.</string>
     <string name="grid_preferred_badge">First choice</string>
-    <string name="grid_hub_badge">Hub</string>
+    <string name="grid_hub_badge">Master</string>
     <string name="grid_online">online</string>
     <string name="grid_offline">offline</string>
     <string name="grid_model_loaded">loaded</string>
     <string name="grid_model_always_ready">always ready</string>
     <string name="grid_model_on_request">loads on request</string>
-    <string name="grid_preferred_line">Chat goes to %1$s first; if it is off, another device takes over. Tap it again to clear the preference.</string>
+    <string name="grid_preferred_line">Chat goes to %1$s first; if it is off, another Worker node takes over. Tap it again to clear the preference.</string>
     <string name="grid_preferred_offline">your first-choice device (not in the list right now)</string>
     <string name="grid_nearby">Nearby (Bluetooth)</string>
     <string name="grid_nearby_help">Find Vibe devices around you. Tap one, check the same confirmation code shows on both devices, then confirm pairing.</string>
@@ -392,7 +393,7 @@
     <string name="grid_ble_scanning">Scanning…</string>
     <string name="grid_ble_none">No Vibe devices found yet. Make sure the other device is advertising and nearby.</string>
     <string name="grid_ble_advertise">Let nearby devices find this one</string>
-    <string name="grid_ble_advertise_help">Advertises this device over Bluetooth under its grid name, so a hub nearby can see and pair with it.</string>
+    <string name="grid_ble_advertise_help">Advertises this device over Bluetooth under its grid name, so a Master nearby can see and pair with it.</string>
     <string name="grid_ble_unnamed">Vibe device</string>
     <string name="grid_ble_paired">paired</string>
     <string name="grid_ble_pairing_code">Confirmation code: %1$s</string>
@@ -405,14 +406,14 @@
     <string name="grid_transport_run">Run transport test</string>
     <string name="grid_transport_running">Measuring…</string>
     <string name="grid_chat">Chat on the grid</string>
-    <string name="grid_chat_help">Ask once and a device on the grid answers — your first-choice device if it is on. The answer arrives all at once when it is ready; it does not stream.</string>
+    <string name="grid_chat_help">Ask once and a Worker node answers — your first-choice Worker if it is on. The answer arrives all at once when it is ready; it does not stream.</string>
     <string name="grid_chat_prompt">Message</string>
     <string name="grid_chat_send">Send to grid</string>
     <string name="grid_chat_submitting">Sending to the grid…</string>
     <string name="grid_chat_waiting">Waiting for a device to answer (job %1$s)…</string>
     <string name="grid_chat_failed">The grid could not answer: %1$s</string>
     <string name="grid_chat_timeout">Still no answer after several minutes. The job may finish later — check Jobs below.</string>
-    <string name="grid_footer">Vibe Grid is wire-compatible with compost v0.7.0. Battery and thermal guards are enforced natively; the coordinator never dials into a phone.</string>
+    <string name="grid_footer">Vibe Grid is wire-compatible with compost v0.7.0. Battery and thermal guards are enforced natively; the Master coordinator never dials into a phone.</string>
 
     <!-- New top-level destinations -->
     <string name="tab_hub">Hub</string>

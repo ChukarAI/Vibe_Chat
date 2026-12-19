@@ -4290,10 +4290,10 @@ private fun messageDetailsLine(message: ChatMessage): String {
         val prefillPieces = listOfNotNull(
             message.prefillTokens?.takeIf { it > 0 }?.let { "$it tok" },
             message.prefillSecs?.takeIf { it > 0.0 }?.let {
-                String.format(Locale.getDefault(), "%.1fs", it)
+                String.format(Locale.US, "%.1fs", it)
             },
             message.prefillTokensPerSec?.takeIf { it > 0.0 }?.let {
-                String.format(Locale.getDefault(), "%.0f tok/s", it)
+                String.format(Locale.US, "%.0f tok/s", it)
             },
         )
         if (prefillPieces.isNotEmpty()) {

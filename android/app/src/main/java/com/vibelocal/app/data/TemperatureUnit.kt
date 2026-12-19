@@ -29,4 +29,4 @@ fun TemperatureUnit.symbol(): String = when (this) {
 
 /** Formatted value with its unit symbol, e.g. "37.0 °C". */
 fun TemperatureUnit.format(celsius: Double): String =
-    "%.1f %s".format(convert(celsius), symbol())
+    "%.1f %s".format(java.util.Locale.US, convert(celsius), symbol())

@@ -310,7 +310,7 @@ class ResumableDownloader(
                 digest.update(buffer, 0, n)
             }
         }
-        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        val actual = digest.digest().joinToString("") { "%02x".format(java.util.Locale.US, it) }
         if (actual != planned.sha256.lowercase()) {
             partial.delete()
             throw ResumeFailed(

@@ -1,5 +1,6 @@
 package com.vibelocal.app.ui.settings
 
+import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import java.util.Locale
 import kotlinx.coroutines.launch
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
@@ -199,6 +201,18 @@ fun SettingsScreen(
         }
     }
 
+    // Settings search matches the shown (possibly Persian)
+    // title AND the English one, so typing "profile" still
+    // finds «پروفایل من» and vice versa.
+    val englishResources = remember(settingsContext) {
+        settingsContext.createConfigurationContext(
+            Configuration(settingsContext.resources.configuration)
+                .apply { setLocale(Locale.US) },
+        ).resources
+    }
+    fun titleMatches(titleRes: Int, query: String): Boolean =
+        englishResources.getString(titleRes).contains(query, ignoreCase = true)
+
     val current = page
     if (current == null) {
         // Landing (redesign): back arrow + centered "Settings" title,
@@ -215,6 +229,19 @@ fun SettingsScreen(
                     LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { openPage(SettingsPage.GENERAL) }),
                     LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { openPage(SettingsPage.ATTACHMENTS) }),
                     LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { openPage(SettingsPage.INTERFACE) }),
+                ),
+            ),
+            // Vibe Grid sits high (user, 2026-12-20): Master
+            // (this Vibe Chat) / Worker nodes (Vibe Local) is a
+            // headline feature, not a buried local service.
+            LandingSection(
+                titleRes = R.string.tab_grid,
+                rows = listOf(
+                    LandingRow(
+                        R.drawable.ic_keyline_grid_2x2,
+                        R.string.grid_settings_row,
+                        onNavigateGrid,
+                    ),
                 ),
             ),
             LandingSection(
@@ -277,7 +304,6 @@ fun SettingsScreen(
                 titleRes = R.string.settings_section_services,
                 rows = listOf(
                     LandingRow(R.drawable.ic_keyline_server, R.string.tab_local_api, onNavigateApi),
-                    LandingRow(R.drawable.ic_keyline_grid_2x2, R.string.tab_grid, onNavigateGrid),
                 ),
             ),
             LandingSection(
@@ -303,10 +329,12 @@ fun SettingsScreen(
             sections.mapNotNull { section ->
                 val rows = section.rows.filter { row ->
                     stringResource(row.titleRes).contains(query, ignoreCase = true) ||
+                        titleMatches(row.titleRes, query) ||
                         (row.subtitle?.contains(query, ignoreCase = true) == true)
                 }
                 val groupMatches = stringResource(section.titleRes)
-                    .contains(query, ignoreCase = true)
+                    .contains(query, ignoreCase = true) ||
+                    titleMatches(section.titleRes, query)
                 when {
                     rows.isNotEmpty() -> section.copy(rows = rows)
                     groupMatches -> section
@@ -337,10 +365,14 @@ fun SettingsScreen(
             R.string.settings_my_profile,
             R.string.settings_page_assistant,
             R.string.settings_page_hardware,
-        ).any { stringResource(it).contains(query, ignoreCase = true) }
+        ).any {
+            stringResource(it).contains(query, ignoreCase = true) ||
+                titleMatches(it, query)
+        }
         val voiceMatches = query.isNotBlank() &&
             stringResource(R.string.settings_page_voice)
-                .contains(query, ignoreCase = true)
+                .contains(query, ignoreCase = true) ||
+                titleMatches(R.string.settings_page_voice, query)
         val landingFade = rememberSettingsScrollFade()
         Box(
             modifier = modifier

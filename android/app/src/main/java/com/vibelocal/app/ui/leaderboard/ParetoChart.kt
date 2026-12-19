@@ -73,7 +73,7 @@ fun ParetoChart(entries: List<LeaderboardEntry>, modifier: Modifier = Modifier) 
             val y = py(value)
             drawLine(grid, Offset(padLeft, y), Offset(size.width - padRight, y), strokeWidth = 1f)
             drawContext.canvas.nativeCanvas.drawText(
-                String.format("%.0f", value),
+                String.format(java.util.Locale.US, "%.0f", value),
                 4.dp.toPx(),
                 y + 4.dp.toPx(),
                 paint,
@@ -82,7 +82,7 @@ fun ParetoChart(entries: List<LeaderboardEntry>, modifier: Modifier = Modifier) 
         // X axis extent labels.
         drawContext.canvas.nativeCanvas.drawText("0", padLeft, size.height - 6.dp.toPx(), paint)
         drawContext.canvas.nativeCanvas.drawText(
-            String.format("%.1f", xMax),
+            String.format(java.util.Locale.US, "%.1f", xMax),
             size.width - padRight - 28.dp.toPx(),
             size.height - 6.dp.toPx(),
             paint,

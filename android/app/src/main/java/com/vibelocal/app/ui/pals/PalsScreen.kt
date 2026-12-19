@@ -674,7 +674,7 @@ private fun PalEditorSheet(
                         )
                         Text(
                             text = if (useTemperature) {
-                                "%.2f".format(temperature)
+                                "%.2f".format(java.util.Locale.US, temperature)
                             } else {
                                 stringResource(R.string.pals_temperature_default)
                             },

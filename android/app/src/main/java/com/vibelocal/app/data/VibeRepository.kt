@@ -624,7 +624,7 @@ class VibeRepository(
      */
     suspend fun gridAgentStart(workers: Int, capabilities: List<String> = emptyList()): Result<JSONObject> = withContext(Dispatchers.IO) {
         if (!nativeAvailable) {
-            return@withContext Result.failure(IOException("Grid worker requires the native engine"))
+            return@withContext Result.failure(IOException("Worker node requires the native engine"))
         }
         // Back the llm capability: agent probes/serves :20129.
         // If that server cannot start, do not join advertising
@@ -698,7 +698,7 @@ class VibeRepository(
         if (nativeAvailable) {
             bridgeToResult(SafeBridge.clusterAgentStop()) { Unit }
         } else {
-            Result.failure(IOException("Grid worker requires the native engine"))
+            Result.failure(IOException("Worker node requires the native engine"))
         }
     }
 

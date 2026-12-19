@@ -269,7 +269,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                 Text(
                     text = stringResource(
                         R.string.settings_generation_preset,
-                        state.generationPreset.temperature?.let { "%.2f".format(it) }
+                        state.generationPreset.temperature?.let { "%.2f".format(java.util.Locale.US, it) }
                             ?: stringResource(R.string.settings_generation_default),
                         state.generationPreset.maxTokens?.toString()
                             ?: stringResource(R.string.settings_generation_default),
@@ -3696,7 +3696,7 @@ private fun readHardwareInfo(context: Context): HardwareInfo {
                 context.getString(R.string.settings_hw_full)
             else -> null
         },
-        if (tempTenths >= 0) "%.1f°C".format(tempTenths / 10.0) else null,
+        if (tempTenths >= 0) "%.1f°C".format(java.util.Locale.US, tempTenths / 10.0) else null,
     ).joinToString(" · ").ifBlank { null }
 
     val wm = context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
@@ -3973,9 +3973,9 @@ fun RemoteLanPage(state: SettingsUiState, viewModel: SettingsViewModel) {
 }
 
 private fun formatBytes(bytes: Long): String = when {
-    bytes >= 1_073_741_824L -> "%.2f GB".format(bytes / 1_073_741_824.0)
-    bytes >= 1_048_576L -> "%.0f MB".format(bytes / 1_048_576.0)
-    bytes >= 1_024L -> "%.0f KB".format(bytes / 1_024.0)
+    bytes >= 1_073_741_824L -> "%.2f GB".format(java.util.Locale.US, bytes / 1_073_741_824.0)
+    bytes >= 1_048_576L -> "%.0f MB".format(java.util.Locale.US, bytes / 1_048_576.0)
+    bytes >= 1_024L -> "%.0f KB".format(java.util.Locale.US, bytes / 1_024.0)
     else -> "$bytes B"
 }
 

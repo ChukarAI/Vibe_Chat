@@ -228,7 +228,7 @@ class GridBleTransport(context: Context) {
     private fun shortIdOf(id: String): String =
         MessageDigest.getInstance("SHA-256")
             .digest(id.toByteArray(Charsets.UTF_8))
-            .take(3).joinToString("") { "%02x".format(it) }
+            .take(3).joinToString("") { "%02x".format(java.util.Locale.US, it) }
 
     /**
      * 6-digit confirmation code shown on BOTH devices: the advertiser

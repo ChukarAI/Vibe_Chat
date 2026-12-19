@@ -18,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import com.vibelocal.app.data.ThemeMode
+import com.vibelocal.app.data.withLatinDigits
 import com.vibelocal.app.ui.MainScreen
 import com.vibelocal.app.ui.common.SplashZoom
 import com.vibelocal.app.ui.theme.VibeLocalTheme
@@ -36,11 +37,14 @@ class MainActivity : ComponentActivity() {
         val language = runCatching {
             com.vibelocal.app.data.AppLanguage.valueOf(stored ?: "SYSTEM")
         }.getOrDefault(com.vibelocal.app.data.AppLanguage.SYSTEM)
-        val locale = language.locale
-        if (locale == null) {
-            super.attachBaseContext(newBase)
-            return
-        }
+        // SYSTEM follows the device language, but still gets
+        // Latin digits + LTR layout: untouched, a Persian
+        // system locale localised String.format digits in the
+        // drawer strip while Int.toString stayed Latin
+        // (mixed ۱۳ / 32 in one row, 2026-12-20).
+        val systemLocale = newBase.resources.configuration.locales
+            .takeIf { !it.isEmpty }?.get(0) ?: Locale.US
+        val locale = (language.locale ?: systemLocale).withLatinDigits()
         Locale.setDefault(locale)
         val config = Configuration(newBase.resources.configuration)
         config.setLocale(locale)

@@ -231,7 +231,7 @@ private fun EntryCard(
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = String.format("%.1f", entry.vibeQualityScore),
+                    text = String.format(java.util.Locale.US, "%.1f", entry.vibeQualityScore),
                     style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Normal,
@@ -257,7 +257,7 @@ private fun EntryCard(
 
         KeyValueRow(
             stringResource(R.string.lb_power_per_param),
-            String.format("%.3f", entry.powerPerParameter),
+            String.format(java.util.Locale.US, "%.3f", entry.powerPerParameter),
         )
         KeyValueRow(
             stringResource(R.string.lb_active_params),
@@ -305,7 +305,7 @@ private fun EntryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(
-                            text = score?.let { String.format("%.1f", it) }
+                            text = score?.let { String.format(java.util.Locale.US, "%.1f", it) }
                                 ?: stringResource(R.string.common_not_available),
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Normal,
