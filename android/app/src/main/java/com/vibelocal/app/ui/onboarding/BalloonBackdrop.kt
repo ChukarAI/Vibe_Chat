@@ -33,6 +33,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -83,10 +84,10 @@ internal fun Starfield(modifier: Modifier = Modifier) {
             seed = seed * 1103515245 + 12345
             return ((seed ushr 16) and 0x7FFF) / 32767f
         }
-        repeat(140) {
+        repeat(240) {
             val x = next() * size.width
             val y = next() * size.height
-            val r = 0.6f + next() * 1.4f
+            val r = 0.5f + next() * 1.1f
             val a = 0.18f + next() * 0.55f
             drawCircle(Color.White.copy(alpha = a), r, Offset(x, y))
         }
@@ -99,10 +100,11 @@ internal fun WireGlobe(modifier: Modifier = Modifier, alpha: Float = 1f) {
     Canvas(modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val r = minOf(size.width, size.height) / 2f
-        val line = Color.White.copy(alpha = 0.20f * alpha)
+        val line = Color.White.copy(alpha = 0.26f * alpha)
+        rotate(degrees = -14f, pivot = c) {
         drawCircle(line, r, c, style = Stroke(1f))
         // Latitudes.
-        for (f in listOf(-0.66f, -0.33f, 0f, 0.33f, 0.66f)) {
+        for (f in listOf(-0.82f, -0.58f, -0.3f, 0f, 0.3f, 0.58f, 0.82f)) {
             val w = r * 2f * kotlin.math.sqrt(1f - f * f)
             drawOval(
                 line,
@@ -112,13 +114,14 @@ internal fun WireGlobe(modifier: Modifier = Modifier, alpha: Float = 1f) {
             )
         }
         // Longitudes.
-        for (f in listOf(0.28f, 0.58f, 0.86f)) {
+        for (f in listOf(0.18f, 0.42f, 0.66f, 0.88f)) {
             drawOval(
                 line,
                 topLeft = Offset(c.x - r * f, c.y - r),
                 size = Size(r * 2f * f, r * 2f),
                 style = Stroke(1f),
             )
+        }
         }
     }
 }
@@ -132,11 +135,11 @@ internal fun WireGlobe(modifier: Modifier = Modifier, alpha: Float = 1f) {
 internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
         val p = progress.coerceIn(0f, 1f)
-        val startR = size.width * 0.62f
-        val endR = size.width * 0.085f
+        val startR = size.width * 0.58f
+        val endR = size.width * 0.105f
         val r = startR + (endR - startR) * p
-        val startC = Offset(size.width / 2f, size.height + startR * 0.28f)
-        val endC = Offset(size.width / 2f, size.height * 0.40f)
+        val startC = Offset(size.width / 2f, size.height + startR * 0.18f)
+        val endC = Offset(size.width / 2f, size.height * 0.455f)
         val c = Offset(
             startC.x + (endC.x - startC.x) * p,
             startC.y + (endC.y - startC.y) * p,
@@ -181,6 +184,26 @@ internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
             radius = r * 0.07f,
             center = Offset(c.x - r * 0.42f, c.y - r * 0.58f),
         )
+        // Iridescent rim arcs, stronger once it is the orb.
+        val arcAlpha = 0.25f + p * 0.55f
+        drawArc(
+            color = Color(0xFFFF9E57).copy(alpha = arcAlpha),
+            startAngle = -38f, sweepAngle = 74f, useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
+            style = Stroke(width = 2.6f),
+        )
+        drawArc(
+            color = Color(0xFF6EE7D8).copy(alpha = arcAlpha * 0.8f),
+            startAngle = 128f, sweepAngle = 58f, useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
+            style = Stroke(width = 2.2f),
+        )
+        drawArc(
+            color = Color(0xFFB18CFF).copy(alpha = arcAlpha * 0.7f),
+            startAngle = 196f, sweepAngle = 44f, useCenter = false,
+            topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
+            style = Stroke(width = 2f),
+        )
     }
 }
 
@@ -193,6 +216,7 @@ internal fun FloatingChip(
     radiusDp: Float,
     phase: Float,
     modifier: Modifier = Modifier,
+    rotationDeg: Float = 0f,
 ) {
     val reduced = rememberReducedMotion()
     val transition = rememberInfiniteTransition(label = "chipFloat")
@@ -215,9 +239,11 @@ internal fun FloatingChip(
     Row(
         modifier = modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .clip(RoundedCornerShape(50))
-            .background(Color.White.copy(alpha = 0.94f))
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .graphicsLayer { rotationZ = rotationDeg }
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White)
+            .border(1.2.dp, Color(0xFF10151C), RoundedCornerShape(14.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -227,7 +253,7 @@ internal fun FloatingChip(
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Color(0xFF10151C), fontSize = 12.5.sp)
+        Text(label, color = Color(0xFF10151C), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -239,6 +265,9 @@ internal fun FloatingDisc(
     radiusDp: Float,
     phase: Float,
     modifier: Modifier = Modifier,
+    discColor: Color = BalloonGlass,
+    iconTint: Color = BalloonText,
+    discSizeDp: Float = 42f,
 ) {
     val reduced = rememberReducedMotion()
     val transition = rememberInfiniteTransition(label = "discFloat")
@@ -261,17 +290,17 @@ internal fun FloatingDisc(
     Box(
         modifier = modifier
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .size(42.dp)
+            .size(discSizeDp.dp)
             .clip(CircleShape)
-            .background(BalloonGlass.copy(alpha = 0.88f))
-            .border(0.5.dp, BalloonHairline, CircleShape),
+            .background(discColor)
+            .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = BalloonText,
-            modifier = Modifier.size(19.dp),
+            tint = iconTint,
+            modifier = Modifier.size((discSizeDp * 0.46f).dp),
         )
     }
 }

@@ -1535,4 +1535,10 @@
     <string name="onboarding_morph_title">You’re set</string>
     <string name="onboarding_morph_sub">This bubble becomes your chat.</string>
     <string name="onboarding_ask_hint">ask</string>
+    <string name="onboarding_swipe_up">Swipe up to enter</string>
+    <string name="onboarding_welcome_line1">Chat with open models</string>
+    <string name="onboarding_welcome_line2">right on your phone</string>
+    <string name="onboarding_welcome_rot1">without the cloud</string>
+    <string name="onboarding_welcome_rot2">before your coffee cools</string>
+    <string name="onboarding_welcome_rot3">even with no signal</string>
 </resources>

@@ -14,6 +14,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,15 +116,24 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
         if (NavigationGuard.tryNavigate()) step = step.previous()
     }
 
-    // The bubble rises once, on entry: planet -> orb.
+    // The bubble rises once: planet -> orb. Reference
+    // opening is swipe-up-to-enter; a slow auto-rise is the
+    // fallback so nobody is stuck on the dome.
     val bubble = remember { Animatable(if (reduced) 1f else 0f) }
-    LaunchedEffect(Unit) {
-        if (!reduced && bubble.value < 1f) {
-            delay(450)
+    var bubbleStarted by remember { mutableStateOf(reduced) }
+    val enterBubble: () -> Unit = { bubbleStarted = true }
+    LaunchedEffect(bubbleStarted) {
+        if (bubbleStarted && bubble.value < 1f) {
             bubble.animateTo(
                 1f,
-                animationSpec = tween(1500, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+                animationSpec = tween(1600, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
             )
+        }
+    }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            delay(3400)
+            bubbleStarted = true
         }
     }
 
@@ -141,9 +152,9 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
         }
         WireGlobe(
             modifier = Modifier
-                .size(320.dp)
+                .size(300.dp)
                 .align(Alignment.TopCenter)
-                .offset(y = 96.dp)
+                .offset(y = 234.dp)
                 .alpha(heroAlpha),
         )
         GlassBubble(
@@ -190,6 +201,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 when (current) {
                     OnboardingStep.WELCOME -> WelcomeStep(
                         bubbleProgress = bubble.value,
+                        onSwipeEnter = enterBubble,
                         onStart = { step = OnboardingStep.CHECK },
                     )
                     OnboardingStep.CHECK -> CheckStep(
@@ -272,91 +284,175 @@ private fun BalloonGhost(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WelcomeStep(bubbleProgress: Float, onStart: () -> Unit) {
-    // Chips/discs fade in as the bubble settles into the globe.
-    val reveal by animateFloatAsState(
-        targetValue = if (bubbleProgress > 0.72f) 1f else 0f,
-        animationSpec = tween(600),
-        label = "chipReveal",
+private fun WelcomeStep(
+    bubbleProgress: Float,
+    onSwipeEnter: () -> Unit,
+    onStart: () -> Unit,
+) {
+    val p = bubbleProgress.coerceIn(0f, 1f)
+    // Reference sequence: balloon wordmark over the rising
+    // dome ("Swipe up to enter"), wordmark dissolves as the
+    // bubble shrinks into the globe orb, stickers burst
+    // upward, headline + white pill settle below.
+    val logoAlpha = (1f - p * 1.9f).coerceIn(0f, 1f)
+    val reveal = ((p - 0.62f) / 0.38f).coerceIn(0f, 1f)
+    // Rotating third headline line, like the reference.
+    val rotating = listOf(
+        stringResource(R.string.onboarding_welcome_rot1),
+        stringResource(R.string.onboarding_welcome_rot2),
+        stringResource(R.string.onboarding_welcome_rot3),
     )
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            contentAlignment = Alignment.Center,
-        ) {
-            // Vibe Chat balloon logo over the globe centre,
-            // where the reference carries its wordmark. It
-            // starts a touch large and settles as the bubble
-            // rises into the globe; it never leaves.
-            VibeChatBalloonLogo(
-                modifier = Modifier
-                    .offset(y = (-168).dp)
-                    .graphicsLayer {
-                        val settle = 1.07f - bubbleProgress.coerceIn(0f, 1f) * 0.11f
-                        scaleX = settle
-                        scaleY = settle
-                    },
-            )
-            Box(
-                modifier = Modifier
-                    .offset(y = (-118).dp)
-                    .alpha(reveal),
-                contentAlignment = Alignment.Center,
-            ) {
-                FloatingChip(
-                    R.drawable.ic_keyline_message_sparkles,
-                    stringResource(R.string.onboarding_chip_poem),
-                    angleDeg = -124f, radiusDp = 168f, phase = 0.1f,
-                )
-                FloatingChip(
-                    R.drawable.ic_keyline_eye,
-                    stringResource(R.string.onboarding_chip_photo),
-                    angleDeg = -56f, radiusDp = 168f, phase = 0.45f,
-                )
-                FloatingChip(
-                    R.drawable.ic_keyline_code,
-                    stringResource(R.string.onboarding_chip_code),
-                    angleDeg = 148f, radiusDp = 138f, phase = 0.7f,
-                )
-                FloatingChip(
-                    R.drawable.ic_keyline_mic,
-                    stringResource(R.string.onboarding_chip_voice),
-                    angleDeg = 34f, radiusDp = 142f, phase = 0.25f,
-                )
-                FloatingDisc(
-                    R.drawable.ic_keyline_brain,
-                    angleDeg = -84f, radiusDp = 160f, phase = 0.3f,
-                )
-                FloatingDisc(
-                    R.drawable.ic_keyline_image,
-                    angleDeg = 96f, radiusDp = 154f, phase = 0.6f,
-                )
+    var rotIndex by remember { mutableStateOf(0) }
+    LaunchedEffect(reveal > 0.9f) {
+        if (reveal > 0.9f) {
+            while (true) {
+                delay(2600)
+                rotIndex = (rotIndex + 1) % rotating.size
             }
         }
-        Text(
-            stringResource(R.string.onboarding_welcome_headline),
-            color = BalloonText,
-            fontSize = 27.sp,
-            lineHeight = 34.sp,
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-        Spacer(Modifier.height(10.dp))
-        Text(
-            stringResource(R.string.onboarding_welcome_sub),
-            color = BalloonMuted,
-            fontSize = 14.5.sp,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(26.dp))
-        BalloonCta(stringResource(R.string.onboarding_lets_go), onStart)
-        Spacer(Modifier.height(22.dp))
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(p < 0.05f) {
+                if (p < 0.05f) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        if (dragAmount < -6f) onSwipeEnter()
+                    }
+                }
+            },
+    ) {
+        // Wordmark, upper-middle, dissolves on entry.
+        if (logoAlpha > 0.01f) {
+            VibeChatBalloonLogo(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = 118.dp)
+                    .alpha(logoAlpha)
+                    .graphicsLayer {
+                        val swell = 1f + p * 0.16f
+                        scaleX = swell
+                        scaleY = swell
+                    },
+            )
+        }
+        // Sticker burst above the globe orb.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = 300.dp)
+                .alpha(reveal)
+                .graphicsLayer {
+                    val rise = (1f - reveal) * 90f
+                    translationY = rise
+                    val grow = 0.55f + reveal * 0.45f
+                    scaleX = grow
+                    scaleY = grow
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            FloatingChip(
+                R.drawable.ic_keyline_message_sparkles,
+                stringResource(R.string.onboarding_chip_poem),
+                angleDeg = -128f, radiusDp = 150f, phase = 0.1f, rotationDeg = -6f,
+            )
+            FloatingChip(
+                R.drawable.ic_keyline_eye,
+                stringResource(R.string.onboarding_chip_photo),
+                angleDeg = -52f, radiusDp = 148f, phase = 0.45f, rotationDeg = 5f,
+            )
+            FloatingChip(
+                R.drawable.ic_keyline_code,
+                stringResource(R.string.onboarding_chip_code),
+                angleDeg = -162f, radiusDp = 118f, phase = 0.7f, rotationDeg = -4f,
+            )
+            FloatingChip(
+                R.drawable.ic_keyline_mic,
+                stringResource(R.string.onboarding_chip_voice),
+                angleDeg = -18f, radiusDp = 122f, phase = 0.25f, rotationDeg = 7f,
+            )
+            FloatingDisc(
+                R.drawable.ic_keyline_brain,
+                angleDeg = -96f, radiusDp = 168f, phase = 0.3f,
+                discColor = Color(0xFFFDCC02), iconTint = Color(0xFF10151C),
+                discSizeDp = 46f,
+            )
+            FloatingDisc(
+                R.drawable.ic_keyline_image,
+                angleDeg = -72f, radiusDp = 104f, phase = 0.6f,
+                discColor = Color(0xFFFF7A45), iconTint = Color.White,
+                discSizeDp = 38f,
+            )
+            FloatingDisc(
+                R.drawable.ic_keyline_smartphone,
+                angleDeg = -110f, radiusDp = 96f, phase = 0.85f,
+                discColor = Color(0xFF2E4A63), iconTint = BalloonText,
+                discSizeDp = 34f,
+            )
+        }
+        // Swipe hint inside the dome.
+        if (p < 0.4f) {
+            Text(
+                stringResource(R.string.onboarding_swipe_up),
+                color = BalloonMuted,
+                fontSize = 13.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = (-72).dp)
+                    .alpha(1f - p * 2.5f),
+            )
+        }
+        // Headline + pill, settled frame proportions: big
+        // empty gap above the button.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .alpha(reveal)
+                .graphicsLayer { translationY = (1f - reveal) * 36f },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                stringResource(R.string.onboarding_welcome_line1),
+                color = BalloonText,
+                fontSize = 25.sp,
+                lineHeight = 31.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                stringResource(R.string.onboarding_welcome_line2),
+                color = BalloonText,
+                fontSize = 25.sp,
+                lineHeight = 31.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+            )
+            AnimatedContent(
+                targetState = rotIndex,
+                transitionSpec = {
+                    (fadeIn(tween(320)) + slideInVertically(tween(320)) { it / 2 })
+                        .togetherWith(fadeOut(tween(200)))
+                },
+                label = "welcomeRotating",
+            ) { index ->
+                Text(
+                    rotating[index],
+                    color = BalloonText,
+                    fontSize = 25.sp,
+                    lineHeight = 31.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            Spacer(Modifier.height(64.dp))
+            BalloonCta(
+                stringResource(R.string.onboarding_lets_go),
+                onStart,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            Spacer(Modifier.height(20.dp))
+        }
     }
 }
 
@@ -955,12 +1051,18 @@ private fun SurveyStep(
     var style by remember { mutableStateOf<String?>(null) }
     val useOptions = listOf("chat", "coding", "writing", "learning", "photos", "voice")
     val styleOptions = listOf("short answers", "detailed answers", "step by step")
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(28.dp))
         Text(
             stringResource(R.string.onboarding_survey_title),
             color = BalloonText,
-            fontSize = 26.sp,
+            fontSize = 27.sp,
+            lineHeight = 33.sp,
             fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(22.dp))
         Text(
@@ -1052,8 +1154,8 @@ private fun ChipWrap(
                                 if (isSelected) Color.White else BalloonGlass.copy(alpha = 0.92f),
                             )
                             .border(
-                                0.5.dp,
-                                if (isSelected) Color.White else BalloonHairline,
+                                if (isSelected) 1.2.dp else 0.5.dp,
+                                if (isSelected) Color(0xFF10151C) else BalloonHairline,
                                 RoundedCornerShape(50),
                             )
                             .clickable { onToggle(option) }

@@ -125,4 +125,12 @@
     <string name="grid_offline">آفلاین</string>
     <string name="settings_search_hint">جستجو در تنظیمات</string>
     <string name="settings_search_no_results">تنظیماتی با جستجوی شما پیدا نشد.</string>
+    <string name="onboarding_swipe_up">برای ورود بالا بکش</string>
+    <string name="onboarding_welcome_line1">با مدل‌های باز چت کن</string>
+    <string name="onboarding_welcome_line2">همین روی گوشی‌ات</string>
+    <string name="onboarding_welcome_rot1">بدون ابر</string>
+    <string name="onboarding_welcome_rot2">قبل از سرد شدن قهوه‌ات</string>
+    <string name="onboarding_welcome_rot3">حتی بدون آنتن</string>
+    <string name="onboarding_lets_go">بزن بریم</string>
+    <string name="onboarding_skip_short">رد کردن</string>
 </resources>
