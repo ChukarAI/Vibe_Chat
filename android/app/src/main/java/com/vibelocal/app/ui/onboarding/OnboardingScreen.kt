@@ -1,75 +1,93 @@
 package com.vibelocal.app.ui.onboarding
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DownloadController
-import com.vibelocal.app.ui.common.ChipLabel
-import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.ErrorBanner
-import com.vibelocal.app.ui.theme.hairlineColor
-import com.vibelocal.app.ui.theme.statusOkColor
-import com.vibelocal.app.ui.theme.statusWarningColor
-import com.vibelocal.app.ui.common.VibePrimaryButton
+import com.vibelocal.app.ui.common.NavigationGuard
+import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.topScrollFade
-
-private enum class OnboardingStep { WELCOME, MODEL }
+import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
+import kotlinx.coroutines.delay
 
 /**
- * First-run onboarding: Welcome -> Model. The step is persisted in
- * [AppPrefs.onboardingStep], so a process kill mid-onboarding resumes
- * at the model step (the reference persists its onboarding state the
- * same way); completing or skipping onboarding resets it to Welcome.
+ * First-run onboarding, Astra-style (user, 2026-12-19): black
+ * starfield, wireframe globe, one glass bubble that rises
+ * from the bottom edge into the globe, prompt chips floating
+ * around it, white pill CTA. Steps: Welcome -> phone check
+ * (explicit consent before anything is sent) -> model list
+ * (community Vibe Bench score + tok/s when a real row exists,
+ * direct Hugging Face download) -> Auto-tune on the spot ->
+ * two-question survey -> the bubble stretches into the chat
+ * capsule and hands over to chat. Skip is on every step.
  *
- * The model step offers the reference's published mobile catalog
- * ([MOBILE_CATALOG_ANDROID]) with a hardware-fit check against this
- * device's free RAM. The MTP draft entry stays in the catalog but is
- * never offered here — it is not a standalone chat model. Downloads go
- * through the existing [DownloadController] and keep running in the
- * background after the user continues.
+ * The step is persisted, so a process kill resumes mid-flow.
+ * Nothing is sent to the server before the consent tap, and
+ * no speed/score/percentage is shown without a real measured
+ * row behind it.
  */
 @Composable
 fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
@@ -78,256 +96,340 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     val vm: OnboardingViewModel = viewModel(factory = OnboardingViewModel.Factory(container))
     val state by vm.state.collectAsStateWithLifecycle()
     val downloads by vm.downloads.collectAsStateWithLifecycle()
+    val reduced = rememberReducedMotion()
 
     var step by rememberSaveable {
-        mutableStateOf(
-            runCatching { OnboardingStep.valueOf(container.prefs.onboardingStep) }
-                .getOrDefault(OnboardingStep.WELCOME),
-        )
+        mutableStateOf(OnboardingStep.fromStored(container.prefs.onboardingStep))
     }
-    // Persist the step (so a process kill resumes here) and start the
-    // hardware scan when the model step is entered.
+    var selectedFilename by rememberSaveable { mutableStateOf<String?>(null) }
+
     LaunchedEffect(step) {
         container.prefs.onboardingStep = step.name
-        if (step == OnboardingStep.MODEL) vm.load()
+        if (step == OnboardingStep.MODEL || step == OnboardingStep.TUNE) vm.load()
     }
-    // Completing or skipping onboarding resets the stored step, so the
-    // next first-run (after a reset) starts at Welcome.
     val finish: () -> Unit = {
         container.prefs.onboardingStep = OnboardingStep.WELCOME.name
         onDone()
     }
-    BackHandler(enabled = step == OnboardingStep.MODEL) {
-        if (NavigationGuard.tryNavigate()) step = OnboardingStep.WELCOME
+    BackHandler(enabled = step != OnboardingStep.WELCOME) {
+        if (NavigationGuard.tryNavigate()) step = step.previous()
     }
 
-    // Onboarding renders outside MainScreen's Scaffold, so it gets none
-    // of the Scaffold's system-bars inset: with edge-to-edge enabled the
-    // content started under the status bar and the "Choose a model"
-    // title collided with the clock. statusBarsPadding() clears the bar;
-    // the extra 12 dp is the real margin below it, matching the 12 dp
-    // the Scaffold-hosted screens carry.
-    Column(
+    // The bubble rises once, on entry: planet -> orb.
+    val bubble = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduced && bubble.value < 1f) {
+            delay(450)
+            bubble.animateTo(
+                1f,
+                animationSpec = tween(1500, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+            )
+        }
+    }
+
+    Box(
         modifier = modifier
             .fillMaxSize()
-            .statusBarsPadding()
-            .padding(top = 12.dp)
-            .padding(horizontal = 16.dp),
+            .background(AstraBlack),
     ) {
-        when (step) {
-            OnboardingStep.WELCOME -> WelcomeStep(
-                onStart = { step = OnboardingStep.MODEL },
-                onSkip = finish,
-                modifier = Modifier.weight(1f),
-            )
-            OnboardingStep.MODEL -> {
-                DownloadStrip(
-                    state = state,
-                    downloads = downloads,
-                    onCancel = { vm.cancelDownload(it) },
-                )
-                ModelStep(
-                    state = state,
-                    downloads = downloads,
-                    onDownload = { vm.download(it) },
-                    onCancel = { vm.cancelDownload(it) },
-                    onUse = finish,
-                    ramNeedMb = { vm.ramNeedMb(it) },
-                    fits = { vm.fits(it) },
-                    isDownloaded = { vm.isDownloaded(it) },
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { step = OnboardingStep.WELCOME }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_keyline_arrow_left),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(stringResource(R.string.onboarding_back))
-                    }
-                    Spacer(Modifier.weight(1f))
+        Starfield(Modifier.fillMaxSize())
+        // Globe + bubble sit behind the welcome/check heroes;
+        // later steps keep a dimmer globe as a backdrop.
+        val heroAlpha = if (step == OnboardingStep.WELCOME || step == OnboardingStep.CHECK) {
+            1f
+        } else {
+            0.35f
+        }
+        WireGlobe(
+            modifier = Modifier
+                .size(320.dp)
+                .align(Alignment.TopCenter)
+                .offset(y = 96.dp)
+                .alpha(heroAlpha),
+        )
+        GlassBubble(
+            progress = bubble.value,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(heroAlpha),
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp),
+        ) {
+            // Skip, every step (the morph step is the exit itself).
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                if (step != OnboardingStep.MORPH) {
                     TextButton(onClick = finish) {
-                        Text(stringResource(R.string.onboarding_skip))
+                        Text(
+                            stringResource(R.string.onboarding_skip_short),
+                            color = AstraMuted,
+                            fontSize = 14.sp,
+                        )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    VibePrimaryButton(onClick = finish) {
-                        Text(stringResource(R.string.onboarding_continue))
-                    }
+                } else {
+                    Spacer(Modifier.height(48.dp))
+                }
+            }
+
+            AnimatedContent(
+                targetState = step,
+                transitionSpec = {
+                    (fadeIn(tween(260)) + slideInVertically(tween(320)) { it / 14 })
+                        .togetherWith(fadeOut(tween(160)))
+                },
+                label = "onboardingStep",
+                modifier = Modifier.weight(1f),
+            ) { current ->
+                when (current) {
+                    OnboardingStep.WELCOME -> WelcomeStep(
+                        bubbleProgress = bubble.value,
+                        onStart = { step = OnboardingStep.CHECK },
+                    )
+                    OnboardingStep.CHECK -> CheckStep(
+                        state = state,
+                        onCheck = {
+                            vm.checkCommunity()
+                            step = OnboardingStep.MODEL
+                        },
+                        onLocal = { step = OnboardingStep.MODEL },
+                    )
+                    OnboardingStep.MODEL -> ModelStep(
+                        state = state,
+                        downloads = downloads,
+                        statFor = { vm.statFor(it) },
+                        fits = { vm.fits(it) },
+                        ramNeedMb = { vm.ramNeedMb(it) },
+                        isDownloaded = { vm.isDownloaded(it) },
+                        onDownload = { entry ->
+                            selectedFilename = entry.filename
+                            vm.download(entry)
+                        },
+                        onCancel = { vm.cancelDownload(it) },
+                        onUse = { entry ->
+                            selectedFilename = entry.filename
+                            step = OnboardingStep.TUNE
+                        },
+                        onContinue = { step = OnboardingStep.TUNE },
+                    )
+                    OnboardingStep.TUNE -> TuneStep(
+                        state = state,
+                        selectedFilename = selectedFilename,
+                        modelPath = { entry -> vm.modelPath(entry) },
+                        onContinue = { step = OnboardingStep.SURVEY },
+                    )
+                    OnboardingStep.SURVEY -> SurveyStep(
+                        onDone = { name, picks, style ->
+                            vm.saveSurvey(name, picks, style)
+                            step = OnboardingStep.MORPH
+                        },
+                    )
+                    OnboardingStep.MORPH -> MorphStep(onEnterChat = finish)
                 }
             }
         }
     }
 }
 
+/** White pill CTA, the reference's "Let's go" button. */
 @Composable
-private fun WelcomeStep(
-    onStart: () -> Unit,
-    onSkip: () -> Unit,
+private fun AstraCta(
+    label: String,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    Column(
+    Box(
         modifier = modifier
             .fillMaxWidth()
-            // Was 48 dp when the root carried no status-bar inset; the
-            // root now contributes the inset + 12 dp, so 16 dp keeps the
-            // logo sitting where it was.
-            .padding(top = 16.dp),
+            .height(56.dp)
+            .clip(RoundedCornerShape(50))
+            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = Color(0xFF0B0F14),
+            fontSize = 16.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
+private fun AstraGhost(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Text(label, color = AstraMuted, fontSize = 14.5.sp)
+    }
+}
+
+@Composable
+private fun WelcomeStep(bubbleProgress: Float, onStart: () -> Unit) {
+    // Chips/discs fade in as the bubble settles into the globe.
+    val reveal by animateFloatAsState(
+        targetValue = if (bubbleProgress > 0.72f) 1f else 0f,
+        animationSpec = tween(600),
+        label = "chipReveal",
+    )
+    Column(
+        modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Theme-matched logo tile: accent bubble ground + VL mark
-        // in the accent colour, so the welcome follows the user's
-        // theme instead of a fixed brand field.
         Box(
             modifier = Modifier
-                .size(96.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .fillMaxWidth()
+                .weight(1f),
             contentAlignment = Alignment.Center,
         ) {
+            // VL mark over the globe centre, chrome-white.
             Image(
                 painter = painterResource(R.drawable.ic_launcher_foreground),
                 contentDescription = null,
-                colorFilter = ColorFilter.tint(
-                    MaterialTheme.colorScheme.onPrimaryContainer,
-                ),
-                modifier = Modifier.size(120.dp),
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier
+                    .size(150.dp)
+                    .offset(y = (-118).dp)
+                    .alpha(0.92f),
             )
+            Box(
+                modifier = Modifier
+                    .offset(y = (-118).dp)
+                    .alpha(reveal),
+                contentAlignment = Alignment.Center,
+            ) {
+                FloatingChip(
+                    R.drawable.ic_keyline_message_sparkles,
+                    stringResource(R.string.onboarding_chip_poem),
+                    angleDeg = -128f, radiusDp = 132f, phase = 0.1f,
+                )
+                FloatingChip(
+                    R.drawable.ic_keyline_eye,
+                    stringResource(R.string.onboarding_chip_photo),
+                    angleDeg = -38f, radiusDp = 138f, phase = 0.45f,
+                )
+                FloatingChip(
+                    R.drawable.ic_keyline_code,
+                    stringResource(R.string.onboarding_chip_code),
+                    angleDeg = 148f, radiusDp = 126f, phase = 0.7f,
+                )
+                FloatingChip(
+                    R.drawable.ic_keyline_mic,
+                    stringResource(R.string.onboarding_chip_voice),
+                    angleDeg = 34f, radiusDp = 130f, phase = 0.25f,
+                )
+                FloatingDisc(
+                    R.drawable.ic_keyline_brain,
+                    angleDeg = -84f, radiusDp = 148f, phase = 0.3f,
+                )
+                FloatingDisc(
+                    R.drawable.ic_keyline_image,
+                    angleDeg = 96f, radiusDp = 142f, phase = 0.6f,
+                )
+            }
         }
-        Spacer(Modifier.height(24.dp))
         Text(
-            text = stringResource(R.string.onboarding_title),
-            style = MaterialTheme.typography.headlineMedium,
+            stringResource(R.string.onboarding_welcome_headline),
+            color = AstraText,
+            fontSize = 27.sp,
+            lineHeight = 34.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
-            text = stringResource(R.string.onboarding_lead),
-            style = MaterialTheme.typography.bodyLarge,
+            stringResource(R.string.onboarding_welcome_sub),
+            color = AstraMuted,
+            fontSize = 14.5.sp,
+            textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.onboarding_lead_detail),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(32.dp))
-        VibePrimaryButton(onClick = onStart, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.onboarding_start))
-        }
-        Spacer(Modifier.height(8.dp))
-        TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) {
-            Text(stringResource(R.string.onboarding_skip))
-        }
+        Spacer(Modifier.height(26.dp))
+        AstraCta(stringResource(R.string.onboarding_lets_go), onStart)
+        Spacer(Modifier.height(22.dp))
     }
 }
 
-/**
- * The strip above the model list: the active download (name, %, Cancel),
- * the just-finished download ("{{name}} is ready"), or a download error.
- * Shown on the model step only, never on Welcome.
- */
 @Composable
-private fun DownloadStrip(
+private fun CheckStep(
     state: OnboardingUiState,
-    downloads: Map<String, DownloadController.DownloadState>,
-    onCancel: (String) -> Unit,
+    onCheck: () -> Unit,
+    onLocal: () -> Unit,
 ) {
-    val error = state.downloadError
-    if (error != null) {
-        ErrorBanner(error)
-        Spacer(Modifier.height(8.dp))
-        return
-    }
-    val active = downloads.entries.firstOrNull {
-        it.value.status == DownloadController.Status.QUEUED ||
-            it.value.status == DownloadController.Status.RUNNING ||
-            it.value.status == DownloadController.Status.IMPORTING
-    }
-    val activeEntry = active?.let { (filename, _) ->
-        MOBILE_CATALOG_ANDROID.firstOrNull { it.filename == filename }
-    }
-    val readyName = state.lastCompletedName
-    if (active != null && activeEntry != null) {
-        val download = active.value
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            // Decorative card border — hairline, never the input
-            // `outline`.
-            border = BorderStroke(0.5.dp, hairlineColor()),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surface,
-            ),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = activeEntry.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    val progress = download.progress
-                    if (download.status == DownloadController.Status.IMPORTING || progress == null) {
-                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    } else {
-                        LinearProgressIndicator(
-                            progress = { progress },
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-                Spacer(Modifier.width(12.dp))
-                download.progress?.let { progress ->
-                    Text(
-                        text = stringResource(
-                            R.string.download_progress_pct,
-                            (progress * 100).toInt(),
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                TextButton(onClick = { onCancel(active.key) }) {
-                    Text(stringResource(R.string.common_cancel))
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-    } else if (readyName != null) {
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        Text(
+            stringResource(R.string.onboarding_check_title),
+            color = AstraText,
+            fontSize = 26.sp,
+            lineHeight = 33.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(R.string.onboarding_check_body),
+            color = AstraMuted,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        Spacer(Modifier.height(22.dp))
+        // Exactly what leaves the phone, shown before it does.
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
+                .clip(RoundedCornerShape(50))
+                .background(AstraGlass.copy(alpha = 0.9f))
+                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_keyline_circle_check),
+                painter = painterResource(R.drawable.ic_keyline_smartphone),
                 contentDescription = null,
-                tint = statusOkColor(),
-                modifier = Modifier.size(20.dp),
+                tint = AstraText,
+                modifier = Modifier.size(17.dp),
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = stringResource(R.string.onboarding_download_ready, readyName),
-                style = MaterialTheme.typography.bodyMedium,
+                if (state.socChip.isNullOrBlank()) {
+                    stringResource(R.string.onboarding_check_sends, state.deviceLabel)
+                } else {
+                    stringResource(
+                        R.string.onboarding_check_sends_soc,
+                        state.deviceLabel,
+                        state.socChip,
+                    )
+                },
+                color = AstraText,
+                fontSize = 13.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(R.string.onboarding_check_nothing_else),
+            color = AstraMuted,
+            fontSize = 13.sp,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.weight(1f))
+        AstraCta(stringResource(R.string.onboarding_check_button), onCheck)
+        Spacer(Modifier.height(6.dp))
+        AstraGhost(stringResource(R.string.onboarding_check_local), onLocal)
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -335,256 +437,740 @@ private fun DownloadStrip(
 private fun ModelStep(
     state: OnboardingUiState,
     downloads: Map<String, DownloadController.DownloadState>,
+    statFor: (MobileCatalogEntry) -> com.vibelocal.app.core.DeviceSpeedStat?,
+    fits: (MobileCatalogEntry) -> Boolean?,
+    ramNeedMb: (MobileCatalogEntry) -> Long,
+    isDownloaded: (MobileCatalogEntry) -> Boolean,
     onDownload: (MobileCatalogEntry) -> Unit,
     onCancel: (String) -> Unit,
-    onUse: () -> Unit,
-    ramNeedMb: (MobileCatalogEntry) -> Long,
-    fits: (MobileCatalogEntry) -> Boolean?,
-    isDownloaded: (MobileCatalogEntry) -> Boolean,
-    modifier: Modifier = Modifier,
+    onUse: (MobileCatalogEntry) -> Unit,
+    onContinue: () -> Unit,
 ) {
-    val downloadable = MOBILE_CATALOG_ANDROID.filter { it.standalone }
-    val onDevice = downloadable.filter { isDownloaded(it) }
-    val recommended = downloadable.filter { it.isOnboarding && !isDownloaded(it) }
-    val more = downloadable.filter { !it.isOnboarding && !isDownloaded(it) }
-
+    val entries = MOBILE_CATALOG_ANDROID.filter { it.standalone }
+    val byId = entries.associateBy { it.id }
+    val ranked = rankOnboardingModels(
+        entries.map { entry ->
+            ModelFitInput(
+                id = entry.id,
+                fits = fits(entry),
+                isOnboardingDefault = entry.isOnboarding,
+                sizeBytes = entry.sizeBytes,
+                hasCommunityRow = statFor(entry) != null,
+                downloaded = isDownloaded(entry),
+            )
+        },
+    ).mapNotNull { byId[it.id] }
     val listState = rememberLazyListState()
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth().topScrollFade(listState),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Column {
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.onboarding_choose_model),
+            color = AstraText,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (state.communityChecked && state.communityStats.isNotEmpty()) {
+                stringResource(R.string.onboarding_model_sub_known)
+            } else {
+                stringResource(R.string.onboarding_model_sub_local)
+            },
+            color = AstraMuted,
+            fontSize = 14.sp,
+            lineHeight = 20.sp,
+        )
+        if (state.loading || state.communityLoading) {
+            Spacer(Modifier.height(14.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                CircularProgressIndicator(
+                    color = AstraText,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
-                    text = stringResource(R.string.onboarding_choose_model),
-                    style = MaterialTheme.typography.headlineMedium,
+                    stringResource(
+                        if (state.communityLoading) {
+                            R.string.onboarding_checking
+                        } else {
+                            R.string.onboarding_finding_fit
+                        },
+                    ),
+                    color = AstraMuted,
+                    fontSize = 13.5.sp,
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = stringResource(R.string.onboarding_safety),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (state.loading) {
-                    Spacer(Modifier.height(16.dp))
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.onboarding_finding_fit),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                state.error?.let { error ->
-                    Spacer(Modifier.height(12.dp))
-                    ErrorBanner(error)
-                }
-                // Below the ~3.5 GiB floor the scan returns no tier:
-                // show that there is no recommendation instead of the
-                // Recommended section (the per-model fit check below
-                // still applies, and the load-time guard still blocks
-                // a model that does not fit).
-                if (!state.loading && state.error == null && state.tier.isEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.onboarding_no_recommendation),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = statusWarningColor(),
-                    )
-                }
             }
         }
-        if (onDevice.isNotEmpty()) {
-            item { SectionTitle(R.string.onboarding_on_device) }
-            items(onDevice, key = { it.id }) { entry ->
-                ModelRow(
+        state.error?.let {
+            Spacer(Modifier.height(12.dp))
+            ErrorBanner(it)
+        }
+        state.downloadError?.let {
+            Spacer(Modifier.height(12.dp))
+            ErrorBanner(it)
+        }
+        if (!state.loading && state.error == null && state.tier.isEmpty()) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                stringResource(R.string.onboarding_no_recommendation),
+                color = Color(0xFFF2C879),
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .topScrollFade(listState),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            itemsIndexed(ranked, key = { _, entry -> entry.id }) { index, entry ->
+                ModelCard(
                     entry = entry,
-                    downloaded = true,
+                    index = index,
+                    downloaded = isDownloaded(entry),
                     download = downloads[entry.filename],
                     fits = fits(entry),
                     ramNeedMb = ramNeedMb(entry),
+                    stat = statFor(entry),
+                    communityChecked = state.communityChecked,
+                    deviceLabel = state.deviceLabel,
                     onDownload = onDownload,
                     onCancel = onCancel,
                     onUse = onUse,
                 )
             }
+            item { Spacer(Modifier.height(4.dp)) }
         }
-        if (recommended.isNotEmpty() && state.tier.isNotEmpty()) {
-            item { SectionTitle(R.string.onboarding_recommended) }
-            items(recommended, key = { it.id }) { entry ->
-                ModelRow(
-                    entry = entry,
-                    downloaded = false,
-                    download = downloads[entry.filename],
-                    fits = fits(entry),
-                    ramNeedMb = ramNeedMb(entry),
-                    onDownload = onDownload,
-                    onCancel = onCancel,
-                    onUse = onUse,
-                )
-            }
-        }
-        if (more.isNotEmpty()) {
-            item { SectionTitle(R.string.onboarding_more_models) }
-            items(more, key = { it.id }) { entry ->
-                ModelRow(
-                    entry = entry,
-                    downloaded = false,
-                    download = downloads[entry.filename],
-                    fits = fits(entry),
-                    ramNeedMb = ramNeedMb(entry),
-                    onDownload = onDownload,
-                    onCancel = onCancel,
-                    onUse = onUse,
-                )
-            }
-        }
-        item {
-            TextButton(onClick = onUse, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.onboarding_continue_without))
-            }
-        }
+        Spacer(Modifier.height(12.dp))
+        AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+        Spacer(Modifier.height(6.dp))
+        AstraGhost(stringResource(R.string.onboarding_continue_without), onContinue)
+        Spacer(Modifier.height(10.dp))
     }
 }
 
 @Composable
-private fun SectionTitle(res: Int) {
-    Text(
-        text = stringResource(res),
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(top = 8.dp),
-    )
-}
-
-@Composable
-private fun ModelRow(
+private fun ModelCard(
     entry: MobileCatalogEntry,
+    index: Int,
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
     fits: Boolean?,
     ramNeedMb: Long,
+    stat: com.vibelocal.app.core.DeviceSpeedStat?,
+    communityChecked: Boolean,
+    deviceLabel: String,
     onDownload: (MobileCatalogEntry) -> Unit,
     onCancel: (String) -> Unit,
-    onUse: () -> Unit,
+    onUse: (MobileCatalogEntry) -> Unit,
 ) {
-    val activeDownload = download?.takeIf {
+    // Staggered entrance, one card after another (infrequent
+    // first-run moment, so the stagger is earned).
+    val reduced = rememberReducedMotion()
+    var shown by remember(entry.id) { mutableStateOf(reduced) }
+    LaunchedEffect(entry.id) {
+        if (!shown) {
+            delay(60L * index.coerceAtMost(8))
+            shown = true
+        }
+    }
+    val enter by animateFloatAsState(
+        targetValue = if (shown) 1f else 0f,
+        animationSpec = tween(420, easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)),
+        label = "modelCardEnter",
+    )
+    val active = download?.takeIf {
         it.status == DownloadController.Status.QUEUED ||
             it.status == DownloadController.Status.RUNNING ||
             it.status == DownloadController.Status.IMPORTING
     }
-    val iconRes = when {
-        entry.mmprojId != null -> R.drawable.ic_keyline_eye
-        entry.supportsThinking -> R.drawable.ic_keyline_brain
-        else -> R.drawable.ic_keyline_package
-    }
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        // Decorative card border — hairline, never the input `outline`.
-        border = BorderStroke(0.5.dp, hairlineColor()),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enter
+                translationY = (1f - enter) * 26f
+            }
+            .clip(RoundedCornerShape(22.dp))
+            .background(AstraGlass.copy(alpha = 0.92f))
+            .border(0.5.dp, AstraHairline, RoundedCornerShape(22.dp))
+            .padding(16.dp),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    painter = painterResource(iconRes),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = entry.name,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = stringResource(
-                        R.string.onboarding_download_size,
-                        formatSize(entry.sizeBytes),
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = entry.description,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                painter = painterResource(
+                    when {
+                        entry.mmprojId != null -> R.drawable.ic_keyline_eye
+                        entry.supportsThinking -> R.drawable.ic_keyline_brain
+                        else -> R.drawable.ic_keyline_package
+                    },
+                ),
+                contentDescription = null,
+                tint = AstraText,
+                modifier = Modifier.size(20.dp),
             )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                entry.name,
+                color = AstraText,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                stringResource(R.string.onboarding_download_size, formatSize(entry.sizeBytes)),
+                color = AstraMuted,
+                fontSize = 12.5.sp,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            entry.description,
+            color = AstraMuted,
+            fontSize = 13.5.sp,
+            lineHeight = 19.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(10.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            entry.badges.forEach { badge -> AstraChip(badge) }
+            if (entry.forceCpu) {
+                AstraChip(stringResource(R.string.onboarding_cpu_only))
+            }
+            Text(
+                stringResource(R.string.onboarding_ram_needed, ramNeedMb / 1024.0),
+                color = AstraMuted,
+                fontSize = 12.sp,
+            )
+        }
+        // Community truth only: a real row shows score + tok/s
+        // + sample count; no row says so, never an estimate
+        // dressed as a measurement.
+        Spacer(Modifier.height(10.dp))
+        when {
+            stat != null -> {
+                val parts = mutableListOf<String>()
+                stat.deviceScore?.takeIf { !stat.estimated }?.let { score ->
+                    parts += stringResource(
+                        R.string.onboarding_bench_score,
+                        score.formattedScore,
+                    )
+                }
+                stat.decodeTokSMedian?.let { median ->
+                    parts += "~%.0f tok/s · %d %s".format(
+                        java.util.Locale.US,
+                        median,
+                        stat.samples,
+                        if (stat.samples == 1) "user" else "users",
+                    )
+                }
+                if (parts.isNotEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_trophy),
+                            contentDescription = null,
+                            tint = Color(0xFFF2C879),
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            parts.joinToString(" · ") +
+                                if (stat.estimated) " (estimate)" else "",
+                            color = AstraText,
+                            fontSize = 13.sp,
+                        )
+                    }
+                }
+            }
+            communityChecked -> Text(
+                stringResource(R.string.onboarding_no_community_yet),
+                color = AstraMuted,
+                fontSize = 12.5.sp,
+            )
+        }
+        if (fits == false) {
             Spacer(Modifier.height(8.dp))
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                entry.badges.forEach { badge -> ChipLabel(badge) }
-                if (entry.forceCpu) ChipLabel(stringResource(R.string.onboarding_cpu_only))
-                Text(
-                    text = stringResource(R.string.onboarding_ram_needed, ramNeedMb / 1024.0),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(
+                stringResource(R.string.onboarding_no_fit_title),
+                color = Color(0xFFF2C879),
+                fontSize = 13.5.sp,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        when {
+            downloaded -> AstraCta(
+                stringResource(R.string.onboarding_use_model, entry.name),
+                onClick = { onUse(entry) },
+            )
+            active != null -> {
+                val progress = active.progress
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (active.status == DownloadController.Status.IMPORTING || progress == null) {
+                        LinearProgressIndicator(
+                            color = AstraText,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            color = AstraText,
+                            trackColor = Color.White.copy(alpha = 0.16f),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    progress?.let {
+                        Text(
+                            stringResource(R.string.download_progress_pct, (it * 100).toInt()),
+                            color = AstraMuted,
+                            fontSize = 13.sp,
+                        )
+                    }
+                    TextButton(onClick = { onCancel(entry.filename) }) {
+                        Text(stringResource(R.string.common_cancel), color = AstraMuted)
+                    }
+                }
+            }
+            fits == false -> AstraCta(
+                stringResource(R.string.onboarding_download_anyway),
+                onClick = { onDownload(entry) },
+            )
+            else -> AstraCta(
+                stringResource(R.string.common_download),
+                onClick = { onDownload(entry) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AstraChip(label: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.White.copy(alpha = 0.10f))
+            .padding(horizontal = 9.dp, vertical = 4.dp),
+    ) {
+        Text(label, color = AstraText, fontSize = 11.5.sp)
+    }
+}
+
+@Composable
+private fun TuneStep(
+    state: OnboardingUiState,
+    downloads: Map<String, DownloadController.DownloadState>,
+    selectedFilename: String?,
+    modelPath: (MobileCatalogEntry) -> String?,
+    onContinue: () -> Unit,
+) {
+    val benchVm: VibeBenchViewModel = viewModel(factory = VibeBenchViewModel.Factory)
+    val bench by benchVm.state.collectAsStateWithLifecycle()
+    val entry = MOBILE_CATALOG_ANDROID.firstOrNull { it.filename == selectedFilename }
+        ?: MOBILE_CATALOG_ANDROID.firstOrNull { state.downloadedPaths.containsKey(it.filename) }
+    val path = entry?.let(modelPath)
+    val downloading = entry?.let { downloads[it.filename] }?.takeIf {
+        it.status == DownloadController.Status.QUEUED ||
+            it.status == DownloadController.Status.RUNNING ||
+            it.status == DownloadController.Status.IMPORTING
+    }
+    val message = tuneMessage(
+        hasModel = path != null,
+        communityChecked = state.communityChecked,
+        hasCommunityRows = state.communityStats.isNotEmpty(),
+    )
+    LaunchedEffect(path) {
+        if (path != null) {
+            benchVm.refreshModels()
+            benchVm.select(path)
+        }
+    }
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        Icon(
+            painter = painterResource(R.drawable.ic_keyline_gauge),
+            contentDescription = null,
+            tint = AstraText,
+            modifier = Modifier.size(40.dp),
+        )
+        Spacer(Modifier.height(18.dp))
+        Text(
+            stringResource(R.string.onboarding_tune_title),
+            color = AstraText,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Medium,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            stringResource(
+                when (message) {
+                    TuneMessage.KNOWN_PHONE -> R.string.onboarding_tune_known
+                    TuneMessage.NEW_PHONE -> R.string.onboarding_tune_new
+                    TuneMessage.UNCHECKED -> R.string.onboarding_tune_unchecked
+                    TuneMessage.NO_MODEL -> R.string.onboarding_tune_no_model
+                },
+            ),
+            color = AstraMuted,
+            fontSize = 15.sp,
+            lineHeight = 22.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        )
+        if (downloading != null && path == null) {
+            Spacer(Modifier.height(24.dp))
+            val progress = downloading.progress
+            if (progress == null) {
+                LinearProgressIndicator(
+                    color = AstraText,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    color = AstraText,
+                    trackColor = Color.White.copy(alpha = 0.16f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (fits == false) {
-                Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                entry?.name ?: "",
+                color = AstraMuted,
+                fontSize = 13.5.sp,
+            )
+        }
+        if (bench.running) {
+            Spacer(Modifier.height(24.dp))
+            CircularProgressIndicator(color = AstraText, strokeWidth = 2.5.dp)
+            bench.autotuneStage?.let { stage ->
+                Spacer(Modifier.height(12.dp))
+                Text(stage, color = AstraMuted, fontSize = 13.5.sp)
+            }
+        }
+        bench.autotuneNote?.let { note ->
+            Spacer(Modifier.height(14.dp))
+            Text(note, color = AstraMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+        }
+        bench.error?.let {
+            Spacer(Modifier.height(14.dp))
+            ErrorBanner(it)
+        }
+        val fastest = bench.autotuneFastest
+        fastest?.result?.let { result ->
+            Spacer(Modifier.height(22.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(AstraGlass.copy(alpha = 0.92f))
+                    .border(0.5.dp, AstraHairline, RoundedCornerShape(22.dp))
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
-                    text = stringResource(R.string.onboarding_no_fit_title),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = statusWarningColor(),
+                    stringResource(R.string.vb_autotune_fastest),
+                    color = AstraMuted,
+                    fontSize = 12.5.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "%.1f tok/s".format(java.util.Locale.US, result.decodeTps),
+                    color = AstraText,
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Medium,
                 )
                 Text(
-                    text = stringResource(R.string.onboarding_no_fit_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    stringResource(
+                        R.string.vb_autotune_setup_line,
+                        (fastest.requestedFraction * 100).toInt(),
+                        fastest.threads,
+                        result.prefillTps,
+                        result.decodeTps,
+                    ),
+                    color = AstraMuted,
+                    fontSize = 12.5.sp,
+                    textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                when {
-                    downloaded -> TextButton(onClick = onUse) {
-                        Text(stringResource(R.string.onboarding_use_model, entry.name))
-                    }
-                    activeDownload != null -> {
-                        val progress = activeDownload.progress
-                        if (activeDownload.status == DownloadController.Status.IMPORTING || progress == null) {
-                            LinearProgressIndicator(modifier = Modifier.weight(1f))
-                        } else {
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.weight(1f),
+        }
+        Spacer(Modifier.weight(1f))
+        when {
+            bench.autotuneApplied != null -> {
+                Text(
+                    stringResource(R.string.onboarding_tune_applied),
+                    color = AstraText,
+                    fontSize = 14.sp,
+                )
+                Spacer(Modifier.height(12.dp))
+                AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+            }
+            bench.autotuneFastest != null && !bench.running -> {
+                AstraCta(stringResource(R.string.onboarding_tune_apply_fastest)) {
+                    benchVm.applyAutotuneDefaults(coolest = false)
+                }
+                Spacer(Modifier.height(6.dp))
+                AstraGhost(stringResource(R.string.onboarding_continue), onContinue)
+            }
+            path != null && !bench.running -> {
+                AstraCta(stringResource(R.string.onboarding_tune_run)) {
+                    benchVm.select(path)
+                    benchVm.runAutotuneTool()
+                }
+                Spacer(Modifier.height(6.dp))
+                AstraGhost(stringResource(R.string.onboarding_tune_later), onContinue)
+            }
+            bench.running -> {
+                AstraGhost(stringResource(R.string.onboarding_tune_later), onContinue)
+            }
+            else -> AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun SurveyStep(
+    onDone: (name: String, picks: List<String>, style: String?) -> Unit,
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var picks by remember { mutableStateOf<List<String>>(emptyList()) }
+    var style by remember { mutableStateOf<String?>(null) }
+    val useOptions = listOf("chat", "coding", "writing", "learning", "photos", "voice")
+    val styleOptions = listOf("short answers", "detailed answers", "step by step")
+    Column(Modifier.fillMaxSize()) {
+        Text(
+            stringResource(R.string.onboarding_survey_title),
+            color = AstraText,
+            fontSize = 26.sp,
+            fontWeight = FontWeight.Medium,
+        )
+        Spacer(Modifier.height(22.dp))
+        Text(
+            stringResource(R.string.onboarding_survey_use),
+            color = AstraText,
+            fontSize = 15.5.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        ChipWrap(useOptions, selected = picks.toSet()) { option ->
+            picks = if (option in picks) picks - option else picks + option
+        }
+        Spacer(Modifier.height(26.dp))
+        Text(
+            stringResource(R.string.onboarding_survey_style),
+            color = AstraText,
+            fontSize = 15.5.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        ChipWrap(styleOptions, selected = setOfNotNull(style)) { option ->
+            style = if (style == option) null else option
+        }
+        Spacer(Modifier.height(26.dp))
+        Text(
+            stringResource(R.string.onboarding_survey_name),
+            color = AstraText,
+            fontSize = 15.5.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        androidx.compose.foundation.text.BasicTextField(
+            value = name,
+            onValueChange = { name = it.take(40) },
+            singleLine = true,
+            textStyle = androidx.compose.ui.text.TextStyle(
+                color = AstraText,
+                fontSize = 16.sp,
+            ),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(AstraText),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(50))
+                .background(AstraGlass.copy(alpha = 0.92f))
+                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .padding(horizontal = 20.dp, vertical = 16.dp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Text(
+            stringResource(R.string.onboarding_survey_local),
+            color = AstraMuted,
+            fontSize = 12.5.sp,
+        )
+        Spacer(Modifier.weight(1f))
+        AstraCta(stringResource(R.string.onboarding_continue)) {
+            onDone(name, picks, style)
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@Composable
+private fun ChipWrap(
+    options: List<String>,
+    selected: Set<String>,
+    onToggle: (String) -> Unit,
+) {
+    // Simple wrapping rows of selectable glass chips.
+    var rows = listOf<List<String>>()
+    var row = listOf<String>()
+    var width = 0
+    for (option in options) {
+        val w = option.length + 4
+        if (width + w > 34 && row.isNotEmpty()) {
+            rows = rows + listOf(row)
+            row = emptyList()
+            width = 0
+        }
+        row = row + option
+        width += w
+    }
+    if (row.isNotEmpty()) rows = rows + listOf(row)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { r ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                r.forEach { option ->
+                    val isSelected = option in selected
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (isSelected) Color.White else AstraGlass.copy(alpha = 0.92f),
                             )
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        progress?.let {
-                            Text(
-                                text = stringResource(
-                                    R.string.download_progress_pct,
-                                    (it * 100).toInt(),
-                                ),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            .border(
+                                0.5.dp,
+                                if (isSelected) Color.White else AstraHairline,
+                                RoundedCornerShape(50),
                             )
-                        }
-                        TextButton(onClick = { onCancel(entry.filename) }) {
-                            Text(stringResource(R.string.common_cancel))
-                        }
-                    }
-                    fits == false -> TextButton(onClick = { onDownload(entry) }) {
-                        Text(stringResource(R.string.onboarding_download_anyway))
-                    }
-                    else -> TextButton(onClick = { onDownload(entry) }) {
-                        Text(stringResource(R.string.common_download))
+                            .clickable { onToggle(option) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Text(
+                            option,
+                            color = if (isSelected) Color(0xFF0B0F14) else AstraText,
+                            fontSize = 14.sp,
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * The exit: the glass orb stretches sideways into the chat
+ * capsule (ask + send disc), then hands over to chat. The
+ * morph is the user's own idea from the reference bubble.
+ */
+@Composable
+private fun MorphStep(onEnterChat: () -> Unit) {
+    val reduced = rememberReducedMotion()
+    val morph = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            delay(350)
+            morph.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 90f))
+        }
+    }
+    val p = morph.value.coerceIn(0f, 1f)
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.weight(1f))
+        Text(
+            stringResource(R.string.onboarding_morph_title),
+            color = AstraText,
+            fontSize = 28.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.alpha(p),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            stringResource(R.string.onboarding_morph_sub),
+            color = AstraMuted,
+            fontSize = 14.5.sp,
+            modifier = Modifier.alpha(p),
+        )
+        Spacer(Modifier.height(40.dp))
+        // Orb (72dp circle) -> capsule (full width, 64dp tall).
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = ((1f - p) * 120f).dp)
+                .height((72f - 8f * p).dp)
+                .clip(RoundedCornerShape(50))
+                .background(
+                    androidx.compose.ui.graphics.Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF2C4258),
+                            Color(0xFF121C27),
+                        ),
+                    ),
+                )
+                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .clickable(enabled = p > 0.6f, onClick = onEnterChat)
+                .padding(horizontal = 22.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().alpha(p),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_plus),
+                    contentDescription = null,
+                    tint = AstraMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    stringResource(R.string.onboarding_ask_hint),
+                    color = AstraMuted,
+                    fontSize = 16.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_mic),
+                    contentDescription = null,
+                    tint = AstraMuted,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(14.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_keyline_arrow_up),
+                        contentDescription = null,
+                        tint = Color(0xFF0B0F14),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        AstraCta(
+            stringResource(R.string.onboarding_lets_go),
+            onClick = onEnterChat,
+            enabled = p > 0.6f,
+        )
+        Spacer(Modifier.height(16.dp))
     }
 }
 

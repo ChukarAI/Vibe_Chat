@@ -3,8 +3,11 @@ package com.vibelocal.app.ui.onboarding
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import android.os.Build
 import com.vibelocal.app.AppContainer
+import com.vibelocal.app.core.DeviceSpeedStat
 import com.vibelocal.app.data.DownloadController
+import com.vibelocal.app.util.DeviceProfile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -33,6 +36,21 @@ data class OnboardingUiState(
     val lastCompletedName: String? = null,
     /** A download error to surface on the step, if any. */
     val downloadError: String? = null,
+    /** Real device identity shown on the consent step: exactly
+     *  what would be sent to the Vibe Bench server, nothing
+     *  else. Read from Build / the SoC table, never invented. */
+    val deviceModel: String = Build.MODEL ?: "",
+    val deviceLabel: String = DeviceProfile.deviceLabel,
+    val socChip: String? = DeviceProfile.socChip(),
+    /** True only after the user tapped "Check my phone" and
+     *  the hardware-matrix request finished (rows or none). */
+    val communityChecked: Boolean = false,
+    val communityLoading: Boolean = false,
+    /** Community speed/score rows for this phone, empty when
+     *  unchecked or when the server has no row yet. */
+    val communityStats: List<DeviceSpeedStat> = emptyList(),
+    /** On-device model paths by filename (for Auto-tune). */
+    val downloadedPaths: Map<String, String> = emptyMap(),
 )
 
 class OnboardingViewModel(
@@ -104,9 +122,70 @@ class OnboardingViewModel(
 
     fun refreshDownloaded() {
         viewModelScope.launch(Dispatchers.IO) {
-            val names = runCatching { container.dataDirs.listModels().map { it.name }.toSet() }
-                .getOrDefault(emptySet())
-            _state.update { it.copy(downloadedFilenames = names) }
+            val models = runCatching { container.dataDirs.listModels() }
+                .getOrDefault(emptyList())
+            _state.update {
+                it.copy(
+                    downloadedFilenames = models.map { m -> m.name }.toSet(),
+                    downloadedPaths = models.associate { m -> m.name to m.path },
+                )
+            }
+        }
+    }
+
+    /**
+     * The consent-gated community check: sends ONLY the device
+     * model code and chip name shown on the consent step to the
+     * Vibe Bench hardware matrix, and keeps the returned
+     * speed/score rows for the model and Auto-tune steps.
+     * Called from the user's explicit tap, never automatically.
+     */
+    fun checkCommunity() {
+        if (_state.value.communityLoading || _state.value.communityChecked) return
+        _state.update { it.copy(communityLoading = true) }
+        viewModelScope.launch {
+            val stats = container.deviceBenchmark.deviceStats(
+                _state.value.deviceModel,
+                _state.value.socChip ?: "",
+            )
+            _state.update {
+                it.copy(
+                    communityLoading = false,
+                    communityChecked = true,
+                    communityStats = stats,
+                )
+            }
+        }
+    }
+
+    /** Community row for a catalog entry, exact repo+quant. */
+    fun statFor(entry: MobileCatalogEntry): DeviceSpeedStat? =
+        _state.value.communityStats.firstOrNull {
+            it.matchesCatalog(entry.repo, entry.quant)
+        }
+
+    /** On-device path of a downloaded catalog entry, if any. */
+    fun modelPath(entry: MobileCatalogEntry): String? =
+        _state.value.downloadedPaths[entry.filename]
+
+    /**
+     * Short survey -> the real profile the model reads: picks
+     * merge into interests, the answer style into notes, the
+     * name into call-name only when it is still blank. Local
+     * only; nothing is uploaded.
+     */
+    fun saveSurvey(name: String, picks: List<String>, style: String?) {
+        viewModelScope.launch {
+            runCatching {
+                val profile = container.profile.load()
+                container.profile.save(
+                    profile.copy(
+                        callName = profile.callName.ifBlank { name.trim() },
+                        interests = mergeInterests(profile.interests, picks),
+                        notes = mergeStyleNote(profile.notes, style),
+                    ),
+                )
+            }
         }
     }
 

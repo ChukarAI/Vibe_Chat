@@ -238,13 +238,17 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_ONBOARDING_DONE, false)
         set(value) = sp.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
 
-    /** Onboarding step the user reached ("WELCOME" / "MODEL"): a process
-     * kill mid-onboarding resumes at the model step instead of
-     * restarting at Welcome (the reference persists its onboarding
-     * state the same way). Reset when onboarding completes. */
+    /** Onboarding step the user reached (WELCOME / CHECK / MODEL /
+     * TUNE / SURVEY / MORPH): a process kill mid-onboarding
+     * resumes at that step instead of restarting at Welcome.
+     * Reset when onboarding completes. */
     var onboardingStep: String
-        get() = sp.getString(KEY_ONBOARDING_STEP, "WELCOME")?.takeIf { it == "MODEL" } ?: "WELCOME"
-        set(value) = sp.edit().putString(KEY_ONBOARDING_STEP, value.takeIf { it == "MODEL" } ?: "WELCOME").apply()
+        get() = sp.getString(KEY_ONBOARDING_STEP, "WELCOME")
+            ?.takeIf { it in ONBOARDING_STEPS } ?: "WELCOME"
+        set(value) = sp.edit().putString(
+            KEY_ONBOARDING_STEP,
+            value.takeIf { it in ONBOARDING_STEPS } ?: "WELCOME",
+        ).apply()
 
     /** Light/dark theme. AUTO (the default) follows the OS — the
      * reference's default. Switched in Settings → Customization; the
@@ -795,6 +799,9 @@ class AppPrefs(context: Context) {
         private const val KEY_GENERATION_PRESET = "generation_preset_json"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"
+        private val ONBOARDING_STEPS = setOf(
+            "WELCOME", "CHECK", "MODEL", "TUNE", "SURVEY", "MORPH",
+        )
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_ACCENT_COLOR = "accent_color"
