@@ -68,8 +68,8 @@ object SafeBridge {
     fun setNativeLibraryDir(dir: String): BridgeResult =
         invoke { VibeLocalBridge.setNativeLibraryDir(dir) }
 
-    fun clusterAgentStart(coordinatorUrl: String, key: String, workers: Int, name: String, dataDir: String, capabilities: String): BridgeResult =
-        invoke { VibeLocalBridge.clusterAgentStart(coordinatorUrl, key, workers, name, dataDir, capabilities) }
+    fun clusterAgentStart(coordinatorUrl: String, key: String, workers: Int, name: String, dataDir: String, capabilities: String, optionsJson: String): BridgeResult =
+        invoke { VibeLocalBridge.clusterAgentStart(coordinatorUrl, key, workers, name, dataDir, capabilities, optionsJson) }
 
     fun clusterDiscoverJson(timeoutMs: Long): BridgeResult =
         invoke { VibeLocalBridge.clusterDiscoverJson(timeoutMs) }

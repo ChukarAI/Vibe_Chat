@@ -632,8 +632,14 @@ class VibeRepository(
         bridgeToResult(
             SafeBridge.clusterAgentStart(
                 prefs.gridCoordinator, prefs.gridKey, workers,
-                android.os.Build.MODEL ?: "android", dir,
+                prefs.gridDisplayName.ifBlank { android.os.Build.MODEL ?: "android" }, dir,
                 capabilities.joinToString(","),
+                JSONObject()
+                    .put("display_name", prefs.gridDisplayName)
+                    .put("hub_capable", prefs.gridHubMode)
+                    .put("wifi_approved", prefs.gridWifiApproved)
+                    .put("always_ready", prefs.gridAlwaysReady)
+                    .toString(),
             )
         ) { it as JSONObject }
     }

@@ -907,6 +907,20 @@ fn parse_capabilities(input: &str) -> anyhow::Result<Vec<String>> {
     Ok(out)
 }
 
+fn opt_str(options_json: &str, key: &str) -> String {
+    serde_json::from_str::<Value>(options_json)
+        .ok()
+        .and_then(|v| v.get(key).and_then(|x| x.as_str()).map(|x| x.to_string()))
+        .unwrap_or_default()
+}
+
+fn opt_bool(options_json: &str, key: &str, default: bool) -> bool {
+    serde_json::from_str::<Value>(options_json)
+        .ok()
+        .and_then(|v| v.get(key).and_then(|x| x.as_bool()))
+        .unwrap_or(default)
+}
+
 fn api_cluster_agent_start(
     coordinator_url: &str,
     key: &str,
@@ -914,6 +928,7 @@ fn api_cluster_agent_start(
     name: &str,
     data_dir: &str,
     capabilities: &str,
+    options_json: &str,
 ) -> Value {
     wrap_call(|| {
         let capabilities = parse_capabilities(capabilities)?;
@@ -935,6 +950,10 @@ fn api_cluster_agent_start(
             workers: workers.clamp(1, 16) as usize,
             capabilities: capabilities.clone(),
             join_timeout: std::time::Duration::from_secs(20),
+            display_name: opt_str(options_json, "display_name"),
+            hub_capable: opt_bool(options_json, "hub_capable", true),
+            wifi_approved: opt_bool(options_json, "wifi_approved", false),
+            always_ready: opt_bool(options_json, "always_ready", false),
             ..Default::default()
         })?;
         let node_id = handle.node_id();
@@ -1044,14 +1063,16 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_clusterAgentS
     name: JString,
     data_dir: JString,
     capabilities: JString,
+    options: JString,
 ) -> jstring {
     let url = jstr(&mut env, &coordinator_url);
     let key = jstr(&mut env, &key);
     let name = jstr(&mut env, &name);
     let dir = jstr(&mut env, &data_dir);
     let caps = jstr(&mut env, &capabilities);
+    let options = jstr(&mut env, &options);
     guarded(&mut env, move || {
-        api_cluster_agent_start(&url, &key, workers, &name, &dir, &caps)
+        api_cluster_agent_start(&url, &key, workers, &name, &dir, &caps, &options)
     })
 }
 
@@ -1603,6 +1624,7 @@ mod tests {
             "jni-test-agent",
             &dir.path().to_string_lossy(),
             "",
+            "",
         );
         assert_eq!(agent["ok"], true, "{agent}");
         assert!(agent["data"]["node_id"].as_str().unwrap().starts_with('n'));
@@ -1654,6 +1676,7 @@ mod tests {
             "jni-bad-caps",
             &dir.path().to_string_lossy(),
             "llm,teleport",
+            "",
         );
         assert_eq!(bad["ok"], false, "{bad}");
         // JSON-array capabilities are accepted and echoed back.
@@ -1664,6 +1687,7 @@ mod tests {
             "jni-caps-agent",
             &dir.path().to_string_lossy(),
             r#"["llm","embed_rag"]"#,
+            "",
         );
         assert_eq!(agent["ok"], true, "{agent}");
         assert_eq!(agent["data"]["capabilities"], json!(["llm", "embed_rag"]));

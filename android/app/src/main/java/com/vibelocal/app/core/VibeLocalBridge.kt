@@ -116,7 +116,7 @@ object VibeLocalBridge {
 
     /** [capabilities]: comma-separated labels ("llm,embed_rag") or a JSON
      *  array; empty string = auto-detect on the Rust side. */
-    external fun clusterAgentStart(coordinatorUrl: String, key: String, workers: Int, name: String, dataDir: String, capabilities: String): String
+    external fun clusterAgentStart(coordinatorUrl: String, key: String, workers: Int, name: String, dataDir: String, capabilities: String, optionsJson: String): String
 
     /** Broadcasts VIBE_GRID_DISCOVER_V1 on UDP :20132 and returns the
      *  discovered coordinators as a JSON array in the data envelope. */
