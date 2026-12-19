@@ -1087,6 +1087,10 @@
     <string name="settings_language_note">Text follows your language. The layout stays left-to-right, even for right-to-left languages.</string>
     <string name="settings_page_general">General</string>
     <string name="settings_page_providers">Providers</string>
+    <string name="settings_page_api">API providers</string>
+    <string name="settings_api_help">Known providers with their base URL ready — pick one, add your key and model. Vibe Router (local) is first; local devices still run before any API, and every external call needs your Allow in chat. Keys stay on this phone.</string>
+    <string name="settings_api_configured">Configured</string>
+    <string name="settings_api_pick">Add a provider</string>
     <string name="settings_page_attachments">Attachments</string>
     <string name="settings_page_voice">Voice</string>
     <string name="settings_archived_title">Archived chats</string>

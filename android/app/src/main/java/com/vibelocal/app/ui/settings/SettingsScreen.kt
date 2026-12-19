@@ -87,7 +87,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
 enum class SettingsPage {
     PROFILE, ASSISTANT, GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA,
     INTERFACE, PRIVACY, HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN,
-    ARCHIVED, PERFORMANCE, LANGUAGE,
+    ARCHIVED, PERFORMANCE, LANGUAGE, API,
 }
 
 @Composable
@@ -265,6 +265,7 @@ fun SettingsScreen(
                 titleRes = R.string.settings_group_engine,
                 rows = listOf(
                     LandingRow(R.drawable.ic_keyline_plug_zap, R.string.settings_page_providers, onClick = { openPage(SettingsPage.PROVIDERS) }),
+                    LandingRow(R.drawable.ic_keyline_key, R.string.settings_page_api, onClick = { openPage(SettingsPage.API) }),
                     LandingRow(R.drawable.ic_keyline_image, R.string.settings_page_media, onClick = { openPage(SettingsPage.MEDIA) }),
                     LandingRow(R.drawable.ic_keyline_shield, R.string.settings_page_privacy, onClick = { openPage(SettingsPage.PRIVACY) }),
                     LandingRow(R.drawable.ic_keyline_puzzle, R.string.settings_page_extensions, onClick = { openPage(SettingsPage.EXTENSIONS) }),
@@ -775,6 +776,7 @@ private fun SettingsSubPage(
                 SettingsPage.REMOTE_LAN -> RemoteLanPage(state, viewModel)
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
                 SettingsPage.LANGUAGE -> LanguagePage()
+                SettingsPage.API -> ApiProvidersPage(state, viewModel)
                 SettingsPage.PERFORMANCE -> performanceVm?.let {
                     PerformanceSettingsPage(it)
                 }
@@ -805,6 +807,7 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
     SettingsPage.ARCHIVED -> R.string.settings_archived_title
     SettingsPage.PERFORMANCE -> R.string.settings_page_performance
     SettingsPage.LANGUAGE -> R.string.settings_page_language
+    SettingsPage.API -> R.string.settings_page_api
 }
 
 /**

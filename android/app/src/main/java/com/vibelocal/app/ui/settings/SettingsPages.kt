@@ -344,6 +344,211 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
 
 // --------------------------------------------------------------- Providers
 
+/** Bundled brand mark for an API preset logo key (vector where
+ * the maker set has one, PNG otherwise); null = generic plug. */
+private fun apiLogoRes(logoKey: String?): Int? = when (logoKey) {
+    "chukarai" -> R.drawable.ic_maker_chukarai
+    "openai" -> R.drawable.ic_maker_openai
+    "google" -> R.drawable.ic_maker_google
+    "mistralai" -> R.drawable.ic_maker_mistralai
+    "deepseek" -> R.drawable.ic_maker_deepseek
+    "xai" -> R.drawable.ic_maker_xai
+    "cohere" -> R.drawable.ic_maker_cohere
+    "qwen" -> R.drawable.ic_maker_qwen
+    "huggingface" -> R.drawable.ic_maker_huggingface
+    "nvidia" -> R.drawable.ic_maker_nvidia
+    else -> null
+}
+
+@Composable
+private fun ApiProviderLogo(logoKey: String?, name: String) {
+    val res = apiLogoRes(logoKey)
+    Box(
+        modifier = Modifier.size(38.dp).clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (res != null) {
+            Image(
+                painter = painterResource(res),
+                contentDescription = name,
+                modifier = Modifier.size(22.dp),
+            )
+        } else {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_plug_zap),
+                contentDescription = name,
+                modifier = Modifier.size(20.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/**
+ * Settings → API providers: known providers with base URL ready
+ * (Vibe Router first, Custom last), tap one to fill the form,
+ * add key + model, save. Same store the Grid screen and the
+ * chat model use; local devices still run first.
+ */
+@Composable
+fun ApiProvidersPage(state: SettingsUiState, viewModel: SettingsViewModel) {
+    var name by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var model by remember { mutableStateOf("") }
+    var capabilities by remember { mutableStateOf("llm") }
+    var error by remember { mutableStateOf(false) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
+    ) {
+        item {
+            SectionCard(
+                shape = RoundedCornerShape(24.dp),
+                title = stringResource(R.string.settings_page_api),
+            ) {
+                Text(
+                    stringResource(R.string.settings_api_help),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (state.apiProviders.isNotEmpty()) {
+            item {
+                SectionCard(
+                    shape = RoundedCornerShape(24.dp),
+                    title = stringResource(R.string.settings_api_configured),
+                ) {
+                    state.apiProviders.forEach { provider ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            ApiProviderLogo(
+                                com.vibelocal.app.core
+                                    .apiPresetForName(provider.name)?.logoKey,
+                                provider.name,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    provider.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                                Text(
+                                    provider.model + " · " + provider.baseUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = {
+                                    viewModel.removeApiProvider(provider)
+                                },
+                            ) {
+                                Text(stringResource(R.string.grid_api_remove))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SectionCard(
+                shape = RoundedCornerShape(24.dp),
+                title = stringResource(R.string.settings_api_pick),
+            ) {
+                com.vibelocal.app.core.API_PROVIDER_PRESETS.forEach { preset ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                name = if (preset.id == "custom") "" else preset.name
+                                baseUrl = preset.baseUrl
+                                model = preset.defaultModel
+                                capabilities = preset.capabilities
+                                    .sorted().joinToString(", ")
+                                error = false
+                            }
+                            .padding(vertical = 6.dp),
+                    ) {
+                        ApiProviderLogo(preset.logoKey, preset.name)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                preset.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (preset.baseUrl.isNotEmpty()) {
+                                Text(
+                                    preset.baseUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            SectionCard(shape = RoundedCornerShape(24.dp), title = null) {
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.grid_api_name)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = baseUrl, onValueChange = { baseUrl = it },
+                    label = { Text(stringResource(R.string.grid_api_base_url)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = apiKey, onValueChange = { apiKey = it },
+                    label = { Text(stringResource(R.string.grid_api_key)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    visualTransformation = PasswordVisualTransformation(),
+                )
+                OutlinedTextField(
+                    value = model, onValueChange = { model = it },
+                    label = { Text(stringResource(R.string.grid_api_model)) },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = capabilities, onValueChange = { capabilities = it },
+                    label = {
+                        Text(stringResource(R.string.grid_api_capabilities))
+                    },
+                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                )
+                if (error) {
+                    Text(
+                        stringResource(R.string.grid_api_invalid),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                VibePrimaryButton(
+                    onClick = {
+                        error = !viewModel.addApiProvider(
+                            name, baseUrl, apiKey, model, capabilities,
+                        )
+                        if (!error) {
+                            name = ""; baseUrl = ""; apiKey = ""
+                            model = ""; capabilities = "llm"
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.grid_api_add)) }
+            }
+        }
+    }
+}
+
 @Composable
 fun ProvidersPage(
     state: SettingsUiState,

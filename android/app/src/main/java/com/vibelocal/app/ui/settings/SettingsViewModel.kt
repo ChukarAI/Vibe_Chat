@@ -131,6 +131,8 @@ data class SettingsUiState(
     val reactionManualOrder: List<String> = emptyList(),
     /** AI reactions (model trailing marker), default OFF. */
     val aiReactionsEnabled: Boolean = false,
+    /** Saved API providers (Settings → API providers; same store Grid uses). */
+    val apiProviders: List<com.vibelocal.app.core.GridApiProvider> = emptyList(),
 )
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
@@ -197,6 +199,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             reactionOrderManual = container.prefs.reactionOrderManual,
             reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
             aiReactionsEnabled = container.prefs.aiReactionsEnabled,
+            apiProviders = com.vibelocal.app.core.parseGridApiProviders(container.prefs.gridApiProviders),
         ),
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
@@ -305,6 +308,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 reactionOrderManual = container.prefs.reactionOrderManual,
                 reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
                 aiReactionsEnabled = container.prefs.aiReactionsEnabled,
+            apiProviders = com.vibelocal.app.core.parseGridApiProviders(container.prefs.gridApiProviders),
             )
         }
         refreshModels()
@@ -653,6 +657,30 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     // ------------------------------------------------------------------- hf
+
+    /** Add an API provider; false = invalid, nothing stored. */
+    fun addApiProvider(name: String, baseUrl: String, apiKey: String, model: String, capabilitiesCsv: String): Boolean {
+        val capabilities = capabilitiesCsv.split(',')
+            .mapNotNull { com.vibelocal.app.core.normalizeGridCapability(it) }.toSet()
+        val url = baseUrl.trim().trimEnd('/')
+        if (name.isBlank() || url.isBlank() || model.isBlank() ||
+            capabilities.isEmpty() ||
+            !(url.startsWith("https://") || url.startsWith("http://"))
+        ) return false
+        val next = _state.value.apiProviders + com.vibelocal.app.core.GridApiProvider(
+            name = name.trim(), baseUrl = url, apiKey = apiKey.trim(),
+            model = model.trim(), capabilities = capabilities,
+        )
+        container.prefs.gridApiProviders = com.vibelocal.app.core.formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
+        return true
+    }
+
+    fun removeApiProvider(provider: com.vibelocal.app.core.GridApiProvider) {
+        val next = _state.value.apiProviders - provider
+        container.prefs.gridApiProviders = com.vibelocal.app.core.formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
+    }
 
     fun setHfToken(token: String) {
         container.prefs.hfToken = token
