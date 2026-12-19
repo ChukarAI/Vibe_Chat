@@ -91,7 +91,9 @@ class GridBleTransport(context: Context) {
      * Handler for a complete incoming message: (senderAddress, text) ->
      * result text to notify back. Called on a Bluetooth binder thread, so
      * it must be thread-safe and quick; post heavy work elsewhere. When
-     * null, incoming text is acknowledged with "OK".
+     * null, incoming text is answered with an explicit "ERROR: ..."
+     * reply — never "OK", so a sender cannot mistake an unhandled
+     * message for a delivered one.
      */
     @Volatile
     var onIncomingText: ((address: String, text: String) -> String)? = null
@@ -100,6 +102,17 @@ class GridBleTransport(context: Context) {
     @Volatile
     var lastError: String? = null
         private set
+
+    /**
+     * Asynchronous failure listener: invoked (on a Bluetooth binder
+     * thread) when scanning or advertising fails after the start call
+     * already reported success (onScanFailed / onStartFailure), so the
+     * UI can flip its scanning/advertising state off and show the
+     * error instead of spinning forever. The failed activity has
+     * already been torn down when this fires.
+     */
+    @Volatile
+    var onAsyncError: ((String) -> Unit)? = null
 
     // ---- permissions ----------------------------------------------------
 
@@ -126,6 +139,13 @@ class GridBleTransport(context: Context) {
 
     fun hasPermissions(): Boolean = requiredPermissions().all { hasPermission(it) }
 
+    /** True when scanning may start (scan permission set only). */
+    fun hasScanPermissions(): Boolean = scanPermissions().all { hasPermission(it) }
+
+    /** True when advertising may start (advertise permission set only). */
+    fun hasAdvertisePermissions(): Boolean =
+        advertisePermissions().all { hasPermission(it) }
+
     private fun hasPermission(permission: String): Boolean =
         ContextCompat.checkSelfPermission(appContext, permission) ==
             PackageManager.PERMISSION_GRANTED
@@ -139,7 +159,13 @@ class GridBleTransport(context: Context) {
         )
     }
 
-    private fun scanPermissions(): List<String> =
+    /**
+     * Runtime permissions scanning needs — and only those. API 31+:
+     * BLUETOOTH_SCAN. API <= 30: fine location (legacy BLUETOOTH is
+     * install-time). Connecting to a found device is a separate
+     * action with its own permission, checked in [sendText].
+     */
+    fun scanPermissions(): List<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(Manifest.permission.BLUETOOTH_SCAN)
         } else {
@@ -153,7 +179,13 @@ class GridBleTransport(context: Context) {
             emptyList() // legacy BLUETOOTH is install-time
         }
 
-    private fun advertisePermissions(): List<String> =
+    /**
+     * Runtime permissions advertising needs — and only those.
+     * API 31+: BLUETOOTH_ADVERTISE plus BLUETOOTH_CONNECT (the GATT
+     * server opened alongside advertising requires it). API <= 30:
+     * none (legacy BLUETOOTH_ADMIN is install-time).
+     */
+    fun advertisePermissions(): List<String> =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(
                 Manifest.permission.BLUETOOTH_ADVERTISE,
@@ -225,6 +257,13 @@ class GridBleTransport(context: Context) {
     fun isPaired(address: String): Boolean =
         prefs.getBoolean(KEY_PAIRED_PREFIX + address.uppercase(), false)
 
+    /** All locally paired addresses, restored from prefs after process death. */
+    fun listPaired(): Set<String> =
+        prefs.all.entries
+            .filter { it.key.startsWith(KEY_PAIRED_PREFIX) && it.value == true }
+            .map { it.key.removePrefix(KEY_PAIRED_PREFIX) }
+            .toSet()
+
     /**
      * Marks [address] as paired and generates+persist a per-device key for
      * it (kept in "grid_ble" prefs). The key is stored for a future
@@ -262,12 +301,16 @@ class GridBleTransport(context: Context) {
             if (total == -1) total = frameTotal
             require(frameTotal == total) { "BLE frame total changed mid-message" }
             val payload = frame.copyOfRange(HEADER_BYTES, frame.size)
-            if (chunks.put(seq, payload) == null) {
-                receivedBytes += payload.size
-                require(receivedBytes <= GridBle.MAX_BLE_BYTES) {
-                    "BLE message exceeds ${GridBle.MAX_BLE_BYTES} bytes"
-                }
+            // A duplicate seq is a protocol violation (writes are
+            // acknowledged, nothing retransmits): reject the whole
+            // message instead of silently overwriting the chunk and
+            // corrupting the receivedBytes accounting.
+            require(seq !in chunks) { "BLE duplicate frame seq $seq" }
+            require(receivedBytes + payload.size <= GridBle.MAX_BLE_BYTES) {
+                "BLE message exceeds ${GridBle.MAX_BLE_BYTES} bytes"
             }
+            chunks[seq] = payload
+            receivedBytes += payload.size
             if (chunks.size < total) return null
             val out = ByteArray(receivedBytes)
             var offset = 0
@@ -313,11 +356,26 @@ class GridBleTransport(context: Context) {
     private val lastResults = ConcurrentHashMap<String, ByteArray>()
 
     /** Result frames still being notified to a device, keyed by address. */
-    private class PendingResult(val device: BluetoothDevice, val frames: List<ByteArray>) {
+    private class PendingResult(
+        val device: BluetoothDevice,
+        val address: String,
+        val frames: List<ByteArray>,
+    ) {
         var index: Int = 0
     }
 
-    private val pendingResults = ConcurrentHashMap<String, PendingResult>()
+    /**
+     * Per-device queue of results awaiting notification. A second
+     * result for a device whose first is still notifying is queued
+     * behind it (bounded), never swapped in mid-stream — swapping
+     * used to skip the new result's frame 0 (the in-flight
+     * onNotificationSent advanced the new pending past it) and
+     * interleave two messages' frames. Guarded by [pendingLock];
+     * notifications themselves are sent outside the lock.
+     */
+    private val pendingResults =
+        ConcurrentHashMap<String, java.util.ArrayDeque<PendingResult>>()
+    private val pendingLock = Any()
 
     /**
      * Starts connectable advertising of the Vibe Grid service UUID plus a
@@ -409,13 +467,20 @@ class GridBleTransport(context: Context) {
             .build()
         val callback = object : AdvertiseCallback() {
             override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                lastError = null
+                if (generation == advertiseGeneration) lastError = null
             }
 
             override fun onStartFailure(errorCode: Int) {
                 val message = "BLE advertising failed (error $errorCode)"
                 Log.w(TAG, message)
-                if (generation == advertiseGeneration) lastError = message
+                if (generation == advertiseGeneration) {
+                    lastError = message
+                    // Not advertising after all: close the GATT
+                    // server too, so nothing accepts connections
+                    // while the UI shows advertising off.
+                    stopAdvertising()
+                    onAsyncError?.invoke(message)
+                }
             }
         }
         advertiseCallback = callback
@@ -465,7 +530,8 @@ class GridBleTransport(context: Context) {
         serverAssemblers.clear()
         serverMtus.clear()
         notifyEnabled.clear()
-        pendingResults.clear()
+        synchronized(pendingLock) { pendingResults.clear() }
+        lastResults.clear()
     }
 
     private val gattServerCallback = object : BluetoothGattServerCallback() {
@@ -487,7 +553,8 @@ class GridBleTransport(context: Context) {
                 serverAssemblers.remove(address)
                 serverMtus.remove(address)
                 notifyEnabled.remove(address)
-                pendingResults.remove(address)
+                synchronized(pendingLock) { pendingResults.remove(address) }
+                lastResults.remove(address)
             }
         }
 
@@ -527,7 +594,10 @@ class GridBleTransport(context: Context) {
             val assembler = serverAssemblers.getOrPut(address) { FrameAssembler() }
             val complete = try {
                 assembler.add(value)
-            } catch (e: IllegalArgumentException) {
+            } catch (e: Exception) {
+                // Broad on purpose: nothing may escape a GATT
+                // callback — a malformed/duplicate frame must drop
+                // the message, never crash the process.
                 Log.w(TAG, "Dropping malformed BLE message from $address", e)
                 serverAssemblers.remove(address)
                 respond(BluetoothGatt.GATT_FAILURE)
@@ -538,7 +608,8 @@ class GridBleTransport(context: Context) {
                 serverAssemblers.remove(address)
                 val text = String(complete, Charsets.UTF_8)
                 val resultText = try {
-                    onIncomingText?.invoke(address, text) ?: "OK"
+                    onIncomingText?.invoke(address, text)
+                        ?: "ERROR: no handler for incoming BLE text on this device"
                 } catch (e: Exception) {
                     Log.w(TAG, "onIncomingText handler failed", e)
                     "ERROR: ${e.message ?: e.javaClass.simpleName}"
@@ -609,13 +680,22 @@ class GridBleTransport(context: Context) {
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             val address = device.address ?: return
-            val pending = pendingResults[address] ?: return
-            pending.index++
-            if (status != BluetoothGatt.GATT_SUCCESS || pending.index >= pending.frames.size) {
-                pendingResults.remove(address)
-            } else {
-                notifyNextResultFrame(pending)
+            var next: PendingResult? = null
+            synchronized(pendingLock) {
+                val queue = pendingResults[address] ?: return
+                val pending = queue.peekFirst() ?: return
+                pending.index++
+                if (status != BluetoothGatt.GATT_SUCCESS ||
+                    pending.index >= pending.frames.size
+                ) {
+                    queue.pollFirst()
+                    if (queue.isEmpty()) pendingResults.remove(address)
+                    next = queue.peekFirst()
+                } else {
+                    next = pending
+                }
             }
+            next?.let { notifyNextResultFrame(it) }
         }
     }
 
@@ -635,16 +715,55 @@ class GridBleTransport(context: Context) {
             Log.w(TAG, "Result too large to notify at MTU $mtu", e)
             return
         }
-        val pending = PendingResult(device, frames)
-        pendingResults[address] = pending
-        notifyNextResultFrame(pending)
+        val pending = PendingResult(device, address, frames)
+        val startNow = synchronized(pendingLock) {
+            val queue = pendingResults.getOrPut(address) { java.util.ArrayDeque() }
+            if (queue.size >= MAX_PENDING_RESULTS) {
+                Log.w(TAG, "Dropping BLE result for $address: notify queue full")
+                false
+            } else {
+                queue.addLast(pending)
+                queue.size == 1
+            }
+        }
+        // Queued behind an in-flight result: onNotificationSent
+        // starts it when the head finishes, frame 0 first.
+        if (startNow) notifyNextResultFrame(pending)
+    }
+
+    /** Drops [finished] from its queue head and starts the next result. */
+    private fun advancePendingResult(finished: PendingResult) {
+        var next: PendingResult? = null
+        synchronized(pendingLock) {
+            val queue = pendingResults[finished.address] ?: return
+            // Only the head is ever being notified. If [finished]
+            // is no longer the head (disconnect/stop cleared the
+            // queue, a new result took its place), do not start
+            // whatever is queued now — it has its own start.
+            if (queue.peekFirst() !== finished) {
+                queue.remove(finished)
+                return
+            }
+            queue.pollFirst()
+            if (queue.isEmpty()) pendingResults.remove(finished.address)
+            next = queue.peekFirst()
+        }
+        next?.let { notifyNextResultFrame(it) }
     }
 
     @SuppressLint("MissingPermission")
     private fun notifyNextResultFrame(pending: PendingResult) {
-        val server = gattServer ?: return
-        val characteristic = server.getService(GridBle.serviceUuid)
-            ?.getCharacteristic(GridBle.resultUuid) ?: return
+        val server = gattServer
+        val characteristic = server?.getService(GridBle.serviceUuid)
+            ?.getCharacteristic(GridBle.resultUuid)
+        if (server == null || characteristic == null ||
+            pending.index !in pending.frames.indices
+        ) {
+            // Nothing can be notified; drop this result and let
+            // the queue move on instead of sticking forever.
+            advancePendingResult(pending)
+            return
+        }
         val frame = pending.frames[pending.index]
         try {
             val sent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -658,11 +777,11 @@ class GridBleTransport(context: Context) {
             }
             if (!sent) {
                 Log.w(TAG, "Result notification was not queued")
-                pendingResults.remove(pending.device.address)
+                advancePendingResult(pending)
             }
-        } catch (e: SecurityException) {
-            Log.w(TAG, "notifyCharacteristicChanged without permission", e)
-            pendingResults.remove(pending.device.address)
+        } catch (e: Exception) {
+            Log.w(TAG, "notifyCharacteristicChanged failed", e)
+            advancePendingResult(pending)
         }
     }
 
@@ -702,7 +821,12 @@ class GridBleTransport(context: Context) {
             override fun onScanFailed(errorCode: Int) {
                 val message = "BLE scan failed (error $errorCode)"
                 Log.w(TAG, message)
+                if (scanCallback === this) {
+                    scanCallback = null
+                    scanner = null
+                }
                 lastError = message
+                onAsyncError?.invoke(message)
             }
         }
         val filter = ScanFilter.Builder()
@@ -893,7 +1017,7 @@ class GridBleTransport(context: Context) {
         private fun onResultFrame(frame: ByteArray) {
             val complete = try {
                 resultAssembler.add(frame)
-            } catch (e: IllegalArgumentException) {
+            } catch (e: Exception) {
                 finish(Result.failure(e))
                 return
             }
@@ -1050,5 +1174,8 @@ class GridBleTransport(context: Context) {
         const val MAX_SERVICE_DATA_BYTES = 12
 
         const val SEND_TIMEOUT_MS = 120_000L
+
+        /** Results queued per device while notifications drain. */
+        const val MAX_PENDING_RESULTS = 4
     }
 }

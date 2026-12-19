@@ -627,7 +627,17 @@ class VibeRepository(
             return@withContext Result.failure(IOException("Grid worker requires the native engine"))
         }
         // Back the llm capability: agent probes/serves :20129.
-        ensureLocalServer()
+        // If that server cannot start, do not join advertising
+        // llm (explicitly, or via auto-detect when no labels were
+        // chosen) — the coordinator would route llm jobs here to
+        // fail. An explicit non-llm selection may still start.
+        val ensured = ensureLocalServer()
+        if (ensured.isFailure && (capabilities.isEmpty() || "llm" in capabilities)) {
+            return@withContext Result.failure(
+                ensured.exceptionOrNull()
+                    ?: IOException("Local LLM server failed to start; not advertising llm")
+            )
+        }
         val dir = dataDirs.dataDirPath
         bridgeToResult(
             SafeBridge.clusterAgentStart(
@@ -636,7 +646,14 @@ class VibeRepository(
                 capabilities.joinToString(","),
                 JSONObject()
                     .put("display_name", prefs.gridDisplayName)
-                    .put("hub_capable", prefs.gridHubMode)
+                    // Capability, not current role: hub_capable
+                    // means "can act as hub" (hub election filters
+                    // on it), and this device always can — the
+                    // full UI is here. gridHubMode is only which
+                    // face it shows now; sending it made a
+                    // node-mode phone ineligible to ever take over
+                    // as hub.
+                    .put("hub_capable", true)
                     .put("wifi_approved", prefs.gridWifiApproved)
                     .put("always_ready", prefs.gridAlwaysReady)
                     .toString(),

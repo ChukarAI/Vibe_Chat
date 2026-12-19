@@ -100,9 +100,13 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putString(KEY_GRID_DISPLAY_NAME, value.trim()).apply()
 
     /**
-     * User priority for chat on the grid: node id tapped in the
-     * device list (e.g. the PC first, the phone only if the PC
-     * is off). Blank = no preference, the coordinator chooses.
+     * User priority for chat on the grid: stable node UUID of the
+     * device tapped in the device list (e.g. the PC first, the
+     * phone only if the PC is off), resolved to the coordinator's
+     * ephemeral node id at submit time. Values saved by older
+     * builds are ephemeral ids ("n3"); they still resolve while
+     * that id is current and are ignored once it is not. Blank =
+     * no preference, the coordinator chooses.
      */
     var gridPreferredNodeId: String
         get() = sp.getString(KEY_GRID_PREFERRED_NODE, "") ?: ""
@@ -128,6 +132,20 @@ class AppPrefs(context: Context) {
     var gridAlwaysReady: Boolean
         get() = sp.getBoolean(KEY_GRID_ALWAYS_READY, false)
         set(value) = sp.edit().putBoolean(KEY_GRID_ALWAYS_READY, value).apply()
+
+    /**
+     * Explicit capability labels the grid worker advertises
+     * (llm, vision, embed_rag); empty = auto-detect. Persisted
+     * so the selection survives process death.
+     */
+    var gridCapabilities: Set<String>
+        get() = (sp.getString(KEY_GRID_CAPABILITIES, "") ?: "")
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+        set(value) =
+            sp.edit().putString(KEY_GRID_CAPABILITIES, value.joinToString(",")).apply()
 
     /** Hugging Face access token (optional; unlocks gated models in search). */
     var hfToken: String
@@ -742,6 +760,7 @@ class AppPrefs(context: Context) {
         private const val KEY_GRID_PREFERRED_NODE = "grid_preferred_node_id"
         private const val KEY_GRID_WIFI_APPROVED = "grid_wifi_approved"
         private const val KEY_GRID_ALWAYS_READY = "grid_always_ready"
+        private const val KEY_GRID_CAPABILITIES = "grid_capabilities"
         private const val KEY_HF_TOKEN = "hf_token"
         private const val KEY_DEFAULT_NGL = "default_ngl"
         private const val KEY_DEFAULT_CTX = "default_ctx"

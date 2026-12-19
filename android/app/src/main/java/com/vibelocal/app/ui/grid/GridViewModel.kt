@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import org.json.JSONObject
 
@@ -134,6 +135,9 @@ data class GridNode(
     val models: List<GridModelInfo> = emptyList(),
     /** True when this device can take the hub role. */
     val hubCapable: Boolean = false,
+    /** Stable node UUID across coordinator restarts ("" on old
+     * nodes); [id] is the coordinator's ephemeral "n3"-style id. */
+    val uuid: String = "",
 ) {
     val label: String get() = displayName.ifEmpty { name.ifEmpty { id } }
 }
@@ -188,8 +192,11 @@ data class GridUiState(
     val wifiApproved: Boolean = false,
     /** Opt-in: keep models resident instead of load-on-request. */
     val alwaysReady: Boolean = false,
-    /** User's first-choice node id for chat ("" = no preference). */
-    val preferredNodeId: String = "",
+    /** User's first-choice node for chat, by stable node UUID
+     * ("" = no preference). Older builds stored the ephemeral
+     * node id here; [isPreferredNode] still matches that while
+     * the id is current. */
+    val preferredNodeUuid: String = "",
     // Nearby (BLE) discovery + pairing.
     val bleDevices: List<GridBleDevice> = emptyList(),
     val bleScanning: Boolean = false,
@@ -207,6 +214,15 @@ data class GridUiState(
     val transportRunning: Boolean = false,
     val transportLog: String = "",
 ) {
+    /** True when [node] is the user's first choice, by UUID or
+     * by a legacy stored ephemeral id. */
+    fun isPreferredNode(node: GridNode): Boolean =
+        preferredNodeUuid.isNotEmpty() &&
+            (preferredNodeUuid == node.uuid || preferredNodeUuid == node.id)
+
+    /** The preferred node as currently listed, if present. */
+    val preferredNode: GridNode? get() = nodes.firstOrNull { isPreferredNode(it) }
+
     companion object {
         /** Capability labels the worker can advertise (Wave 4 Task 2). */
         val CAPABILITY_OPTIONS = listOf("llm", "vision", "embed_rag")
@@ -227,19 +243,48 @@ fun normalizeCoordinator(url: String): String {
 
 class GridViewModel(private val container: AppContainer) : ViewModel() {
 
+    private val ble: GridBleTransport by lazy { GridBleTransport(container.appContext) }
+
     private val _state = MutableStateFlow(
         GridUiState(
             coordinator = container.prefs.gridCoordinator,
             key = container.prefs.gridKey,
             workers = container.prefs.gridWorkers,
+            capabilities = container.prefs.gridCapabilities
+                .filter { it in GridUiState.CAPABILITY_OPTIONS }
+                .toSet(),
             hubMode = container.prefs.gridHubMode,
             displayName = container.prefs.gridDisplayName,
             wifiApproved = container.prefs.gridWifiApproved,
             alwaysReady = container.prefs.gridAlwaysReady,
-            preferredNodeId = container.prefs.gridPreferredNodeId,
+            preferredNodeUuid = container.prefs.gridPreferredNodeId,
+            blePairedAddresses = ble.listPaired(),
         )
     )
     val state: StateFlow<GridUiState> = _state.asStateFlow()
+
+    init {
+        // Async BLE failures (scan/advertise start rejected after
+        // the synchronous call succeeded): flip the UI state off
+        // and surface the error instead of spinning forever.
+        ble.onAsyncError = { message ->
+            if (message.contains("advertising")) {
+                _state.update { it.copy(bleAdvertising = false, bleError = message) }
+            } else {
+                scanJob?.cancel()
+                scanJob = null
+                pruneBleDevices()
+                _state.update { it.copy(bleScanning = false, bleError = message) }
+            }
+        }
+        // Scanning is a foreground activity: stop it when the app
+        // is backgrounded, even if this tab stays composed.
+        viewModelScope.launch {
+            container.appForeground.collect { foreground ->
+                if (!foreground && _state.value.bleScanning) stopBleScan()
+            }
+        }
+    }
 
     private var pollJob: Job? = null
 
@@ -256,17 +301,34 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         _state.update { it.copy(key = key.trim()) }
     }
 
+    /**
+     * Typing drafts: persisted (normalized/trimmed) so actions
+     * that read prefs — start worker/coordinator, refresh — see
+     * what the user typed, but state is left alone so the text
+     * field never fights normalization mid-keystroke. Blur or
+     * Connect commits via [setCoordinator]/[setKey].
+     */
+    fun setCoordinatorDraft(url: String) {
+        container.prefs.gridCoordinator = normalizeCoordinator(url)
+    }
+
+    fun setKeyDraft(key: String) {
+        container.prefs.gridKey = key.trim()
+    }
+
     fun setWorkers(n: Int) {
         container.prefs.gridWorkers = n
         _state.update { it.copy(workers = n.coerceIn(1, 16)) }
     }
 
     fun toggleCapability(label: String) {
-        _state.update {
-            it.copy(
-                capabilities = if (label in it.capabilities) it.capabilities - label else it.capabilities + label,
-            )
+        val next = if (label in _state.value.capabilities) {
+            _state.value.capabilities - label
+        } else {
+            _state.value.capabilities + label
         }
+        container.prefs.gridCapabilities = next
+        _state.update { it.copy(capabilities = next) }
     }
 
     // ---------------------------------------------------- grid setup
@@ -294,30 +356,63 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     /**
      * User priority: tap a device to make it the first choice
      * for chat (PC first, phone if the PC is off); tap it again
-     * to clear the preference. Persisted across launches.
+     * to clear the preference. Persisted by stable node UUID
+     * (falling back to the ephemeral id for old nodes without
+     * one) so the preference survives coordinator restarts that
+     * renumber nodes; resolved back to the current id at submit.
      */
-    fun togglePreferredNode(nodeId: String) {
-        val next = if (_state.value.preferredNodeId == nodeId) "" else nodeId
+    fun togglePreferredNode(node: GridNode) {
+        val key = node.uuid.ifEmpty { node.id }
+        if (key.isEmpty()) return
+        val next = if (_state.value.isPreferredNode(node)) "" else key
         container.prefs.gridPreferredNodeId = next
-        _state.update { it.copy(preferredNodeId = next) }
+        _state.update { it.copy(preferredNodeUuid = next) }
     }
 
     // ---------------------------------------------------- nearby (BLE)
 
-    private val ble: GridBleTransport by lazy { GridBleTransport(container.appContext) }
+    // Per-action permission sets: scanning must not demand the
+    // advertise permission and vice versa.
+    fun bleHasScanPermissions(): Boolean = ble.hasScanPermissions()
 
-    fun bleHasPermissions(): Boolean = ble.hasPermissions()
+    fun bleScanPermissions(): Array<String> = ble.scanPermissions().toTypedArray()
 
-    fun bleRequiredPermissions(): Array<String> = ble.requiredPermissions()
+    fun bleHasAdvertisePermissions(): Boolean = ble.hasAdvertisePermissions()
 
-    fun blePermissionDenied() {
-        _state.update { it.copy(bleError = "permission_denied", bleScanning = false) }
+    fun bleAdvertisePermissions(): Array<String> =
+        ble.advertisePermissions().toTypedArray()
+
+    fun blePermissionDenied(action: String = "") {
+        _state.update {
+            it.copy(
+                bleError = "permission_denied",
+                bleScanning = if (action == "scan") false else it.bleScanning,
+                bleAdvertising = if (action == "advertise") false else it.bleAdvertising,
+            )
+        }
+    }
+
+    /** Last-seen timestamps (elapsed ms) per BLE address, for expiry. */
+    private val bleSightings = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private var scanJob: Job? = null
+
+    /** Drop devices not seen for [BLE_SIGHTING_EXPIRY_MS]. */
+    private fun pruneBleDevices() {
+        val cutoff = android.os.SystemClock.elapsedRealtime() - BLE_SIGHTING_EXPIRY_MS
+        val expired = bleSightings.filterValues { it < cutoff }.keys
+        if (expired.isEmpty()) return
+        expired.forEach { bleSightings.remove(it) }
+        _state.update { s ->
+            s.copy(bleDevices = s.bleDevices.filterNot { it.address in expired })
+        }
     }
 
     fun startBleScan() {
         if (_state.value.bleScanning) return
+        bleSightings.clear()
         _state.update { it.copy(bleError = null, bleDevices = emptyList()) }
         ble.startScan { device ->
+            bleSightings[device.address] = android.os.SystemClock.elapsedRealtime()
             _state.update { s ->
                 val known = s.bleDevices.filterNot { it.address == device.address }
                 s.copy(
@@ -328,13 +423,32 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             }
         }.onSuccess {
             _state.update { it.copy(bleScanning = true) }
+            // Expire stale sightings while scanning and auto-stop
+            // after the timeout: an unbounded scan drains battery
+            // and keeps long-gone devices on screen.
+            scanJob?.cancel()
+            scanJob = viewModelScope.launch {
+                var elapsed = 0L
+                while (isActive && elapsed < BLE_SCAN_TIMEOUT_MS) {
+                    delay(BLE_PRUNE_TICK_MS)
+                    elapsed += BLE_PRUNE_TICK_MS
+                    pruneBleDevices()
+                }
+                if (isActive && _state.value.bleScanning) stopBleScan()
+            }
         }.onFailure { e ->
             _state.update { it.copy(bleScanning = false, bleError = e.message ?: "Bluetooth scan failed") }
         }
     }
 
     fun stopBleScan() {
+        scanJob?.cancel()
+        scanJob = null
         ble.stopScan()
+        // Keep the just-seen snapshot (pairing may be in
+        // progress) but drop anything already stale; the next
+        // scan starts from an empty list.
+        pruneBleDevices()
         _state.update { it.copy(bleScanning = false) }
     }
 
@@ -371,6 +485,8 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---------------------------------------------------- transport test
 
+    private var transportJob: Job? = null
+
     /**
      * Measures BLE vs Wi-Fi transfer time to the PC companion
      * (tools/grid-transport-measure/pc_companion.py) at payload
@@ -384,26 +500,52 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         if (_state.value.transportRunning) return
         val bleAddress = _state.value.bleSelectedAddress
             ?.takeIf { it in _state.value.blePairedAddresses }
-        viewModelScope.launch {
+        transportJob = viewModelScope.launch {
+            val self = coroutineContext[Job]
+            // A cancelled run must not write into a later run's
+            // log or clear its running flag (a blocked socket read
+            // can outlive cancellation until its timeout).
+            fun log(line: String) {
+                if (transportJob === self && isActive) {
+                    _state.update { it.copy(transportLog = it.transportLog + line + "\n") }
+                }
+            }
             _state.update { it.copy(transportRunning = true, transportLog = "transport,bytes,ms,mbps,status,error\n") }
-            fun log(line: String) = _state.update { it.copy(transportLog = it.transportLog + line + "\n") }
-            log("# battery_start_pct=${batteryPct()}")
-            val sizes = listOf(2_048, 204_800, 716_800, 1_048_576)
-            if (pcHost.isNotBlank()) {
-                for (size in sizes) repeat(3) {
-                    log(measureWifi(pcHost.trim(), size))
+            try {
+                log("# battery_start_pct=${batteryPct()}")
+                val sizes = listOf(2_048, 204_800, 716_800, 1_048_576)
+                if (pcHost.isNotBlank()) {
+                    for (size in sizes) repeat(3) {
+                        log(measureWifi(pcHost.trim(), size))
+                    }
+                } else {
+                    log("# wifi skipped: no PC IP entered")
                 }
-            } else {
-                log("# wifi skipped: no PC IP entered")
-            }
-            if (bleAddress != null) {
-                for (size in sizes.dropLast(1)) {
-                    log(measureBle(bleAddress, size))
+                if (bleAddress != null) {
+                    // Includes the 1 MiB leg: exactly at the BLE
+                    // cap (GridBle.MAX_BLE_BYTES), which sendText
+                    // accepts.
+                    for (size in sizes) {
+                        log(measureBle(bleAddress, size))
+                    }
+                } else {
+                    log("# ble skipped: select and pair a nearby device first")
                 }
-            } else {
-                log("# ble skipped: select and pair a nearby device first")
+                log("# battery_end_pct=${batteryPct()}")
+            } finally {
+                if (transportJob === self) {
+                    transportJob = null
+                    _state.update { it.copy(transportRunning = false) }
+                }
             }
-            log("# battery_end_pct=${batteryPct()}")
+        }
+    }
+
+    /** Cancel a running transport test (tab hidden / VM cleared). */
+    private fun cancelTransportTest() {
+        transportJob?.cancel()
+        transportJob = null
+        if (_state.value.transportRunning) {
             _state.update { it.copy(transportRunning = false) }
         }
     }
@@ -419,6 +561,10 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         try {
             java.net.Socket().use { socket ->
                 socket.connect(java.net.InetSocketAddress(host, 20133), 5_000)
+                // Bound the reply read: a peer that accepts and
+                // then stalls must not hang the test forever
+                // (coroutine cancellation cannot interrupt it).
+                socket.soTimeout = 30_000
                 val out = socket.getOutputStream()
                 out.write(java.nio.ByteBuffer.allocate(8).putLong(size.toLong()).array())
                 out.write(payload)
@@ -441,10 +587,16 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             ble.sendText(address, payload) { r -> if (cont.isActive) cont.resume(r) }
         }
         val ms = (System.nanoTime() - start) / 1e6
-        return if (result.isSuccess) {
+        val reply = result.getOrNull()
+        // A delivered-but-unhandled message answers "ERROR: ..."
+        // (or anything not containing OK): that is a failure,
+        // not a successful transfer.
+        return if (reply != null && reply.contains("OK") && !reply.startsWith("ERROR")) {
             "ble,$size,${"%.1f".format(ms)},${"%.3f".format(size * 8 / 1e6 / (ms / 1000))},ok,"
         } else {
-            "ble,$size,${"%.1f".format(ms)},0,failed,${result.exceptionOrNull()?.message?.replace(',', ';')}"
+            val why = result.exceptionOrNull()?.message
+                ?: "unexpected reply: ${reply?.take(80)}"
+            "ble,$size,${"%.1f".format(ms)},0,failed,${why.replace(',', ';')}"
         }
     }
 
@@ -471,7 +623,13 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 it.copy(chatPhase = GridChatPhase.SUBMITTING, chatAnswer = null, chatError = null, chatJobId = null)
             }
             val meta = JSONObject()
-            val preferred = _state.value.preferredNodeId
+            // Stored preference is the stable UUID; the
+            // coordinator matches priority_nodes against its
+            // ephemeral node ids, so resolve against the current
+            // fleet list. Preferred device not listed (offline /
+            // not yet refreshed): omit and let the coordinator
+            // choose rather than pinning a stale id.
+            val preferred = _state.value.preferredNode?.id.orEmpty()
             if (preferred.isNotBlank()) meta.put("priority_nodes", preferred)
             val body = JSONObject()
                 .put("kind", "llm_batch")
@@ -603,6 +761,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     fun onHidden() {
         pollJob?.cancel()
         pollJob = null
+        cancelTransportTest()
         // Scanning is a foreground activity; advertising (if the
         // user turned it on) keeps running so a hub can find us.
         if (_state.value.bleScanning) stopBleScan()
@@ -665,11 +824,25 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             capabilities = stringList("capabilities"),
             models = models,
             hubCapable = bool("hub_capable"),
+            uuid = n.optString("node_uuid"),
         )
     }
 
+    private val refreshInFlight = AtomicBoolean(false)
+    private val refreshPending = AtomicBoolean(false)
+
     fun refresh(silent: Boolean = false) {
+        // Single in-flight: the 5 s poll, chat polling and user
+        // taps must not stack overlapping status requests (their
+        // completions could also land out of order). A dropped
+        // non-silent refresh queues one rerun so a user tap still
+        // surfaces its result/error.
+        if (!refreshInFlight.compareAndSet(false, true)) {
+            if (!silent) refreshPending.set(true)
+            return
+        }
         viewModelScope.launch {
+            try {
             if (!silent) _state.update { it.copy(busy = true) }
             container.repository.gridStatus()
                 .onSuccess { data ->
@@ -707,39 +880,105 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(connected = false, busy = if (silent) it.busy else false, error = if (silent) it.error else e.message)
                     }
                 }
+            } finally {
+                refreshInFlight.set(false)
+                if (refreshPending.getAndSet(false)) refresh(silent = false)
+            }
+        }
+    }
+
+    /**
+     * Start the foreground service synchronously on the user's
+     * tap, while the app is definitely in the foreground.
+     * Starting it later from an async completion risks
+     * ForegroundServiceStartNotAllowedException (an
+     * IllegalStateException) if the user backgrounded the app
+     * meanwhile — and that crash used to escape the callback.
+     * Returns false (error surfaced) when it cannot start.
+     */
+    private fun startForegroundService(): Boolean = try {
+        GridForegroundService.start(container.appContext)
+        true
+    } catch (e: Exception) {
+        _state.update {
+            it.copy(busy = false, error = "Could not start Grid foreground service: ${e.message}")
+        }
+        false
+    }
+
+    /** Stop the FGS unless the other role still needs it. */
+    private fun stopForegroundServiceIfIdle() {
+        val s = _state.value
+        if (!s.agentRunning && !s.coordinatorRunning) {
+            GridForegroundService.stop(container.appContext)
         }
     }
 
     fun startAgent() {
+        if (_state.value.agentRunning || _state.value.busy) return
+        if (!startForegroundService()) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             container.repository.gridAgentStart(_state.value.workers, _state.value.capabilities.toList())
                 .onSuccess { data ->
-                    GridForegroundService.start(container.appContext)
                     _state.update {
                         it.copy(agentRunning = true, agentNodeId = data.optString("node_id"), busy = false)
                     }
                     refresh()
                 }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.message) } }
+                .onFailure { e ->
+                    _state.update { it.copy(busy = false, error = e.message) }
+                    stopForegroundServiceIfIdle()
+                }
         }
     }
 
     fun stopAgent() {
+        if (!_state.value.agentRunning || _state.value.busy) return
         viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
             container.repository.gridAgentStop()
-            _state.update { it.copy(agentRunning = false, agentNodeId = null) }
-            if (!_state.value.coordinatorRunning) GridForegroundService.stop(container.appContext)
-            refresh()
+                .onSuccess {
+                    _state.update { it.copy(agentRunning = false, agentNodeId = null, busy = false) }
+                    stopForegroundServiceIfIdle()
+                    refresh()
+                }
+                .onFailure { e ->
+                    // Still running: keep the state (and the Stop
+                    // button) honest and surface why.
+                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop worker") }
+                }
         }
     }
 
+    /**
+     * A coordinator on a non-loopback address with an empty
+     * fleet key would be open to the whole LAN (the native side
+     * refuses that combination). Generate a random key, persist
+     * it and show it in state so the user can copy it to the
+     * other devices. A typed-but-uncommitted key lives in prefs
+     * (draft), so check there, not just state.
+     */
+    private fun ensureFleetKey() {
+        val existing = container.prefs.gridKey
+        if (existing.isNotBlank()) {
+            if (_state.value.key != existing) {
+                _state.update { it.copy(key = existing) }
+            }
+            return
+        }
+        val bytes = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }
+        setKey(bytes.joinToString("") { "%02x".format(it.toInt() and 0xFF) })
+    }
+
     fun startCoordinator(addr: String, protectArtifacts: Boolean) {
+        if (_state.value.coordinatorRunning || _state.value.busy) return
+        ensureFleetKey()
+        if (!startForegroundService()) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, error = null) }
             container.repository.gridCoordinatorStart(addr, protectArtifacts)
                 .onSuccess { data ->
-                    GridForegroundService.start(container.appContext)
                     val port = data.optInt("port")
                     setCoordinator("http://127.0.0.1:$port")
                     _state.update {
@@ -750,15 +989,30 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                     }
                     refresh()
                 }
-                .onFailure { e -> _state.update { it.copy(busy = false, error = e.message) } }
+                .onFailure { e ->
+                    _state.update { it.copy(busy = false, error = e.message) }
+                    stopForegroundServiceIfIdle()
+                }
         }
     }
 
     fun stopCoordinator() {
+        if (!_state.value.coordinatorRunning || _state.value.busy) return
         viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null) }
             container.repository.gridCoordinatorStop()
-            _state.update { it.copy(coordinatorRunning = false, coordinatorPort = null, coordinatorLanUrl = null) }
-            if (!_state.value.agentRunning) GridForegroundService.stop(container.appContext)
+                .onSuccess {
+                    _state.update {
+                        it.copy(
+                            coordinatorRunning = false, coordinatorPort = null,
+                            coordinatorLanUrl = null, busy = false,
+                        )
+                    }
+                    stopForegroundServiceIfIdle()
+                }
+                .onFailure { e ->
+                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop coordinator") }
+                }
         }
     }
 
@@ -850,10 +1104,22 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
 
     override fun onCleared() {
         onHidden()
+        // Advertising + GATT server may outlive tab-hidden (a hub
+        // can still find us), but not the ViewModel: nothing
+        // would ever stop them after this.
+        ble.stopAdvertising()
+        _state.update { it.copy(bleAdvertising = false) }
         super.onCleared()
     }
 
     companion object {
+        /** Auto-stop BLE scanning after this long. */
+        private const val BLE_SCAN_TIMEOUT_MS = 60_000L
+
+        /** Nearby devices unseen for this long expire from the list. */
+        private const val BLE_SIGHTING_EXPIRY_MS = 30_000L
+        private const val BLE_PRUNE_TICK_MS = 5_000L
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as VibeLocalApp

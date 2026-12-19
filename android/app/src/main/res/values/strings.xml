@@ -374,6 +374,7 @@
     <string name="grid_model_always_ready">always ready</string>
     <string name="grid_model_on_request">loads on request</string>
     <string name="grid_preferred_line">Chat goes to %1$s first; if it is off, another device takes over. Tap it again to clear the preference.</string>
+    <string name="grid_preferred_offline">your first-choice device (not in the list right now)</string>
     <string name="grid_nearby">Nearby (Bluetooth)</string>
     <string name="grid_nearby_help">Find Vibe devices around you. Tap one, check the same confirmation code shows on both devices, then confirm pairing.</string>
     <string name="grid_ble_scan">Scan for devices</string>

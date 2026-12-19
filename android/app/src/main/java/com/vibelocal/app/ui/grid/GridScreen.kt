@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -127,24 +129,57 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
 
 @Composable
 private fun ConnectionCard(state: GridUiState, vm: GridViewModel) {
-    // Keyed on state.coordinator so LAN discovery can fill the field.
-    var url by rememberSaveable(state.coordinator) { mutableStateOf(state.coordinator) }
+    // Local text state: typing only updates the field (and a
+    // prefs draft, so prefs-reading actions see it); normalize +
+    // commit to state happens on blur or Connect.
+    // Writing normalized state back on every keystroke used to
+    // fight the cursor (e.g. "http://" appearing mid-type).
+    var url by rememberSaveable { mutableStateOf(state.coordinator) }
     var key by rememberSaveable { mutableStateOf(state.key) }
+    // External changes fill the fields: LAN discovery sets the
+    // coordinator, starting a coordinator may auto-generate the
+    // fleet key. The guards keep our own blur-commit (which
+    // normalizes/trims) from rewriting what the user typed.
+    LaunchedEffect(state.coordinator) {
+        if (normalizeCoordinator(url) != state.coordinator) url = state.coordinator
+    }
+    LaunchedEffect(state.key) {
+        if (key.trim() != state.key) key = state.key
+    }
+    // Commit on blur only after the field actually held focus:
+    // an unfocused field must never overwrite an externally set
+    // value (discovery URL, auto-generated key) with stale text.
+    var urlFocused by remember { mutableStateOf(false) }
+    var keyFocused by remember { mutableStateOf(false) }
     SectionCard(title = stringResource(R.string.grid_connection)) {
         OutlinedTextField(
             value = url,
-            onValueChange = { url = it; vm.setCoordinator(it) },
+            onValueChange = { url = it; vm.setCoordinatorDraft(it) },
             label = { Text(stringResource(R.string.grid_coordinator_url)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                if (it.isFocused) {
+                    urlFocused = true
+                } else if (urlFocused) {
+                    urlFocused = false
+                    vm.setCoordinator(url)
+                }
+            },
         )
         OutlinedTextField(
             value = key,
-            onValueChange = { key = it; vm.setKey(it) },
+            onValueChange = { key = it; vm.setKeyDraft(it) },
             visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
             label = { Text(stringResource(R.string.grid_fleet_key)) },
             singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().onFocusChanged {
+                if (it.isFocused) {
+                    keyFocused = true
+                } else if (keyFocused) {
+                    keyFocused = false
+                    vm.setKey(key)
+                }
+            },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             VibePrimaryButton(onClick = {
@@ -240,7 +275,7 @@ private fun WorkerCard(state: GridUiState, vm: GridViewModel) {
             ) { Text(stringResource(R.string.grid_start_worker)) }
             OutlinedButton(
                 onClick = { vm.stopAgent() },
-                enabled = state.agentRunning,
+                enabled = state.agentRunning && !state.busy,
             ) { Text(stringResource(R.string.grid_stop_worker)) }
         }
         if (state.agentRunning) {
@@ -395,7 +430,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
             )
         }
         state.nodes.forEach { n ->
-            val preferred = n.id.isNotEmpty() && n.id == state.preferredNodeId
+            val preferred = state.isPreferredNode(n)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -407,7 +442,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                             Color.Transparent
                         }
                     )
-                    .clickable { if (n.id.isNotEmpty()) vm.togglePreferredNode(n.id) }
+                    .clickable { vm.togglePreferredNode(n) }
                     .padding(horizontal = 8.dp, vertical = 6.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -504,9 +539,11 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                 }
             }
         }
-        if (state.preferredNodeId.isNotEmpty()) {
-            val label = state.nodes.firstOrNull { it.id == state.preferredNodeId }?.label
-                ?: state.preferredNodeId
+        if (state.preferredNodeUuid.isNotEmpty()) {
+            // Stored value is a UUID: show the device label when
+            // it is listed, never the raw UUID.
+            val label = state.preferredNode?.label
+                ?: stringResource(R.string.grid_preferred_offline)
             Text(
                 stringResource(R.string.grid_preferred_line, label),
                 style = MaterialTheme.typography.bodySmall,
@@ -531,16 +568,28 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                 "advertise" -> vm.setBleAdvertising(true)
             }
         } else {
-            vm.blePermissionDenied()
+            vm.blePermissionDenied(pendingAction)
         }
         pendingAction = ""
     }
+    // Each action asks only for its own permission set: scanning
+    // must not demand BLUETOOTH_ADVERTISE, advertising must not
+    // demand BLUETOOTH_SCAN.
     fun withBlePermission(action: String, run: () -> Unit) {
-        if (vm.bleHasPermissions()) {
+        val has = when (action) {
+            "scan" -> vm.bleHasScanPermissions()
+            else -> vm.bleHasAdvertisePermissions()
+        }
+        if (has) {
             run()
         } else {
             pendingAction = action
-            permissionLauncher.launch(vm.bleRequiredPermissions())
+            permissionLauncher.launch(
+                when (action) {
+                    "scan" -> vm.bleScanPermissions()
+                    else -> vm.bleAdvertisePermissions()
+                }
+            )
         }
     }
     SectionCard(title = stringResource(R.string.grid_nearby)) {
@@ -1077,7 +1126,7 @@ private fun CoordinatorCard(state: GridUiState, vm: GridViewModel) {
                 ) { Text(stringResource(R.string.grid_start_coordinator)) }
                 OutlinedButton(
                     onClick = { vm.stopCoordinator() },
-                    enabled = state.coordinatorRunning,
+                    enabled = state.coordinatorRunning && !state.busy,
                 ) { Text(stringResource(R.string.grid_stop_coordinator)) }
             }
             if (state.coordinatorRunning) {
