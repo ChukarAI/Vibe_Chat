@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -51,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -74,8 +72,9 @@ import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
 import kotlinx.coroutines.delay
 
 /**
- * First-run onboarding, Astra-style (user, 2026-12-19): black
- * starfield, wireframe globe, one glass bubble that rises
+ * First-run onboarding (user, 2026-12-19): black
+ * starfield, wireframe globe, the Vibe Chat balloon logo
+ * over the globe, one glass bubble that rises
  * from the bottom edge into the globe, prompt chips floating
  * around it, white pill CTA. Steps: Welcome -> phone check
  * (explicit consent before anything is sent) -> model list
@@ -130,7 +129,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(AstraBlack),
+            .background(BalloonBlack),
     ) {
         Starfield(Modifier.fillMaxSize())
         // Globe + bubble sit behind the welcome/check heroes;
@@ -170,7 +169,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                     TextButton(onClick = finish) {
                         Text(
                             stringResource(R.string.onboarding_skip_short),
-                            color = AstraMuted,
+                            color = BalloonMuted,
                             fontSize = 14.sp,
                         )
                     }
@@ -240,7 +239,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
 
 /** White pill CTA, the reference's "Let's go" button. */
 @Composable
-private fun AstraCta(
+private fun BalloonCta(
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -265,9 +264,9 @@ private fun AstraCta(
 }
 
 @Composable
-private fun AstraGhost(label: String, onClick: () -> Unit) {
+private fun BalloonGhost(label: String, onClick: () -> Unit) {
     TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, color = AstraMuted, fontSize = 14.5.sp)
+        Text(label, color = BalloonMuted, fontSize = 14.5.sp)
     }
 }
 
@@ -289,15 +288,18 @@ private fun WelcomeStep(bubbleProgress: Float, onStart: () -> Unit) {
                 .weight(1f),
             contentAlignment = Alignment.Center,
         ) {
-            // VL mark over the globe centre, chrome-white.
-            Image(
-                painter = painterResource(R.drawable.ic_launcher_foreground),
-                contentDescription = null,
-                colorFilter = ColorFilter.tint(Color.White),
+            // Vibe Chat balloon logo over the globe centre,
+            // where the reference carries its wordmark. It
+            // starts a touch large and settles as the bubble
+            // rises into the globe; it never leaves.
+            VibeChatBalloonLogo(
                 modifier = Modifier
-                    .size(150.dp)
-                    .offset(y = (-118).dp)
-                    .alpha(0.92f),
+                    .offset(y = (-168).dp)
+                    .graphicsLayer {
+                        val settle = 1.07f - bubbleProgress.coerceIn(0f, 1f) * 0.11f
+                        scaleX = settle
+                        scaleY = settle
+                    },
             )
             Box(
                 modifier = Modifier
@@ -308,36 +310,36 @@ private fun WelcomeStep(bubbleProgress: Float, onStart: () -> Unit) {
                 FloatingChip(
                     R.drawable.ic_keyline_message_sparkles,
                     stringResource(R.string.onboarding_chip_poem),
-                    angleDeg = -128f, radiusDp = 132f, phase = 0.1f,
+                    angleDeg = -124f, radiusDp = 168f, phase = 0.1f,
                 )
                 FloatingChip(
                     R.drawable.ic_keyline_eye,
                     stringResource(R.string.onboarding_chip_photo),
-                    angleDeg = -38f, radiusDp = 138f, phase = 0.45f,
+                    angleDeg = -56f, radiusDp = 168f, phase = 0.45f,
                 )
                 FloatingChip(
                     R.drawable.ic_keyline_code,
                     stringResource(R.string.onboarding_chip_code),
-                    angleDeg = 148f, radiusDp = 126f, phase = 0.7f,
+                    angleDeg = 148f, radiusDp = 138f, phase = 0.7f,
                 )
                 FloatingChip(
                     R.drawable.ic_keyline_mic,
                     stringResource(R.string.onboarding_chip_voice),
-                    angleDeg = 34f, radiusDp = 130f, phase = 0.25f,
+                    angleDeg = 34f, radiusDp = 142f, phase = 0.25f,
                 )
                 FloatingDisc(
                     R.drawable.ic_keyline_brain,
-                    angleDeg = -84f, radiusDp = 148f, phase = 0.3f,
+                    angleDeg = -84f, radiusDp = 160f, phase = 0.3f,
                 )
                 FloatingDisc(
                     R.drawable.ic_keyline_image,
-                    angleDeg = 96f, radiusDp = 142f, phase = 0.6f,
+                    angleDeg = 96f, radiusDp = 154f, phase = 0.6f,
                 )
             }
         }
         Text(
             stringResource(R.string.onboarding_welcome_headline),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 27.sp,
             lineHeight = 34.sp,
             fontWeight = FontWeight.Medium,
@@ -347,12 +349,12 @@ private fun WelcomeStep(bubbleProgress: Float, onStart: () -> Unit) {
         Spacer(Modifier.height(10.dp))
         Text(
             stringResource(R.string.onboarding_welcome_sub),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 14.5.sp,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(26.dp))
-        AstraCta(stringResource(R.string.onboarding_lets_go), onStart)
+        BalloonCta(stringResource(R.string.onboarding_lets_go), onStart)
         Spacer(Modifier.height(22.dp))
     }
 }
@@ -370,7 +372,7 @@ private fun CheckStep(
         Spacer(Modifier.weight(1f))
         Text(
             stringResource(R.string.onboarding_check_title),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 26.sp,
             lineHeight = 33.sp,
             fontWeight = FontWeight.Medium,
@@ -379,7 +381,7 @@ private fun CheckStep(
         Spacer(Modifier.height(12.dp))
         Text(
             stringResource(R.string.onboarding_check_body),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 15.sp,
             lineHeight = 22.sp,
             textAlign = TextAlign.Center,
@@ -390,15 +392,15 @@ private fun CheckStep(
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(AstraGlass.copy(alpha = 0.9f))
-                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .background(BalloonGlass.copy(alpha = 0.9f))
+                .border(0.5.dp, BalloonHairline, RoundedCornerShape(50))
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
                 painter = painterResource(R.drawable.ic_keyline_smartphone),
                 contentDescription = null,
-                tint = AstraText,
+                tint = BalloonText,
                 modifier = Modifier.size(17.dp),
             )
             Spacer(Modifier.width(8.dp))
@@ -412,7 +414,7 @@ private fun CheckStep(
                         state.socChip,
                     )
                 },
-                color = AstraText,
+                color = BalloonText,
                 fontSize = 13.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -421,14 +423,14 @@ private fun CheckStep(
         Spacer(Modifier.height(12.dp))
         Text(
             stringResource(R.string.onboarding_check_nothing_else),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 13.sp,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.weight(1f))
-        AstraCta(stringResource(R.string.onboarding_check_button), onCheck)
+        BalloonCta(stringResource(R.string.onboarding_check_button), onCheck)
         Spacer(Modifier.height(6.dp))
-        AstraGhost(stringResource(R.string.onboarding_check_local), onLocal)
+        BalloonGhost(stringResource(R.string.onboarding_check_local), onLocal)
         Spacer(Modifier.height(16.dp))
     }
 }
@@ -464,7 +466,7 @@ private fun ModelStep(
     Column(Modifier.fillMaxSize()) {
         Text(
             stringResource(R.string.onboarding_choose_model),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 26.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -475,7 +477,7 @@ private fun ModelStep(
             } else {
                 stringResource(R.string.onboarding_model_sub_local)
             },
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 14.sp,
             lineHeight = 20.sp,
         )
@@ -483,7 +485,7 @@ private fun ModelStep(
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(
-                    color = AstraText,
+                    color = BalloonText,
                     strokeWidth = 2.dp,
                     modifier = Modifier.size(16.dp),
                 )
@@ -496,7 +498,7 @@ private fun ModelStep(
                             R.string.onboarding_finding_fit
                         },
                     ),
-                    color = AstraMuted,
+                    color = BalloonMuted,
                     fontSize = 13.5.sp,
                 )
             }
@@ -546,9 +548,9 @@ private fun ModelStep(
             item { Spacer(Modifier.height(4.dp)) }
         }
         Spacer(Modifier.height(12.dp))
-        AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+        BalloonCta(stringResource(R.string.onboarding_continue), onContinue)
         Spacer(Modifier.height(6.dp))
-        AstraGhost(stringResource(R.string.onboarding_continue_without), onContinue)
+        BalloonGhost(stringResource(R.string.onboarding_continue_without), onContinue)
         Spacer(Modifier.height(10.dp))
     }
 }
@@ -596,8 +598,8 @@ private fun ModelCard(
                 translationY = (1f - enter) * 26f
             }
             .clip(RoundedCornerShape(22.dp))
-            .background(AstraGlass.copy(alpha = 0.92f))
-            .border(0.5.dp, AstraHairline, RoundedCornerShape(22.dp))
+            .background(BalloonGlass.copy(alpha = 0.92f))
+            .border(0.5.dp, BalloonHairline, RoundedCornerShape(22.dp))
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -610,13 +612,13 @@ private fun ModelCard(
                     },
                 ),
                 contentDescription = null,
-                tint = AstraText,
+                tint = BalloonText,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(10.dp))
             Text(
                 entry.name,
-                color = AstraText,
+                color = BalloonText,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
@@ -625,14 +627,14 @@ private fun ModelCard(
             )
             Text(
                 stringResource(R.string.onboarding_download_size, formatSize(entry.sizeBytes)),
-                color = AstraMuted,
+                color = BalloonMuted,
                 fontSize = 12.5.sp,
             )
         }
         Spacer(Modifier.height(6.dp))
         Text(
             entry.description,
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 13.5.sp,
             lineHeight = 19.sp,
             maxLines = 2,
@@ -643,13 +645,13 @@ private fun ModelCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            entry.badges.forEach { badge -> AstraChip(badge) }
+            entry.badges.forEach { badge -> BalloonChip(badge) }
             if (entry.forceCpu) {
-                AstraChip(stringResource(R.string.onboarding_cpu_only))
+                BalloonChip(stringResource(R.string.onboarding_cpu_only))
             }
             Text(
                 stringResource(R.string.onboarding_ram_needed, ramNeedMb / 1024.0),
-                color = AstraMuted,
+                color = BalloonMuted,
                 fontSize = 12.sp,
             )
         }
@@ -686,7 +688,7 @@ private fun ModelCard(
                         Text(
                             parts.joinToString(" · ") +
                                 if (stat.estimated) " (estimate)" else "",
-                            color = AstraText,
+                            color = BalloonText,
                             fontSize = 13.sp,
                         )
                     }
@@ -694,7 +696,7 @@ private fun ModelCard(
             }
             communityChecked -> Text(
                 stringResource(R.string.onboarding_no_community_yet),
-                color = AstraMuted,
+                color = BalloonMuted,
                 fontSize = 12.5.sp,
             )
         }
@@ -708,7 +710,7 @@ private fun ModelCard(
         }
         Spacer(Modifier.height(12.dp))
         when {
-            downloaded -> AstraCta(
+            downloaded -> BalloonCta(
                 stringResource(R.string.onboarding_use_model, entry.name),
                 onClick = { onUse(entry) },
             )
@@ -717,14 +719,14 @@ private fun ModelCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (active.status == DownloadController.Status.IMPORTING || progress == null) {
                         LinearProgressIndicator(
-                            color = AstraText,
+                            color = BalloonText,
                             trackColor = Color.White.copy(alpha = 0.16f),
                             modifier = Modifier.weight(1f),
                         )
                     } else {
                         LinearProgressIndicator(
                             progress = { progress },
-                            color = AstraText,
+                            color = BalloonText,
                             trackColor = Color.White.copy(alpha = 0.16f),
                             modifier = Modifier.weight(1f),
                         )
@@ -733,20 +735,20 @@ private fun ModelCard(
                     progress?.let {
                         Text(
                             stringResource(R.string.download_progress_pct, (it * 100).toInt()),
-                            color = AstraMuted,
+                            color = BalloonMuted,
                             fontSize = 13.sp,
                         )
                     }
                     TextButton(onClick = { onCancel(entry.filename) }) {
-                        Text(stringResource(R.string.common_cancel), color = AstraMuted)
+                        Text(stringResource(R.string.common_cancel), color = BalloonMuted)
                     }
                 }
             }
-            fits == false -> AstraCta(
+            fits == false -> BalloonCta(
                 stringResource(R.string.onboarding_download_anyway),
                 onClick = { onDownload(entry) },
             )
-            else -> AstraCta(
+            else -> BalloonCta(
                 stringResource(R.string.common_download),
                 onClick = { onDownload(entry) },
             )
@@ -755,14 +757,14 @@ private fun ModelCard(
 }
 
 @Composable
-private fun AstraChip(label: String) {
+private fun BalloonChip(label: String) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color.White.copy(alpha = 0.10f))
             .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
-        Text(label, color = AstraText, fontSize = 11.5.sp)
+        Text(label, color = BalloonText, fontSize = 11.5.sp)
     }
 }
 
@@ -803,13 +805,13 @@ private fun TuneStep(
         Icon(
             painter = painterResource(R.drawable.ic_keyline_gauge),
             contentDescription = null,
-            tint = AstraText,
+            tint = BalloonText,
             modifier = Modifier.size(40.dp),
         )
         Spacer(Modifier.height(18.dp))
         Text(
             stringResource(R.string.onboarding_tune_title),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 26.sp,
             fontWeight = FontWeight.Medium,
             textAlign = TextAlign.Center,
@@ -824,7 +826,7 @@ private fun TuneStep(
                     TuneMessage.NO_MODEL -> R.string.onboarding_tune_no_model
                 },
             ),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 15.sp,
             lineHeight = 22.sp,
             textAlign = TextAlign.Center,
@@ -835,14 +837,14 @@ private fun TuneStep(
             val progress = downloading.progress
             if (progress == null) {
                 LinearProgressIndicator(
-                    color = AstraText,
+                    color = BalloonText,
                     trackColor = Color.White.copy(alpha = 0.16f),
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
                 LinearProgressIndicator(
                     progress = { progress },
-                    color = AstraText,
+                    color = BalloonText,
                     trackColor = Color.White.copy(alpha = 0.16f),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -850,21 +852,21 @@ private fun TuneStep(
             Spacer(Modifier.height(10.dp))
             Text(
                 entry?.name ?: "",
-                color = AstraMuted,
+                color = BalloonMuted,
                 fontSize = 13.5.sp,
             )
         }
         if (bench.running) {
             Spacer(Modifier.height(24.dp))
-            CircularProgressIndicator(color = AstraText, strokeWidth = 2.5.dp)
+            CircularProgressIndicator(color = BalloonText, strokeWidth = 2.5.dp)
             bench.autotuneStage?.let { stage ->
                 Spacer(Modifier.height(12.dp))
-                Text(stage, color = AstraMuted, fontSize = 13.5.sp)
+                Text(stage, color = BalloonMuted, fontSize = 13.5.sp)
             }
         }
         bench.autotuneNote?.let { note ->
             Spacer(Modifier.height(14.dp))
-            Text(note, color = AstraMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
+            Text(note, color = BalloonMuted, fontSize = 13.sp, textAlign = TextAlign.Center)
         }
         bench.error?.let {
             Spacer(Modifier.height(14.dp))
@@ -877,20 +879,20 @@ private fun TuneStep(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(AstraGlass.copy(alpha = 0.92f))
-                    .border(0.5.dp, AstraHairline, RoundedCornerShape(22.dp))
+                    .background(BalloonGlass.copy(alpha = 0.92f))
+                    .border(0.5.dp, BalloonHairline, RoundedCornerShape(22.dp))
                     .padding(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     stringResource(R.string.vb_autotune_fastest),
-                    color = AstraMuted,
+                    color = BalloonMuted,
                     fontSize = 12.5.sp,
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
                     "%.1f tok/s".format(java.util.Locale.US, result.decodeTps),
-                    color = AstraText,
+                    color = BalloonText,
                     fontSize = 30.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -902,7 +904,7 @@ private fun TuneStep(
                         result.prefillTps,
                         result.decodeTps,
                     ),
-                    color = AstraMuted,
+                    color = BalloonMuted,
                     fontSize = 12.5.sp,
                     textAlign = TextAlign.Center,
                 )
@@ -913,31 +915,31 @@ private fun TuneStep(
             bench.autotuneApplied != null -> {
                 Text(
                     stringResource(R.string.onboarding_tune_applied),
-                    color = AstraText,
+                    color = BalloonText,
                     fontSize = 14.sp,
                 )
                 Spacer(Modifier.height(12.dp))
-                AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+                BalloonCta(stringResource(R.string.onboarding_continue), onContinue)
             }
             bench.autotuneFastest != null && !bench.running -> {
-                AstraCta(stringResource(R.string.onboarding_tune_apply_fastest)) {
+                BalloonCta(stringResource(R.string.onboarding_tune_apply_fastest)) {
                     benchVm.applyAutotuneDefaults(coolest = false)
                 }
                 Spacer(Modifier.height(6.dp))
-                AstraGhost(stringResource(R.string.onboarding_continue), onContinue)
+                BalloonGhost(stringResource(R.string.onboarding_continue), onContinue)
             }
             path != null && !bench.running -> {
-                AstraCta(stringResource(R.string.onboarding_tune_run)) {
+                BalloonCta(stringResource(R.string.onboarding_tune_run)) {
                     benchVm.select(path)
                     benchVm.runAutotuneTool()
                 }
                 Spacer(Modifier.height(6.dp))
-                AstraGhost(stringResource(R.string.onboarding_tune_later), onContinue)
+                BalloonGhost(stringResource(R.string.onboarding_tune_later), onContinue)
             }
             bench.running -> {
-                AstraGhost(stringResource(R.string.onboarding_tune_later), onContinue)
+                BalloonGhost(stringResource(R.string.onboarding_tune_later), onContinue)
             }
-            else -> AstraCta(stringResource(R.string.onboarding_continue), onContinue)
+            else -> BalloonCta(stringResource(R.string.onboarding_continue), onContinue)
         }
         Spacer(Modifier.height(16.dp))
     }
@@ -955,14 +957,14 @@ private fun SurveyStep(
     Column(Modifier.fillMaxSize()) {
         Text(
             stringResource(R.string.onboarding_survey_title),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 26.sp,
             fontWeight = FontWeight.Medium,
         )
         Spacer(Modifier.height(22.dp))
         Text(
             stringResource(R.string.onboarding_survey_use),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 15.5.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -972,7 +974,7 @@ private fun SurveyStep(
         Spacer(Modifier.height(26.dp))
         Text(
             stringResource(R.string.onboarding_survey_style),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 15.5.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -982,7 +984,7 @@ private fun SurveyStep(
         Spacer(Modifier.height(26.dp))
         Text(
             stringResource(R.string.onboarding_survey_name),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 15.5.sp,
         )
         Spacer(Modifier.height(12.dp))
@@ -991,25 +993,25 @@ private fun SurveyStep(
             onValueChange = { name = it.take(40) },
             singleLine = true,
             textStyle = androidx.compose.ui.text.TextStyle(
-                color = AstraText,
+                color = BalloonText,
                 fontSize = 16.sp,
             ),
-            cursorBrush = androidx.compose.ui.graphics.SolidColor(AstraText),
+            cursorBrush = androidx.compose.ui.graphics.SolidColor(BalloonText),
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(50))
-                .background(AstraGlass.copy(alpha = 0.92f))
-                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .background(BalloonGlass.copy(alpha = 0.92f))
+                .border(0.5.dp, BalloonHairline, RoundedCornerShape(50))
                 .padding(horizontal = 20.dp, vertical = 16.dp),
         )
         Spacer(Modifier.height(14.dp))
         Text(
             stringResource(R.string.onboarding_survey_local),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 12.5.sp,
         )
         Spacer(Modifier.weight(1f))
-        AstraCta(stringResource(R.string.onboarding_continue)) {
+        BalloonCta(stringResource(R.string.onboarding_continue)) {
             onDone(name, picks, style)
         }
         Spacer(Modifier.height(16.dp))
@@ -1046,11 +1048,11 @@ private fun ChipWrap(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(
-                                if (isSelected) Color.White else AstraGlass.copy(alpha = 0.92f),
+                                if (isSelected) Color.White else BalloonGlass.copy(alpha = 0.92f),
                             )
                             .border(
                                 0.5.dp,
-                                if (isSelected) Color.White else AstraHairline,
+                                if (isSelected) Color.White else BalloonHairline,
                                 RoundedCornerShape(50),
                             )
                             .clickable { onToggle(option) }
@@ -1058,7 +1060,7 @@ private fun ChipWrap(
                     ) {
                         Text(
                             option,
-                            color = if (isSelected) Color(0xFF0B0F14) else AstraText,
+                            color = if (isSelected) Color(0xFF0B0F14) else BalloonText,
                             fontSize = 14.sp,
                         )
                     }
@@ -1091,7 +1093,7 @@ private fun MorphStep(onEnterChat: () -> Unit) {
         Spacer(Modifier.weight(1f))
         Text(
             stringResource(R.string.onboarding_morph_title),
-            color = AstraText,
+            color = BalloonText,
             fontSize = 28.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.alpha(p),
@@ -1099,7 +1101,7 @@ private fun MorphStep(onEnterChat: () -> Unit) {
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.onboarding_morph_sub),
-            color = AstraMuted,
+            color = BalloonMuted,
             fontSize = 14.5.sp,
             modifier = Modifier.alpha(p),
         )
@@ -1119,7 +1121,7 @@ private fun MorphStep(onEnterChat: () -> Unit) {
                         ),
                     ),
                 )
-                .border(0.5.dp, AstraHairline, RoundedCornerShape(50))
+                .border(0.5.dp, BalloonHairline, RoundedCornerShape(50))
                 .clickable(enabled = p > 0.6f, onClick = onEnterChat)
                 .padding(horizontal = 22.dp),
             contentAlignment = Alignment.CenterStart,
@@ -1131,20 +1133,20 @@ private fun MorphStep(onEnterChat: () -> Unit) {
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_plus),
                     contentDescription = null,
-                    tint = AstraMuted,
+                    tint = BalloonMuted,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(14.dp))
                 Text(
                     stringResource(R.string.onboarding_ask_hint),
-                    color = AstraMuted,
+                    color = BalloonMuted,
                     fontSize = 16.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Icon(
                     painter = painterResource(R.drawable.ic_keyline_mic),
                     contentDescription = null,
-                    tint = AstraMuted,
+                    tint = BalloonMuted,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(14.dp))
@@ -1165,7 +1167,7 @@ private fun MorphStep(onEnterChat: () -> Unit) {
             }
         }
         Spacer(Modifier.weight(1f))
-        AstraCta(
+        BalloonCta(
             stringResource(R.string.onboarding_lets_go),
             onClick = onEnterChat,
             enabled = p > 0.6f,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
@@ -25,6 +26,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -32,35 +35,44 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.theme.PoppinsBody
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Astra-style first-run backdrop (user reference video,
+ * Balloon-style first-run backdrop (user reference video,
  * 2026-12-19, left phone): black starfield, a thin wireframe
  * globe, and one big glass bubble that rises from the bottom
  * edge, shrinks into an orb at the globe's centre, and — at
  * the end of onboarding — stretches into the chat capsule.
  * Prompt chips and Keyline icons float around the globe the
  * way the reference's stickers burst upward; no emoji, no
- * copied artwork, our own words and icons.
+ * copied artwork, our own words and icons. Where the
+ * reference carries its inflated chrome wordmark, ours is
+ * the Vibe Chat balloon logo below — same stacked, puffy,
+ * foil-balloon language, our name only.
  *
  * Everything is Canvas + transform/alpha, drawn once per
  * frame only while this screen is up; reduced motion renders
  * the settled scene with no loops.
  */
 
-internal val AstraBlack = Color(0xFF05070A)
-internal val AstraText = Color(0xFFF4F7FA)
-internal val AstraMuted = Color(0xFFB9C4D0)
-internal val AstraGlass = Color(0xFF141A22)
-internal val AstraHairline = Color(0x33FFFFFF)
+internal val BalloonBlack = Color(0xFF05070A)
+internal val BalloonText = Color(0xFFF4F7FA)
+internal val BalloonMuted = Color(0xFFB9C4D0)
+internal val BalloonGlass = Color(0xFF141A22)
+internal val BalloonHairline = Color(0x33FFFFFF)
 
 /** Deterministic starfield: same sky every launch. */
 @Composable
@@ -251,15 +263,162 @@ internal fun FloatingDisc(
             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
             .size(42.dp)
             .clip(CircleShape)
-            .background(AstraGlass.copy(alpha = 0.88f))
-            .border(0.5.dp, AstraHairline, CircleShape),
+            .background(BalloonGlass.copy(alpha = 0.88f))
+            .border(0.5.dp, BalloonHairline, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = AstraText,
+            tint = BalloonText,
             modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
+/**
+ * The Vibe Chat balloon logo: "VIBE / CHAT" stacked like the
+ * reference wordmark, each letter an inflated chrome foil
+ * balloon — Poppins Black with a fat dark outline, a
+ * blue-grey mid rim, a vertical chrome gradient fill
+ * (bright top, deep belly, bright bounce at the bottom),
+ * and a soft white specular sheen shifted up-left. Letters
+ * tilt and swell a touch differently so the stack feels
+ * hand-tied, not typeset. The whole mark bobs gently;
+ * reduced motion holds it still.
+ */
+@Composable
+internal fun VibeChatBalloonLogo(modifier: Modifier = Modifier) {
+    val reduced = rememberReducedMotion()
+    val transition = rememberInfiniteTransition(label = "balloonBob")
+    val bob by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(4600, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "balloonDrift",
+    )
+    val t = if (reduced) 0.5f else bob
+    val lift = sin(t * PI.toFloat()) // 0 -> 1 -> 0 over the cycle
+    Column(
+        modifier = modifier
+            .semantics { contentDescription = "Vibe Chat" }
+            .graphicsLayer {
+                translationY = -lift * 10f
+                rotationZ = (t - 0.5f) * 1.1f
+                val swell = 1f + lift * 0.012f
+                scaleX = swell
+                scaleY = swell
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        BalloonWord("VIBE", tilts = listOf(-3.2f, 1.6f, -1.2f, 2.6f))
+        BalloonWord(
+            "CHAT",
+            tilts = listOf(2.4f, -1.8f, 1.4f, -2.8f),
+            modifier = Modifier.offset(y = (-14).dp),
+        )
+    }
+}
+
+@Composable
+private fun BalloonWord(
+    word: String,
+    tilts: List<Float>,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier) {
+        word.forEachIndexed { i, letter ->
+            BalloonLetter(letter.toString(), tilt = tilts.getOrElse(i) { 0f })
+        }
+    }
+}
+
+@Composable
+private fun BalloonLetter(letter: String, tilt: Float) {
+    val base = TextStyle(
+        fontFamily = PoppinsBody,
+        fontWeight = FontWeight.Black,
+        fontSize = 58.sp,
+        lineHeight = 58.sp,
+        textAlign = TextAlign.Center,
+    )
+    Box(
+        modifier = Modifier
+            .graphicsLayer { rotationZ = tilt }
+            .drawBehind {
+                // Soft drop shadow under the balloon, so the
+                // letters float over the starfield.
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.Black.copy(alpha = 0.55f),
+                            Color.Transparent,
+                        ),
+                    ),
+                    radius = size.minDimension * 0.72f,
+                    center = Offset(size.width / 2f, size.height * 0.72f),
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Outer foil seam: fat near-black outline.
+        Text(
+            letter,
+            style = base.copy(
+                brush = Brush.verticalGradient(
+                    listOf(Color(0xFF2A3646), Color(0xFF0B1119)),
+                ),
+                drawStyle = Stroke(width = 17f),
+            ),
+        )
+        // Mid rim: blue-grey edge light inside the seam.
+        Text(
+            letter,
+            style = base.copy(
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFB9D2EC),
+                        Color(0xFF5E7FA3),
+                        Color(0xFF31465E),
+                    ),
+                ),
+                drawStyle = Stroke(width = 8f),
+            ),
+        )
+        // Chrome belly: bright crown, deep middle, bounce light.
+        Text(
+            letter,
+            style = base.copy(
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color(0xFFFFFFFF),
+                        Color(0xFFDCE9F5),
+                        Color(0xFF8FB0D1),
+                        Color(0xFF3E5A78),
+                        Color(0xFF162636),
+                        Color(0xFF7FA6C9),
+                        Color(0xFFE8F2FB),
+                    ),
+                ),
+            ),
+        )
+        // Specular sheen, nudged up-left like foil catching light.
+        Text(
+            letter,
+            style = base.copy(
+                brush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.85f),
+                        Color.White.copy(alpha = 0.0f),
+                    ),
+                    startY = 0f,
+                    endY = 80f,
+                ),
+            ),
+            modifier = Modifier.offset(x = (-1.5).dp, y = (-2).dp),
         )
     }
 }

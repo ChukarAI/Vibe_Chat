@@ -1,7 +1,7 @@
 package com.vibelocal.app.ui.onboarding
 
 /**
- * Pure first-run flow logic (Astra-style onboarding, 2026-12-19):
+ * Pure first-run flow logic (Balloon-style onboarding, 2026-12-19):
  * Welcome -> phone check (consent) -> model -> Auto-tune ->
  * short survey -> the glass bubble morphs into the chat capsule.
  * Kept Android-free so the ordering/ranking rules are testable
