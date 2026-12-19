@@ -11,20 +11,31 @@
 //! - [`agent`]: outward-only worker loop with battery/thermal guards.
 //! - [`workload`]: mandelbrot, primes, wordcount, llm_batch, moe_distributed.
 //! - [`moe_grid`]: fleet expert partitioning, shard routing, drop recovery.
+//! - [`transport`]: BLE vs Wi-Fi payload policy (size, class, battery,
+//!   approval + permission, route preference, control gating).
+//! - [`pairing`]: first-time pairing confirmation codes and the
+//!   per-device key registry strangers are rejected against.
+//! - [`hub`]: transferable hub election (priority, then score).
+//! - [`residency`]: one on-demand model at a time, always-ready exempt,
+//!   idle unload.
 //!
 //! Licensed under Apache-2.0.
 
 pub mod agent;
 pub mod auth;
 pub mod grid_discovery;
+pub mod hub;
 pub mod metrics;
 pub mod moe_grid;
 pub mod node;
+pub mod pairing;
 pub mod persist;
 pub mod proto;
+pub mod residency;
 pub mod routing;
 pub mod scheduler;
 pub mod server;
+pub mod transport;
 pub mod workload;
 
 pub use agent::{AgentConfig, AgentHandle, start_agent};

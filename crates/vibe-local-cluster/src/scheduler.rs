@@ -13,7 +13,7 @@ use crate::proto::{
     Caps, JOB_CANCELLED, JOB_DONE, JOB_FAILED, JOB_QUEUED, JOB_RUNNING, Job, Node, ResultMsg,
     StateResponse, TASK_LLM_BATCH, Task, TaskLeaseRef,
 };
-use crate::routing::score_node_for_capability;
+use crate::routing::{META_PRIORITY_NODES, parse_priority_nodes, score_node_for_capability};
 use vibe_local_core::util::iso8601_from_unix;
 
 pub const LEASE_BASE: Duration = Duration::from_secs(15);
@@ -490,6 +490,16 @@ impl Queue {
         // stable, so existing queue order is preserved on ties. Computed
         // up front (immutable borrow) because the scan below holds a
         // mutable borrow of the node.
+        // User node priority per job (meta "priority_nodes", comma list
+        // in preference order), parsed once for scoring + deferral.
+        let priority_by_job: BTreeMap<String, Vec<String>> = inner
+            .jobs
+            .iter()
+            .filter_map(|(id, js)| {
+                let priority = parse_priority_nodes(js.j.meta.get(META_PRIORITY_NODES)?);
+                (!priority.is_empty()).then(|| (id.clone(), priority))
+            })
+            .collect();
         let order: Vec<usize> = {
             let Some(node) = inner.nodes.get(node_id) else {
                 return Vec::new();
@@ -503,7 +513,15 @@ impl Queue {
                         .jobs
                         .get(&qt.task.job_id)
                         .and_then(|js| js.j.required_capability.as_deref());
-                    score_node_for_capability(&node.caps, cap)
+                    let mut score = score_node_for_capability(&node.caps, cap);
+                    // A job the user pinned to this node is seen first.
+                    if priority_by_job
+                        .get(&qt.task.job_id)
+                        .is_some_and(|priority| priority.iter().any(|id| id == node_id))
+                    {
+                        score += 1000.0;
+                    }
+                    score
                 })
                 .collect();
             order.sort_by(|&a, &b| {
@@ -553,6 +571,32 @@ impl Queue {
                     }
                     if let Some(cap) = &js.j.required_capability
                         && !n.caps.capabilities.iter().any(|c| c == cap)
+                    {
+                        continue;
+                    }
+                    // User node priority: while a higher-ranked
+                    // preferred node is online and could take this
+                    // task, lower-ranked and unlisted nodes defer it
+                    // (pull leasing would otherwise let whoever polls
+                    // first steal it). Higher-ranked offline / absent /
+                    // paused / incapable = fallback down the list.
+                    if let Some(priority) = priority_by_job.get(&qt.task.job_id)
+                        && priority[..priority
+                            .iter()
+                            .position(|id| id == node_id)
+                            .unwrap_or(priority.len())]
+                            .iter()
+                            .any(|id| {
+                                inner.nodes.get(id).is_some_and(|p| {
+                                    now.duration_since(p.seen) < OFFLINE_AFTER
+                                        && p.paused.is_empty()
+                                        && p.guard_reason().is_empty()
+                                        && Self::can_execute(p, &qt.task)
+                                        && js.j.required_capability.as_ref().is_none_or(|cap| {
+                                            p.caps.capabilities.iter().any(|c| c == cap)
+                                        })
+                                })
+                            })
                     {
                         continue;
                     }
@@ -1857,5 +1901,43 @@ mod tests {
         assert_eq!(snap.jobs[0].status, JOB_FAILED);
         assert!(snap.jobs[0].error.contains("no node can run workload"));
         assert_eq!(q.unsupported_total(), 1);
+    }
+
+    #[test]
+    fn priority_nodes_defer_nonpreferred_and_fall_back_when_offline() {
+        let q = Queue::new();
+        let phone = q.join("phone", caps());
+        let pc = q.join("pc", caps());
+        let mut j = job("j1");
+        j.meta
+            .insert(META_PRIORITY_NODES.into(), format!("{phone},{pc}"));
+        q.add_job(j, vec![task("j1", "t1", 10)]);
+        // The PC polls first but defers: the user's preferred phone is
+        // online and can take the task.
+        assert!(q.lease(&pc, "").is_none());
+        assert_eq!(q.lease(&phone, "").unwrap().id, "t1");
+
+        // Preferred node offline: fallback lets the PC lease instead of
+        // the job waiting forever.
+        let q = Queue::new();
+        let phone = q.join("phone", caps());
+        let pc = q.join("pc", caps());
+        {
+            let mut inner = q.inner.lock().unwrap();
+            inner.nodes.get_mut(&phone).unwrap().seen =
+                Instant::now() - OFFLINE_AFTER - Duration::from_secs(1);
+        }
+        let mut j = job("j1");
+        j.meta.insert(META_PRIORITY_NODES.into(), phone.clone());
+        q.add_job(j, vec![task("j1", "t1", 10)]);
+        assert_eq!(q.lease(&pc, "").unwrap().id, "t1");
+
+        // Priority naming only unknown nodes also falls back.
+        let q = Queue::new();
+        let pc = q.join("pc", caps());
+        let mut j = job("j1");
+        j.meta.insert(META_PRIORITY_NODES.into(), "n99, n98".into());
+        q.add_job(j, vec![task("j1", "t1", 10)]);
+        assert_eq!(q.lease(&pc, "").unwrap().id, "t1");
     }
 }

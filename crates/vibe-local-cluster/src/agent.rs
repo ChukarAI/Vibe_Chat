@@ -38,6 +38,14 @@ pub struct AgentConfig {
     pub capabilities: Vec<String>,
     /// Max time to wait for the coordinator on join; zero = retry forever (CLI).
     pub join_timeout: Duration,
+    /// In-app display name (spec: separate from Bluetooth/device name).
+    pub display_name: String,
+    /// This device may act as hub/master (transferable hub).
+    pub hub_capable: bool,
+    /// User pre-approved Wi-Fi for large Grid transfers.
+    pub wifi_approved: bool,
+    /// Keep models resident (opt-in); default load-on-request + idle unload.
+    pub always_ready: bool,
 }
 
 impl Default for AgentConfig {
@@ -54,6 +62,10 @@ impl Default for AgentConfig {
             caps_override: None,
             capabilities: Vec::new(),
             join_timeout: Duration::ZERO,
+            display_name: String::new(),
+            hub_capable: true,
+            wifi_approved: false,
+            always_ready: false,
         }
     }
 }
@@ -263,6 +275,19 @@ impl Agent {
             None => node::detect(),
         };
         c.score = self.caps_score;
+        if !self.cfg.display_name.is_empty() {
+            c.display_name = self.cfg.display_name.clone();
+        }
+        c.hub_capable = self.cfg.hub_capable;
+        c.wifi_approved = self.cfg.wifi_approved;
+        for m in &mut c.models {
+            m.always_ready = self.cfg.always_ready;
+        }
+        // Android phones can also speak BLE (GridBle transport in the
+        // app); the Rust agent itself only dials Wi-Fi/LAN.
+        if c.os == "android" && !c.transports.iter().any(|t| t == "ble") {
+            c.transports.push("ble".to_string());
+        }
         if !self.cfg.capabilities.is_empty() {
             c.capabilities.clear();
             for cap in &self.cfg.capabilities {

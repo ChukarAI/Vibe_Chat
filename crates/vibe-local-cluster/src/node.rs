@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
-use crate::proto::{Caps, VERSION};
+use crate::proto::{Caps, DeviceKind, GridModelInfo, VERSION};
+use crate::transport::TRANSPORT_WIFI;
 use vibe_local_core::device::DeviceCapabilities;
 use vibe_local_core::hardware::HardwareProbe;
 
@@ -249,6 +250,20 @@ pub fn detect() -> Caps {
             vibe_local_engine::ternary_lut_compiled(),
         )),
         loaded_models: Vec::new(),
+        // Phone + PC are the supported grid scope; both can host the
+        // hub. Laptop/sensor/server kinds are set by platform layers
+        // that know better. Only Wi-Fi is advertised: this crate has no
+        // BLE radio yet, so claiming "ble" would be a lie.
+        device_kind: match hw.os.as_str() {
+            "android" | "ios" => DeviceKind::Phone,
+            _ => DeviceKind::Pc,
+        },
+        display_name: String::new(),
+        hub_capable: true,
+        hub_priority: 0,
+        models: Vec::new(),
+        transports: vec![TRANSPORT_WIFI.to_string()],
+        wifi_approved: false,
     };
     if let Some((pct, charging)) = battery() {
         caps.battery_pct = pct;
@@ -262,6 +277,18 @@ pub fn detect() -> Caps {
     caps.has_local_llm = has;
     caps.local_llm_models = models.iter().map(|m| m.id.clone()).collect();
     caps.loaded_models = caps.local_llm_models.clone();
+    // Per-task model list for grid routing: probed local models are
+    // resident LLMs (embedding models serve embed_rag). always_ready is
+    // a user setting the platform layer owns, so it stays false here.
+    caps.models = models
+        .iter()
+        .map(|m| GridModelInfo {
+            name: m.id.clone(),
+            task: if m.embedding { "embed_rag" } else { "llm" }.to_string(),
+            loaded: true,
+            always_ready: false,
+        })
+        .collect();
     caps.capabilities = infer_capabilities(
         has,
         &models,

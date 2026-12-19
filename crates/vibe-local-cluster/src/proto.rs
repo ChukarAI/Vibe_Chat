@@ -76,6 +76,58 @@ fn is_empty_smap(v: &BTreeMap<String, String>) -> bool {
 fn is_empty_ps(v: &BTreeMap<String, f64>) -> bool {
     v.is_empty()
 }
+fn is_unknown_kind(v: &DeviceKind) -> bool {
+    *v == DeviceKind::Unknown
+}
+
+/// What sort of device a node is. Phone + PC are the supported scope
+/// today; sensor/server exist so the same protocol covers IoT later.
+/// Unknown values from newer agents deserialize as `Unknown` instead of
+/// failing the whole poll.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceKind {
+    Phone,
+    Pc,
+    Laptop,
+    Sensor,
+    Server,
+    #[default]
+    #[serde(other)]
+    Unknown,
+}
+
+impl DeviceKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            DeviceKind::Phone => "phone",
+            DeviceKind::Pc => "pc",
+            DeviceKind::Laptop => "laptop",
+            DeviceKind::Sensor => "sensor",
+            DeviceKind::Server => "server",
+            DeviceKind::Unknown => "unknown",
+        }
+    }
+}
+
+/// Model task labels a device can advertise models for.
+pub const MODEL_TASKS: [&str; 6] = ["llm", "vision", "stt", "tts", "image_gen", "embed_rag"];
+
+/// One model a device owns, tagged with the task it serves. `loaded`
+/// means resident right now; `always_ready` models are exempt from the
+/// one-on-demand-model residency rule and idle unload (see `residency`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct GridModelInfo {
+    pub name: String,
+    /// One of [`MODEL_TASKS`] ("llm", "vision", "stt", "tts",
+    /// "image_gen", "embed_rag"); free-form so newer tasks still parse.
+    #[serde(default, skip_serializing_if = "is_empty_str")]
+    pub task: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub loaded: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub always_ready: bool,
+}
 
 /// Caps describes what a device can do right now; refreshed on every poll.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -110,6 +162,48 @@ pub struct Caps {
     /// Models currently resident on this node (advertised, not verified).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loaded_models: Vec<String>,
+    // --- Vibe Grid device identity / hub / transport (all defaulted so
+    // compost v0.7.0 agents without them still parse, and skipped when
+    // default so old coordinators see the old wire shape) ---
+    #[serde(default, skip_serializing_if = "is_unknown_kind")]
+    pub device_kind: DeviceKind,
+    /// Human-facing name for device lists ("Nikan's phone"); empty =
+    /// fall back to the node name.
+    #[serde(default, skip_serializing_if = "is_empty_str")]
+    pub display_name: String,
+    /// This device can act as the grid hub (the controlling node).
+    /// Hub is transferable: any capable online node can take over.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hub_capable: bool,
+    /// User-set hub preference; higher wins hub election, then score.
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub hub_priority: i32,
+    /// Models this device owns, per task, with residency flags.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub models: Vec<GridModelInfo>,
+    /// Transports this device can use: "ble", "wifi" (see `transport`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub transports: Vec<String>,
+    /// Wi-Fi transfers to/from this device were previously approved
+    /// (pairing-time approval). Large payloads still need per-transfer
+    /// user permission on top of this.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub wifi_approved: bool,
+}
+
+impl Caps {
+    /// First advertised model serving `task`, if any.
+    pub fn model_for_task(&self, task: &str) -> Option<&GridModelInfo> {
+        self.models.iter().find(|m| m.task == task)
+    }
+
+    /// Whether a model for `task` is resident right now.
+    pub fn has_loaded_model_for_task(&self, task: &str) -> bool {
+        self.models.iter().any(|m| m.task == task && m.loaded)
+            // Legacy agents only report loaded model names; with a local
+            // LLM present those names are LLM weights.
+            || (task == "llm" && self.has_local_llm && !self.loaded_models.is_empty())
+    }
 }
 
 /// Known capability labels for heterogeneous task routing.
@@ -488,16 +582,88 @@ mod tests {
         .unwrap();
         assert!(legacy.capabilities.is_empty());
         assert!(legacy.loaded_models.is_empty());
-        assert!(
-            !serde_json::to_string(&legacy)
-                .unwrap()
-                .contains("capabilities")
-        );
+        // Grid identity fields default on old agents and stay off the wire.
+        assert_eq!(legacy.device_kind, DeviceKind::Unknown);
+        assert!(legacy.display_name.is_empty());
+        assert!(!legacy.hub_capable);
+        assert_eq!(legacy.hub_priority, 0);
+        assert!(legacy.models.is_empty());
+        assert!(legacy.transports.is_empty());
+        assert!(!legacy.wifi_approved);
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        for absent in [
+            "capabilities",
+            "device_kind",
+            "display_name",
+            "hub_capable",
+            "hub_priority",
+            "models",
+            "transports",
+            "wifi_approved",
+        ] {
+            assert!(
+                !legacy_json.contains(absent),
+                "{absent} leaked: {legacy_json}"
+            );
+        }
         let mut c = legacy.clone();
         c.capabilities = vec!["llm".into(), "vision".into()];
         c.loaded_models = vec!["qwen2.5-7b".into()];
         let back: Caps = serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
         assert_eq!(back, c);
+    }
+
+    #[test]
+    fn grid_caps_roundtrip_and_device_kind_wire() {
+        let c = Caps {
+            device_kind: DeviceKind::Phone,
+            display_name: "phone".into(),
+            hub_capable: true,
+            hub_priority: 5,
+            models: vec![
+                GridModelInfo {
+                    name: "stt-small".into(),
+                    task: "stt".into(),
+                    loaded: false,
+                    always_ready: false,
+                },
+                GridModelInfo {
+                    name: "llm-2b".into(),
+                    task: "llm".into(),
+                    loaded: true,
+                    always_ready: true,
+                },
+            ],
+            transports: vec!["ble".into(), "wifi".into()],
+            wifi_approved: true,
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&c).unwrap();
+        assert!(json.contains("\"device_kind\":\"phone\""), "{json}");
+        assert!(json.contains("\"hub_priority\":5"), "{json}");
+        // Defaulted model flags stay off the wire.
+        assert!(!json.contains("\"loaded\":false"), "{json}");
+        let back: Caps = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, c);
+        assert_eq!(back.model_for_task("stt").unwrap().name, "stt-small");
+        assert!(back.has_loaded_model_for_task("llm"));
+        assert!(!back.has_loaded_model_for_task("stt"));
+
+        for (kind, wire) in [
+            (DeviceKind::Phone, "phone"),
+            (DeviceKind::Pc, "pc"),
+            (DeviceKind::Laptop, "laptop"),
+            (DeviceKind::Sensor, "sensor"),
+            (DeviceKind::Server, "server"),
+            (DeviceKind::Unknown, "unknown"),
+        ] {
+            assert_eq!(kind.as_str(), wire);
+            let parsed: DeviceKind = serde_json::from_str(&format!("\"{wire}\"")).unwrap();
+            assert_eq!(parsed, kind);
+        }
+        // A future agent's new kind must not break parsing.
+        let future: DeviceKind = serde_json::from_str("\"watch\"").unwrap();
+        assert_eq!(future, DeviceKind::Unknown);
     }
 
     #[test]

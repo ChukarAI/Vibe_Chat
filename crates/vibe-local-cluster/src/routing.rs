@@ -13,7 +13,7 @@
 //! CPU/NPU-only node scores above a VRAM-backed node for the same ternary
 //! task, and free RAM breaks ties (large ternary weights + KV cache).
 
-use crate::proto::Caps;
+use crate::proto::{Caps, Node};
 
 /// Score of this node for a task requiring `required_capability`
 /// (`None` = the job stamps no capability). Higher is better; 0.0 means
@@ -35,6 +35,63 @@ pub fn node_supports_sdt(caps: &Caps) -> bool {
         Some(dev) => dev.supports_ternary_lut || dev.npu_backend.is_some(),
         None => false,
     }
+}
+
+/// Job-meta key carrying the user's preferred node ids for a job, as a
+/// comma-separated list in preference order (e.g. `"n3,n1"`).
+pub const META_PRIORITY_NODES: &str = "priority_nodes";
+
+/// Parse a [`META_PRIORITY_NODES`] meta value: comma-separated node ids
+/// in preference order, whitespace-trimmed, empties dropped, duplicates
+/// removed keeping first occurrence.
+pub fn parse_priority_nodes(value: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for part in value.split(',') {
+        let id = part.trim();
+        if !id.is_empty() && !out.iter().any(|seen| seen == id) {
+            out.push(id.to_string());
+        }
+    }
+    out
+}
+
+/// Whether this node can serve `task` (a model task label: "llm",
+/// "vision", "stt", "tts", "image_gen", "embed_rag", ...): it owns a
+/// model for the task, advertises the capability label, or — legacy
+/// agents — reports a local LLM for "llm".
+pub fn node_can_serve_task(caps: &Caps, task: &str) -> bool {
+    caps.model_for_task(task).is_some()
+        || caps.capabilities.iter().any(|c| c == task)
+        || (task == "llm" && caps.has_local_llm)
+}
+
+/// Pick the node to run `task` on.
+///
+/// Only online nodes that can serve the task are eligible. The user's
+/// priority list wins first — the earliest listed eligible node is
+/// chosen, falling back down the list (and then to unlisted nodes) when
+/// a preferred device is offline or cannot serve the task. Among
+/// unlisted nodes, one with the model already loaded beats one that
+/// would have to load it; then higher compute score; then smallest id
+/// so every device resolves ties the same way.
+pub fn choose_node_for_task<'a>(
+    nodes: &'a [Node],
+    task: &str,
+    user_priority_node_ids: &[String],
+) -> Option<&'a Node> {
+    let eligible = |n: &Node| n.online && node_can_serve_task(&n.caps, task);
+    for preferred_id in user_priority_node_ids {
+        if let Some(node) = nodes.iter().find(|n| &n.id == preferred_id && eligible(n)) {
+            return Some(node);
+        }
+    }
+    nodes.iter().filter(|n| eligible(n)).max_by(|a, b| {
+        a.caps
+            .has_loaded_model_for_task(task)
+            .cmp(&b.caps.has_loaded_model_for_task(task))
+            .then_with(|| a.caps.score.total_cmp(&b.caps.score))
+            .then_with(|| b.id.cmp(&a.id))
+    })
 }
 
 fn score_ternary_node(caps: &Caps) -> f32 {
@@ -98,7 +155,149 @@ mod tests {
                 npu_diagnostics: vec![],
             }),
             loaded_models: vec![],
+            ..Default::default()
         }
+    }
+
+    fn grid_node(
+        id: &str,
+        online: bool,
+        score: f64,
+        models: Vec<crate::proto::GridModelInfo>,
+    ) -> Node {
+        Node {
+            id: id.into(),
+            node_uuid: String::new(),
+            name: id.into(),
+            caps: Caps {
+                score,
+                models,
+                ..Default::default()
+            },
+            joined_at: String::new(),
+            last_seen: String::new(),
+            online,
+            rate: 0.0,
+            running: 0,
+            done: 0,
+            failed: 0,
+            speed_factor: 0.0,
+            preset_speeds: std::collections::BTreeMap::new(),
+            paused: String::new(),
+        }
+    }
+
+    fn model(name: &str, task: &str, loaded: bool) -> crate::proto::GridModelInfo {
+        crate::proto::GridModelInfo {
+            name: name.into(),
+            task: task.into(),
+            loaded,
+            always_ready: false,
+        }
+    }
+
+    #[test]
+    fn choose_node_prefers_loaded_model_then_score() {
+        let nodes = vec![
+            grid_node("pc", true, 9.0, vec![model("vision-big", "vision", false)]),
+            grid_node(
+                "phone",
+                true,
+                1.0,
+                vec![model("vision-small", "vision", true)],
+            ),
+            grid_node("laptop", true, 5.0, vec![model("llm-7b", "llm", true)]),
+        ];
+        // Loaded beats faster-but-unloaded; laptop has no vision model.
+        assert_eq!(
+            choose_node_for_task(&nodes, "vision", &[]).unwrap().id,
+            "phone"
+        );
+        assert_eq!(
+            choose_node_for_task(&nodes, "llm", &[]).unwrap().id,
+            "laptop"
+        );
+        // Nobody serves TTS.
+        assert!(choose_node_for_task(&nodes, "tts", &[]).is_none());
+
+        // Both loaded: higher score wins.
+        let nodes = vec![
+            grid_node("phone", true, 1.0, vec![model("v", "vision", true)]),
+            grid_node("pc", true, 9.0, vec![model("v", "vision", true)]),
+        ];
+        assert_eq!(
+            choose_node_for_task(&nodes, "vision", &[]).unwrap().id,
+            "pc"
+        );
+    }
+
+    #[test]
+    fn choose_node_user_priority_with_offline_fallback() {
+        let nodes = vec![
+            grid_node("phone", true, 1.0, vec![model("stt", "stt", false)]),
+            grid_node("pc", true, 9.0, vec![model("stt", "stt", true)]),
+        ];
+        // User prefers the phone for STT even though the PC has it
+        // loaded and is faster: explicit priority wins.
+        let priority = vec!["phone".to_string(), "pc".to_string()];
+        assert_eq!(
+            choose_node_for_task(&nodes, "stt", &priority).unwrap().id,
+            "phone"
+        );
+        // Preferred device offline: fall back to the next priority...
+        let mut nodes = nodes;
+        nodes[0].online = false;
+        assert_eq!(
+            choose_node_for_task(&nodes, "stt", &priority).unwrap().id,
+            "pc"
+        );
+        // ...and to unlisted eligible nodes when no priority is usable.
+        let priority = vec!["gone".to_string(), "phone".to_string()];
+        assert_eq!(
+            choose_node_for_task(&nodes, "stt", &priority).unwrap().id,
+            "pc"
+        );
+        // Preferred online but cannot serve the task: also falls back.
+        nodes[0].online = true;
+        nodes[0].caps.models.clear();
+        let priority = vec!["phone".to_string()];
+        assert_eq!(
+            choose_node_for_task(&nodes, "stt", &priority).unwrap().id,
+            "pc"
+        );
+    }
+
+    #[test]
+    fn choose_node_capability_label_and_legacy_llm() {
+        // Capability label without a model list still counts.
+        let mut labelled = grid_node("labelled", true, 1.0, vec![]);
+        labelled.caps.capabilities = vec!["tts".into()];
+        // Legacy compost agent: local LLM flag only.
+        let mut legacy = grid_node("legacy", true, 2.0, vec![]);
+        legacy.caps.has_local_llm = true;
+        legacy.caps.loaded_models = vec!["qwen-7b".into()];
+        // Plain compute node serves no model task.
+        let plain = grid_node("plain", true, 9.0, vec![]);
+        let nodes = vec![plain, legacy, labelled];
+        assert_eq!(
+            choose_node_for_task(&nodes, "tts", &[]).unwrap().id,
+            "labelled"
+        );
+        assert_eq!(
+            choose_node_for_task(&nodes, "llm", &[]).unwrap().id,
+            "legacy"
+        );
+        assert!(choose_node_for_task(&nodes, "vision", &[]).is_none());
+    }
+
+    #[test]
+    fn parse_priority_nodes_trims_dedupes_and_drops_empties() {
+        assert_eq!(
+            parse_priority_nodes(" n3, n1 ,,n3, n2 "),
+            vec!["n3".to_string(), "n1".to_string(), "n2".to_string()]
+        );
+        assert!(parse_priority_nodes("").is_empty());
+        assert!(parse_priority_nodes(" , ,").is_empty());
     }
 
     #[test]
