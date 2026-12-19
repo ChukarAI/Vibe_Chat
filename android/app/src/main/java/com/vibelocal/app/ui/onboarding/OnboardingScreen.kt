@@ -42,6 +42,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,26 +144,17 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .background(BalloonBlack),
     ) {
-        Starfield(Modifier.fillMaxSize())
         // Globe + bubble sit behind the welcome/check heroes;
-        // later steps keep a dimmer globe as a backdrop.
-        val heroAlpha = if (step == OnboardingStep.WELCOME || step == OnboardingStep.CHECK) {
-            1f
-        } else {
-            0.35f
-        }
-        WireGlobe(
-            modifier = Modifier
-                .size(300.dp)
-                .align(Alignment.TopCenter)
-                .offset(y = 234.dp)
-                .alpha(heroAlpha),
-        )
-        GlassBubble(
-            progress = bubble.value,
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(heroAlpha),
+        // later steps keep a dimmer globe as a backdrop. Its
+        // own composable so download-progress recompositions
+        // of this screen never redraw the starfield/globe.
+        OnboardingBackdrop(
+            heroAlpha = if (step == OnboardingStep.WELCOME || step == OnboardingStep.CHECK) {
+                1f
+            } else {
+                0.35f
+            },
+            bubble = bubble,
         )
 
         Column(
@@ -200,7 +193,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
             ) { current ->
                 when (current) {
                     OnboardingStep.WELCOME -> WelcomeStep(
-                        bubbleProgress = bubble.value,
+                        bubble = bubble,
                         onSwipeEnter = enterBubble,
                         onStart = { step = OnboardingStep.CHECK },
                     )
@@ -250,6 +243,32 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * Starfield + globe + bubble, isolated from the screen's
+ * state/download recompositions: with stable params Compose
+ * skips it entirely, and the bubble value is read only in
+ * the canvas draw block.
+ */
+@Composable
+private fun OnboardingBackdrop(heroAlpha: Float, bubble: State<Float>) {
+    Box(Modifier.fillMaxSize()) {
+        Starfield(Modifier.fillMaxSize())
+        WireGlobe(
+            modifier = Modifier
+                .size(300.dp)
+                .align(Alignment.TopCenter)
+                .offset(y = 234.dp)
+                .alpha(heroAlpha),
+        )
+        GlassBubble(
+            progress = { bubble.value },
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(heroAlpha),
+        )
+    }
+}
+
 /** White pill CTA, the reference's "Let's go" button. */
 @Composable
 private fun BalloonCta(
@@ -285,17 +304,23 @@ private fun BalloonGhost(label: String, onClick: () -> Unit) {
 
 @Composable
 private fun WelcomeStep(
-    bubbleProgress: Float,
+    bubble: State<Float>,
     onSwipeEnter: () -> Unit,
     onStart: () -> Unit,
 ) {
-    val p = bubbleProgress.coerceIn(0f, 1f)
     // Reference sequence: balloon wordmark over the rising
     // dome ("Swipe up to enter"), wordmark dissolves as the
     // bubble shrinks into the globe orb, stickers burst
-    // upward, headline + white pill settle below.
-    val logoAlpha = (1f - p * 1.9f).coerceIn(0f, 1f)
-    val reveal = ((p - 0.62f) / 0.38f).coerceIn(0f, 1f)
+    // upward, headline + white pill settle below. The bubble
+    // value is read only in layer blocks below (plus three
+    // threshold booleans), so its entry animation recomposes
+    // nothing — it used to recompose this whole step, logo
+    // and stickers included, every frame.
+    val reduced = rememberReducedMotion()
+    val clock = rememberBalloonClock(reduced)
+    val logoVisible by remember { derivedStateOf { bubble.value < 0.53f } }
+    val swipeVisible by remember { derivedStateOf { bubble.value < 0.4f } }
+    val revealed by remember { derivedStateOf { bubble.value > 0.962f } }
     // Rotating third headline line, like the reference.
     val rotating = listOf(
         stringResource(R.string.onboarding_welcome_rot1),
@@ -303,8 +328,8 @@ private fun WelcomeStep(
         stringResource(R.string.onboarding_welcome_rot3),
     )
     var rotIndex by remember { mutableStateOf(0) }
-    LaunchedEffect(reveal > 0.9f) {
-        if (reveal > 0.9f) {
+    LaunchedEffect(revealed) {
+        if (revealed) {
             while (true) {
                 delay(2600)
                 rotIndex = (rotIndex + 1) % rotating.size
@@ -314,22 +339,23 @@ private fun WelcomeStep(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(p < 0.05f) {
-                if (p < 0.05f) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        if (dragAmount < -6f) onSwipeEnter()
-                    }
+            .pointerInput(Unit) {
+                detectVerticalDragGestures { _, dragAmount ->
+                    if (dragAmount < -6f && bubble.value < 0.05f) onSwipeEnter()
                 }
             },
     ) {
         // Wordmark, upper-middle, dissolves on entry.
-        if (logoAlpha > 0.01f) {
+        if (logoVisible) {
             VibeChatBalloonLogo(
+                clock = clock,
+                reduced = reduced,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = 118.dp)
-                    .alpha(logoAlpha)
                     .graphicsLayer {
+                        val p = bubble.value.coerceIn(0f, 1f)
+                        alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
                         val swell = 1f + p * 0.16f
                         scaleX = swell
                         scaleY = swell
@@ -341,10 +367,10 @@ private fun WelcomeStep(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(y = 300.dp)
-                .alpha(reveal)
                 .graphicsLayer {
-                    val rise = (1f - reveal) * 90f
-                    translationY = rise
+                    val reveal = ((bubble.value - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                    alpha = reveal
+                    translationY = (1f - reveal) * 90f
                     val grow = 0.55f + reveal * 0.45f
                     scaleX = grow
                     scaleY = grow
@@ -355,43 +381,50 @@ private fun WelcomeStep(
                 R.drawable.ic_keyline_message_sparkles,
                 stringResource(R.string.onboarding_chip_poem),
                 angleDeg = -128f, radiusDp = 150f, phase = 0.1f, rotationDeg = -6f,
+                clock = clock, reduced = reduced,
             )
             FloatingChip(
                 R.drawable.ic_keyline_eye,
                 stringResource(R.string.onboarding_chip_photo),
                 angleDeg = -52f, radiusDp = 148f, phase = 0.45f, rotationDeg = 5f,
+                clock = clock, reduced = reduced,
             )
             FloatingChip(
                 R.drawable.ic_keyline_code,
                 stringResource(R.string.onboarding_chip_code),
                 angleDeg = -162f, radiusDp = 118f, phase = 0.7f, rotationDeg = -4f,
+                clock = clock, reduced = reduced,
             )
             FloatingChip(
                 R.drawable.ic_keyline_mic,
                 stringResource(R.string.onboarding_chip_voice),
                 angleDeg = -18f, radiusDp = 122f, phase = 0.25f, rotationDeg = 7f,
+                clock = clock, reduced = reduced,
             )
             FloatingDisc(
                 R.drawable.ic_keyline_brain,
                 angleDeg = -96f, radiusDp = 168f, phase = 0.3f,
+                clock = clock, reduced = reduced,
                 discColor = Color(0xFFFDCC02), iconTint = Color(0xFF10151C),
                 discSizeDp = 46f,
             )
             FloatingDisc(
                 R.drawable.ic_keyline_image,
                 angleDeg = -72f, radiusDp = 104f, phase = 0.6f,
+                clock = clock, reduced = reduced,
                 discColor = Color(0xFFFF7A45), iconTint = Color.White,
                 discSizeDp = 38f,
             )
             FloatingDisc(
                 R.drawable.ic_keyline_smartphone,
                 angleDeg = -110f, radiusDp = 96f, phase = 0.85f,
+                clock = clock, reduced = reduced,
                 discColor = Color(0xFF2E4A63), iconTint = BalloonText,
                 discSizeDp = 34f,
             )
         }
         // Swipe hint inside the dome.
-        if (p < 0.4f) {
+        if (swipeVisible) {
             Text(
                 stringResource(R.string.onboarding_swipe_up),
                 color = BalloonMuted,
@@ -399,7 +432,9 @@ private fun WelcomeStep(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .offset(y = (-72).dp)
-                    .alpha(1f - p * 2.5f),
+                    .graphicsLayer {
+                        alpha = 1f - bubble.value.coerceIn(0f, 1f) * 2.5f
+                    },
             )
         }
         // Headline + pill, settled frame proportions: big
@@ -408,8 +443,11 @@ private fun WelcomeStep(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .alpha(reveal)
-                .graphicsLayer { translationY = (1f - reveal) * 36f },
+                .graphicsLayer {
+                    val reveal = ((bubble.value - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                    alpha = reveal
+                    translationY = (1f - reveal) * 36f
+                },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
@@ -545,20 +583,25 @@ private fun ModelStep(
     onUse: (MobileCatalogEntry) -> Unit,
     onContinue: () -> Unit,
 ) {
-    val entries = MOBILE_CATALOG_ANDROID.filter { it.standalone }
-    val byId = entries.associateBy { it.id }
-    val ranked = rankOnboardingModels(
-        entries.map { entry ->
-            ModelFitInput(
-                id = entry.id,
-                fits = fits(entry),
-                isOnboardingDefault = entry.isOnboarding,
-                sizeBytes = entry.sizeBytes,
-                hasCommunityRow = statFor(entry) != null,
-                downloaded = isDownloaded(entry),
-            )
-        },
-    ).mapNotNull { byId[it.id] }
+    // Ranked once per real input (RAM scan, community rows,
+    // downloaded set) — download progress ticks recompose
+    // this step and must not re-rank the catalog each time.
+    val ranked = remember(state.ramFreeMb, state.communityStats, state.downloadedFilenames) {
+        val entries = MOBILE_CATALOG_ANDROID.filter { it.standalone }
+        val byId = entries.associateBy { it.id }
+        rankOnboardingModels(
+            entries.map { entry ->
+                ModelFitInput(
+                    id = entry.id,
+                    fits = fits(entry),
+                    isOnboardingDefault = entry.isOnboarding,
+                    sizeBytes = entry.sizeBytes,
+                    hasCommunityRow = statFor(entry) != null,
+                    downloaded = isDownloaded(entry),
+                )
+            },
+        ).mapNotNull { byId[it.id] }
+    }
     val listState = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         Text(
@@ -1049,8 +1092,8 @@ private fun SurveyStep(
     var name by rememberSaveable { mutableStateOf("") }
     var picks by remember { mutableStateOf<List<String>>(emptyList()) }
     var style by remember { mutableStateOf<String?>(null) }
-    val useOptions = listOf("chat", "coding", "writing", "learning", "photos", "voice")
-    val styleOptions = listOf("short answers", "detailed answers", "step by step")
+    val useOptions = SurveyUseOptions
+    val styleOptions = SurveyStyleOptions
     Column(
         Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1121,27 +1164,37 @@ private fun SurveyStep(
     }
 }
 
+private val SurveyUseOptions =
+    listOf("chat", "coding", "writing", "learning", "photos", "voice")
+private val SurveyStyleOptions =
+    listOf("short answers", "detailed answers", "step by step")
+
 @Composable
 private fun ChipWrap(
     options: List<String>,
     selected: Set<String>,
     onToggle: (String) -> Unit,
 ) {
-    // Simple wrapping rows of selectable glass chips.
-    var rows = listOf<List<String>>()
-    var row = listOf<String>()
-    var width = 0
-    for (option in options) {
-        val w = option.length + 4
-        if (width + w > 34 && row.isNotEmpty()) {
-            rows = rows + listOf(row)
-            row = emptyList()
-            width = 0
+    // Simple wrapping rows of selectable glass chips,
+    // laid out once per option list (typing a name
+    // recomposes the survey, not this arithmetic).
+    val rows = remember(options) {
+        val out = mutableListOf<List<String>>()
+        var row = listOf<String>()
+        var width = 0
+        for (option in options) {
+            val w = option.length + 4
+            if (width + w > 34 && row.isNotEmpty()) {
+                out += row
+                row = emptyList()
+                width = 0
+            }
+            row = row + option
+            width += w
         }
-        row = row + option
-        width += w
+        if (row.isNotEmpty()) out += row
+        out
     }
-    if (row.isNotEmpty()) rows = rows + listOf(row)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { r ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1188,7 +1241,10 @@ private fun MorphStep(onEnterChat: () -> Unit) {
             morph.animateTo(1f, animationSpec = spring(dampingRatio = 0.82f, stiffness = 90f))
         }
     }
-    val p = morph.value.coerceIn(0f, 1f)
+    // Only the capsule below reads the morph value in
+    // composition; title/CTA read it in layer/threshold
+    // form so the spring recomposes one small subtree.
+    val ctaEnabled by remember { derivedStateOf { morph.value > 0.6f } }
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1199,83 +1255,93 @@ private fun MorphStep(onEnterChat: () -> Unit) {
             color = BalloonText,
             fontSize = 28.sp,
             fontWeight = FontWeight.Medium,
-            modifier = Modifier.alpha(p),
+            modifier = Modifier.graphicsLayer {
+                alpha = morph.value.coerceIn(0f, 1f)
+            },
         )
         Spacer(Modifier.height(8.dp))
         Text(
             stringResource(R.string.onboarding_morph_sub),
             color = BalloonMuted,
             fontSize = 14.5.sp,
-            modifier = Modifier.alpha(p),
+            modifier = Modifier.graphicsLayer {
+                alpha = morph.value.coerceIn(0f, 1f)
+            },
         )
         Spacer(Modifier.height(40.dp))
-        // Orb (72dp circle) -> capsule (full width, 64dp tall).
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = ((1f - p) * 120f).dp)
-                .height((72f - 8f * p).dp)
-                .clip(RoundedCornerShape(50))
-                .background(
-                    androidx.compose.ui.graphics.Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF2C4258),
-                            Color(0xFF121C27),
-                        ),
-                    ),
-                )
-                .border(0.5.dp, BalloonHairline, RoundedCornerShape(50))
-                .clickable(enabled = p > 0.6f, onClick = onEnterChat)
-                .padding(horizontal = 22.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().alpha(p),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_plus),
-                    contentDescription = null,
-                    tint = BalloonMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    stringResource(R.string.onboarding_ask_hint),
-                    color = BalloonMuted,
-                    fontSize = 16.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_mic),
-                    contentDescription = null,
-                    tint = BalloonMuted,
-                    modifier = Modifier.size(20.dp),
-                )
-                Spacer(Modifier.width(14.dp))
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(Color.White),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_keyline_arrow_up),
-                        contentDescription = null,
-                        tint = Color(0xFF0B0F14),
-                        modifier = Modifier.size(19.dp),
-                    )
-                }
-            }
-        }
+        MorphCapsule(morph = morph, onEnterChat = onEnterChat)
         Spacer(Modifier.weight(1f))
         BalloonCta(
             stringResource(R.string.onboarding_lets_go),
             onClick = onEnterChat,
-            enabled = p > 0.6f,
+            enabled = ctaEnabled,
         )
         Spacer(Modifier.height(16.dp))
+    }
+}
+
+private val MorphCapsuleBrush = androidx.compose.ui.graphics.Brush.radialGradient(
+    colors = listOf(
+        Color(0xFF2C4258),
+        Color(0xFF121C27),
+    ),
+)
+
+/** Orb (72dp circle) -> capsule (full width, 64dp tall). */
+@Composable
+private fun MorphCapsule(morph: State<Float>, onEnterChat: () -> Unit) {
+    val p = morph.value.coerceIn(0f, 1f)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = ((1f - p) * 120f).dp)
+            .height((72f - 8f * p).dp)
+            .clip(RoundedCornerShape(50))
+            .background(MorphCapsuleBrush)
+            .border(0.5.dp, BalloonHairline, RoundedCornerShape(50))
+            .clickable(enabled = p > 0.6f, onClick = onEnterChat)
+            .padding(horizontal = 22.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().alpha(p),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_plus),
+                contentDescription = null,
+                tint = BalloonMuted,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Text(
+                stringResource(R.string.onboarding_ask_hint),
+                color = BalloonMuted,
+                fontSize = 16.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                painter = painterResource(R.drawable.ic_keyline_mic),
+                contentDescription = null,
+                tint = BalloonMuted,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.White),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_arrow_up),
+                    contentDescription = null,
+                    tint = Color(0xFF0B0F14),
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
     }
 }
 

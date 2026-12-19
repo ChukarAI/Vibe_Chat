@@ -1,11 +1,5 @@
 package com.vibelocal.app.ui.onboarding
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,18 +16,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
@@ -41,15 +38,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.common.awaitAnimationTick
+import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.theme.PoppinsBody
 import kotlin.math.PI
 import kotlin.math.cos
-import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Balloon-style first-run backdrop (user reference video,
@@ -64,9 +61,18 @@ import kotlin.math.sin
  * the Vibe Chat balloon logo below — same stacked, puffy,
  * foil-balloon language, our name only.
  *
- * Everything is Canvas + transform/alpha, drawn once per
- * frame only while this screen is up; reduced motion renders
- * the settled scene with no loops.
+ * Light by construction (user, 2026-12-20: «سبک باشه»),
+ * with no effect removed: animated values are read only in
+ * the draw/layer phase, never in composition, so a tick
+ * redraws one small layer instead of recomposing the whole
+ * screen (the balloon logo alone is 32 text layers). All
+ * floating pieces share ONE ~30 fps deadline clock — the
+ * same cadence as the app's particles/lava — instead of an
+ * infinite transition each ticking at display rate; the
+ * bob amplitude and speed are unchanged. Static geometry
+ * (stars, globe lines, letter styles/brushes) is computed
+ * once and reused. Reduced motion renders the settled
+ * scene with no clock at all.
  */
 
 internal val BalloonBlack = Color(0xFF05070A)
@@ -75,66 +81,127 @@ internal val BalloonMuted = Color(0xFFB9C4D0)
 internal val BalloonGlass = Color(0xFF141A22)
 internal val BalloonHairline = Color(0x33FFFFFF)
 
+private const val TWO_PI = (2.0 * PI).toFloat()
+
+/**
+ * The one shared onboarding clock: elapsed seconds, updated
+ * on the app's ~30 fps animation deadline. Readers must
+ * read it inside a graphicsLayer/draw block so a tick only
+ * invalidates that layer. Never starts under reduced
+ * motion, and stops when the welcome step leaves.
+ */
+@Composable
+internal fun rememberBalloonClock(reduced: Boolean): State<Float> {
+    val clock = remember { mutableFloatStateOf(0f) }
+    val resumed = rememberLifecycleResumed()
+    LaunchedEffect(reduced, resumed) {
+        if (reduced || !resumed) return@LaunchedEffect
+        val startMs = System.currentTimeMillis()
+        val base = clock.floatValue
+        while (true) {
+            awaitAnimationTick { false }
+            clock.floatValue = base + (System.currentTimeMillis() - startMs) / 1000f
+        }
+    }
+    return clock
+}
+
 /** Deterministic starfield: same sky every launch. */
 @Composable
 internal fun Starfield(modifier: Modifier = Modifier) {
-    Canvas(modifier) {
-        var seed = 0x2F6E2B1
-        fun next(): Float {
-            seed = seed * 1103515245 + 12345
-            return ((seed ushr 16) and 0x7FFF) / 32767f
+    // x, y, radius, alpha per star, normalised; built once.
+    val stars = remember {
+        FloatArray(240 * 4).also { arr ->
+            var seed = 0x2F6E2B1
+            fun next(): Float {
+                seed = seed * 1103515245 + 12345
+                return ((seed ushr 16) and 0x7FFF) / 32767f
+            }
+            for (i in 0 until 240) {
+                arr[i * 4] = next()
+                arr[i * 4 + 1] = next()
+                arr[i * 4 + 2] = 0.5f + next() * 1.1f
+                arr[i * 4 + 3] = 0.18f + next() * 0.55f
+            }
         }
-        repeat(240) {
-            val x = next() * size.width
-            val y = next() * size.height
-            val r = 0.5f + next() * 1.1f
-            val a = 0.18f + next() * 0.55f
-            drawCircle(Color.White.copy(alpha = a), r, Offset(x, y))
+    }
+    Canvas(modifier) {
+        for (i in 0 until 240) {
+            drawCircle(
+                color = Color.White,
+                radius = stars[i * 4 + 2],
+                center = Offset(stars[i * 4] * size.width, stars[i * 4 + 1] * size.height),
+                alpha = stars[i * 4 + 3],
+            )
         }
     }
 }
+
+private val GlobeLatitudes = floatArrayOf(-0.82f, -0.58f, -0.3f, 0f, 0.3f, 0.58f, 0.82f)
+private val GlobeLongitudes = floatArrayOf(0.18f, 0.42f, 0.66f, 0.88f)
 
 /** Thin wireframe globe: outline + latitude/longitude ellipses. */
 @Composable
 internal fun WireGlobe(modifier: Modifier = Modifier, alpha: Float = 1f) {
+    val line = remember(alpha) { Color.White.copy(alpha = 0.26f * alpha) }
+    val stroke = remember { Stroke(1f) }
+    // Latitude offset -> half-width factor, sqrt done once.
+    val latitudes = remember {
+        GlobeLatitudes.map { f -> f to sqrt(1f - f * f) }
+    }
     Canvas(modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
         val r = minOf(size.width, size.height) / 2f
-        val line = Color.White.copy(alpha = 0.26f * alpha)
         rotate(degrees = -14f, pivot = c) {
-        drawCircle(line, r, c, style = Stroke(1f))
-        // Latitudes.
-        for (f in listOf(-0.82f, -0.58f, -0.3f, 0f, 0.3f, 0.58f, 0.82f)) {
-            val w = r * 2f * kotlin.math.sqrt(1f - f * f)
-            drawOval(
-                line,
-                topLeft = Offset(c.x - w / 2f, c.y + f * r - r * 0.16f),
-                size = Size(w, r * 0.32f),
-                style = Stroke(1f),
-            )
-        }
-        // Longitudes.
-        for (f in listOf(0.18f, 0.42f, 0.66f, 0.88f)) {
-            drawOval(
-                line,
-                topLeft = Offset(c.x - r * f, c.y - r),
-                size = Size(r * 2f * f, r * 2f),
-                style = Stroke(1f),
-            )
-        }
+            drawCircle(line, r, c, style = stroke)
+            for ((f, halfWidth) in latitudes) {
+                val w = r * 2f * halfWidth
+                drawOval(
+                    line,
+                    topLeft = Offset(c.x - w / 2f, c.y + f * r - r * 0.16f),
+                    size = Size(w, r * 0.32f),
+                    style = stroke,
+                )
+            }
+            for (f in GlobeLongitudes) {
+                drawOval(
+                    line,
+                    topLeft = Offset(c.x - r * f, c.y - r),
+                    size = Size(r * 2f * f, r * 2f),
+                    style = stroke,
+                )
+            }
         }
     }
 }
 
+private val BubbleBodyColors = listOf(
+    Color(0xFF3D5875).copy(alpha = 0.85f),
+    Color(0xFF16222F).copy(alpha = 0.92f),
+    Color(0xFF0A1119).copy(alpha = 0.96f),
+)
+private val BubbleRimColors = listOf(
+    Color.White.copy(alpha = 0.75f),
+    Color(0xFF7FB2E5).copy(alpha = 0.28f),
+    Color.Transparent,
+)
+private val BubbleSpecularSoft = Color.White.copy(alpha = 0.20f)
+private val BubbleSpecularHard = Color.White.copy(alpha = 0.55f)
+private val BubbleArcOrange = Color(0xFFFF9E57)
+private val BubbleArcTeal = Color(0xFF6EE7D8)
+private val BubbleArcViolet = Color(0xFFB18CFF)
+
 /**
  * The glass bubble. [progress] 0 = the huge planet resting on
  * the bottom edge (reference opening), 1 = the small orb at
- * the globe centre. The caller animates it once on entry.
+ * the globe centre. Read inside the draw block only, so the
+ * one entry animation redraws this canvas and recomposes
+ * nothing.
  */
 @Composable
-internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
+internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
     Canvas(modifier) {
-        val p = progress.coerceIn(0f, 1f)
+        val p = progress().coerceIn(0f, 1f)
         val startR = size.width * 0.58f
         val endR = size.width * 0.105f
         val r = startR + (endR - startR) * p
@@ -147,11 +214,7 @@ internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
         // Body: deep blue-grey glass, lighter toward the top.
         drawCircle(
             brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFF3D5875).copy(alpha = 0.85f),
-                    Color(0xFF16222F).copy(alpha = 0.92f),
-                    Color(0xFF0A1119).copy(alpha = 0.96f),
-                ),
+                colors = BubbleBodyColors,
                 center = Offset(c.x, c.y - r * 0.35f),
                 radius = r * 1.15f,
             ),
@@ -161,11 +224,7 @@ internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
         // Rim light.
         drawCircle(
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.75f),
-                    Color(0xFF7FB2E5).copy(alpha = 0.28f),
-                    Color.Transparent,
-                ),
+                colors = BubbleRimColors,
                 startY = c.y - r,
                 endY = c.y + r * 0.4f,
             ),
@@ -175,37 +234,43 @@ internal fun GlassBubble(progress: Float, modifier: Modifier = Modifier) {
         )
         // Specular highlight, upper left.
         drawCircle(
-            Color.White.copy(alpha = 0.20f),
+            BubbleSpecularSoft,
             radius = r * 0.30f,
             center = Offset(c.x - r * 0.34f, c.y - r * 0.48f),
         )
         drawCircle(
-            Color.White.copy(alpha = 0.55f),
+            BubbleSpecularHard,
             radius = r * 0.07f,
             center = Offset(c.x - r * 0.42f, c.y - r * 0.58f),
         )
         // Iridescent rim arcs, stronger once it is the orb.
         val arcAlpha = 0.25f + p * 0.55f
         drawArc(
-            color = Color(0xFFFF9E57).copy(alpha = arcAlpha),
+            color = BubbleArcOrange,
+            alpha = arcAlpha,
             startAngle = -38f, sweepAngle = 74f, useCenter = false,
             topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
             style = Stroke(width = 2.6f),
         )
         drawArc(
-            color = Color(0xFF6EE7D8).copy(alpha = arcAlpha * 0.8f),
+            color = BubbleArcTeal,
+            alpha = arcAlpha * 0.8f,
             startAngle = 128f, sweepAngle = 58f, useCenter = false,
             topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
             style = Stroke(width = 2.2f),
         )
         drawArc(
-            color = Color(0xFFB18CFF).copy(alpha = arcAlpha * 0.7f),
+            color = BubbleArcViolet,
+            alpha = arcAlpha * 0.7f,
             startAngle = 196f, sweepAngle = 44f, useCenter = false,
             topLeft = Offset(c.x - r, c.y - r), size = Size(r * 2f, r * 2f),
             style = Stroke(width = 2f),
         )
     }
 }
+
+private val ChipInk = Color(0xFF10151C)
+private val ChipShape = RoundedCornerShape(14.dp)
 
 /** One floating prompt chip, glass pill with a Keyline icon. */
 @Composable
@@ -215,45 +280,49 @@ internal fun FloatingChip(
     angleDeg: Float,
     radiusDp: Float,
     phase: Float,
+    clock: State<Float>,
+    reduced: Boolean,
     modifier: Modifier = Modifier,
     rotationDeg: Float = 0f,
 ) {
-    val reduced = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "chipFloat")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(5200, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "chipDrift",
-    )
-    val t = if (reduced) 0.5f else drift
     val density = LocalDensity.current
-    val radiusPx = with(density) { radiusDp.dp.toPx() }
-    val bobPx = with(density) { (sin((t + phase) * 2f * PI.toFloat()) * 7f).dp.toPx() }
-    val rad = angleDeg * PI.toFloat() / 180f
-    val x = cos(rad) * radiusPx
-    val y = sin(rad) * radiusPx + bobPx
+    // Orbit position + bob amplitude in px, computed once;
+    // the per-tick bob itself is layer translation only.
+    val base = remember(density, angleDeg, radiusDp) {
+        val radiusPx = with(density) { radiusDp.dp.toPx() }
+        val rad = angleDeg * PI.toFloat() / 180f
+        floatArrayOf(
+            cos(rad) * radiusPx,
+            sin(rad) * radiusPx,
+            with(density) { 7.dp.toPx() },
+        )
+    }
     Row(
         modifier = modifier
-            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-            .graphicsLayer { rotationZ = rotationDeg }
-            .clip(RoundedCornerShape(14.dp))
+            .graphicsLayer {
+                val bob = if (reduced) {
+                    sin((0.5f + phase) * TWO_PI)
+                } else {
+                    sin(TWO_PI * (clock.value / 5.2f + phase))
+                }
+                translationX = base[0]
+                translationY = base[1] + bob * base[2]
+                rotationZ = rotationDeg
+            }
+            .clip(ChipShape)
             .background(Color.White)
-            .border(1.2.dp, Color(0xFF10151C), RoundedCornerShape(14.dp))
+            .border(1.2.dp, ChipInk, ChipShape)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = Color(0xFF10151C),
+            tint = ChipInk,
             modifier = Modifier.size(15.dp),
         )
         Spacer(Modifier.width(6.dp))
-        Text(label, color = Color(0xFF10151C), fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(label, color = ChipInk, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -264,32 +333,34 @@ internal fun FloatingDisc(
     angleDeg: Float,
     radiusDp: Float,
     phase: Float,
+    clock: State<Float>,
+    reduced: Boolean,
     modifier: Modifier = Modifier,
     discColor: Color = BalloonGlass,
     iconTint: Color = BalloonText,
     discSizeDp: Float = 42f,
 ) {
-    val reduced = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "discFloat")
-    val drift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(6400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "discDrift",
-    )
-    val t = if (reduced) 0.5f else drift
     val density = LocalDensity.current
-    val radiusPx = with(density) { radiusDp.dp.toPx() }
-    val bobPx = with(density) { (cos((t + phase) * 2f * PI.toFloat()) * 6f).dp.toPx() }
-    val rad = angleDeg * PI.toFloat() / 180f
-    val x = cos(rad) * radiusPx
-    val y = sin(rad) * radiusPx + bobPx
+    val base = remember(density, angleDeg, radiusDp) {
+        val radiusPx = with(density) { radiusDp.dp.toPx() }
+        val rad = angleDeg * PI.toFloat() / 180f
+        floatArrayOf(
+            cos(rad) * radiusPx,
+            sin(rad) * radiusPx,
+            with(density) { 6.dp.toPx() },
+        )
+    }
     Box(
         modifier = modifier
-            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+            .graphicsLayer {
+                val bob = if (reduced) {
+                    cos((0.5f + phase) * TWO_PI)
+                } else {
+                    cos(TWO_PI * (clock.value / 6.4f + phase))
+                }
+                translationX = base[0]
+                translationY = base[1] + bob * base[2]
+            }
             .size(discSizeDp.dp)
             .clip(CircleShape)
             .background(discColor)
@@ -313,44 +384,48 @@ internal fun FloatingDisc(
  * (bright top, deep belly, bright bounce at the bottom),
  * and a soft white specular sheen shifted up-left. Letters
  * tilt and swell a touch differently so the stack feels
- * hand-tied, not typeset. The whole mark bobs gently;
- * reduced motion holds it still.
+ * hand-tied, not typeset. The whole mark bobs gently on
+ * the shared clock, transform-only; reduced motion holds
+ * it still.
  */
 @Composable
-internal fun VibeChatBalloonLogo(modifier: Modifier = Modifier) {
-    val reduced = rememberReducedMotion()
-    val transition = rememberInfiniteTransition(label = "balloonBob")
-    val bob by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(4600, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "balloonDrift",
-    )
-    val t = if (reduced) 0.5f else bob
-    val lift = sin(t * PI.toFloat()) // 0 -> 1 -> 0 over the cycle
+internal fun VibeChatBalloonLogo(
+    clock: State<Float>,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .semantics { contentDescription = "Vibe Chat" }
             .graphicsLayer {
-                translationY = -lift * 10f
-                rotationZ = (t - 0.5f) * 1.1f
-                val swell = 1f + lift * 0.012f
-                scaleX = swell
-                scaleY = swell
+                if (reduced) {
+                    translationY = -10f
+                    val swell = 1.012f
+                    scaleX = swell
+                    scaleY = swell
+                } else {
+                    val elapsed = clock.value
+                    val lift = 0.5f - 0.5f * cos(TWO_PI * elapsed / 4.6f)
+                    translationY = -lift * 10f
+                    rotationZ = sin(TWO_PI * elapsed / 9.2f) * 0.55f
+                    val swell = 1f + lift * 0.012f
+                    scaleX = swell
+                    scaleY = swell
+                }
             },
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        BalloonWord("VIBE", tilts = listOf(-3.2f, 1.6f, -1.2f, 2.6f))
+        BalloonWord("VIBE", tilts = BalloonTiltsTop)
         BalloonWord(
             "CHAT",
-            tilts = listOf(2.4f, -1.8f, 1.4f, -2.8f),
+            tilts = BalloonTiltsBottom,
             modifier = Modifier.offset(y = (-14).dp),
         )
     }
 }
+
+private val BalloonTiltsTop = listOf(-3.2f, 1.6f, -1.2f, 2.6f)
+private val BalloonTiltsBottom = listOf(2.4f, -1.8f, 1.4f, -2.8f)
 
 @Composable
 private fun BalloonWord(
@@ -365,15 +440,63 @@ private fun BalloonWord(
     }
 }
 
+// Letter styles/brushes are identical for every letter and
+// never change: build them once, not per recomposition.
+private val BalloonLetterBase = TextStyle(
+    fontFamily = PoppinsBody,
+    fontWeight = FontWeight.Black,
+    fontSize = 58.sp,
+    lineHeight = 58.sp,
+    textAlign = TextAlign.Center,
+)
+private val BalloonSeamStyle = BalloonLetterBase.copy(
+    brush = Brush.verticalGradient(
+        listOf(Color(0xFF2A3646), Color(0xFF0B1119)),
+    ),
+    drawStyle = Stroke(width = 17f),
+)
+private val BalloonRimStyle = BalloonLetterBase.copy(
+    brush = Brush.verticalGradient(
+        listOf(
+            Color(0xFFB9D2EC),
+            Color(0xFF5E7FA3),
+            Color(0xFF31465E),
+        ),
+    ),
+    drawStyle = Stroke(width = 8f),
+)
+private val BalloonChromeStyle = BalloonLetterBase.copy(
+    brush = Brush.verticalGradient(
+        listOf(
+            Color(0xFFFFFFFF),
+            Color(0xFFDCE9F5),
+            Color(0xFF8FB0D1),
+            Color(0xFF3E5A78),
+            Color(0xFF162636),
+            Color(0xFF7FA6C9),
+            Color(0xFFE8F2FB),
+        ),
+    ),
+)
+private val BalloonSheenStyle = BalloonLetterBase.copy(
+    brush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.85f),
+            Color.White.copy(alpha = 0.0f),
+        ),
+        startY = 0f,
+        endY = 80f,
+    ),
+)
+private val BalloonShadowBrush = Brush.radialGradient(
+    colors = listOf(
+        Color.Black.copy(alpha = 0.55f),
+        Color.Transparent,
+    ),
+)
+
 @Composable
 private fun BalloonLetter(letter: String, tilt: Float) {
-    val base = TextStyle(
-        fontFamily = PoppinsBody,
-        fontWeight = FontWeight.Black,
-        fontSize = 58.sp,
-        lineHeight = 58.sp,
-        textAlign = TextAlign.Center,
-    )
     Box(
         modifier = Modifier
             .graphicsLayer { rotationZ = tilt }
@@ -381,12 +504,7 @@ private fun BalloonLetter(letter: String, tilt: Float) {
                 // Soft drop shadow under the balloon, so the
                 // letters float over the starfield.
                 drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.Black.copy(alpha = 0.55f),
-                            Color.Transparent,
-                        ),
-                    ),
+                    brush = BalloonShadowBrush,
                     radius = size.minDimension * 0.72f,
                     center = Offset(size.width / 2f, size.height * 0.72f),
                 )
@@ -394,59 +512,15 @@ private fun BalloonLetter(letter: String, tilt: Float) {
         contentAlignment = Alignment.Center,
     ) {
         // Outer foil seam: fat near-black outline.
-        Text(
-            letter,
-            style = base.copy(
-                brush = Brush.verticalGradient(
-                    listOf(Color(0xFF2A3646), Color(0xFF0B1119)),
-                ),
-                drawStyle = Stroke(width = 17f),
-            ),
-        )
+        Text(letter, style = BalloonSeamStyle)
         // Mid rim: blue-grey edge light inside the seam.
-        Text(
-            letter,
-            style = base.copy(
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFB9D2EC),
-                        Color(0xFF5E7FA3),
-                        Color(0xFF31465E),
-                    ),
-                ),
-                drawStyle = Stroke(width = 8f),
-            ),
-        )
+        Text(letter, style = BalloonRimStyle)
         // Chrome belly: bright crown, deep middle, bounce light.
-        Text(
-            letter,
-            style = base.copy(
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color(0xFFFFFFFF),
-                        Color(0xFFDCE9F5),
-                        Color(0xFF8FB0D1),
-                        Color(0xFF3E5A78),
-                        Color(0xFF162636),
-                        Color(0xFF7FA6C9),
-                        Color(0xFFE8F2FB),
-                    ),
-                ),
-            ),
-        )
+        Text(letter, style = BalloonChromeStyle)
         // Specular sheen, nudged up-left like foil catching light.
         Text(
             letter,
-            style = base.copy(
-                brush = Brush.verticalGradient(
-                    listOf(
-                        Color.White.copy(alpha = 0.85f),
-                        Color.White.copy(alpha = 0.0f),
-                    ),
-                    startY = 0f,
-                    endY = 80f,
-                ),
-            ),
+            style = BalloonSheenStyle,
             modifier = Modifier.offset(x = (-1.5).dp, y = (-2).dp),
         )
     }
