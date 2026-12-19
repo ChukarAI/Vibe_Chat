@@ -1,11 +1,16 @@
 package com.vibelocal.app
 
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
+import java.util.Locale
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -19,6 +24,29 @@ import com.vibelocal.app.ui.theme.VibeLocalTheme
 import com.vibelocal.app.ui.theme.resolveDarkTheme
 
 class MainActivity : ComponentActivity() {
+
+    override fun attachBaseContext(newBase: Context) {
+        // Interface language (Settings → Language): apply the
+        // picked locale to resources/dates, but force LTR layout
+        // direction — RTL languages change text only, the UI
+        // never mirrors (user, 2026-12-19).
+        val stored = newBase
+            .getSharedPreferences("vibe_local_prefs", Context.MODE_PRIVATE)
+            .getString("app_language", null)
+        val language = runCatching {
+            com.vibelocal.app.data.AppLanguage.valueOf(stored ?: "SYSTEM")
+        }.getOrDefault(com.vibelocal.app.data.AppLanguage.SYSTEM)
+        val locale = language.locale
+        if (locale == null) {
+            super.attachBaseContext(newBase)
+            return
+        }
+        Locale.setDefault(locale)
+        val config = Configuration(newBase.resources.configuration)
+        config.setLocale(locale)
+        config.setLayoutDirection(Locale.US)
+        super.attachBaseContext(newBase.createConfigurationContext(config))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Framework theme must match the resolved Compose theme before the
@@ -71,11 +99,13 @@ class MainActivity : ComponentActivity() {
                 surfaceEffect = surfaceEffect,
                 chatBackground = chatBackground,
             ) {
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 // X-style cold-start zoom through the VL star; the
                 // app composes underneath, so startup is not delayed.
                 // Restored activities (saved state) skip it.
                 SplashZoom(play = savedInstanceState == null) {
                     MainScreen()
+                }
                 }
             }
         }

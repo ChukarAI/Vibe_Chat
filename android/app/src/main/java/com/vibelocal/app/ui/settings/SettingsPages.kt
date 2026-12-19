@@ -2574,6 +2574,55 @@ private fun accentName(color: AccentColor): String = stringResource(
     },
 )
 
+// ---------------------------------------------------------------- Language
+
+/**
+ * Settings → Language: System default / English / Persian.
+ * Picking one persists it and recreates the activity so the
+ * locale applies everywhere. RTL languages change text only;
+ * MainActivity forces LTR layout, so the UI never mirrors.
+ */
+@Composable
+fun LanguagePage() {
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as com.vibelocal.app.VibeLocalApp).container
+    }
+    var selected by remember { mutableStateOf(container.prefs.appLanguage) }
+    fun pick(language: com.vibelocal.app.data.AppLanguage) {
+        if (language == selected) return
+        selected = language
+        container.prefs.appLanguage = language
+        (context as? android.app.Activity)?.recreate()
+    }
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        item {
+            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_page_language)) {
+                OptionRow(
+                    label = stringResource(R.string.settings_language_system),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.SYSTEM,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.SYSTEM) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_english),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.ENGLISH,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.ENGLISH) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_persian),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.PERSIAN,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.PERSIAN) },
+                )
+                Text(
+                    text = stringResource(R.string.settings_language_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 // ----------------------------------------------------------------- Privacy
 
 @Composable

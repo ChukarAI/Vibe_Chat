@@ -1012,6 +1012,12 @@
     <string name="settings_page_performance">Performance</string>
     <string name="settings_performance_tools">Auto-tune &amp; Speculative</string>
     <string name="settings_section_about">About</string>
+    <string name="settings_section_language">Language</string>
+    <string name="settings_page_language">Language</string>
+    <string name="settings_language_system">System default</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_persian">فارسی</string>
+    <string name="settings_language_note">Text follows your language. The layout stays left-to-right, even for right-to-left languages.</string>
     <string name="settings_page_general">General</string>
     <string name="settings_page_providers">Providers</string>
     <string name="settings_page_attachments">Attachments</string>

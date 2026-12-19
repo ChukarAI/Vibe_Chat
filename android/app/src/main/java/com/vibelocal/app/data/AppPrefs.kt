@@ -184,6 +184,13 @@ class AppPrefs(context: Context) {
      * reference's default. Switched in Settings → Customization; the
      * preference is read by MainActivity + VibeLocalTheme, and the
      * activity is recreated when it changes. */
+    /** Interface language (Settings → Language). RTL text only;
+     *  layout stays LTR — see [AppLanguage]. */
+    var appLanguage: AppLanguage
+        get() = runCatching { AppLanguage.valueOf(sp.getString(KEY_APP_LANGUAGE, null) ?: "SYSTEM") }
+            .getOrDefault(AppLanguage.SYSTEM)
+        set(value) = sp.edit().putString(KEY_APP_LANGUAGE, value.name).apply()
+
     var themeMode: ThemeMode
         get() = runCatching { ThemeMode.valueOf(sp.getString(KEY_THEME_MODE, null) ?: "AUTO") }
             .getOrDefault(ThemeMode.AUTO)
@@ -700,6 +707,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"
         private const val KEY_THEME_MODE = "theme_mode"
+        private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_ACCENT_COLOR = "accent_color"
         private const val KEY_ACCENT_SILVER_MIGRATED = "accent_silver_migrated"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"

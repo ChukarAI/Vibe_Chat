@@ -87,7 +87,7 @@ import com.vibelocal.app.ui.theme.hairlineColor
 enum class SettingsPage {
     PROFILE, ASSISTANT, GENERAL, PROVIDERS, ATTACHMENTS, VOICE, MEDIA,
     INTERFACE, PRIVACY, HARDWARE, EXTENSIONS, HTTPS_PROXY, REMOTE_LAN,
-    ARCHIVED, PERFORMANCE,
+    ARCHIVED, PERFORMANCE, LANGUAGE,
 }
 
 @Composable
@@ -215,6 +215,16 @@ fun SettingsScreen(
                     LandingRow(R.drawable.ic_keyline_sliders_horizontal, R.string.settings_page_general, onClick = { openPage(SettingsPage.GENERAL) }),
                     LandingRow(R.drawable.ic_keyline_paperclip, R.string.settings_page_attachments, onClick = { openPage(SettingsPage.ATTACHMENTS) }),
                     LandingRow(R.drawable.ic_keyline_palette, R.string.settings_page_interface, onClick = { openPage(SettingsPage.INTERFACE) }),
+                ),
+            ),
+            LandingSection(
+                titleRes = R.string.settings_section_language,
+                rows = listOf(
+                    LandingRow(
+                        R.drawable.ic_keyline_globe,
+                        R.string.settings_page_language,
+                        onClick = { openPage(SettingsPage.LANGUAGE) },
+                    ),
                 ),
             ),
             LandingSection(
@@ -741,6 +751,7 @@ private fun SettingsSubPage(
                 SettingsPage.HTTPS_PROXY -> HttpsProxyPage(state, viewModel)
                 SettingsPage.REMOTE_LAN -> RemoteLanPage(state, viewModel)
                 SettingsPage.ARCHIVED -> ArchivedChatsPage()
+                SettingsPage.LANGUAGE -> LanguagePage()
                 SettingsPage.PERFORMANCE -> performanceVm?.let {
                     PerformanceSettingsPage(it)
                 }
@@ -770,6 +781,7 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
     SettingsPage.REMOTE_LAN -> R.string.settings_page_remote_lan
     SettingsPage.ARCHIVED -> R.string.settings_archived_title
     SettingsPage.PERFORMANCE -> R.string.settings_page_performance
+    SettingsPage.LANGUAGE -> R.string.settings_page_language
 }
 
 /**

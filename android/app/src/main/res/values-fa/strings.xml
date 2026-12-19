@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_language">زبان</string>
+    <string name="settings_page_language">زبان</string>
+    <string name="settings_language_system">پیش‌فرض سیستم</string>
+    <string name="settings_language_english">English</string>
+    <string name="settings_language_persian">فارسی</string>
+    <string name="settings_language_note">متن از زبان شما پیروی می‌کند. چیدمان همیشه چپ‌به‌راست می‌ماند، حتی برای زبان‌های راست‌به‌چپ.</string>
+</resources>
