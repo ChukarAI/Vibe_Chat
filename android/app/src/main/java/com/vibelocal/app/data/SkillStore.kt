@@ -64,7 +64,7 @@ internal val KNOWN_TOOL_NAMES: Set<String> = setOf(
  * registry derives them at list time.
  *
  * Two registry fields have deliberately NO home here: `reserved`
- * (Vibe Local has no bundled skills — every skill is editable and
+ * (Vibe Chat has no bundled skills — every skill is editable and
  * deletable, so `reserved` is always false and there is nothing to
  * store) and `error` (a per-read diagnostic for a broken skill; this
  * store holds only valid skills, and a broken import fails at import

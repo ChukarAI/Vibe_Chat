@@ -1,4 +1,4 @@
-# Vibe Local ProGuard rules.
+# Vibe Chat ProGuard rules.
 
 # --- JNI bridge -------------------------------------------------------------
 # The native library resolves these symbols by name; never rename or strip them.

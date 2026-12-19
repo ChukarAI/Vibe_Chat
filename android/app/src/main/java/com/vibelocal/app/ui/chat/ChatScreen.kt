@@ -2887,7 +2887,7 @@ private enum class BubbleGroupPosition { SINGLE, FIRST, MIDDLE, LAST }
 
 /**
  * One message as a Telegram-style bubble: the user's own messages on
- * the right (primary container), Vibe Local's on the left (surface
+ * the right (primary container), Vibe Chat's on the left (surface
  * container). No "You"/"Assistant" labels — the side and the colour
  * say whose turn it is. Errors keep their own colour (error
  * container) plus the small "Error" label, so they stay visibly

@@ -172,7 +172,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: vibe-local-android-debug
+          name: vibe-chat-android-debug
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
@@ -195,7 +195,7 @@ jobs:
     name: bitnet-server-android (bitnet.cpp arm64)
     runs-on: ubuntu-latest
     steps:
-      - name: Check out Vibe Local
+      - name: Check out Vibe Chat
         uses: actions/checkout@v4
 
       - name: Check out microsoft/BitNet (pinned)
@@ -306,7 +306,7 @@ jobs:
     container:
       image: ghcr.io/snapdragon-toolchain/arm64-android:v0.7
     steps:
-      - name: Check out Vibe Local
+      - name: Check out Vibe Chat
         uses: actions/checkout@v4
 
       - name: Check out llama.cpp (pinned v1.1.1)
@@ -376,7 +376,7 @@ jobs:
     name: llama-server-vulkan (Vulkan arm64)
     runs-on: ubuntu-latest
     steps:
-      - name: Check out Vibe Local
+      - name: Check out Vibe Chat
         uses: actions/checkout@v4
 
       - name: Check out llama.cpp (pinned v1.1.1)

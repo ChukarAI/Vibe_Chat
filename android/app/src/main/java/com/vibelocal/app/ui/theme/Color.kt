@@ -17,7 +17,7 @@ import androidx.compose.ui.graphics.Color
  * script lives at `workspace/.scratch/u1/oklch.py`.
  *
  * The palette is the shadcn "neutral" scale: achromatic except
- * `--destructive`. Vibe Local yellow #FDCC02 stays a brand-mark colour
+ * `--destructive`. Vibe Chat yellow #FDCC02 stays a brand-mark colour
  * only (logo, App Info, onboarding mark) — never a button colour.
  */
 
@@ -197,7 +197,7 @@ val RefSidebarBorderDark = Color.White.copy(alpha = 0.14f)
 val RefSidebarRingDark = Color(0xFFA4A4A4)
 
 // ------------------------------------------------- functional status
-// Vibe Local extras (the reference table defines no success/warning/info
+// Vibe Chat extras (the reference table defines no success/warning/info
 // tokens). Each pair is measured ≥ 4.5:1 on both themes' background and
 // card surfaces — see the contrast table in the Wave U1 report.
 val StatusOkLight = Color(0xFF15803D)
@@ -271,5 +271,5 @@ val GeminiSendArrowLight = Color(0xFF8E8E8E)
 val GeminiSendArrowDark = Color(0xFF9A9A9A)
 
 // ------------------------------------------------------------ brand
-/** Vibe Local brand yellow — logo / brand moments only, never a button. */
+/** Vibe Chat brand yellow — logo / brand moments only, never a button. */
 val BrandYellow = Color(0xFFFDCC02)

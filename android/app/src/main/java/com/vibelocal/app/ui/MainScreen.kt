@@ -1732,7 +1732,7 @@ private fun DrawerContent(
  *
  * Cells with nothing to show are omitted, never shown as n/a, so
  * the remaining cells share the width:
- * - CPU: Vibe Local's OWN cpu (app process + llama-server child),
+ * - CPU: Vibe Chat's OWN cpu (app process + llama-server child),
  *   labelled "App CPU". System-wide CPU has no honest API: /proc/stat
  *   is SELinux-denied to apps since Android 8. The cell is hidden
  *   while the reading is unavailable.

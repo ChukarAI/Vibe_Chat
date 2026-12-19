@@ -16,7 +16,7 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Resolves the Vibe Local data directory and the models folder.
+ * Resolves the Vibe Chat data directory and the models folder.
  *
  * Data dir — default: context.filesDir/vibe_data (internal, always
  * writable). Optional: a user-chosen USB OTG root via Storage Access

@@ -80,7 +80,7 @@ import kotlinx.coroutines.delay
 /**
  * About this app (v3, 2026-12-12, user's words: "no border
  * around the icon at all; the silver background is not good,
- * lighten it, like the app itself; remove that Vibe Local and
+ * lighten it, like the app itself; remove that Vibe Chat and
  * the version under it and make the VL logo bigger; for the
  * links use this style; but all backgrounds must match the app
  * theme — if the user set grey or blue, these logo backgrounds

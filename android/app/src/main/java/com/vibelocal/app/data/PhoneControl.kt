@@ -44,7 +44,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *    the model is told so. The same gate guards web search /
  *    fetch: a model-chosen query or URL is an exfiltration
  *    channel, so it leaves the device only after an Allow.
- *  - Approval must not foreground Vibe Local: once the model
+ *  - Approval must not foreground Vibe Chat: once the model
  *    has opened another app, tapping a notification that
  *    opens chat would make the next read/tap land on Vibe's
  *    own UI. So while the app is backgrounded the Allow/Deny
@@ -170,7 +170,7 @@ object ToolConfirmationGate {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Vibe Local needs your OK")
+            .setContentTitle("Vibe Chat needs your OK")
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -211,7 +211,7 @@ object ToolConfirmationGate {
 
 /**
  * Allow/Deny taps on the approval notification. A broadcast,
- * not an activity: approving must not foreground Vibe Local,
+ * not an activity: approving must not foreground Vibe Chat,
  * or the action that follows would read/tap Vibe's own UI
  * instead of the app the model opened.
  */

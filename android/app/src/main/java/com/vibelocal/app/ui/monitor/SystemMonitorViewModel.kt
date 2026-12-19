@@ -76,7 +76,7 @@ data class MonitorUiState(
     val engineName: String? = null,
     val engineDevice: String? = null,
     val engineDeviceNote: String? = null,
-    // CPU — live, refreshed every 5 s. This is Vibe Local's OWN cpu
+    // CPU — live, refreshed every 5 s. This is Vibe Chat's OWN cpu
     // usage: the app process plus its `llama-server` child (when a
     // model is loaded), as % of total device capacity (100 = all
     // cores busy). System-wide CPU is NOT shown: SELinux denies
@@ -152,7 +152,7 @@ data class MonitorUiState(
 /**
  * System Monitor (parity spec §2.12, route `/system-monitor`): the
  * phone's own info, all values REAL and measured on-device, never
- * fabricated. CPU is Vibe Local's own (app process + llama-server
+ * fabricated. CPU is Vibe Chat's own (app process + llama-server
  * child, /proc/self/stat and /proc/<pid>/stat deltas — system-wide
  * /proc/stat is SELinux-denied to apps); RAM from ActivityManager;
  * battery from the sticky battery broadcast; thermal from the governor;

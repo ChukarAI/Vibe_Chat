@@ -1,6 +1,6 @@
-# Vibe Local — Android app
+# Vibe Chat — Android app
 
-Native Android client for **Vibe Local**, a local AI inference manager.
+**Vibe Chat**, the phone app and Grid hub, powered by the **Vibe Local** engine.
 Kotlin 2.0 + Jetpack Compose (Material 3, Obsidian Dark), AndroidX-only
 dependencies, `org.json` + `HttpURLConnection` for HTTP. The inference engine
 is the Rust workspace at the repository root, linked through JNI
@@ -35,7 +35,7 @@ After that, `./gradlew assembleDebug` works normally.
 `libvibe_local_jni.so` for `arm64-v8a` with NDK r27 + `cargo-ndk`
 (release) into `android/app/src/main/jniLibs`, runs
 `./gradlew assembleDebug`, and uploads the APK as the
-`vibe-local-android-debug` artifact on the Actions run — so a
+`vibe-chat-android-debug` artifact on the Actions run — so a
 sideloadable, debug-signed APK with the native engine inside is
 produced on every push. Only `arm64-v8a` is built in CI (every modern
 phone is 64-bit ARM); `armeabi-v7a` can be added with a second

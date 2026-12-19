@@ -1,8 +1,8 @@
-# Vibe Local — Architecture
+# Vibe Chat + Vibe Local engine — Architecture
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-This document describes the system design of Vibe Local: a zero-cloud local inference manager, hardware-aware phone RAM-bucket recommender, 10-pillar GGUF quantization benchmark suite and Android/PC ecosystem node for **Vibe Router** and **Vibe Assembly**.
+This document describes the system design of Vibe Chat (the phone app / Grid hub) and the embedded Vibe Local engine: a zero-cloud local inference manager, hardware-aware phone RAM-bucket recommender, 10-pillar GGUF quantization benchmark suite and Android/PC ecosystem node for **Vibe Router** and **Vibe Assembly**.
 
 ## 1. Workspace topology
 
@@ -605,7 +605,7 @@ SO_REUSEADDR coexistence), jni 5
   now builds `libvibe_local_jni.so` for `arm64-v8a` (NDK r27 +
   `cargo-ndk`, release) into `android/app/src/main/jniLibs` before
   `./gradlew assembleDebug`, and uploads the debug APK as the
-  `vibe-local-android-debug` artifact — a sideloadable (debug-signed)
+  `vibe-chat-android-debug` artifact — a sideloadable (debug-signed)
   APK with the native engine inside, so the app runs in native mode
   instead of HTTP fallback. Honest limit: real on-device chat still
   needs a `llama-server` binary packaged for Android, which is not
@@ -714,7 +714,7 @@ SO_REUSEADDR coexistence), jni 5
   design), English-only, Obsidian Dark only, no voice/TTS/ASR/video
   (no on-device engines), no internet search / tool talents, no
   paywall, no PalsHub (no backend), no model grouping (flat local
-  list), no benchmark repetitions. **Logo**: the supplied Vibe Local
+  list), no benchmark repetitions. **Logo**: the supplied Vibe Chat
   logo (black bird on yellow `#FDCC02`) is now the launcher icon — a
   vector redraw of the supplied SVG path
   (`res/drawable/ic_launcher_foreground.xml`, `fillType="evenOdd"`),
@@ -813,4 +813,4 @@ benchmarks/kaggle_10pillar_bench.py --self-test` (15/15) ✔. CI runs
 three jobs: `rust-gates`, `python-bench-selftest`, `android-build`
 (`android-build` also builds the native JNI lib for `arm64-v8a` with
 NDK r27 + `cargo-ndk` and uploads the debug APK as the
-`vibe-local-android-debug` artifact).
+`vibe-chat-android-debug` artifact).

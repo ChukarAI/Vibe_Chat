@@ -4,7 +4,7 @@
     android:height="108dp"
     android:viewportWidth="1000"
     android:viewportHeight="1000">
-    <!-- The supplied Vibe Local logo as-is: yellow field, black bird.
+    <!-- The supplied Vibe Chat logo as-is: yellow field, black bird.
          (The exported 1-1 PNG's yellow field is 4161px in a 4167px
          canvas, leaving a white strip at the bottom/right; this vector
          uses a full-bleed yellow rect, so that defect is gone.) -->

@@ -52,7 +52,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher_silver)
             .setContentTitle(title)
-            .setContentText("Reminder from Vibe Local")
+            .setContentText("Reminder from Vibe Chat")
             .setAutoCancel(true)
             .setContentIntent(open)
             .build()

@@ -1,6 +1,6 @@
 # Vibe Chat
 
-> Renamed from Vibe Local for the 1 Jan 2027 launch; the repository becomes `Vibe_Chat` later. Engine, Vibe Grid and Vibe Bench names are unchanged.
+> This is **Vibe Chat**, the phone app and Grid hub. **Vibe Local** is the separate engine + Grid product (PC CLI/light GUI and Android node) in `ChukarAI/Vibe_Local`; its engine crates are still embedded here until the split is consumed.
 
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/Rust-2024_edition-orange.svg)](https://www.rust-lang.org/)
@@ -8,7 +8,7 @@
 
 **Zero-cloud local AI inference manager** with a hardware-aware **phone RAM-bucket** recommender, a **10-pillar independent GGUF quantization benchmark suite**, and a native **Android + PC** ecosystem node that plugs straight into **Vibe Router** (`127.0.0.1:20128`) and **Vibe Assembly**.
 
-Vibe Local runs GGUF models fully offline on your own hardware, tells you *which models actually fit your phone's RAM*, measures *what you lose* when you quantize, and exposes an OpenAI-compatible endpoint that Vibe Router can route to at **zero cost** (`X-Vibe-Router-Cost-Micros: 0`).
+Vibe Chat runs GGUF models fully offline on your own hardware, tells you *which models actually fit your phone's RAM*, measures *what you lose* when you quantize, and exposes an OpenAI-compatible endpoint that Vibe Router can route to at **zero cost** (`X-Vibe-Router-Cost-Micros: 0`).
 
 ---
 
@@ -100,7 +100,7 @@ curl http://127.0.0.1:20129/v1/embeddings \
 
 ## Android app
 
-The native Kotlin + Jetpack Compose app lives in [`android/`](android/README.md). It is a chat-first local AI app (package `com.vibelocal.app`, minSdk 26, targetSdk 35, arm64); debug builds are published on the [`v0.1.0` release](https://github.com/ChukarAI/Vibe_Local/releases/tag/v0.1.0) as `vibe-local-android-debug.apk`, with the commit stamped into the version name (`1.0.0+<sha>`).
+The native Kotlin + Jetpack Compose app lives in [`android/`](android/README.md). It is a chat-first local AI app (package `com.vibelocal.app`, minSdk 26, targetSdk 35, arm64); debug builds are published on the [`v0.1.0` release](https://github.com/ChukarAI/Vibe_Chat/releases/tag/v0.1.0) as `vibe-local-android-debug.apk`, with the commit stamped into the version name (`1.0.0+<sha>`).
 
 | Chat — Frosted | Chat — Glass + animated background | Chat — Glass |
 |---|---|---|

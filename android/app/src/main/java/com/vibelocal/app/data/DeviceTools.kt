@@ -624,7 +624,7 @@ class DeviceTools(
                 PhoneControlService.TargetState.READY -> Unit
                 PhoneControlService.TargetState.OWN_FOREGROUND ->
                     if (call.tool != "phone_read_screen") {
-                        return@withContext "Vibe Local itself is " +
+                        return@withContext "Vibe Chat itself is " +
                             "in front and no target app is open, " +
                             "so this action would land on Vibe's " +
                             "own screen. Open an app first with " +
@@ -845,7 +845,7 @@ class DeviceTools(
                 "explicitly asked for exactly that."
         } else {
             "For this phone-action request: Phone control " +
-                "exists in Connectors, plus the Vibe Local " +
+                "exists in Connectors, plus the Vibe Chat " +
                 "accessibility service in system Settings, " +
                 "but it is currently OFF. Ask the user to " +
                 "turn both on so you can do it. Never claim " +
@@ -1116,7 +1116,7 @@ class DeviceTools(
             conn.instanceFollowRedirects = false
             conn.setRequestProperty(
                 "User-Agent",
-                "Mozilla/5.0 (Android) VibeLocal/1.0",
+                "Mozilla/5.0 (Android) VibeChat/1.0",
             )
             try {
                 val code = conn.responseCode

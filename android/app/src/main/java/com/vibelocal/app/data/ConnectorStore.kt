@@ -11,7 +11,7 @@ import java.util.UUID
  * MCP connector servers (parity spec §2.11, routes `/connectors/` and
  * `/settings/mcp-servers`). Stored at `<dataDir>/connectors.json`.
  *
- * Honest limit: Vibe Local has no MCP runtime on the phone, so a stored
+ * Honest limit: Vibe Chat has no MCP runtime on the phone, so a stored
  * server is configuration only — it is always shown as off with zero
  * tools, never as connected. The add/edit form matches the reference's
  * fields (name, command, arguments, environment variables) so the
