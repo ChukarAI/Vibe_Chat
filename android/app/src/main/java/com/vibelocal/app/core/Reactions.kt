@@ -166,7 +166,10 @@ data class ReactionTurn(
  * (history ends on the reacted assistant message) becomes one
  * trailing user turn carrying just the note.
  */
-fun assembleReactionTurns(turns: List<ReactionTurn>): List<Pair<String, String>> {
+fun assembleReactionTurns(
+    turns: List<ReactionTurn>,
+    includeReactionNotes: Boolean = true,
+): List<Pair<String, String>> {
     val out = mutableListOf<Pair<String, String>>()
     val pendingNotes = mutableListOf<String>()
     fun appendTurn(role: String, content: String) {
@@ -191,7 +194,15 @@ fun assembleReactionTurns(turns: List<ReactionTurn>): List<Pair<String, String>>
             }
             "assistant" -> {
                 appendTurn("assistant", turn.content)
-                turn.reaction?.let { pendingNotes += reactionNote(it, turn.content) }
+                // BitNet: no reaction notes at all. The note's
+                // weak-signal paragraph (plus the quoted reply)
+                // dominated the ternary model's prompt and it
+                // looped paraphrasing it instead of answering,
+                // even after the invite was compacted
+                // (on device 2026-12-19).
+                if (includeReactionNotes) {
+                    turn.reaction?.let { pendingNotes += reactionNote(it, turn.content) }
+                }
             }
             else -> appendTurn(turn.role, turn.content)
         }
@@ -247,20 +258,6 @@ const val AI_REACTION_INVITE: String =
         "means — a negative reaction means they disagreed or did not like it — but treat " +
         "it as a weak signal: the user's own words carry more weight than a reaction, and " +
         "refer to it only very lightly, now and then."
-
-/**
- * Compact invite for BitNet (bitnet.cpp): the full invite is
- * 798 chars of meta-instruction and dominated a 5-token request
- * on device (2026-12-18) — the ternary model looped
- * paraphrasing it instead of writing the poem. The weak-signal
- * reading guidance is omitted here because [reactionNote]
- * already carries it on the turn a user reaction is reported.
- */
-const val AI_REACTION_INVITE_COMPACT: String =
-    "Reaction instruction: usually add no reaction. Rarely, if the user's latest " +
-        "message is funny, sad, impressive, or warm, end your reply with one marker " +
-        "like [react:❤️], choosing only from 👍 ❤️ 😂 😮 😢 🙏 🔥. Otherwise add " +
-        "nothing after your last sentence. Never explain the marker."
 
 /**
  * Trailing marker spellings small models actually emit. The

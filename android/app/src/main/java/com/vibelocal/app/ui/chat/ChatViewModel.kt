@@ -27,7 +27,6 @@ import com.vibelocal.app.core.trimTextToTokenBudget
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.ReplyReference
 import com.vibelocal.app.core.AI_REACTION_INVITE
-import com.vibelocal.app.core.AI_REACTION_INVITE_COMPACT
 import com.vibelocal.app.core.ReactionUsage
 import com.vibelocal.app.core.decodeManualOrder
 import com.vibelocal.app.core.decodeReactionUsage
@@ -123,6 +122,15 @@ data class StreamingReplyState(
      * live speed estimate (speculative decoding can pack
      * several tokens into one chunk). */
     val chunks: Int = 0,
+    /** Sent thinking level + sampling, frozen at send time so a
+     * user-stopped partial reply still records what it ran with
+     * (stop() used to store date + model only — on device
+     * 2026-12-19 the details line was nearly empty). */
+    val thinkingLevel: String? = null,
+    val temperature: Double? = null,
+    val topP: Double? = null,
+    val topK: Int? = null,
+    val repeatPenalty: Double? = null,
 )
 
 data class ChatUiState(
@@ -1323,6 +1331,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         } else {
                             "Standard"
                         }
+                if (generation == activeGeneration) {
+                    _streaming.update {
+                        it.copy(
+                            thinkingLevel = sentThinkingLevel,
+                            temperature = generationAtSend.temperature?.toDouble(),
+                            topP = generationAtSend.topP?.toDouble(),
+                            topK = generationAtSend.topK,
+                            repeatPenalty = generationAtSend.repeatPenalty?.toDouble(),
+                        )
+                    }
+                }
                 var result = container.repository.chatDetailedStreaming(
                     payload, stripThink,
                     sentGeneration,
@@ -1741,8 +1760,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         sendJob?.cancel()
         sendJob = null
         if (_state.value.sending) {
-            val partial = _streaming.value.text.trim()
-            val streamedLive = _streaming.value.chunks > 1
+            val stream = _streaming.value
+            val partial = stream.text.trim()
+            val streamedLive = stream.chunks > 1
+            // Honest stopped-reply metadata from what the UI
+            // actually observed: elapsed wall time, decode rate
+            // from streamed chunks after the first delta (the
+            // same estimate the live speed line shows), and the
+            // frozen sent settings. Token counts stay absent —
+            // the server never reported them for a stopped reply,
+            // and inventing them would be a fabricated number.
+            val nowMs = System.currentTimeMillis()
+            val elapsedSecs = if (stream.startedAtMs > 0L) {
+                ((nowMs - stream.startedAtMs) / 1000.0).takeIf { it > 0.0 }
+            } else {
+                null
+            }
+            val tokensPerSec = if (stream.chunks > 1 && stream.firstChunkAtMs > 0L) {
+                val decodeSecs = (nowMs - stream.firstChunkAtMs) / 1000.0
+                if (decodeSecs > 0.0) stream.chunks / decodeSecs else null
+            } else {
+                null
+            }
             _streaming.value = StreamingReplyState()
             _state.update {
                 it.copy(
@@ -1757,8 +1796,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         messages = it.messages + ChatMessage(
                             role = ChatRoles.ASSISTANT,
                             content = partial + "\n\n_(" + note + ")_",
-                            createdAtMs = System.currentTimeMillis(),
+                            createdAtMs = nowMs,
                             modelName = currentModelName(),
+                            tokensPerSec = tokensPerSec,
+                            elapsedSecs = elapsedSecs,
+                            thinkingLevel = stream.thinkingLevel,
+                            temperature = stream.temperature,
+                            topP = stream.topP,
+                            topK = stream.topK,
+                            repeatPenalty = stream.repeatPenalty,
                         ),
                     )
                 }
@@ -2363,18 +2409,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 append("Summary of the earlier conversation (compressed to fit the context window):\n")
                 append(summary)
             }
-            if (_state.value.aiReactionsEnabled) {
+            // BitNet gets NO reaction machinery at all: the
+            // full invite looped it (2026-12-18), the compact
+            // invite plus the reaction note's weak-signal
+            // paragraph looped it again (2026-12-19). A 2B
+            // ternary model cannot carry meta-instructions
+            // beside a 5-token request; reactions simply do
+            // not ride BitNet payloads.
+            if (_state.value.aiReactionsEnabled &&
+                status?.engine != "bitnet-server"
+            ) {
                 if (isNotEmpty()) append("\n\n")
-                // BitNet gets the compact invite: the full
-                // 798-char paragraph dominated its prompt and
-                // it looped paraphrasing it (2026-12-18).
-                append(
-                    if (status?.engine == "bitnet-server") {
-                        AI_REACTION_INVITE_COMPACT
-                    } else {
-                        AI_REACTION_INVITE
-                    },
-                )
+                append(AI_REACTION_INVITE)
             }
             // Connector tools: only relevant, toggled-on and
             // permission-granted groups are taught. A relevant
@@ -2421,6 +2467,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             liveHistory.filter { !it.isError }.map {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
+            includeReactionNotes = status?.engine != "bitnet-server",
         )
         // When this turn asks about it, the profile photo
         // rides on the LATEST user turn, not the first:

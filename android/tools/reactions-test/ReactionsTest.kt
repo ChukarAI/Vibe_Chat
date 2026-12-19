@@ -1,5 +1,4 @@
 import com.vibelocal.app.core.AI_REACTION_INVITE
-import com.vibelocal.app.core.AI_REACTION_INVITE_COMPACT
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.MEANING_GLOSS
 import com.vibelocal.app.core.ReactionUsage
@@ -525,12 +524,22 @@ fun main() {
     )
 
 
-    // Compact BitNet invite: marker + all 7, no weak-signal
-    // paragraph to loop on, far shorter than the full invite.
-    check("compact invite has marker", AI_REACTION_INVITE_COMPACT.contains("[react:❤️]"), true)
-    check("compact invite lists all 7", QUICK_REACTIONS.all { AI_REACTION_INVITE_COMPACT.contains(it) }, true)
-    check("compact invite has no weak signal", AI_REACTION_INVITE_COMPACT.contains("weak signal"), false)
-    check("compact invite is compact", AI_REACTION_INVITE_COMPACT.length < AI_REACTION_INVITE.length / 2, true)
+    // BitNet payloads carry no reaction notes: the weak-signal
+    // paragraph looped the ternary model on device (2026-12-19).
+    val bitnetTurns = assembleReactionTurns(
+        listOf(
+            ReactionTurn("user", "Hi Write me a Poem"),
+            ReactionTurn("assistant", "Sure, a poem.", reaction = "❤️"),
+            ReactionTurn("user", "Another one please."),
+        ),
+        includeReactionNotes = false,
+    )
+    check(
+        "bitnet turns have no reaction note",
+        bitnetTurns.none { it.second.contains("weak signal") || it.second.contains("Reaction note") },
+        true,
+    )
+    check("bitnet turns keep user text", bitnetTurns.last().second, "Another one please.")
 
     // --- 11. Payload assembly: notes ride inside the next user turn ---
     // The on-device failure (2026-12-12): note as its own user turn
