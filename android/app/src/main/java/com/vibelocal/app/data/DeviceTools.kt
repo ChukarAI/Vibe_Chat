@@ -21,7 +21,13 @@ import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import com.vibelocal.app.core.MAX_PENDING_REMINDERS
 import com.vibelocal.app.core.Reminder
+import com.vibelocal.app.core.GRID_CAPABILITIES
+import com.vibelocal.app.core.GridApiProvider
+import com.vibelocal.app.core.GridRoute
 import com.vibelocal.app.core.PromptConnector
+import com.vibelocal.app.core.decideGridRoute
+import com.vibelocal.app.core.normalizeGridCapability
+import com.vibelocal.app.core.parseGridApiProviders
 import com.vibelocal.app.core.PromptContextNeeds
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
@@ -39,6 +45,8 @@ import com.vibelocal.app.core.isPrivateHost
 import com.vibelocal.app.core.parseSearchResults
 import android.accessibilityservice.AccessibilityService
 import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -232,6 +240,31 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ),
         ),
     ),
+    GRID(
+        listOf(
+            ToolSpec(
+                name = "grid_list",
+                description = "List Vibe Grid devices (online, " +
+                    "capabilities, models by task) and configured " +
+                    "API providers (name, model, capabilities). " +
+                    "Call this before grid_run when unsure who " +
+                    "can do a task.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "grid_run",
+                description = "Run one capability on the Grid: " +
+                    "llm, vision, embed_rag, image_gen, tts or " +
+                    "stt. A local device that can do it always " +
+                    "runs it; an external API provider is only " +
+                    "a fallback and the user must Allow each " +
+                    "external call. vision also needs " +
+                    "image_base64.",
+                argumentsHint = "{\"capability\":\"image_gen\"," +
+                    "\"prompt\":\"a chukar partridge in snow\"}",
+            ),
+        ),
+    ),
     ;
 
     val spec: ToolSpec get() = specs.first()
@@ -250,6 +283,7 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             LOCATION -> "Location & maps"
             GMAIL -> "Gmail"
             PHONE -> "Phone control"
+            GRID -> "Grid & API providers"
         }
 }
 
@@ -264,6 +298,10 @@ class DeviceTools(
      */
     private val appForeground: StateFlow<Boolean> =
         MutableStateFlow(true),
+    /** Grid fleet access for grid_list/grid_run; null = no
+     * coordinator wiring (tools then report that honestly and
+     * only API providers can run, after Allow). */
+    private val grid: GridGateway? = null,
 ) {
     fun isEnabled(tool: DeviceTool): Boolean = when (tool) {
         DeviceTool.GALLERY -> prefs.connectorGalleryEnabled
@@ -275,6 +313,7 @@ class DeviceTools(
         DeviceTool.LOCATION -> prefs.connectorLocationEnabled
         DeviceTool.GMAIL -> prefs.connectorGmailEnabled
         DeviceTool.PHONE -> prefs.connectorPhoneControlEnabled
+        DeviceTool.GRID -> prefs.connectorGridEnabled
     }
 
     fun setEnabled(tool: DeviceTool, enabled: Boolean) {
@@ -297,6 +336,7 @@ class DeviceTools(
             DeviceTool.GMAIL -> prefs.connectorGmailEnabled = enabled
             DeviceTool.PHONE ->
                 prefs.connectorPhoneControlEnabled = enabled
+            DeviceTool.GRID -> prefs.connectorGridEnabled = enabled
         }
     }
 
@@ -330,6 +370,10 @@ class DeviceTools(
         // Accessibility is switched on in system Settings,
         // not a runtime permission.
         DeviceTool.PHONE -> null
+        // Grid: no Android permission; the coordinator and any
+        // API provider are reached over the network, and
+        // external calls still need the user's Allow.
+        DeviceTool.GRID -> null
     }
 
     /**
@@ -341,7 +385,8 @@ class DeviceTools(
      * works, the user just has to come back to the app.
      */
     fun needsNotificationPermission(tool: DeviceTool): Boolean =
-        (tool == DeviceTool.PHONE || tool == DeviceTool.WEB) &&
+        (tool == DeviceTool.PHONE || tool == DeviceTool.WEB ||
+            tool == DeviceTool.GRID) &&
             Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -355,6 +400,10 @@ class DeviceTools(
         DeviceTool.PHONE ->
             PhoneControlService.isServiceEnabled(context)
         DeviceTool.WEB -> true
+        // Toggle is the only gate: whether a coordinator or a
+        // provider can actually serve a capability is answered
+        // per call by grid_list/grid_run, honestly.
+        DeviceTool.GRID -> true
         DeviceTool.FILES -> if (Build.VERSION.SDK_INT >= 30) {
             Environment.isExternalStorageManager()
         } else {
@@ -436,7 +485,24 @@ class DeviceTools(
                 it != DeviceTool.PHONE &&
                 !(isEnabled(it) && hasPermission(it))
         }
-        if (unavailable.isEmpty()) return null
+        val gridNote = if (
+            PromptConnector.GRID in needs.connectors &&
+            isEnabled(DeviceTool.GRID)
+        ) {
+            "For this request only: Grid is available. If it " +
+                "needs a capability you do not have (image " +
+                "generation, speech, a bigger model, another " +
+                "device), call grid_list to see which local " +
+                "device or API provider can do it, then " +
+                "grid_run. Local devices always run first; an " +
+                "external API provider is only a fallback and " +
+                "the user must Allow that call. Never claim a " +
+                "device or provider did something grid_run did " +
+                "not return."
+        } else {
+            null
+        }
+        if (unavailable.isEmpty()) return gridNote
         val details = unavailable.joinToString("; ") {
             if (it == DeviceTool.GMAIL) {
                 "Gmail is not connected yet because Google " +
@@ -446,9 +512,11 @@ class DeviceTools(
                     "is ${connectorStatus(it)}"
             }
         }
-        return "For this request only: $details. If that access " +
-            "is needed, ask the user to connect or permit it " +
-            "in Connectors. Never claim you accessed it."
+        val note = "For this request only: $details. If that " +
+            "access is needed, ask the user to connect or " +
+            "permit it in Connectors. Never claim you " +
+            "accessed it."
+        return listOfNotNull(note, gridNote).joinToString(" ")
     }
 
     private fun connectorStatus(tool: DeviceTool): String = when {
@@ -580,6 +648,8 @@ class DeviceTools(
                 "files_read" -> filesRead(call)
                 "reminder_set" -> reminderSet(call)
                 "reminder_list" -> reminderList()
+                "grid_list" -> gridList()
+                "grid_run" -> gridRun(call)
                 "location_current" -> locationCurrent()
                 "maps_search" -> mapsSearch(call)
                 "phone_read_screen" -> phoneService().readScreen()
@@ -661,6 +731,14 @@ class DeviceTools(
                 "web_fetch needs a url."
             } else {
                 null
+            }
+            "grid_run" -> when {
+                call.stringArg("capability") == null ->
+                    "grid_run needs a capability (one of " +
+                        GRID_CAPABILITIES.joinToString(", ") + ")."
+                call.stringArg("prompt") == null ->
+                    "grid_run needs a prompt."
+                else -> null
             }
             else -> null
         }
@@ -1234,6 +1312,365 @@ class DeviceTools(
         }
     }
 
+    // ---- Grid & API providers ----------------------------------
+    // Local first, enforced by core/GridRouting.kt: an online
+    // local node that can execute the capability always wins.
+    // An external API provider runs only when no local node can,
+    // and only after the user's Allow showing provider,
+    // capability and prompt. Keys are never shown to the model,
+    // never logged, and stripped from provider error text.
+
+    private fun apiProviders(): List<GridApiProvider> =
+        parseGridApiProviders(prefs.gridApiProviders)
+
+    private suspend fun gridList(): String {
+        val lines = mutableListOf<String>()
+        val nodesResult = grid?.nodes()
+        when {
+            grid == null -> lines +=
+                "Grid coordinator: not wired in this build."
+            nodesResult == null || nodesResult.isFailure -> lines +=
+                "Grid coordinator unreachable: " +
+                    (nodesResult?.exceptionOrNull()?.message
+                        ?: "unknown error")
+            else -> {
+                val nodes = nodesResult.getOrThrow()
+                if (nodes.isEmpty()) {
+                    lines += "Grid devices: none joined yet."
+                } else {
+                    lines += "Grid devices:"
+                    nodes.forEach { node ->
+                        val caps = node.canonicalCapabilities
+                            .sorted().joinToString(", ")
+                            .ifEmpty { "none advertised" }
+                        val models = node.models.joinToString("; ") {
+                            it.name +
+                                (if (it.task.isNotBlank()) {
+                                    " (${it.task})"
+                                } else {
+                                    ""
+                                }) +
+                                if (it.loaded) " [loaded]" else ""
+                        }.ifEmpty { "no models listed" }
+                        lines += "- ${clean(node.label)} · " +
+                            (if (node.online) "online" else "offline") +
+                            " · capabilities: $caps · models: $models"
+                    }
+                }
+            }
+        }
+        val providers = apiProviders()
+        if (providers.isEmpty()) {
+            lines += "API providers: none configured " +
+                "(Grid → API providers)."
+        } else {
+            lines += "API providers (external fallback only, " +
+                "each call needs the user's Allow):"
+            providers.forEach { provider ->
+                lines += "- ${clean(provider.name)} · model " +
+                    "${clean(provider.model)} · capabilities: " +
+                    provider.capabilities.sorted()
+                        .joinToString(", ")
+            }
+        }
+        lines += "Local devices always run before any API provider."
+        return lines.joinToString("\n")
+    }
+
+    private suspend fun gridRun(call: ToolCall): String {
+        val capability = normalizeGridCapability(
+            call.stringArg("capability"),
+        ) ?: return "Unknown capability " +
+            "\"${call.stringArg("capability")}\". Use one of: " +
+            GRID_CAPABILITIES.joinToString(", ") + "."
+        val prompt = call.stringArg("prompt")
+            ?: return "grid_run needs a prompt."
+        val imageBase64 = call.stringArg("image_base64")
+        val nodesResult = grid?.nodes()
+        val coordinatorError = when {
+            grid == null -> "no Grid coordinator is wired"
+            nodesResult?.isFailure == true ->
+                "the Grid coordinator is unreachable (" +
+                    (nodesResult.exceptionOrNull()?.message
+                        ?: "unknown error") + ")"
+            else -> null
+        }
+        val nodes = nodesResult?.getOrNull().orEmpty()
+        val providers = apiProviders()
+        return when (
+            val route = decideGridRoute(
+                capability, nodes, providers,
+                hasImage = !imageBase64.isNullOrBlank(),
+            )
+        ) {
+            is GridRoute.Local -> {
+                val result = grid!!.runLocal(
+                    route.kind, capability, prompt, imageBase64,
+                )
+                result.fold(
+                    onSuccess = { artifact ->
+                        "Ran locally on Grid node " +
+                            "${route.nodeLabel} (${route.kind}):\n" +
+                            artifact.take(MAX_GRID_ARTIFACT_CHARS)
+                    },
+                    onFailure = { e ->
+                        // No silent external fallback after a
+                        // local failure: the prompt stays home
+                        // unless the user asks again knowing
+                        // the local run failed.
+                        "Local Grid job on ${route.nodeLabel} " +
+                            "failed: ${e.message ?: "unknown error"}. " +
+                            "It was NOT sent to an API provider; " +
+                            "tell the user and let them decide " +
+                            "whether to retry."
+                    },
+                )
+            }
+            is GridRoute.Api -> {
+                val provider = providers.first {
+                    it.name == route.providerName
+                }
+                val gap = coordinatorError ?: route.localGap
+                val allowed = ToolConfirmationGate.confirm(
+                    context,
+                    ToolConfirmationGate.Kind.GRID_API,
+                    "Send this $capability request outside your " +
+                        "devices to API provider " +
+                        "\"${provider.name}\" (model " +
+                        "${provider.model})?\n\n" +
+                        "Why not local: $gap.\n\n" +
+                        "Prompt: \"$prompt\"",
+                    "Send a $capability request to an API provider",
+                    appForeground,
+                )
+                if (!allowed) {
+                    return "The user did not allow sending this " +
+                        "to API provider \"${provider.name}\". " +
+                        "Do not retry it or rephrase to get " +
+                        "around the refusal; explain that no " +
+                        "local device can do $capability right " +
+                        "now ($gap)."
+                }
+                if (!isEnabled(DeviceTool.GRID)) {
+                    return "Grid & API providers was turned off " +
+                        "before the request ran."
+                }
+                val result = runApiProvider(
+                    provider, capability, prompt, imageBase64,
+                )
+                "Ran on API provider \"${provider.name}\" " +
+                    "(external; $gap):\n$result"
+            }
+            is GridRoute.Unavailable ->
+                "Cannot run $capability: " +
+                    (coordinatorError?.let { "$it; " } ?: "") +
+                    route.reason + "."
+        }
+    }
+
+    /**
+     * One OpenAI-compatible provider call. The key goes only in
+     * the Authorization header to the provider's own base URL.
+     * Binary results (image/audio) are saved under cacheDir and
+     * reported by path: chat cannot display/play tool artifacts
+     * yet, and the result says so instead of pretending.
+     */
+    private fun runApiProvider(
+        provider: GridApiProvider,
+        capability: String,
+        prompt: String,
+        imageBase64: String?,
+    ): String = when (capability) {
+        "llm", "vision" -> {
+            val content: Any = if (capability == "vision" &&
+                !imageBase64.isNullOrBlank()
+            ) {
+                JSONArray()
+                    .put(
+                        JSONObject().put("type", "text")
+                            .put("text", prompt),
+                    )
+                    .put(
+                        JSONObject().put("type", "image_url")
+                            .put(
+                                "image_url",
+                                JSONObject().put(
+                                    "url",
+                                    "data:image/png;base64," +
+                                        imageBase64,
+                                ),
+                            ),
+                    )
+            } else {
+                prompt
+            }
+            val body = JSONObject()
+                .put("model", provider.model)
+                .put(
+                    "messages",
+                    JSONArray().put(
+                        JSONObject().put("role", "user")
+                            .put("content", content),
+                    ),
+                )
+            val json = JSONObject(
+                providerPost(provider, "/chat/completions", body)
+                    .toString(Charsets.UTF_8),
+            )
+            json.optJSONArray("choices")
+                ?.optJSONObject(0)
+                ?.optJSONObject("message")
+                ?.optString("content")
+                ?.takeIf { it.isNotBlank() }
+                ?: "The provider answered without message content."
+        }
+        "image_gen" -> {
+            val body = JSONObject()
+                .put("model", provider.model)
+                .put("prompt", prompt)
+                .put("n", 1)
+            val json = JSONObject(
+                providerPost(provider, "/images/generations", body)
+                    .toString(Charsets.UTF_8),
+            )
+            val first = json.optJSONArray("data")?.optJSONObject(0)
+            val url = first?.optString("url").orEmpty()
+            val b64 = first?.optString("b64_json").orEmpty()
+            when {
+                url.isNotBlank() -> "Image generated: $url\n" +
+                    "(Chat cannot display tool images yet; " +
+                    "give the user this link.)"
+                b64.isNotBlank() -> {
+                    val file = saveGridArtifact(
+                        "image", "png",
+                        android.util.Base64.decode(
+                            b64, android.util.Base64.DEFAULT,
+                        ),
+                    )
+                    "Image generated and saved to ${file.path} " +
+                        "(${file.length()} bytes). Chat cannot " +
+                        "display tool images yet; tell the user " +
+                        "where it is."
+                }
+                else -> "The provider answered without an image."
+            }
+        }
+        "tts" -> {
+            val body = JSONObject()
+                .put("model", provider.model)
+                .put("input", prompt)
+                .put("voice", "alloy")
+            val bytes = providerPost(provider, "/audio/speech", body)
+            val file = saveGridArtifact("speech", "mp3", bytes)
+            "Speech audio saved to ${file.path} " +
+                "(${file.length()} bytes). Chat cannot play " +
+                "tool audio yet; tell the user where it is."
+        }
+        "embed_rag" -> {
+            val body = JSONObject()
+                .put("model", provider.model)
+                .put("input", prompt)
+            val json = JSONObject(
+                providerPost(provider, "/embeddings", body)
+                    .toString(Charsets.UTF_8),
+            )
+            val vector = json.optJSONArray("data")
+                ?.optJSONObject(0)?.optJSONArray("embedding")
+            if (vector == null || vector.length() == 0) {
+                "The provider answered without an embedding."
+            } else {
+                val head = (0 until minOf(8, vector.length()))
+                    .joinToString(", ") {
+                        "%.4f".format(
+                            Locale.US, vector.optDouble(it),
+                        )
+                    }
+                "Embedding: ${vector.length()} dimensions, " +
+                    "first values [$head, …]."
+            }
+        }
+        // decideGridRoute never routes stt (or anything else)
+        // here; keep the gap explicit if that ever changes.
+        else -> "API execution for $capability is not wired yet."
+    }
+
+    private fun saveGridArtifact(
+        prefix: String,
+        ext: String,
+        bytes: ByteArray,
+    ): File {
+        val dir = File(context.cacheDir, "grid-api")
+            .apply { mkdirs() }
+        val file = File(
+            dir, "$prefix-${System.currentTimeMillis()}.$ext",
+        )
+        file.writeBytes(bytes)
+        return file
+    }
+
+    /**
+     * POST JSON to the provider, returning raw response bytes
+     * (TTS answers binary). Errors carry the HTTP status and a
+     * short provider message with the key stripped out — a
+     * provider echoing the Authorization header must not leak
+     * it into the chat.
+     */
+    private fun providerPost(
+        provider: GridApiProvider,
+        path: String,
+        body: JSONObject,
+    ): ByteArray {
+        val conn = URL(provider.baseUrl + path)
+            .openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.connectTimeout = 15_000
+        conn.readTimeout = 120_000
+        conn.doOutput = true
+        conn.setRequestProperty("Content-Type", "application/json")
+        if (provider.apiKey.isNotBlank()) {
+            conn.setRequestProperty(
+                "Authorization", "Bearer ${provider.apiKey}",
+            )
+        }
+        try {
+            conn.outputStream.use {
+                it.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) {
+                conn.inputStream
+            } else {
+                conn.errorStream
+            }
+            val bytes = stream?.use { input ->
+                val buffer = ByteArray(MAX_PROVIDER_BYTES)
+                var read = 0
+                while (read < buffer.size) {
+                    val n = input.read(
+                        buffer, read, buffer.size - read,
+                    )
+                    if (n < 0) break
+                    read += n
+                }
+                buffer.copyOf(read)
+            } ?: ByteArray(0)
+            if (code !in 200..299) {
+                var message = bytes.toString(Charsets.UTF_8)
+                    .take(300)
+                if (provider.apiKey.isNotBlank()) {
+                    message = message.replace(provider.apiKey, "<key>")
+                }
+                throw IOException(
+                    "API provider \"${provider.name}\" answered " +
+                        "HTTP $code: $message",
+                )
+            }
+            return bytes
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     // ---- Location / maps ---------------------------------------
     // Last known fix first; one fresh update only if stale.
     // Place names via the system geocoder (may be absent).
@@ -1420,6 +1857,11 @@ class DeviceTools(
         )
 
         private const val MAX_RESULT_CHARS = 4000
+        /** Local artifact text admitted to the prompt (embed
+         * vectors especially must not flood the context). */
+        private const val MAX_GRID_ARTIFACT_CHARS = 3000
+        /** Provider response cap (image b64 / TTS audio). */
+        private const val MAX_PROVIDER_BYTES = 16 * 1024 * 1024
         private const val MAX_SCAN = 5000
         private const val MAX_FOUND = 500
         private const val MAX_SCAN_MS = 3_000L

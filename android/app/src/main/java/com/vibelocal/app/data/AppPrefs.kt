@@ -625,6 +625,23 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit()
             .putBoolean(KEY_CONNECTOR_PHONE_CONTROL, value).apply()
 
+    /** Grid connector (grid_list/grid_run for the chat model):
+     * default OFF like every connector. Local nodes run first;
+     * an API provider below is only a fallback and every
+     * external call still asks the user's Allow. */
+    var connectorGridEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_GRID, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_GRID, value).apply()
+
+    /** User-added OpenAI-compatible API providers for Grid
+     * fallback, encoded by core/GridRouting.kt
+     * (formatGridApiProviders). Contains API keys: never log
+     * this value or show it to the model. */
+    var gridApiProviders: String
+        get() = sp.getString(KEY_GRID_API_PROVIDERS, "") ?: ""
+        set(value) = sp.edit()
+            .putString(KEY_GRID_API_PROVIDERS, value).apply()
+
     /** Pending model reminders, one `id|fireAtMs|title` per line. */
     var connectorReminders: String
         get() = sp.getString(KEY_CONNECTOR_REMINDER_LIST, "") ?: ""
@@ -827,6 +844,8 @@ class AppPrefs(context: Context) {
         private const val KEY_CONNECTOR_PHONE_CONTROL =
             "connector_phone_control_enabled"
         private const val KEY_CONNECTOR_REMINDER_LIST = "connector_reminder_list"
+        private const val KEY_CONNECTOR_GRID = "connector_grid_enabled"
+        private const val KEY_GRID_API_PROVIDERS = "grid_api_providers"
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"
         private const val KEY_LAST_LOADED_MODEL = "last_loaded_model"

@@ -312,6 +312,16 @@
     <string name="grid_discovered_none">No coordinators answered — type the URL manually.</string>
     <string name="grid_capabilities">Advertised capabilities</string>
     <string name="grid_capabilities_help">Selected roles are advertised to the fleet when the worker starts. None selected = auto-detect (llm / vision / embed_rag from the local server).</string>
+    <string name="grid_api_providers">API providers</string>
+    <string name="grid_api_providers_help">External OpenAI-compatible providers the chat model may use through Grid &amp; API providers in Connectors — only when no local device can do the task, and only after you Allow each call in chat. Local devices always run first. Keys stay on this phone and are never shown to the model.</string>
+    <string name="grid_api_name">Name (e.g. OpenAI)</string>
+    <string name="grid_api_base_url">Base URL (e.g. https://api.openai.com/v1)</string>
+    <string name="grid_api_key">API key</string>
+    <string name="grid_api_model">Model (e.g. gpt-4o-mini)</string>
+    <string name="grid_api_capabilities">Capabilities (llm, image_gen, tts, vision, embed_rag)</string>
+    <string name="grid_api_add">Add provider</string>
+    <string name="grid_api_remove">Remove</string>
+    <string name="grid_api_invalid">Fill name, an http(s) base URL, model, and at least one known capability.</string>
     <string name="grid_connected">Connected</string>
     <string name="grid_disconnected">Coordinator unreachable</string>
     <string name="grid_worker">This phone as worker</string>
@@ -821,6 +831,9 @@
     <string name="connectors_phone_service_description">Lets Vibe Chat\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action.</string>
     <string name="chat_phone_control_title">Phone control</string>
     <string name="chat_web_confirm_title">Web access</string>
+    <string name="chat_grid_api_confirm_title">API provider</string>
+    <string name="connectors_grid_title">Grid &amp; API providers</string>
+    <string name="connectors_grid_body">Let the model ask your Vibe Grid devices for capabilities it does not have — image generation, speech, a bigger model. A local device that can do the task always runs it. API providers you add in Grid → API providers are only a fallback, and every external call still asks for your Allow first, showing the provider and prompt. Keys are never shown to the model.</string>
     <string name="chat_phone_control_body">The model wants to do this:\n\n%1$s</string>
     <string name="chat_phone_control_allow">Allow</string>
     <string name="chat_phone_control_deny">Deny</string>

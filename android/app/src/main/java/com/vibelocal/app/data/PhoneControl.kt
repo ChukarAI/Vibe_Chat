@@ -58,7 +58,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  *    wrapper in ChatViewModel already says so).
  */
 object ToolConfirmationGate {
-    enum class Kind { PHONE, WEB }
+    enum class Kind { PHONE, WEB, GRID_API }
 
     data class Pending(val kind: Kind, val description: String)
 

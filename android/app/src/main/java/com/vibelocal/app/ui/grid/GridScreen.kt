@@ -108,6 +108,7 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
         item(key = "setup") { SetupCard(state, vm) }
         item(key = "connection") { ConnectionCard(state, vm) }
         item(key = "devices") { DevicesCard(state, vm) }
+        item(key = "api_providers") { ApiProvidersCard(state, vm) }
         item(key = "nearby") { NearbyCard(state, vm) }
         item(key = "transport_test") { TransportTestCard(state, vm) }
         item(key = "grid_chat") { GridChatCard(state, vm) }
@@ -411,6 +412,118 @@ private fun deviceIconRes(node: GridNode): Int = when (node.deviceKind.lowercase
         node.os.contains("android", true) -> R.drawable.ic_keyline_smartphone
         node.os.isNotEmpty() -> R.drawable.ic_keyline_monitor
         else -> R.drawable.ic_keyline_grid_2x2
+    }
+}
+
+/**
+ * API providers: the external fallback for the chat model's
+ * grid_run. Local devices always run first (enforced in
+ * core/GridRouting.kt); a provider call still needs the user's
+ * Allow in chat. Keys are write-only here — listed providers
+ * show name/model/capabilities, never the key.
+ */
+@Composable
+private fun ApiProvidersCard(state: GridUiState, vm: GridViewModel) {
+    var name by rememberSaveable { mutableStateOf("") }
+    var baseUrl by rememberSaveable { mutableStateOf("") }
+    var apiKey by rememberSaveable { mutableStateOf("") }
+    var model by rememberSaveable { mutableStateOf("") }
+    var capabilities by rememberSaveable { mutableStateOf("") }
+    var error by rememberSaveable { mutableStateOf(false) }
+    SectionCard(title = stringResource(R.string.grid_api_providers)) {
+        Text(
+            stringResource(R.string.grid_api_providers_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        state.apiProviders.forEach { provider ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        provider.name,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        provider.model + " · " +
+                            provider.capabilities.sorted()
+                                .joinToString(", "),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme
+                            .onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    onClick = { vm.removeApiProvider(provider) },
+                ) {
+                    Text(stringResource(R.string.grid_api_remove))
+                }
+            }
+        }
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            label = { Text(stringResource(R.string.grid_api_name)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = {
+                Text(stringResource(R.string.grid_api_base_url))
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = apiKey,
+            onValueChange = { apiKey = it },
+            label = { Text(stringResource(R.string.grid_api_key)) },
+            singleLine = true,
+            visualTransformation =
+                androidx.compose.ui.text.input
+                    .PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it },
+            label = { Text(stringResource(R.string.grid_api_model)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedTextField(
+            value = capabilities,
+            onValueChange = { capabilities = it },
+            label = {
+                Text(stringResource(R.string.grid_api_capabilities))
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (error) {
+            Text(
+                stringResource(R.string.grid_api_invalid),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+        VibePrimaryButton(
+            onClick = {
+                error = !vm.addApiProvider(
+                    name, baseUrl, apiKey, model, capabilities,
+                )
+                if (!error) {
+                    name = ""; baseUrl = ""; apiKey = ""
+                    model = ""; capabilities = ""
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(stringResource(R.string.grid_api_add)) }
     }
 }
 

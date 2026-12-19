@@ -26,6 +26,7 @@ enum class PromptConnector {
     LOCATION,
     GMAIL,
     PHONE,
+    GRID,
 }
 
 data class PromptContextNeeds(
@@ -174,6 +175,43 @@ private fun directNeeds(text: String): PromptContextNeeds {
         ) || Regex("""\bopen\s+[a-z][a-z0-9 ]{1,30}\s+app\b""")
             .containsMatchIn(text)
     ) connectors += PromptConnector.PHONE
+
+    // Grid / API-provider relevance (2026-12-19): nodes and
+    // providers are need-to-know exactly like the other
+    // connectors. The request must actually call for a
+    // capability the chat model itself does not have — asking
+    // for an image, speech, transcription, another device/model
+    // or an API provider. Merely mentioning an image ("describe
+    // this image") or writing about speech does not admit it;
+    // generation/command phrasing does.
+    if (containsAny(
+            text,
+            "vibe grid", "the grid", "grid node", "grid nodes",
+            "my other device", "my other devices", "other device",
+            "my pc", "on my computer", "my laptop", "my server",
+            "api provider", "api providers", "external api",
+            "use the api", "via api", "through the api",
+            "generate an image", "generate image", "create an image",
+            "make an image", "draw me", "draw an image",
+            "image generation", "generate a picture",
+            "create a picture", "make a picture",
+            "text to speech", "read it aloud", "read this aloud",
+            "say it out loud", "speak this", "voice it",
+            "transcribe", "transcription", "speech to text",
+            "bigger model", "stronger model", "another model",
+            "embedding", "embeddings",
+            "گرید", "نود", "دستگاه دیگه", "دستگاه دیگر",
+            "کامپیوترم", "لپ تاپم", "سرورم",
+            "ارائه دهنده api", "پروایدر", "با api", "از طریق api",
+            "عکس بساز", "عکس تولید کن", "تصویر بساز",
+            "تصویر تولید کن", "یه عکس بکش", "یک عکس بکش",
+            "عکس درست کن", "تصویر درست کن", "تولید عکس",
+            "تولید تصویر", "نقاشی بکش",
+            "با صدا بخون", "بلند بخون", "صداش کن", "تبدیل متن به صدا",
+            "تبدیل صدا به متن", "رونویسی کن", "پیاده کن صدا",
+            "مدل بزرگتر", "مدل بزرگ تر", "مدل قوی تر", "مدل دیگه", "مدل دیگر",
+        )
+    ) connectors += PromptConnector.GRID
 
     val profilePhoto = containsAny(
         text,

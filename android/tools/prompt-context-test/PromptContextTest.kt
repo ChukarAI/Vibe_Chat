@@ -133,6 +133,53 @@ fun main() {
     )
     check("refused connectors stay out", refusedTools.connectors.isEmpty())
 
+    // Grid relevance: capability requests admit GRID, ordinary
+    // talk about images/speech does not.
+    check(
+        "image generation request admits grid (en)",
+        PromptConnector.GRID in
+            promptContextNeeds("Generate an image of a chukar in snow")
+                .connectors,
+    )
+    check(
+        "image generation request admits grid (fa)",
+        PromptConnector.GRID in
+            promptContextNeeds("یه عکس بکش از یه کبک تو برف").connectors,
+    )
+    check(
+        "grid node question admits grid",
+        PromptConnector.GRID in
+            promptContextNeeds("Which grid nodes are online?")
+                .connectors,
+    )
+    check(
+        "api provider request admits grid",
+        PromptConnector.GRID in
+            promptContextNeeds("Use the API provider for this")
+                .connectors,
+    )
+    check(
+        "tts request admits grid (fa)",
+        PromptConnector.GRID in
+            promptContextNeeds("این متن رو با صدا بخون").connectors,
+    )
+    check(
+        "describing an image is not grid",
+        PromptConnector.GRID !in
+            promptContextNeeds("Describe this image for me").connectors,
+    )
+    check(
+        "writing about speech is not grid",
+        PromptConnector.GRID !in
+            promptContextNeeds("Write a speech about spring").connectors,
+    )
+    check(
+        "greeting admits no grid",
+        PromptConnector.GRID !in
+            promptContextNeeds("سلام! امروز چه کمکی می‌تونی بکنی؟")
+                .connectors,
+    )
+
     println("prompt-context: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

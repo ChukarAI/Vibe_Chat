@@ -16,6 +16,7 @@ import com.vibelocal.app.data.ChatHistoryStore
 import com.vibelocal.app.data.ConnectorStore
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DeviceTools
+import com.vibelocal.app.data.RepositoryGridGateway
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
 import com.vibelocal.app.data.LauncherIcon
@@ -124,7 +125,10 @@ class AppContainer(val appContext: Context) {
     /** Built-in connector tools: gallery, calendar, contacts.
      * The foreground flow drives the confirmation gate's
      * notification (posted only while backgrounded). */
-    val deviceTools = DeviceTools(appContext, prefs, appForeground)
+    val deviceTools = DeviceTools(
+        appContext, prefs, appForeground,
+        grid = RepositoryGridGateway(repository, prefs),
+    )
 
     /** Agent skills (stored intent; no agent mode on-device yet). */
     val skills = SkillStore(dataDirs)

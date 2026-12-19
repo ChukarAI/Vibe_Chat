@@ -9,7 +9,11 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.GridBleDevice
 import com.vibelocal.app.core.GridBleTransport
+import com.vibelocal.app.core.GridApiProvider
 import com.vibelocal.app.core.GridForegroundService
+import com.vibelocal.app.core.formatGridApiProviders
+import com.vibelocal.app.core.normalizeGridCapability
+import com.vibelocal.app.core.parseGridApiProviders
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -210,6 +214,10 @@ data class GridUiState(
     val chatJobId: String? = null,
     val chatAnswer: String? = null,
     val chatError: String? = null,
+    /** User-added API providers (external fallback for the
+     * chat model's grid_run; local devices always run first).
+     * Keys ride in these objects but are never displayed. */
+    val apiProviders: List<GridApiProvider> = emptyList(),
     // Transport measurement (BLE vs Wi-Fi), CSV log lines.
     val transportRunning: Boolean = false,
     val transportLog: String = "",
@@ -259,6 +267,9 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             alwaysReady = container.prefs.gridAlwaysReady,
             preferredNodeUuid = container.prefs.gridPreferredNodeId,
             blePairedAddresses = ble.listPaired(),
+            apiProviders = parseGridApiProviders(
+                container.prefs.gridApiProviders,
+            ),
         )
     )
     val state: StateFlow<GridUiState> = _state.asStateFlow()
@@ -287,6 +298,47 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     private var pollJob: Job? = null
+
+    /**
+     * Add one API provider. Returns false (nothing stored)
+     * when a required field is blank or no capability label is
+     * recognised — the form says so instead of storing a
+     * provider grid_run could never route to.
+     */
+    fun addApiProvider(
+        name: String,
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        capabilitiesCsv: String,
+    ): Boolean {
+        val capabilities = capabilitiesCsv.split(',')
+            .mapNotNull { normalizeGridCapability(it) }
+            .toSet()
+        val url = baseUrl.trim().trimEnd('/')
+        if (name.isBlank() || url.isBlank() || model.isBlank() ||
+            capabilities.isEmpty() ||
+            !(url.startsWith("https://") || url.startsWith("http://"))
+        ) {
+            return false
+        }
+        val next = _state.value.apiProviders + GridApiProvider(
+            name = name.trim(),
+            baseUrl = url,
+            apiKey = apiKey.trim(),
+            model = model.trim(),
+            capabilities = capabilities,
+        )
+        container.prefs.gridApiProviders = formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
+        return true
+    }
+
+    fun removeApiProvider(provider: GridApiProvider) {
+        val next = _state.value.apiProviders - provider
+        container.prefs.gridApiProviders = formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
+    }
 
     fun setCoordinator(url: String) {
         val normalized = normalizeCoordinator(url)

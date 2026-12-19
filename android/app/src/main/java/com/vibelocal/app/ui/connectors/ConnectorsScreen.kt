@@ -768,6 +768,7 @@ private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.LOCATION -> R.drawable.ic_keyline_map_pin
     DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
     DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
+    DeviceTool.GRID -> R.drawable.ic_keyline_grid_2x2
 }
 
 private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
@@ -780,6 +781,7 @@ private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.LOCATION -> R.string.connectors_location_title
     DeviceTool.GMAIL -> R.string.connectors_gmail_title
     DeviceTool.PHONE -> R.string.connectors_phone_title
+    DeviceTool.GRID -> R.string.connectors_grid_title
 }
 
 private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
@@ -792,6 +794,7 @@ private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.LOCATION -> R.string.connectors_location_body
     DeviceTool.GMAIL -> R.string.connectors_gmail_body
     DeviceTool.PHONE -> R.string.connectors_phone_body
+    DeviceTool.GRID -> R.string.connectors_grid_body
 }
 
 private fun toolStatusRes(row: DeviceToolUiState): Int =

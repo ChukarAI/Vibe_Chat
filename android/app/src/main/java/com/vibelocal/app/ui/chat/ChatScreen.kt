@@ -2402,6 +2402,8 @@ fun ChatScreen(
                                 R.string.chat_phone_control_title
                             ToolConfirmationGate.Kind.WEB ->
                                 R.string.chat_web_confirm_title
+                            ToolConfirmationGate.Kind.GRID_API ->
+                                R.string.chat_grid_api_confirm_title
                         },
                     ),
                 )
