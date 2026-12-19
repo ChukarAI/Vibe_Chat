@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.resume
 import org.json.JSONObject
 
 /** One expert shard of the fleet MoE plan. */
@@ -199,6 +203,9 @@ data class GridUiState(
     val chatJobId: String? = null,
     val chatAnswer: String? = null,
     val chatError: String? = null,
+    // Transport measurement (BLE vs Wi-Fi), CSV log lines.
+    val transportRunning: Boolean = false,
+    val transportLog: String = "",
 ) {
     companion object {
         /** Capability labels the worker can advertise (Wave 4 Task 2). */
@@ -360,6 +367,85 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     fun confirmBlePairing(address: String) {
         ble.markPaired(address)
         _state.update { it.copy(blePairedAddresses = it.blePairedAddresses + address) }
+    }
+
+    // ---------------------------------------------------- transport test
+
+    /**
+     * Measures BLE vs Wi-Fi transfer time to the PC companion
+     * (tools/grid-transport-measure/pc_companion.py) at payload
+     * sizes that decide the routing threshold: text, a typical
+     * 1024px image, the ~700 KB crossover, and the 1 MiB BLE cap.
+     * Wi-Fi needs the PC IP; BLE needs a selected paired device.
+     * Log lines are CSV: transport,bytes,ms,mbps,status,error
+     * plus battery start/end so energy claims stay honest.
+     */
+    fun runTransportTest(pcHost: String) {
+        if (_state.value.transportRunning) return
+        val bleAddress = _state.value.bleSelectedAddress
+            ?.takeIf { it in _state.value.blePairedAddresses }
+        viewModelScope.launch {
+            _state.update { it.copy(transportRunning = true, transportLog = "transport,bytes,ms,mbps,status,error\n") }
+            fun log(line: String) = _state.update { it.copy(transportLog = it.transportLog + line + "\n") }
+            log("# battery_start_pct=${batteryPct()}")
+            val sizes = listOf(2_048, 204_800, 716_800, 1_048_576)
+            if (pcHost.isNotBlank()) {
+                for (size in sizes) repeat(3) {
+                    log(measureWifi(pcHost.trim(), size))
+                }
+            } else {
+                log("# wifi skipped: no PC IP entered")
+            }
+            if (bleAddress != null) {
+                for (size in sizes.dropLast(1)) {
+                    log(measureBle(bleAddress, size))
+                }
+            } else {
+                log("# ble skipped: select and pair a nearby device first")
+            }
+            log("# battery_end_pct=${batteryPct()}")
+            _state.update { it.copy(transportRunning = false) }
+        }
+    }
+
+    private fun batteryPct(): Int = try {
+        val bm = container.appContext.getSystemService(android.os.BatteryManager::class.java)
+        bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    } catch (e: Exception) { -1 }
+
+    private suspend fun measureWifi(host: String, size: Int): String = withContext(Dispatchers.IO) {
+        val payload = ByteArray(size) { (it % 251).toByte() }
+        val start = System.nanoTime()
+        try {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress(host, 20133), 5_000)
+                val out = socket.getOutputStream()
+                out.write(java.nio.ByteBuffer.allocate(8).putLong(size.toLong()).array())
+                out.write(payload)
+                out.flush()
+                val reply = socket.getInputStream().bufferedReader().readLine()
+                check(reply == "OK") { "unexpected reply: $reply" }
+            }
+            val ms = (System.nanoTime() - start) / 1e6
+            "wifi,$size,${"%.1f".format(ms)},${"%.3f".format(size * 8 / 1e6 / (ms / 1000))},ok,"
+        } catch (e: Exception) {
+            val ms = (System.nanoTime() - start) / 1e6
+            "wifi,$size,${"%.1f".format(ms)},0,failed,${e.message?.replace(',', ';')}"
+        }
+    }
+
+    private suspend fun measureBle(address: String, size: Int): String {
+        val payload = "a".repeat(size)
+        val start = System.nanoTime()
+        val result = suspendCancellableCoroutine<Result<String>> { cont ->
+            ble.sendText(address, payload) { r -> if (cont.isActive) cont.resume(r) }
+        }
+        val ms = (System.nanoTime() - start) / 1e6
+        return if (result.isSuccess) {
+            "ble,$size,${"%.1f".format(ms)},${"%.3f".format(size * 8 / 1e6 / (ms / 1000))},ok,"
+        } else {
+            "ble,$size,${"%.1f".format(ms)},0,failed,${result.exceptionOrNull()?.message?.replace(',', ';')}"
+        }
     }
 
     // ---------------------------------------------------- chat on grid

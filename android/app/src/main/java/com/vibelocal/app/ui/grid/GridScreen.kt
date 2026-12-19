@@ -107,6 +107,7 @@ fun GridScreen(vm: GridViewModel, onBack: () -> Unit) {
         item(key = "connection") { ConnectionCard(state, vm) }
         item(key = "devices") { DevicesCard(state, vm) }
         item(key = "nearby") { NearbyCard(state, vm) }
+        item(key = "transport_test") { TransportTestCard(state, vm) }
         item(key = "grid_chat") { GridChatCard(state, vm) }
         item(key = "worker") { WorkerCard(state, vm) }
         item(key = "planner") { PlannerCard(state, vm) }
@@ -668,6 +669,43 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TransportTestCard(state: GridUiState, vm: GridViewModel) {
+    var host by rememberSaveable { mutableStateOf("") }
+    SectionCard(title = stringResource(R.string.grid_transport_test)) {
+        Text(
+            stringResource(R.string.grid_transport_test_help),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = host,
+            onValueChange = { host = it },
+            label = { Text(stringResource(R.string.grid_transport_pc_ip)) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        VibePrimaryButton(
+            onClick = { vm.runTransportTest(host) },
+            enabled = !state.transportRunning,
+        ) {
+            Text(
+                stringResource(
+                    if (state.transportRunning) R.string.grid_transport_running
+                    else R.string.grid_transport_run
+                )
+            )
+        }
+        if (state.transportLog.isNotEmpty()) {
+            Text(
+                state.transportLog,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
         }
     }
 }

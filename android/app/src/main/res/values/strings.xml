@@ -388,6 +388,11 @@
     <string name="grid_ble_pairing_help">The same code must show on the other device. Only confirm if they match.</string>
     <string name="grid_ble_confirm_pairing">Confirm pairing</string>
     <string name="grid_ble_permission_denied">Bluetooth permission was not granted, so scanning and advertising cannot start.</string>
+    <string name="grid_transport_test">Transport test (Bluetooth vs Wi-Fi)</string>
+    <string name="grid_transport_test_help">Measures transfer time to your PC at text, image and large-file sizes. Run the PC companion first (tools/grid-transport-measure), enter its IP for Wi-Fi, and select a paired nearby device for Bluetooth.</string>
+    <string name="grid_transport_pc_ip">PC IP address</string>
+    <string name="grid_transport_run">Run transport test</string>
+    <string name="grid_transport_running">Measuring…</string>
     <string name="grid_chat">Chat on the grid</string>
     <string name="grid_chat_help">Ask once and a device on the grid answers — your first-choice device if it is on. The answer arrives all at once when it is ready; it does not stream.</string>
     <string name="grid_chat_prompt">Message</string>
