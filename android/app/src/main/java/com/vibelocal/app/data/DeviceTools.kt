@@ -502,7 +502,27 @@ class DeviceTools(
         } else {
             null
         }
-        if (unavailable.isEmpty()) return gridNote
+        // Gallery granted but the model still answered "I
+        // cannot access your gallery" (2026-12-20): a small
+        // model needs the available state stated plainly,
+        // not only the tool spec.
+        val galleryNote = if (
+            PromptConnector.GALLERY in needs.connectors &&
+            isEnabled(DeviceTool.GALLERY) &&
+            hasPermission(DeviceTool.GALLERY)
+        ) {
+            "For this request only: Gallery access is ON " +
+                "and permission is granted. You CAN search " +
+                "the user's photos: call gallery_search " +
+                "(empty query = newest photos) instead of " +
+                "saying you cannot access the gallery."
+        } else {
+            null
+        }
+        if (unavailable.isEmpty()) {
+            return listOfNotNull(galleryNote, gridNote)
+                .joinToString(" ").ifBlank { null }
+        }
         val details = unavailable.joinToString("; ") {
             if (it == DeviceTool.GMAIL) {
                 "Gmail is not connected yet because Google " +
@@ -516,7 +536,7 @@ class DeviceTools(
             "access is needed, ask the user to connect or " +
             "permit it in Connectors. Never claim you " +
             "accessed it."
-        return listOfNotNull(note, gridNote).joinToString(" ")
+        return listOfNotNull(note, galleryNote, gridNote).joinToString(" ")
     }
 
     private fun connectorStatus(tool: DeviceTool): String = when {

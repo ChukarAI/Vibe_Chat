@@ -2260,7 +2260,7 @@ private fun AppearancePreview(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = "ask",
+                text = stringResource(R.string.chat_input_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f).padding(start = 6.dp),

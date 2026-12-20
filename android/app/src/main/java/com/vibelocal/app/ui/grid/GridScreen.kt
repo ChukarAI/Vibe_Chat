@@ -1115,7 +1115,7 @@ private fun JobsCard(state: GridUiState, vm: GridViewModel) {
                 )
                 if (j.status == "done") {
                     OutlinedButton(onClick = { vm.fetchArtifact(j.id) }) {
-                        Text("Result", fontSize = 12.sp)
+                        Text(stringResource(R.string.grid_result), fontSize = 12.sp)
                     }
                     if (state.artifactJobId == j.id) {
                         state.artifactText?.let { txt ->

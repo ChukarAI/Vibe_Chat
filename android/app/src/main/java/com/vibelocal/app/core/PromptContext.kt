@@ -70,6 +70,7 @@ private fun directNeeds(text: String): PromptContextNeeds {
         "what can you do on my phone", "what can you do with my phone",
         "can you access my phone", "access to my phone",
         "کانکتور", "به چی دسترسی داری", "به چه چیزهایی دسترسی داری",
+        "دسترسی داری", "می تونی دسترسی داشته باشی",
         "روی گوشیم چه کارهایی می تونی", "روی گوشی من چه کارهایی می تونی",
         "به گوشیم دسترسی داری", "دسترسی به گوشیم",
     )
@@ -77,10 +78,16 @@ private fun directNeeds(text: String): PromptContextNeeds {
 
     if (containsAny(
             text,
-            "gallery", "my photos", "my pictures", "photo album",
+            "gallery", "my gallery", "my photos", "my pictures",
+            "photo album", "recent photos", "latest photo",
+            "photos on my phone", "pictures on my phone",
             "find a photo", "find my photo", "search my photos",
-            "گالری", "عکس هام", "عکس های من", "عکس های اخیرم",
-            "آلبومم", "آلبوم عکس",
+            "look at my photos", "see my photos", "my screenshots",
+            "گالری", "گالریم", "عکس هام", "عکسام", "عکس های من",
+            "عکس های اخیرم", "آخرین عکسم", "آخرین عکس",
+            "عکس های گوشیم", "عکس های گوشی", "تصاویرم",
+            "آلبومم", "آلبوم عکس", "اسکرین شات هام",
+            "عکسامو ببین", "عکس هامو ببین", "به عکسام دسترسی",
         )
     ) connectors += PromptConnector.GALLERY
 

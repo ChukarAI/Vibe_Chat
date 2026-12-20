@@ -138,12 +138,20 @@ fun SettingsScreen(
         launch { prefetchHardwareInfo(settingsContext) }
     }
     var page by rememberSaveable { mutableStateOf(initialPage) }
+    // Where back returns to, per open: Voice opened from
+    // Customization returns there, Voice opened from search
+    // returns to the landing (2026-12-20 — it always went to
+    // Customization). "" = landing.
+    var pageStack by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
     LaunchedEffect(initialPage) {
         if (initialPage != null) {
             // A deep link wins over the saveable-restored page:
             // returning to Settings restores the last sub-page,
             // and the picker must still land on Providers.
             page = initialPage
+            pageStack = emptyList()
             onInitialPageConsumed()
         }
     }
@@ -158,16 +166,21 @@ fun SettingsScreen(
     // (user, 2026-12-13). One step per window, whichever screen
     // the second tap lands on.
     fun openPage(target: SettingsPage) {
-        if (NavigationGuard.tryNavigate()) page = target
+        if (NavigationGuard.tryNavigate()) {
+            pageStack = pageStack + (page?.name ?: "")
+            page = target
+        }
     }
     fun settingsBack() {
         if (!NavigationGuard.tryNavigate()) return
         when {
             providerDetail -> providerDetail = false
-            // Voice is only reached from Customization
-            // (Interface), so back returns there, not past it
-            // to the landing — one step, like provider detail.
-            page == SettingsPage.VOICE -> page = SettingsPage.INTERFACE
+            pageStack.isNotEmpty() -> {
+                page = pageStack.last()
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { SettingsPage.valueOf(it) }
+                pageStack = pageStack.dropLast(1)
+            }
             else -> page = null
         }
     }

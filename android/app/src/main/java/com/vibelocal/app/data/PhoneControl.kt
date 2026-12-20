@@ -170,7 +170,7 @@ object ToolConfirmationGate {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("Vibe Chat needs your OK")
+            .setContentTitle(context.getString(R.string.phone_notification_title))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setPriority(NotificationCompat.PRIORITY_HIGH)

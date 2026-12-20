@@ -180,6 +180,21 @@ fun main() {
                 .connectors,
     )
 
+    check(
+        "gallery fa colloquial admits gallery",
+        PromptConnector.GALLERY in
+            promptContextNeeds("عکسامو ببین، آخرین عکسم چیه؟").connectors,
+    )
+    check(
+        "gallery access question is catalog",
+        promptContextNeeds("به گالریم دسترسی داری؟").connectorCatalog,
+    )
+    check(
+        "recent photos admits gallery",
+        PromptConnector.GALLERY in
+            promptContextNeeds("Show my recent photos").connectors,
+    )
+
     println("prompt-context: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

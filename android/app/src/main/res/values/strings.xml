@@ -1541,4 +1541,9 @@
     <string name="onboarding_welcome_rot1">without the cloud</string>
     <string name="onboarding_welcome_rot2">before your coffee cools</string>
     <string name="onboarding_welcome_rot3">even with no signal</string>
+    <string name="grid_result">Result</string>
+    <string name="grid_notification_title">Vibe Grid running</string>
+    <string name="grid_notification_text">This device is part of the fleet</string>
+    <string name="reminder_notification_text">Reminder from Vibe Chat</string>
+    <string name="phone_notification_title">Vibe Chat needs your OK</string>
 </resources>
