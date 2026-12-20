@@ -17,7 +17,7 @@ import android.os.Bundle
  * adaptive icon (silver gradient + halo blob top-right in the
  * accent colour; SILVER is plain grey with no coloured blob,
  * lemon YELLOW only when that theme is chosen, BLACK goes
- * charcoal with a white VL). Exactly one alias is enabled at
+ * charcoal with a white VC). Exactly one alias is enabled at
  * a time, so the launcher always shows a single entry.
  *
  * CRITICAL — why switching is deferred to activity finish:
