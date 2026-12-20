@@ -593,6 +593,15 @@
     <string name="picker_thinking_level_sub">Hasta %1$s tokens por respuesta.</string>
     <string name="picker_thinking_budget_sub">Presupuesto de pensamiento %1$s tokens.</string>
     <string name="picker_thinking_off_sub">Pensamiento desactivado.</string>
+    <string name="thinking_level_off">Desactivado</string>
+    <string name="thinking_level_none">Ninguno</string>
+    <string name="thinking_level_minimal">Mínimo</string>
+    <string name="thinking_level_low">Bajo</string>
+    <string name="thinking_level_medium">Medio</string>
+    <string name="thinking_level_high">Alto</string>
+    <string name="thinking_level_xhigh">Muy alto</string>
+    <string name="thinking_level_max">Máximo</string>
+    <string name="thinking_level_on">Activado</string>
     <string name="picker_context_tokens">%1$s tokens</string>
     <string name="picker_pals_title">Asistentes</string>
     <string name="picker_no_pals">Aún no hay asistentes.</string>

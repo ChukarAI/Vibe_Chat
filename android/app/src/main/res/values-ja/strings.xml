@@ -593,6 +593,15 @@
     <string name="picker_thinking_level_sub">返信あたり最大 %1$s トークン。</string>
     <string name="picker_thinking_budget_sub">思考予算 %1$s トークン。</string>
     <string name="picker_thinking_off_sub">思考オフ。</string>
+    <string name="thinking_level_off">オフ</string>
+    <string name="thinking_level_none">なし</string>
+    <string name="thinking_level_minimal">最小</string>
+    <string name="thinking_level_low">低</string>
+    <string name="thinking_level_medium">中</string>
+    <string name="thinking_level_high">高</string>
+    <string name="thinking_level_xhigh">非常に高</string>
+    <string name="thinking_level_max">最大</string>
+    <string name="thinking_level_on">オン</string>
     <string name="picker_context_tokens">%1$s トークン</string>
     <string name="picker_pals_title">アシスタント</string>
     <string name="picker_no_pals">まだアシスタントがありません。</string>

@@ -593,6 +593,15 @@
     <string name="picker_thinking_level_sub">До %1$s токенов на ответ.</string>
     <string name="picker_thinking_budget_sub">Бюджет рассуждений %1$s токенов.</string>
     <string name="picker_thinking_off_sub">Рассуждения выключены.</string>
+    <string name="thinking_level_off">Выкл.</string>
+    <string name="thinking_level_none">Нет</string>
+    <string name="thinking_level_minimal">Минимальный</string>
+    <string name="thinking_level_low">Низкий</string>
+    <string name="thinking_level_medium">Средний</string>
+    <string name="thinking_level_high">Высокий</string>
+    <string name="thinking_level_xhigh">Очень высокий</string>
+    <string name="thinking_level_max">Макс.</string>
+    <string name="thinking_level_on">Вкл.</string>
     <string name="picker_context_tokens">%1$s токенов</string>
     <string name="picker_pals_title">Ассистенты</string>
     <string name="picker_no_pals">Ассистентов пока нет.</string>

@@ -1361,6 +1361,26 @@ private fun modelDetailLine(
 }
 
 /**
+ * Localised label for a model's own thinking level. The level
+ * ids (and the English labels older messages stored) are
+ * canonical; only the display text follows the app language.
+ * Unknown levels return null and keep the model's own label.
+ */
+internal fun thinkingLevelLabelRes(level: String): Int? =
+    when (level.lowercase()) {
+        "off" -> R.string.thinking_level_off
+        "none" -> R.string.thinking_level_none
+        "minimal" -> R.string.thinking_level_minimal
+        "low" -> R.string.thinking_level_low
+        "medium" -> R.string.thinking_level_medium
+        "high" -> R.string.thinking_level_high
+        "xhigh" -> R.string.thinking_level_xhigh
+        "max" -> R.string.thinking_level_max
+        "on" -> R.string.thinking_level_on
+        else -> null
+    }
+
+/**
  * Advanced thinking-level selector: the levels sit on a wheel
  * at the right of the "Thinking effort" label, same row, whose
  * pivot is far to the left (mirrored), so switching rotates
@@ -1401,7 +1421,10 @@ private fun ThinkingLevelWheel(
         stringResource(R.string.picker_thinking_deep),
     )
     val labels = if (ownLevels) {
-        modelLevels.map { com.vibelocal.app.core.ThinkingLevels.label(it) }
+        modelLevels.map { level ->
+            thinkingLevelLabelRes(level)?.let { stringResource(it) }
+                ?: com.vibelocal.app.core.ThinkingLevels.label(level)
+        }
     } else {
         fallbackLabels
     }

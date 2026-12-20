@@ -593,6 +593,15 @@
     <string name="picker_thinking_level_sub">每条回复最多 %1$s token。</string>
     <string name="picker_thinking_budget_sub">思考预算 %1$s token。</string>
     <string name="picker_thinking_off_sub">思考已关闭。</string>
+    <string name="thinking_level_off">关闭</string>
+    <string name="thinking_level_none">无</string>
+    <string name="thinking_level_minimal">最低</string>
+    <string name="thinking_level_low">低</string>
+    <string name="thinking_level_medium">中</string>
+    <string name="thinking_level_high">高</string>
+    <string name="thinking_level_xhigh">极高</string>
+    <string name="thinking_level_max">最高</string>
+    <string name="thinking_level_on">开启</string>
     <string name="picker_context_tokens">%1$s token</string>
     <string name="picker_pals_title">助手</string>
     <string name="picker_no_pals">尚无助手。</string>

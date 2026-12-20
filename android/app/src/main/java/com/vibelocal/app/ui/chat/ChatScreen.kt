@@ -4282,8 +4282,12 @@ private fun messageDetailsLine(message: ChatMessage): String {
         message.thinkingTokens?.takeIf { it > 0 }?.let {
             parts += stringResource(R.string.chat_details_thinking, it)
         }
-        message.thinkingLevel?.takeIf { it.isNotBlank() }?.let {
-            parts += stringResource(R.string.chat_details_thinking_level, it)
+        message.thinkingLevel?.takeIf { it.isNotBlank() }?.let { stored ->
+            // Stored labels are canonical English ("XHigh");
+            // show them in the current app language.
+            val levelRes = thinkingLevelLabelRes(stored)
+            val shown = if (levelRes != null) stringResource(levelRes) else stored
+            parts += stringResource(R.string.chat_details_thinking_level, shown)
         }
         // Prefill amount/time/speed — only the pieces the
         // server actually reported.

@@ -631,6 +631,15 @@
     <string name="picker_thinking_level_sub">Up to %1$s tokens per reply.</string>
     <string name="picker_thinking_budget_sub">Thinking budget %1$s tokens.</string>
     <string name="picker_thinking_off_sub">Thinking off.</string>
+    <string name="thinking_level_off">Off</string>
+    <string name="thinking_level_none">None</string>
+    <string name="thinking_level_minimal">Minimal</string>
+    <string name="thinking_level_low">Low</string>
+    <string name="thinking_level_medium">Medium</string>
+    <string name="thinking_level_high">High</string>
+    <string name="thinking_level_xhigh">XHigh</string>
+    <string name="thinking_level_max">Max</string>
+    <string name="thinking_level_on">On</string>
     <string name="picker_context_tokens">%1$s tokens</string>
     <string name="picker_pals_title">Assistants</string>
     <string name="picker_no_pals">No assistants yet.</string>
