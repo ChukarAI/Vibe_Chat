@@ -16,8 +16,16 @@ package com.vibelocal.app.ui.onboarding
  *  once, fresh installs included. */
 const val ONBOARDING_FLOW_VERSION = 2
 
+/** TEMPORARY (2026-12-20): show the onboarding on every app
+ *  entry so its bugs can be caught on a real device. Set to
+ *  false to restore the once-per-install behaviour above;
+ *  finishing or skipping still records the flow version, so
+ *  nobody who already went through it sees it again after
+ *  the revert. */
+const val ONBOARDING_EVERY_ENTRY = true
+
 fun shouldShowOnboarding(completedFlowVersion: Int): Boolean =
-    completedFlowVersion < ONBOARDING_FLOW_VERSION
+    ONBOARDING_EVERY_ENTRY || completedFlowVersion < ONBOARDING_FLOW_VERSION
 
 enum class OnboardingStep {
     WELCOME, CHECK, MODEL, TUNE, SURVEY, MORPH;

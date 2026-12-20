@@ -147,6 +147,7 @@ import com.vibelocal.app.ui.logs.LogsViewModel
 import com.vibelocal.app.ui.monitor.MonitorUiState
 import com.vibelocal.app.ui.monitor.SystemMonitorScreen
 import com.vibelocal.app.ui.monitor.SystemMonitorViewModel
+import com.vibelocal.app.ui.onboarding.ONBOARDING_EVERY_ENTRY
 import com.vibelocal.app.ui.onboarding.ONBOARDING_FLOW_VERSION
 import com.vibelocal.app.ui.onboarding.OnboardingScreen
 import com.vibelocal.app.ui.onboarding.shouldShowOnboarding
@@ -370,7 +371,13 @@ fun MainScreen() {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> container.idleTimer.onAppForegrounded()
-                Lifecycle.Event.ON_STOP -> container.idleTimer.onAppBackgrounded()
+                Lifecycle.Event.ON_STOP -> {
+                    container.idleTimer.onAppBackgrounded()
+                    // TEMPORARY: re-arm the onboarding so the next
+                    // entry shows it again (bug hunting); see
+                    // ONBOARDING_EVERY_ENTRY.
+                    if (ONBOARDING_EVERY_ENTRY) showOnboarding = true
+                }
                 else -> Unit
             }
         }
