@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.R
 
@@ -32,6 +33,15 @@ import com.vibelocal.app.R
  * bundled in all nine weights (Thin 100 … Black 900). No italic file
  * is bundled; italic spans render as Android's synthesized oblique,
  * as before.
+ *
+ * Every style carries TextDirection.Content: paragraph direction
+ * follows the first strong character of the text itself, not the
+ * (always LTR) layout direction. Without it a Persian sentence
+ * with an English term inside ("استفاده از Snapdragon NPU") was
+ * laid out left-to-right segment by segment and unreadable
+ * (user screenshot, 2026-12-20); English text and model metadata
+ * stay LTR, Persian/Arabic sentences read right-to-left, and the
+ * UI layout itself never mirrors.
  */
 val PoppinsBody = FontFamily(
     Font(R.font.poppins_thin, FontWeight.Thin),
@@ -48,72 +58,84 @@ val PoppinsBody = FontFamily(
 val VibeTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 25.sp,
         lineHeight = 32.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 20.sp,
         lineHeight = 27.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 17.sp,
         lineHeight = 23.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 22.sp,
     ),
     titleMedium = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 21.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Light,
         fontSize = 14.5.sp,
         lineHeight = 21.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Light,
         fontSize = 13.sp,
         lineHeight = 19.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Light,
         fontSize = 12.sp,
         lineHeight = 17.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
         lineHeight = 18.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Light,
         fontSize = 12.sp,
         lineHeight = 16.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = PoppinsBody,
+        textDirection = TextDirection.Content,
         fontWeight = FontWeight.Light,
         fontSize = 12.sp,
         lineHeight = 16.sp,

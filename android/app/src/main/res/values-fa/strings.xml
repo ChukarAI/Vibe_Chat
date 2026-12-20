@@ -12,7 +12,7 @@
     <string name="tab_vibebench">Vibe Bench</string>
     <string name="tab_chat">گفتگو</string>
     <string name="banner_native_missing_title">موتور بومی بارگذاری نشد</string>
-    <string name="banner_native_missing_detail">libvibe_local_jni.so بارگذاری نشد (%1$s). در حالت جایگزین HTTP به میزبان راه‌دور Vibe-Link وصل است. میزبان را در تنظیمات مشخص کن.</string>
+    <string name="banner_native_missing_detail">&#8207;libvibe_local_jni.so بارگذاری نشد (%1$s). در حالت جایگزین HTTP به میزبان راه‌دور Vibe-Link وصل است. میزبان را در تنظیمات مشخص کن.</string>
     <string name="banner_thermal_throttle">دستگاه گرم شده (%1$s).</string>
     <string name="banner_low_memory">اندروید کمبود حافظه گزارش می‌دهد. تا وقتی RAM بیشتری آزاد نشود، بارگذاری مدل متوقف است.</string>
     <string name="common_retry">تلاش دوباره</string>
@@ -44,7 +44,7 @@
     <string name="units_ms">%1$.0f ms</string>
     <string name="units_seconds">%1$.1f ثانیه</string>
     <string name="units_celsius">%1$.1f°C</string>
-    <string name="units_x_speedup">%1$.2f× در برابر مدل متراکم 7B</string>
+    <string name="units_x_speedup">&#8207;%1$.2f× در برابر مدل متراکم 7B</string>
     <string name="scan_button">اسکن سخت‌افزار و پیدا کردن مدل مناسب</string>
     <string name="scan_scanning">در حال اسکن سخت‌افزار…</string>
     <string name="scan_hardware_section">سخت‌افزار</string>
@@ -70,7 +70,7 @@
     <string name="scan_candidates_title">گزینه‌های مناسب</string>
     <string name="scan_no_candidates">گزینه‌ای برنگشت. اول اسکن کن.</string>
     <string name="candidate_size">اندازه</string>
-    <string name="candidate_size_measured">%1$s · اندازه‌گیری‌شده</string>
+    <string name="candidate_size_measured">&#8207;%1$s · اندازه‌گیری‌شده</string>
     <string name="candidate_size_estimated">%1$s · تخمینی</string>
     <string name="candidate_mmproj">پروژکتور بینایی</string>
     <string name="candidate_force_cpu">فقط روی CPU اجرا می‌شود.</string>
@@ -140,7 +140,7 @@
     <string name="vb_autotune_best">بهترین</string>
     <string name="vb_autotune_failed">تنظیم خودکار نتوانست هیچ تقسیم GPU روی این دستگاه بسنجد</string>
     <string name="vb_autotune_thermal_stop">بررسی زود متوقف شد: دستگاه خیلی داغ است</string>
-    <string name="vb_autotune_skipped">%1$d نقطه بررسی رد شد</string>
+    <string name="vb_autotune_skipped">&#8207;%1$d نقطه بررسی رد شد</string>
     <string name="vb_autotune_stage_warmup">در حال گرم کردن شیدرهای GPU…</string>
     <string name="vb_autotune_stage_split">مرحله 1 از 3: تقسیم GPU</string>
     <string name="vb_autotune_stage_threads">مرحله 2 از 3: نخ‌های CPU</string>
@@ -179,14 +179,14 @@
     <string name="vb_gpu_layers">لایه‌های GPU</string>
     <string name="vb_gpu_layers_value">%1$d%%</string>
     <string name="vb_backend_npu">NPU</string>
-    <string name="vb_backend_vulkan_unavailable">GPU — Vulkan در موتور این نسخه گنجانده نشده است</string>
+    <string name="vb_backend_vulkan_unavailable">&#8207;GPU — Vulkan در موتور این نسخه گنجانده نشده است</string>
     <string name="vb_backend_vulkan_sdk">GPU — Vulkan به Android 9 (API 28) یا جدیدتر نیاز دارد</string>
-    <string name="vb_backend_vulkan_not_supported">GPU — این دستگاه پشتیبانی از Vulkan را گزارش نمی‌کند</string>
-    <string name="vb_backend_vulkan_bitnet">GPU — مدل‌های BitNet روی bitnet.cpp اجرا می‌شوند (فقط CPU)</string>
-    <string name="vb_backend_npu_bitnet">NPU — مدل‌های BitNet روی bitnet.cpp اجرا می‌شوند (فقط CPU)</string>
+    <string name="vb_backend_vulkan_not_supported">&#8207;GPU — این دستگاه پشتیبانی از Vulkan را گزارش نمی‌کند</string>
+    <string name="vb_backend_vulkan_bitnet">&#8207;GPU — مدل‌های BitNet روی bitnet.cpp اجرا می‌شوند (فقط CPU)</string>
+    <string name="vb_backend_npu_bitnet">&#8207;NPU — مدل‌های BitNet روی bitnet.cpp اجرا می‌شوند (فقط CPU)</string>
     <string name="vb_speculative_bitnet">رمزگشایی حدسی به مدل‌های llama.cpp نیاز دارد؛ BitNet روی bitnet.cpp اجرا می‌شود</string>
-    <string name="vb_backend_npu_not_detected">NPU — هیچ Hexagon NPU روی این دستگاه شناسایی نشد</string>
-    <string name="vb_backend_npu_quant">NPU — کوانت %1$s روی Hexagon پشتیبانی نمی‌شود (Q4_0/Q8_0/MXFP4/F32)</string>
+    <string name="vb_backend_npu_not_detected">&#8207;NPU — هیچ Hexagon NPU روی این دستگاه شناسایی نشد</string>
+    <string name="vb_backend_npu_quant">&#8207;NPU — کوانت %1$s روی Hexagon پشتیبانی نمی‌شود (Q4_0/Q8_0/MXFP4/F32)</string>
     <string name="vb_budget_secs">%1$d ثانیه</string>
     <string name="vb_running">در حال بنچمارک…</string>
     <string name="vb_results_title">نتیجه اندازه‌گیری‌شده</string>
@@ -281,7 +281,7 @@
     <string name="tab_grid">Vibe Grid</string>
     <string name="grid_settings_row">Master / Worker nodeها</string>
     <string name="grid_title">Vibe Grid — MoE و کلاستر Wi-Fi</string>
-    <string name="grid_subtitle">Master (Vibe Chat) نودهای Worker (Vibe Local) را روی گوشی‌ها و PCها کنترل می‌کند. اکسپرت‌های پراکنده MoE روی Wi-Fi تقسیم می‌شوند؛ نودهای Worker به بیرون وصل می‌شوند — بدون پورت ورودی.</string>
+    <string name="grid_subtitle">&#8207;Master (Vibe Chat) نودهای Worker (Vibe Local) را روی گوشی‌ها و PCها کنترل می‌کند. اکسپرت‌های پراکنده MoE روی Wi-Fi تقسیم می‌شوند؛ نودهای Worker به بیرون وصل می‌شوند — بدون پورت ورودی.</string>
     <string name="grid_connection">اتصال هماهنگ‌کننده</string>
     <string name="grid_coordinator_url">URL هماهنگ‌کننده (http://pc-ip:7900)</string>
     <string name="grid_fleet_key">کلید ناوگان (X-Compost-Key)</string>
@@ -315,7 +315,7 @@
     <string name="grid_model">مدل</string>
     <string name="grid_context">طول کانتکست</string>
     <string name="grid_plan_button">برنامه‌ریزی MoE</string>
-    <string name="grid_plan_summary">%1$d اکسپرت · top-%2$d برای هر توکن · تخمین %3$s tok/s · %4$s× نسبت به یک نود Worker</string>
+    <string name="grid_plan_summary">&#8207;%1$d اکسپرت · top-%2$d برای هر توکن · تخمین %3$s tok/s · %4$s× نسبت به یک نود Worker</string>
     <string name="grid_draft_nodes">نودهای Worker پیش‌نویس رمزگشایی حدسی: %1$s</string>
     <string name="grid_jobs">کارها</string>
     <string name="grid_no_jobs">هنوز کاری نیست.</string>
@@ -391,7 +391,7 @@
     <string name="grid_chat_waiting">منتظر پاسخ یک دستگاه (کار %1$s)…</string>
     <string name="grid_chat_failed">گرید نتوانست پاسخ دهد: %1$s</string>
     <string name="grid_chat_timeout">بعد از چند دقیقه هنوز پاسخی نیامده. شاید کار بعداً تمام شود؛ بخش کارها در پایین را بررسی کنید.</string>
-    <string name="grid_footer">Vibe Grid با compost v0.7.0 از نظر سیم‌کشی سازگار است. نگهبان‌های باتری و دما به‌صورت بومی اعمال می‌شوند؛ هماهنگ‌کننده Master هرگز به یک گوشی زنگ نمی‌زند.</string>
+    <string name="grid_footer">&#8207;Vibe Grid با compost v0.7.0 از نظر سیم‌کشی سازگار است. نگهبان‌های باتری و دما به‌صورت بومی اعمال می‌شوند؛ هماهنگ‌کننده Master هرگز به یک گوشی زنگ نمی‌زند.</string>
     <string name="tab_hub">هاب</string>
     <string name="tab_projects">پروژه‌ها</string>
     <string name="tab_downloads">دانلودها</string>
@@ -459,7 +459,7 @@
     <string name="chat_streaming_speed">\u2248%1$.1f tok/s</string>
     <string name="chat_status_line">مدل: %1$s · موتور اجرا: %2$s · موتور: %3$s</string>
     <string name="chat_no_model_loaded">هیچ‌کدام بارگذاری نشده</string>
-    <string name="chat_lan_on">Worker روی LAN با پورت %1$d آنلاین است</string>
+    <string name="chat_lan_on">&#8207;Worker روی LAN با پورت %1$d آنلاین است</string>
     <string name="chat_new">چت جدید</string>
     <string name="chat_temporary">چت موقت</string>
     <string name="chat_temporary_desc">این یک گفتگوی موقت است و در تاریخچه گپ شما ذخیره نمی‌شود</string>
@@ -536,8 +536,8 @@
     <string name="chat_error_timeout">مدل برای پاسخ دادن خیلی طول کشید. دوباره ارسال کنید.</string>
     <string name="chat_error_send_failed">پاسخی گرفته نشد. دوباره ارسال کنید.</string>
     <string name="chat_error_image_unsupported">این مدل نمی‌تواند تصویر ببیند. برای ارسال عکس یک مدل بینایی (همراه فایل mmproj آن) بارگذاری کنید، یا تصویر را حذف کنید و فقط متن بفرستید.</string>
-    <string name="chat_error_image_unsupported_named">%1$s نمی‌تواند تصویر ببیند، پس عکس ارسال نشد. %2$s را بارگذاری کنید، فایل mmproj آن از قبل در پوشه مدل‌های شما هست، یا تصویر را حذف کنید و فقط متن بفرستید.</string>
-    <string name="chat_error_image_no_vision_model">%1$s نمی‌تواند تصویر ببیند، پس عکس ارسال نشد. هنوز مدل بینایی در پوشه مدل‌های شما نیست: از بخش مدل‌ها یکی دانلود کنید (برای نمونه LFM2.5-VL-1.6B، همراه فایل mmproj آن)، یا تصویر را حذف کنید و فقط متن بفرستید.</string>
+    <string name="chat_error_image_unsupported_named">&#8207;%1$s نمی‌تواند تصویر ببیند، پس عکس ارسال نشد. %2$s را بارگذاری کنید، فایل mmproj آن از قبل در پوشه مدل‌های شما هست، یا تصویر را حذف کنید و فقط متن بفرستید.</string>
+    <string name="chat_error_image_no_vision_model">&#8207;%1$s نمی‌تواند تصویر ببیند، پس عکس ارسال نشد. هنوز مدل بینایی در پوشه مدل‌های شما نیست: از بخش مدل‌ها یکی دانلود کنید (برای نمونه LFM2.5-VL-1.6B، همراه فایل mmproj آن)، یا تصویر را حذف کنید و فقط متن بفرستید.</string>
     <string name="chat_error_length">پاسخ پیش از تمام شدن به محدودیت طول رسید. سطح فکر پایین‌تری را امتحان کنید یا حداکثر توکن را بالا ببرید.</string>
     <string name="chat_error_context_full">این گفتگو برای پنجره زمینه این مدل خیلی طولانی است. یک چت تازه شروع کنید یا مدلی با زمینه بزرگ‌تر بارگذاری کنید.</string>
     <string name="chat_reply_truncated_note">پاسخ به محدودیت طول رسید و شاید بریده شده باشد.</string>
@@ -573,7 +573,7 @@
     <string name="chat_camera_permission">برای عکس گرفتن به اجازه دوربین نیاز هست.</string>
     <string name="chat_remove_attachment">حذف پیوست</string>
     <string name="chat_ram_free">RAM آزاد: %1$d MB</string>
-    <string name="chat_ram_free_unknown">RAM آزاد در حال حاضر در دسترس نیست.</string>
+    <string name="chat_ram_free_unknown">&#8207;RAM آزاد در حال حاضر در دسترس نیست.</string>
     <string name="gen_title">تنظیمات تولید</string>
     <string name="gen_engine_note">این تنظیمات برای هر گفتگو ذخیره می‌شن و روی هر پاسخ اعمال می‌شن. جایگزین builtin-microeval فقط حداکثر توکن رو اعمال می‌کنه؛ کلید تفکر مشخص می‌کنه بلوک‌های تفکر مدل توی زمینه بمونن یا نه.</string>
     <string name="gen_temperature">دما: %1$.2f</string>
@@ -667,7 +667,7 @@
     <string name="projects_files_empty">هیچ فایلی پیوست نشده.</string>
     <string name="projects_add_file">افزودن فایل</string>
     <string name="projects_delete_title">حذف پروژه</string>
-    <string name="projects_delete_body">%1$s حذف بشه؟ گفتگوهایش نگه داشته می‌شن؛ فقط پروژه حذف می‌شه.</string>
+    <string name="projects_delete_body">&#8207;%1$s حذف بشه؟ گفتگوهایش نگه داشته می‌شن؛ فقط پروژه حذف می‌شه.</string>
     <string name="launch_title">راه‌اندازی</string>
     <string name="launch_body">عامل‌های کدنویسی و دستیارها رو با API محلی راه‌اندازی کن. روی گوشی چیزی نصب نمی‌شه؛ تنظیمات رو کپی کن و روی کامپیوترت راهش بنداز.</string>
     <string name="launch_server_title">API محلی</string>
@@ -781,7 +781,7 @@
     <string name="connectors_web_title">مرورگر و جست‌وجو</string>
     <string name="connectors_web_body">در وب جست‌وجو کنید و صفحه‌های عمومی را بخوانید. این تنها اتصال‌دهنده‌ای است که از دستگاه بیرون می‌رود: جست‌وجوهای شما و صفحه‌هایی که مدل باز می‌کند به وب می‌روند. هر جست‌وجو و صفحه هنوز اول اجازه شما را می‌خواهد، پس هیچ‌چیز بدون دیدن شما از گوشی بیرون نمی‌رود. نشانی‌های خصوصی و محلی رد می‌شوند.</string>
     <string name="connectors_files_title">فایل‌ها</string>
-    <string name="connectors_files_body">Download و Documents را با نام جست‌وجو کنید و فایل‌های متنی کوچک آنجا را بخوانید. هیچ‌چیز بیرون از این دو پوشه جست‌وجو یا خوانده نمی‌شود. به دسترسی حافظه نیاز دارد (در Android 11 و جدیدتر، دسترسی به همه فایل‌ها در تنظیمات سیستم).</string>
+    <string name="connectors_files_body">&#8207;Download و Documents را با نام جست‌وجو کنید و فایل‌های متنی کوچک آنجا را بخوانید. هیچ‌چیز بیرون از این دو پوشه جست‌وجو یا خوانده نمی‌شود. به دسترسی حافظه نیاز دارد (در Android 11 و جدیدتر، دسترسی به همه فایل‌ها در تنظیمات سیستم).</string>
     <string name="connectors_reminders_title">یادآورها</string>
     <string name="connectors_reminders_body">با صدا یا چت یادآور تنظیم کنید. زمان‌بندی دقیق نیست: خواب عمیق می‌تواند یادآور را چند دقیقه عقب بیندازد. خاموش کردن این گزینه یادآورهای در انتظار را لغو می‌کند.</string>
     <string name="connectors_location_title">مکان و نقشه‌ها</string>
@@ -796,7 +796,7 @@
     <string name="chat_phone_control_title">کنترل گوشی</string>
     <string name="chat_web_confirm_title">دسترسی به وب</string>
     <string name="chat_grid_api_confirm_title">ارائه‌دهنده API</string>
-    <string name="connectors_grid_title">Grid و ارائه‌دهنده‌های API</string>
+    <string name="connectors_grid_title">&#8207;Grid و ارائه‌دهنده‌های API</string>
     <string name="connectors_grid_body">بگذارید مدل از دستگاه‌های Vibe Grid شما قابلیت‌هایی را بخواهد که خودش ندارد: تولید تصویر، گفتار، یک مدل بزرگ‌تر. دستگاه محلی که بتواند کار را انجام دهد همیشه آن را اجرا می‌کند. ارائه‌دهنده‌های API که در Grid ← ارائه‌دهنده‌های API اضافه می‌کنید فقط پشتیبان‌اند و هر فراخوانی خارجی هنوز اول اجازه شما را می‌خواهد و ارائه‌دهنده و پرامپت را نشان می‌دهد. کلیدها هرگز به مدل نشان داده نمی‌شوند.</string>
     <string name="chat_phone_control_body">مدل می‌خواهد این کار را انجام دهد:\n\n%1$s</string>
     <string name="chat_phone_control_allow">اجازه دادن</string>
@@ -821,7 +821,7 @@
     <string name="skills_requires_scripts">به اسکریپت‌ها نیاز دارد: %1$s</string>
     <string name="skills_incompatible">با این دستگاه سازگار نیست: به این پلتفرم‌ها نیاز دارد: %1$s</string>
     <string name="skills_unavailable">در دسترس نیست: %1$s</string>
-    <string name="skills_files">%1$d فایل پشتیبان</string>
+    <string name="skills_files">&#8207;%1$d فایل پشتیبان</string>
     <string name="skills_modified">تغییر کرده در %1$s</string>
     <string name="skills_import_failed">مهارت وارد نشد: %1$s</string>
     <string name="skills_workspace_title">فضای کاری ایجنت</string>
@@ -903,7 +903,7 @@
     <string name="models_sort_recent">به‌تازگی به‌روزشده</string>
     <string name="models_sort_newest">جدیدترین</string>
     <string name="models_search_needs_token">این جستجو به توکن Hugging Face نیاز دارد؛ در تنظیمات اضافه‌اش کنید.</string>
-    <string name="models_search_meta">%1$d دانلود · %2$d لایک</string>
+    <string name="models_search_meta">&#8207;%1$d دانلود · %2$d لایک</string>
     <string name="models_add_title">افزودن مدل</string>
     <string name="models_add_local">افزودن مدل محلی…</string>
     <string name="models_add_remote">افزودن مدل از راه دور…</string>
@@ -929,7 +929,7 @@
     <string name="models_folder_pick_failed">از آن پوشه نمی‌شود استفاده کرد. پوشه‌ای انتخاب کنید که برنامه بتواند بخواند و بنویسد.</string>
     <string name="models_import_failed">آن فایل وارد نشد. یک فایل .gguf انتخاب کنید.</string>
     <string name="models_import_exists_title">مدل از قبل هست</string>
-    <string name="models_import_exists_body">%1$s از قبل در پوشه مدل‌هایتان هست.</string>
+    <string name="models_import_exists_body">&#8207;%1$s از قبل در پوشه مدل‌هایتان هست.</string>
     <string name="models_import_replace">جایگزینی</string>
     <string name="models_import_keep_both">هر دو را نگه دار</string>
     <string name="models_remote_invalid_url">یک URL معتبر http(s) وارد کنید.</string>
@@ -937,7 +937,7 @@
     <string name="models_inspect">بررسی</string>
     <string name="models_delete">حذف</string>
     <string name="models_delete_title">حذف مدل</string>
-    <string name="models_delete_body">%1$s از این دستگاه حذف شود؟</string>
+    <string name="models_delete_body">&#8207;%1$s از این دستگاه حذف شود؟</string>
     <string name="models_delete_confirm">حذف</string>
     <string name="hold_to_delete">برای حذف نگه دارید</string>
     <string name="chat_delete_selected_title">حذف چت‌ها</string>
@@ -1076,7 +1076,7 @@
     <string name="settings_reset_body">همه تنظیمات به پیش‌فرض برگردند؟ مدل‌ها، چت‌ها، دستیارها و دانلودها نگه داشته می‌شوند.</string>
     <string name="settings_reset_confirm">بازنشانی</string>
     <string name="settings_provider_title">llama.cpp (داخلی)</string>
-    <string name="settings_provider_body">llama-server بسته‌بندی‌شده مدل‌ها را روی این دستگاه اجرا می‌کند.</string>
+    <string name="settings_provider_body">&#8207;llama-server بسته‌بندی‌شده مدل‌ها را روی این دستگاه اجرا می‌کند.</string>
     <string name="settings_provider_native">موتور نیتیو بارگذاری شده</string>
     <string name="settings_provider_fallback">موتور نیتیو بارگذاری نشده؛ حالت جایگزین HTTP</string>
     <string name="settings_provider_detail_engine">موتور</string>
@@ -1214,7 +1214,7 @@
     <string name="settings_interface_reset_body">تم پیش‌فرض (پیروی از سیستم) و گزینه‌های نمایش را برگردان.</string>
     <string name="settings_interface_reset">بازنشانی به پیش‌فرض</string>
     <string name="settings_privacy_body">مدل‌ها روی دستگاه اجرا می‌شوند؛ چیزی به سرور فرستاده نمی‌شود، مگر Worker شبکهٔ محلی (LAN) را روشن کنید یا برنامه را به میزبان راه دور وصل کنید.</string>
-    <string name="settings_privacy_analytics">Vibe Chat هیچ دادهٔ تحلیلی جمع نمی‌کند. چیزی برای انصراف نیست.</string>
+    <string name="settings_privacy_analytics">&#8207;Vibe Chat هیچ دادهٔ تحلیلی جمع نمی‌کند. چیزی برای انصراف نیست.</string>
     <string name="settings_hw_device">دستگاه</string>
     <string name="settings_hw_android">Android</string>
     <string name="settings_hw_cpu">CPU</string>
@@ -1340,8 +1340,8 @@
     <string name="vb_payload_hide">پنهان کردن داده ارسالی</string>
     <string name="vb_run_incomplete">این اجرا توکن‌های خیلی کمی جمع کرد و قابل ارسال نیست. فقط روی این دستگاه می‌ماند.</string>
     <string name="vb_payload_blocked">این اجرا فقط روی این دستگاه می‌ماند: %1$s.</string>
-    <string name="vb_queued">%1$d ارسال در صف آفلاین منتظر است</string>
-    <string name="vb_queued_delivered">%1$d ارسال در صف تحویل داده شد</string>
+    <string name="vb_queued">&#8207;%1$d ارسال در صف آفلاین منتظر است</string>
+    <string name="vb_queued_delivered">&#8207;%1$d ارسال در صف تحویل داده شد</string>
     <string name="vb_retry_queued">تلاش دوباره برای ارسال</string>
     <string name="vb_reset_install_id">بازنشانی شناسه نصب ناشناس</string>
     <string name="vb_submit_consent">ارسال اختیاری است. داده ارسالی یک شناسه نصب تصادفی دارد که می‌توانید بازنشانی کنید؛ بدون IMEI، سریال یا حساب.</string>
@@ -1358,7 +1358,7 @@
     <string name="info_link_repo_short">کد منبع</string>
     <string name="info_link_hf">Hugging Face</string>
     <string name="info_link_llama_short">llama.cpp</string>
-    <string name="info_link_llama">llama.cpp (موتور استنتاج)</string>
+    <string name="info_link_llama">&#8207;llama.cpp (موتور استنتاج)</string>
     <string name="info_license_title">مجوز</string>
     <string name="info_license">Vibe Chat تحت مجوز Apache License 2.0 منتشر شده است.</string>
     <string name="drawer_new_chat">چت جدید</string>
@@ -1459,7 +1459,7 @@
     <string name="onboarding_tune_title">سریع‌تر و خنک‌ترش کنید</string>
     <string name="onboarding_tune_known">کسانی با گوشی‌ای مثل گوشی شما سرعت‌های واقعی را در Vibe Bench اندازه گرفته‌اند. Auto-tune سریع‌ترین و خنک‌ترین تنظیم را روی گوشی شما پیدا می‌کند.</string>
     <string name="onboarding_tune_new">گوشی شما هنوز در Vibe Bench نیست. Auto-tune می‌تواند تنظیم سریع‌تر و خنک‌تری پیدا کند؛ و اگر بعداً نتیجه را به اشتراک بگذارید، به جامعه مدل‌های باز کمک می‌کنید.</string>
-    <string name="onboarding_tune_unchecked">Auto-tune سریع‌ترین و خنک‌ترین تنظیم را روی گوشی شما پیدا می‌کند. چند دقیقه طول می‌کشد.</string>
+    <string name="onboarding_tune_unchecked">&#8207;Auto-tune سریع‌ترین و خنک‌ترین تنظیم را روی گوشی شما پیدا می‌کند. چند دقیقه طول می‌کشد.</string>
     <string name="onboarding_tune_no_model">اول یک مدل دانلود کنید، بعد Auto-tune می‌تواند بهترین تنظیم گوشی شما را اندازه بگیرد. بعداً هم در تنظیمات ← عملکرد می‌توانید این کار را انجام دهید.</string>
     <string name="onboarding_tune_run">اجرای Auto-tune</string>
     <string name="onboarding_tune_later">بعداً انجام می‌دهم</string>
@@ -1480,19 +1480,19 @@
     <string name="onboarding_welcome_rot2">قبل از سرد شدن قهوه‌ات</string>
     <string name="onboarding_welcome_rot3">حتی بدون آنتن</string>
     <string name="grid_result">نتیجه</string>
-    <string name="grid_notification_title">Vibe Grid در حال اجراست</string>
+    <string name="grid_notification_title">&#8207;Vibe Grid در حال اجراست</string>
     <string name="grid_notification_text">این دستگاه جزو ناوگان Grid است</string>
     <string name="reminder_notification_text">یادآوری از Vibe Chat</string>
-    <string name="phone_notification_title">Vibe Chat تأیید تو را می‌خواهد</string>
+    <string name="phone_notification_title">&#8207;Vibe Chat تأیید تو را می‌خواهد</string>
     <string name="catalog_desc_lfm25_vl_3b">مدل سبک بینایی-زبان که صفحه، سند و دنیای واقعی را می‌خواند</string>
     <string name="catalog_desc_lfm25_26b">مدل ایجنتی روی گوشی: برنامه می‌ریزد، ابزار صدا می‌زند و کارهای چندمرحله‌ای را روی گوشی‌ات انجام می‌دهد.</string>
     <string name="catalog_desc_lfm25_vl_16b">نسخه به‌روز مدل بینایی-زبان با درک تصویری چندزبانه بهتر.</string>
     <string name="catalog_desc_lfm25_thinking_12b">مدل استدلالی بهینه برای ریاضی، برنامه‌نویسی و حل مسئله پیچیده.</string>
     <string name="catalog_desc_lfm2_700m">مدل ترکیبی برای چت سریع روزمره و کارهای سبک. پیش‌فرض شروع.</string>
     <string name="catalog_desc_voltron_13_mini">فاین‌تیون LFM3-1.7B برای ریاضی مسابقه‌ای، کدنویسی و استدلال.</string>
-    <string name="catalog_desc_gemma4_e2b">Gemma 4 کوچک‌تر و سریع‌تر. همان توان چندرسانه‌ای: متن، عکس و صدا.</string>
+    <string name="catalog_desc_gemma4_e2b">&#8207;Gemma 4 کوچک‌تر و سریع‌تر. همان توان چندرسانه‌ای: متن، عکس و صدا.</string>
     <string name="catalog_desc_gemma4_e4b_qat">قوی‌ترین Gemma 4 روی گوشی. نسخه آگاه از کوانتایز و تنظیم‌شده برای موبایل، با بینایی چندرسانه‌ای.</string>
-    <string name="catalog_desc_gemma4_e2b_qat">Gemma 4 کوچک‌تر و سریع‌تر. نسخه آگاه از کوانتایز و تنظیم‌شده برای موبایل، با بینایی چندرسانه‌ای.</string>
+    <string name="catalog_desc_gemma4_e2b_qat">&#8207;Gemma 4 کوچک‌تر و سریع‌تر. نسخه آگاه از کوانتایز و تنظیم‌شده برای موبایل، با بینایی چندرسانه‌ای.</string>
     <string name="catalog_desc_gemma3_1b">مدل سریع با مصرف حافظه بهتر. بهینه برای گفت‌وگوی ساده. پیش‌فرض شروع.</string>
     <string name="catalog_desc_qwen35_4b">استدلال ترکیبی قدرتمند با بینایی. بهترین Qwen برای کارهای سنگین.</string>
     <string name="catalog_desc_qwen35_2b">مدل سبک با بینایی قوی و استدلال ترکیبی. عالی برای گفت‌وگوی عمومی.</string>
@@ -1533,7 +1533,7 @@
     <string name="vb_hardware_summary">%1$s · %2$d هسته · %3$d MB RAM · %4$s</string>
     <string name="hub_speed_line_one">~%1$.0f tok/s روی %2$s · %3$d کاربر</string>
     <string name="hub_speed_line_other">~%1$.0f tok/s روی %2$s · %3$d کاربر</string>
-    <string name="hub_speed_estimate">%1$s (برآورد از دستگاه‌های مشابه)</string>
+    <string name="hub_speed_estimate">&#8207;%1$s (برآورد از دستگاه‌های مشابه)</string>
     <string name="grid_ble_scan_failed">اسکن بلوتوث ناموفق بود</string>
     <string name="grid_ble_advertising_failed">اعلان بلوتوث ناموفق بود</string>
     <string name="grid_ble_default_device_name">دستگاه Vibe</string>
