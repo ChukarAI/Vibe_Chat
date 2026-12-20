@@ -479,7 +479,16 @@ fun ApiProvidersPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                preset.name,
+                                when (preset.id) {
+                                    "custom" -> stringResource(R.string.api_preset_custom)
+                                    "ollama" -> stringResource(
+                                        R.string.api_preset_local, "Ollama",
+                                    )
+                                    "lmstudio" -> stringResource(
+                                        R.string.api_preset_local, "LM Studio",
+                                    )
+                                    else -> preset.name
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             if (preset.baseUrl.isNotEmpty()) {

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
+import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.GridBleDevice
 import com.vibelocal.app.core.GridBleTransport
@@ -489,7 +490,13 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 if (isActive && _state.value.bleScanning) stopBleScan()
             }
         }.onFailure { e ->
-            _state.update { it.copy(bleScanning = false, bleError = e.message ?: "Bluetooth scan failed") }
+            _state.update {
+                it.copy(
+                    bleScanning = false,
+                    bleError = e.message ?: container.appContext
+                        .getString(R.string.grid_ble_scan_failed),
+                )
+            }
         }
     }
 
@@ -510,11 +517,19 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(bleAdvertising = false) }
             return
         }
-        val name = _state.value.displayName.ifBlank { "Vibe device" }
+        val name = _state.value.displayName.ifBlank {
+            container.appContext.getString(R.string.grid_ble_default_device_name)
+        }
         ble.startAdvertising(name)
             .onSuccess { _state.update { it.copy(bleAdvertising = true, bleError = null) } }
             .onFailure { e ->
-                _state.update { it.copy(bleAdvertising = false, bleError = e.message ?: "Bluetooth advertising failed") }
+                _state.update {
+                    it.copy(
+                        bleAdvertising = false,
+                        bleError = e.message ?: container.appContext
+                            .getString(R.string.grid_ble_advertising_failed),
+                    )
+                }
             }
     }
 
@@ -700,7 +715,9 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update {
                     it.copy(
                         chatPhase = GridChatPhase.FAILED,
-                        chatError = submitted.exceptionOrNull()?.message ?: "coordinator did not return a job id",
+                        chatError = submitted.exceptionOrNull()?.message
+                            ?: container.appContext
+                                .getString(R.string.grid_coordinator_no_job_id),
                     )
                 }
                 return@launch
@@ -953,7 +970,12 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         true
     } catch (e: Exception) {
         _state.update {
-            it.copy(busy = false, error = "Could not start Grid foreground service: ${e.message}")
+            it.copy(
+                busy = false,
+                error = container.appContext.getString(
+                    R.string.grid_fgs_start_failed, e.message ?: "?",
+                ),
+            )
         }
         false
     }
@@ -998,7 +1020,13 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 .onFailure { e ->
                     // Still running: keep the state (and the Stop
                     // button) honest and surface why.
-                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop Worker node") }
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            error = e.message ?: container.appContext
+                                .getString(R.string.grid_worker_stop_failed),
+                        )
+                    }
                 }
         }
     }
@@ -1063,7 +1091,13 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                     stopForegroundServiceIfIdle()
                 }
                 .onFailure { e ->
-                    _state.update { it.copy(busy = false, error = e.message ?: "Could not stop coordinator") }
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            error = e.message ?: container.appContext
+                                .getString(R.string.grid_coordinator_stop_failed),
+                        )
+                    }
                 }
         }
     }

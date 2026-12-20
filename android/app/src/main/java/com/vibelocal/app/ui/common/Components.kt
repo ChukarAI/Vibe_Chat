@@ -371,6 +371,23 @@ fun KeyValueRow(
     }
 }
 
+/**
+ * Display label for a model capability badge id ("vision",
+ * "fast", ...). The id stays the filter/search key; unknown
+ * ids (quant tags like "Q4_K_M") show as-is.
+ */
+@Composable
+fun modelBadgeLabel(badge: String): String = when (badge) {
+    "vision" -> stringResource(R.string.model_badge_vision)
+    "fast" -> stringResource(R.string.model_badge_fast)
+    "thinking" -> stringResource(R.string.model_badge_thinking)
+    "agentic" -> stringResource(R.string.model_badge_agentic)
+    "everyday" -> stringResource(R.string.model_badge_everyday)
+    "multilingual" -> stringResource(R.string.model_badge_multilingual)
+    "efficient" -> stringResource(R.string.model_badge_efficient)
+    else -> badge
+}
+
 @Composable
 fun ChipLabel(text: String, modifier: Modifier = Modifier, color: Color = MaterialTheme.colorScheme.onSurface) {
     // NOTE: the default is onSurface, not onSurfaceVariant — muted text on

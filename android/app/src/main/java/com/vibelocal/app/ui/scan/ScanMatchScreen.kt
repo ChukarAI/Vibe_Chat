@@ -39,6 +39,7 @@ import com.vibelocal.app.core.ModelCandidate
 import com.vibelocal.app.core.Recommendations
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.ui.common.ChipLabel
+import com.vibelocal.app.ui.common.modelBadgeLabel
 import com.vibelocal.app.ui.common.ErrorBanner
 import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.BackTopBar
@@ -208,7 +209,14 @@ private fun HardwareCard(hw: HardwareInfo) {
         } else {
             hw.gpus.forEach { gpu ->
                 SectionCard {
-                    Text(gpu.name, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (gpu.name == "Unknown GPU") {
+                            stringResource(R.string.scan_gpu_unknown)
+                        } else {
+                            gpu.name
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                    )
                     KeyValueRow(stringResource(R.string.gpu_vendor), gpu.vendor)
                     KeyValueRow(stringResource(R.string.gpu_vram), stringResource(R.string.units_mb, gpu.vramMb))
                     KeyValueRow(stringResource(R.string.gpu_backend), gpu.backend)
@@ -267,7 +275,7 @@ private fun CandidateCard(
         )
         if (candidate.badges.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                candidate.badges.forEach { badge -> ChipLabel(badge) }
+                candidate.badges.forEach { badge -> ChipLabel(modelBadgeLabel(badge)) }
             }
         }
         KeyValueRow(

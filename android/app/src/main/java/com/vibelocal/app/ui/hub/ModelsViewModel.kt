@@ -139,7 +139,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
      * https://huggingface.co/ trust check passes.
      */
     fun downloadCatalogEntry(entry: MobileCatalogEntry, withVision: Boolean) {
-        val error = container.downloads.start(entry.toCandidate())
+        val error = container.downloads.start(entry.toCandidate(container.appContext))
         if (error != null) {
             _state.update { it.copy(message = error) }
             return

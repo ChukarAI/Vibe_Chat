@@ -116,7 +116,7 @@ fun SystemMonitorScreen(
             }
             KeyValueRow(
                 stringResource(R.string.monitor_thermal),
-                thermalStatusName(state.thermalStatus) +
+                stringResource(thermalStatusLabelRes(state.thermalStatus)) +
                     (state.thermalCelsius?.let { " · " + state.temperatureUnit.format(it) } ?: ""),
             )
         }
@@ -219,7 +219,7 @@ fun SystemMonitorScreen(
             state.batteryHealth?.let { batteryHealth ->
                 KeyValueRow(
                     stringResource(R.string.monitor_battery_health),
-                    batteryHealth,
+                    stringResource(batteryHealth),
                 )
             }
         }

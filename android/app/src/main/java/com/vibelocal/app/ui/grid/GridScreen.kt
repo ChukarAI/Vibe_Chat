@@ -608,16 +608,36 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                         }
                     }
                 }
-                val ram = if (n.memMb >= 1024) "%.1f GB RAM".format(java.util.Locale.US, n.memMb / 1024.0) else "${n.memMb} MB RAM"
-                val battery = if (n.batteryPct >= 0) " · battery ${n.batteryPct}%${if (n.onBattery) " (on battery)" else ""}" else ""
+                val ram = if (n.memMb >= 1024) {
+                    stringResource(R.string.grid_node_ram_gb, n.memMb / 1024.0)
+                } else {
+                    stringResource(R.string.grid_node_ram_mb, n.memMb)
+                }
+                val battery = if (n.batteryPct >= 0) {
+                    " · " + stringResource(R.string.grid_node_battery, n.batteryPct) +
+                        if (n.onBattery) {
+                            " " + stringResource(R.string.grid_node_on_battery)
+                        } else {
+                            ""
+                        }
+                } else {
+                    ""
+                }
                 val temp = if (n.tempC >= 0) " · ${n.tempC.toInt()}°C" else ""
                 Text(
-                    "${n.os}/${n.arch} · ${n.cores} cores · $ram$battery$temp",
+                    "${n.os}/${n.arch} · " +
+                        stringResource(R.string.grid_node_cores, n.cores) +
+                        " · $ram$battery$temp",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "speed ×${"%.2f".format(java.util.Locale.US, n.speedFactor)} · done ${n.done} · failed ${n.failed}",
+                    stringResource(
+                        R.string.grid_node_speed,
+                        "%.2f".format(java.util.Locale.US, n.speedFactor),
+                        n.done,
+                        n.failed,
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1080,6 +1100,17 @@ private fun PlannerCard(state: GridUiState, vm: GridViewModel) {
     }
 }
 
+/** Localised job status; unknown coordinator states show raw. */
+@Composable
+private fun jobStatusLabel(status: String): String = when (status) {
+    "done" -> stringResource(R.string.grid_job_status_done)
+    "failed" -> stringResource(R.string.grid_job_status_failed)
+    "cancelled" -> stringResource(R.string.grid_job_status_cancelled)
+    "queued" -> stringResource(R.string.grid_job_status_queued)
+    "running" -> stringResource(R.string.grid_job_status_running)
+    else -> status
+}
+
 @Composable
 private fun JobsCard(state: GridUiState, vm: GridViewModel) {
     SectionCard(title = stringResource(R.string.grid_jobs)) {
@@ -1092,7 +1123,7 @@ private fun JobsCard(state: GridUiState, vm: GridViewModel) {
                     Text("${j.id} · ${j.kind}${if (j.replicate) " ×2" else ""}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.width(8.dp))
                     GuardBadge(
-                        j.status,
+                        jobStatusLabel(j.status),
                         when (j.status) {
                             "done" -> statusOkColor()
                             "failed" -> MaterialTheme.colorScheme.error
@@ -1107,7 +1138,11 @@ private fun JobsCard(state: GridUiState, vm: GridViewModel) {
                 )
                 Text(
                     "${j.tasksDone}/${j.tasksTotal}" +
-                        (if (j.etaSeconds > 0) " · ETA ${j.etaSeconds}s" else "") +
+                        (if (j.etaSeconds > 0) {
+                            " · " + stringResource(R.string.grid_job_eta, j.etaSeconds)
+                        } else {
+                            ""
+                        }) +
                         (if (j.waiting.isNotEmpty()) " · ${j.waiting}" else "") +
                         (if (j.error.isNotEmpty()) " · ${j.error}" else ""),
                     fontSize = 12.sp,

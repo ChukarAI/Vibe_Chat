@@ -259,7 +259,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             hardware?.let { hw ->
                 _state.update {
                     it.copy(
-                        hardwareSummary = "${hw.cpuModel} · ${hw.cpuCores} cores · ${hw.ramTotalMb} MB RAM · ${hw.preferredBackend}",
+                        hardwareSummary = container.appContext.getString(
+                            R.string.vb_hardware_summary,
+                            hw.cpuModel, hw.cpuCores, hw.ramTotalMb,
+                            hw.preferredBackend,
+                        ),
                     )
                 }
             }
@@ -644,9 +648,11 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             decodeTokens = result.decodeTokens,
             prefillTokens = result.prefillTokens,
         )
-        if (!results.complete) return null to "run collected too few tokens"
+        if (!results.complete) return null to
+            container.appContext.getString(R.string.vb_block_too_few_tokens)
         val entry = entryJson?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
-            ?: return null to "model identity unavailable (no engine entry for this run)"
+            ?: return null to
+                container.appContext.getString(R.string.vb_block_model_identity)
         fun entryString(key: String): String? =
             entry.optString(key).trim().takeIf { it.isNotBlank() }
         val hw = hardware
@@ -663,7 +669,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             container.appContext.packageManager
                 .getPackageInfo(container.appContext.packageName, 0).versionName
         }.getOrNull()?.takeIf { it.isNotBlank() }
-            ?: return null to "app version unavailable"
+            ?: return null to
+                container.appContext.getString(R.string.vb_block_app_version)
         // Hashing a 1-2 GB GGUF runs on IO inside the store and is
         // cached by path+size+mtime; the result card is already shown
         // by the time this completes.

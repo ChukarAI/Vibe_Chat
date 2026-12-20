@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
+import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.data.Pal
@@ -68,11 +69,16 @@ class PalsViewModel(private val container: AppContainer) : ViewModel() {
                     defaultModelPath = null,
                     greeting = when (template) {
                         PalTemplate.ASSISTANT -> null
-                        PalTemplate.ROLEPLAY -> ROLEPLAY_GREETING
+                        PalTemplate.ROLEPLAY -> container.appContext
+                            .getString(R.string.pals_roleplay_greeting)
                     },
                     suggestedPrompts = when (template) {
                         PalTemplate.ASSISTANT -> emptyList()
-                        PalTemplate.ROLEPLAY -> ROLEPLAY_PROMPTS
+                        PalTemplate.ROLEPLAY -> listOf(
+                            R.string.pals_roleplay_prompt_pirate,
+                            R.string.pals_roleplay_prompt_detective,
+                            R.string.pals_roleplay_prompt_mentor,
+                        ).map { container.appContext.getString(it) }
                     },
                     colorHex = PalStore.PALETTE.first(),
                 ),
@@ -127,13 +133,6 @@ class PalsViewModel(private val container: AppContainer) : ViewModel() {
             "You are a roleplay partner. Stay in character as the character the user " +
                 "describes, keep replies vivid and in the moment, and never break " +
                 "character unless the user asks you to."
-        const val ROLEPLAY_GREETING = "Who shall I be today? Describe a character or a scene."
-        val ROLEPLAY_PROMPTS = listOf(
-            "Be a pirate captain",
-            "A detective in 1940s Paris",
-            "A wise mentor in a fantasy tavern",
-        )
-
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as VibeLocalApp

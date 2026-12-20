@@ -376,13 +376,13 @@ class DownloadController(
                 delay(POLL_INTERVAL_MS)
                 val cursor = manager.query(DownloadManager.Query().setFilterById(id))
                 if (cursor == null) {
-                    fail(filename, "Download entry disappeared")
+                    fail(filename, context.getString(R.string.download_entry_gone))
                     terminal = true
                     continue
                 }
                 cursor.use { c ->
                     if (!c.moveToFirst()) {
-                        fail(filename, "Download entry disappeared")
+                        fail(filename, context.getString(R.string.download_entry_gone))
                         terminal = true
                         return@use
                     }
@@ -403,7 +403,7 @@ class DownloadController(
                             put(filename, DownloadState(filename, Status.IMPORTING, 1f))
                             val staged = stagingDir().resolve(filename)
                             if (!staged.exists() || staged.length() == 0L) {
-                                fail(filename, "Downloaded file is missing or empty")
+                                fail(filename, context.getString(R.string.download_file_missing))
                             } else {
                                 val imported = dataDirs.importModel(staged, filename)
                                 imported.fold(
@@ -459,7 +459,7 @@ class DownloadController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(filename, e.message ?: "Download error")
+            fail(filename, e.message ?: context.getString(R.string.download_error_generic))
         } finally {
             activeIds.remove(filename)
             jobs.remove(filename)
@@ -487,14 +487,21 @@ class DownloadController(
     }
 
     private fun reasonText(reason: Int): String = when (reason) {
-        DownloadManager.ERROR_FILE_ERROR -> "storage error"
-        DownloadManager.ERROR_UNHANDLED_HTTP_CODE -> "unhandled HTTP code"
-        DownloadManager.ERROR_HTTP_DATA_ERROR -> "HTTP data error"
-        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "too many redirects"
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "insufficient space"
-        DownloadManager.ERROR_DEVICE_NOT_FOUND -> "storage not found (USB unplugged?)"
-        DownloadManager.ERROR_CANNOT_RESUME -> "cannot resume"
-        else -> "code $reason"
+        DownloadManager.ERROR_FILE_ERROR ->
+            context.getString(R.string.download_reason_storage)
+        DownloadManager.ERROR_UNHANDLED_HTTP_CODE ->
+            context.getString(R.string.download_reason_http_code)
+        DownloadManager.ERROR_HTTP_DATA_ERROR ->
+            context.getString(R.string.download_reason_http_data)
+        DownloadManager.ERROR_TOO_MANY_REDIRECTS ->
+            context.getString(R.string.download_reason_redirects)
+        DownloadManager.ERROR_INSUFFICIENT_SPACE ->
+            context.getString(R.string.download_reason_space)
+        DownloadManager.ERROR_DEVICE_NOT_FOUND ->
+            context.getString(R.string.download_reason_device_not_found)
+        DownloadManager.ERROR_CANNOT_RESUME ->
+            context.getString(R.string.download_reason_cannot_resume)
+        else -> context.getString(R.string.download_reason_code, reason)
     }
 
     companion object {

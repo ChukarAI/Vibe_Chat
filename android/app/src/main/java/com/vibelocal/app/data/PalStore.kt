@@ -1,5 +1,7 @@
 package com.vibelocal.app.data
 
+import android.content.Context
+import com.vibelocal.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -40,7 +42,10 @@ data class Pal(
         }
 }
 
-class PalStore(private val dataDirs: DataDirManager) {
+class PalStore(
+    private val context: Context,
+    private val dataDirs: DataDirManager,
+) {
 
     private fun file(): File = File(dataDirs.dataDirPath, "pals.json")
 
@@ -49,7 +54,7 @@ class PalStore(private val dataDirs: DataDirManager) {
     suspend fun list(): List<Pal> = withContext(Dispatchers.IO) {
         val f = file()
         if (!f.isFile) {
-            val seeded = BUILT_INS
+            val seeded = builtIns()
             runCatching { saveAll(seeded) }
             return@withContext seeded
         }
@@ -146,41 +151,42 @@ class PalStore(private val dataDirs: DataDirManager) {
         val ICONS = listOf(
             "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",
         )
-
-        private val BUILT_INS = listOf(
-            Pal(
-                id = "pal-assistant",
-                name = "Assistant",
-                description = "A general-purpose local assistant.",
-                systemPrompt = "You are a helpful, concise assistant running locally on the user's phone. Answer directly and say when you do not know something.",
-                defaultModelPath = null,
-                greeting = "Hello — I'm your on-device assistant. What can I do for you?",
-                suggestedPrompts = listOf(
-                    "Summarise this text for me",
-                    "Explain a difficult idea simply",
-                    "Write a short draft",
-                ),
-                colorHex = "#DB2777",
-                tone = "friendly",
-                icon = "bot",
-            ),
-            Pal(
-                id = "pal-code",
-                name = "Code Helper",
-                description = "Short, practical help with code.",
-                systemPrompt = "You are a pragmatic coding assistant. Give short, working answers with small code examples. Prefer the simplest correct solution and note trade-offs briefly.",
-                defaultModelPath = null,
-                greeting = "Paste some code or describe what you want to build.",
-                suggestedPrompts = listOf(
-                    "Explain this function",
-                    "Find the bug in this code",
-                    "Write a small example",
-                ),
-                colorHex = "#22D3EE",
-                tone = "concise",
-                icon = "code",
-                temperature = 0.4f,
-            ),
-        )
     }
+
+    /** Seeded assistants; visible text in the app language. */
+    private fun builtIns(): List<Pal> = listOf(
+        Pal(
+            id = "pal-assistant",
+            name = context.getString(R.string.pals_builtin_assistant_name),
+            description = context.getString(R.string.pals_builtin_assistant_desc),
+            systemPrompt = "You are a helpful, concise assistant running locally on the user's phone. Answer directly and say when you do not know something.",
+            defaultModelPath = null,
+            greeting = context.getString(R.string.pals_builtin_assistant_greeting),
+            suggestedPrompts = listOf(
+                context.getString(R.string.pals_builtin_assistant_prompt1),
+                context.getString(R.string.pals_builtin_assistant_prompt2),
+                context.getString(R.string.pals_builtin_assistant_prompt3),
+            ),
+            colorHex = "#DB2777",
+            tone = "friendly",
+            icon = "bot",
+        ),
+        Pal(
+            id = "pal-code",
+            name = context.getString(R.string.pals_builtin_code_name),
+            description = context.getString(R.string.pals_builtin_code_desc),
+            systemPrompt = "You are a pragmatic coding assistant. Give short, working answers with small code examples. Prefer the simplest correct solution and note trade-offs briefly.",
+            defaultModelPath = null,
+            greeting = context.getString(R.string.pals_builtin_code_greeting),
+            suggestedPrompts = listOf(
+                context.getString(R.string.pals_builtin_code_prompt1),
+                context.getString(R.string.pals_builtin_code_prompt2),
+                context.getString(R.string.pals_builtin_code_prompt3),
+            ),
+            colorHex = "#22D3EE",
+            tone = "concise",
+            icon = "code",
+            temperature = 0.4f,
+        ),
+    )
 }

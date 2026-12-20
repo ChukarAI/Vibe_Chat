@@ -1376,7 +1376,7 @@ private fun DeviceScoreCard(score: DeviceScore, result: VibeBenchResult) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             rawRows.forEach { raw ->
-                KeyValueRow(raw.label, formatRaw(raw))
+                KeyValueRow(componentLabel(raw), formatRaw(raw))
             }
         }
     }
@@ -1399,6 +1399,28 @@ private fun ScoreChip(text: String) {
     }
 }
 
+/**
+ * Localised label for a known score component key; unknown
+ * server keys keep the server's own label.
+ */
+@Composable
+private fun componentLabel(component: DeviceScoreComponent): String =
+    when (component.key.trim().lowercase()) {
+        "decode", "decode_tok_s", "tg", "tg_tok_s", "generation" ->
+            stringResource(R.string.vb_decode)
+        "prefill", "prefill_tok_s", "pp", "pp_tok_s", "prompt" ->
+            stringResource(R.string.vb_prefill)
+        "ttft", "ttft_ms", "latency", "first_token" ->
+            stringResource(R.string.vb_ttft)
+        "peak_ram", "peak_ram_mb" ->
+            stringResource(R.string.vb_peak_ram)
+        "memory", "ram" ->
+            stringResource(R.string.vb_memory)
+        "sustained", "thermal", "stability" ->
+            stringResource(R.string.vb_sustained)
+        else -> component.label
+    }
+
 @Composable
 private fun ScoreComponentRow(component: DeviceScoreComponent) {
     Column(
@@ -1411,7 +1433,7 @@ private fun ScoreComponentRow(component: DeviceScoreComponent) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = component.label,
+                text = componentLabel(component),
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,

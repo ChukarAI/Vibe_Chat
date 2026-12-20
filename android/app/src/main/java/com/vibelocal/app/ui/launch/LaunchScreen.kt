@@ -145,8 +145,18 @@ private fun LaunchAgentRow(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val modelPlaceholder = stringResource(
+                R.string.launch_config_model_placeholder,
+            )
+            val anyModel = stringResource(R.string.launch_config_any_model)
+            val noKey = stringResource(R.string.launch_config_no_key)
             TextButton(onClick = {
-                onCopyConfig(buildConfig(agent, loadedModel, lanToken))
+                onCopyConfig(
+                    buildConfig(
+                        agent, loadedModel, lanToken,
+                        modelPlaceholder, anyModel, noKey,
+                    ),
+                )
             }) { Text(stringResource(R.string.launch_copy_config)) }
         }
     }
@@ -160,16 +170,23 @@ private fun kindLabel(kind: LaunchKind): String = when (kind) {
 }
 
 /** The config a computer needs to point this agent at the local API. */
-private fun buildConfig(agent: LaunchAgent, loadedModel: String?, lanToken: String?): String {
+private fun buildConfig(
+    agent: LaunchAgent,
+    loadedModel: String?,
+    lanToken: String?,
+    modelPlaceholder: String,
+    anyModel: String,
+    noKey: String,
+): String {
     val base = if (agent.endpointWithPrefix) LaunchViewModel.BASE_URL else LaunchViewModel.BASE_HOST
     val model = if (agent.requiresModel) {
-        loadedModel ?: "a downloaded model"
+        loadedModel ?: modelPlaceholder
     } else {
-        "any model"
+        anyModel
     }
     return buildString {
         append("Base URL: ").append(base).append('\n')
         append("Model: ").append(model).append('\n')
-        append("API key: ").append(lanToken ?: "none — start the local API server first")
+        append("API key: ").append(lanToken ?: noKey)
     }
 }

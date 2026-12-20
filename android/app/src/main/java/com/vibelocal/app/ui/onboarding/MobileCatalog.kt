@@ -1,5 +1,8 @@
 package com.vibelocal.app.ui.onboarding
 
+import android.content.Context
+import androidx.annotation.StringRes
+import com.vibelocal.app.R
 import com.vibelocal.app.core.ModelCandidate
 
 /**
@@ -34,8 +37,8 @@ data class MobileCatalogEntry(
     /** "<hf-repo>/<file.gguf>" — the download id. */
     val id: String,
     val name: String,
-    /** What it is good for, verbatim from the catalog. */
-    val description: String,
+    /** What it is good for (catalog text, localised). */
+    @StringRes val descriptionRes: Int,
     val sizeBytes: Long,
     /** "<hf-repo>/<mmproj-file.gguf>", null when text-only. */
     val mmprojId: String?,
@@ -74,7 +77,7 @@ data class MobileCatalogEntry(
      * IS the catalog's measured file size, so [ModelCandidate.sizeSource]
      * is "measured" and the mmproj/badges/forceCpu ride along (Wave G).
      */
-    fun toCandidate(): ModelCandidate {
+    fun toCandidate(context: Context? = null): ModelCandidate {
         return ModelCandidate(
             modelId = name,
             hfRepo = repo,
@@ -88,7 +91,7 @@ data class MobileCatalogEntry(
             estRamMb = sizeBytes / (1024 * 1024) + 512,
             fit = "ram",
             ngl = 0,
-            reasons = listOf(description),
+            reasons = context?.let { listOf(it.getString(descriptionRes)) } ?: emptyList(),
             estSpeedupVsDense7b = 0.0,
             sizeSource = "measured",
             mmprojFilename = mmprojFilename,
@@ -126,7 +129,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_0.gguf",
         name = "LFM2.5-VL-3B",
-        description = "A lightweight vision-language model that reads screens, documents and the physical world",
+        descriptionRes = R.string.catalog_desc_lfm25_vl_3b,
         sizeBytes = 1593894112L,
         mmprojId = "LiquidAI/LFM2.5-VL-3B-GGUF/mmproj-LFM2.5-VL-3B-Q8_0.gguf",
         mmprojSizeBytes = 583109120L,
@@ -138,7 +141,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-2.6B-GGUF/LFM2.5-2.6B-Q4_K_M.gguf",
         name = "LFM2.5-2.6B",
-        description = "On-device agentic model: plans, calls tools, handles multi-step tasks on your phone.",
+        descriptionRes = R.string.catalog_desc_lfm25_26b,
         sizeBytes = 1674454848L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -150,7 +153,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-VL-1.6B-GGUF/LFM2.5-VL-1.6B-Q4_0.gguf",
         name = "LFM 2.5 VL (1.6B)",
-        description = "An updated vision-language model with enhanced multilingual vision understanding.",
+        descriptionRes = R.string.catalog_desc_lfm25_vl_16b,
         sizeBytes = 695752480L,
         mmprojId = "LiquidAI/LFM2.5-VL-1.6B-GGUF/mmproj-LFM2.5-VL-1.6b-Q8_0.gguf",
         mmprojSizeBytes = 583109888L,
@@ -162,7 +165,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
         name = "LFM 2.5 Thinking (1.2B)",
-        description = "A reasoning model optimized for math, programming, and complex problem-solving.",
+        descriptionRes = R.string.catalog_desc_lfm25_thinking_12b,
         sizeBytes = 730895360L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -174,7 +177,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "LiquidAI/LFM2-700M-GGUF/LFM2-700M-Q4_K_M.gguf",
         name = "LFM 2 (700M)",
-        description = "Hybrid model for fast everyday chat and lightweight tasks. Onboarding default.",
+        descriptionRes = R.string.catalog_desc_lfm2_700m,
         sizeBytes = 468624320L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -191,7 +194,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         // verified via the HF API 2026-12-15.
         id = "bartowski/Akahsizrr_voltron-1.3-mini-GGUF/Akahsizrr_voltron-1.3-mini-Q4_K_M.gguf",
         name = "Voltron-1.3 Mini",
-        description = "LFM3-1.7B finetune tuned for competition math, coding and reasoning.",
+        descriptionRes = R.string.catalog_desc_voltron_13_mini,
         sizeBytes = 1297909312L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -203,7 +206,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_K_M.gguf",
         name = "Gemma 4 E2B IT",
-        description = "A smaller, faster Gemma 4. Same multimodal abilities — text, photos, audio.",
+        descriptionRes = R.string.catalog_desc_gemma4_e2b,
         sizeBytes = 3106736256L,
         mmprojId = "unsloth/gemma-4-E2B-it-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 985654080L,
@@ -215,7 +218,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E4B-it-qat-mobile-GGUF/gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf",
         name = "Gemma 4 E4B IT (QAT)",
-        description = "The most powerful on-device Gemma 4. Quantization-aware, mobile-tuned build with multimodal vision.",
+        descriptionRes = R.string.catalog_desc_gemma4_e4b_qat,
         sizeBytes = 3219530176L,
         mmprojId = "unsloth/gemma-4-E4B-it-qat-mobile-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 990372672L,
@@ -227,7 +230,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E2B-it-qat-mobile-GGUF/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
         name = "Gemma 4 E2B IT (QAT)",
-        description = "A smaller, faster Gemma 4. Quantization-aware, mobile-tuned build with multimodal vision.",
+        descriptionRes = R.string.catalog_desc_gemma4_e2b_qat,
         sizeBytes = 2186184768L,
         mmprojId = "unsloth/gemma-4-E2B-it-qat-mobile-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 985654080L,
@@ -239,7 +242,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "ggml-org/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf",
         name = "Gemma 3 (1B)",
-        description = "A fast model with improved memory consumption. Optimized for basic dialogue tasks. Onboarding default.",
+        descriptionRes = R.string.catalog_desc_gemma3_1b,
         sizeBytes = 806058240L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -251,7 +254,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf",
         name = "Qwen 3.5 (4B)",
-        description = "Powerful hybrid reasoning with vision. Best Qwen for demanding tasks.",
+        descriptionRes = R.string.catalog_desc_qwen35_4b,
         sizeBytes = 2740937888L,
         mmprojId = "unsloth/Qwen3.5-4B-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 672423616L,
@@ -263,7 +266,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf",
         name = "Qwen 3.5 (2B)",
-        description = "Lightweight model with strong vision and hybrid reasoning. Great for general-purpose conversation.",
+        descriptionRes = R.string.catalog_desc_qwen35_2b,
         sizeBytes = 1280835840L,
         mmprojId = "unsloth/Qwen3.5-2B-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 668227264L,
@@ -275,7 +278,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf",
         name = "Qwen 3.5 (0.8B)",
-        description = "Small model with good vision and hybrid reasoning. Great for simple conversation and fast answers.",
+        descriptionRes = R.string.catalog_desc_qwen35_08b,
         sizeBytes = 532517120L,
         mmprojId = "unsloth/Qwen3.5-0.8B-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 204987232L,
@@ -287,7 +290,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "ggml-org/SmolLM3-3B-GGUF/SmolLM3-Q4_K_M.gguf",
         name = "SmolLM 3 (3B)",
-        description = "Great for complex reasoning, long conversations, and use in English, French, Spanish, German, Italian, and Portuguese.",
+        descriptionRes = R.string.catalog_desc_smollm3_3b,
         sizeBytes = 1915305312L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -299,7 +302,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "prism-ml/Ternary-Bonsai-8B-gguf/Ternary-Bonsai-8B-Q2_0_g64.gguf",
         name = "Ternary Bonsai (8B)",
-        description = "Ternary-weight 8B model. Compact 8B-class reasoning at a fraction of the memory.",
+        descriptionRes = R.string.catalog_desc_ternary_bonsai_8b,
         sizeBytes = 2310125920L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -311,7 +314,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "prism-ml/Bonsai-8B-gguf/Bonsai-8B-Q1_0.gguf",
         name = "Bonsai (8B)",
-        description = "1-bit quantized 8B model. Extremely lightweight for an 8B-class network.",
+        descriptionRes = R.string.catalog_desc_bonsai_8b,
         sizeBytes = 1158654496L,
         mmprojId = null,
         mmprojSizeBytes = null,
@@ -323,7 +326,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "prism-ml/Bonsai-27B-gguf/Bonsai-27B-Q1_0.gguf",
         name = "Bonsai (27B)",
-        description = "1-bit quantized 27B model with vision. Full 27B-class reasoning in under 4 GB.",
+        descriptionRes = R.string.catalog_desc_bonsai_27b,
         sizeBytes = 3803452480L,
         mmprojId = "prism-ml/Bonsai-27B-gguf/Bonsai-27B-mmproj-Q8_0.gguf",
         mmprojSizeBytes = 629246880L,
@@ -335,7 +338,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
     MobileCatalogEntry(
         id = "prithivMLmods/Qwen3.5-0.8B-MTP-GGUF/Qwen3.5-0.8B.Q4_K_M.gguf",
         name = "Qwen 3.5 (0.8B) · MTP",
-        description = "Text-only GGUF with embedded MTP draft layers. Optional MTP is off by default; speed depends on the device and prompt.",
+        descriptionRes = R.string.catalog_desc_qwen35_08b_mtp,
         sizeBytes = 541903680L,
         mmprojId = null,
         mmprojSizeBytes = null,

@@ -26,7 +26,8 @@ class ReminderReceiver : BroadcastReceiver() {
         }
         val id = intent.getIntExtra(EXTRA_ID, 0)
         val title = intent.getStringExtra(EXTRA_TITLE)
-            ?.takeIf { it.isNotBlank() } ?: "Reminder"
+            ?.takeIf { it.isNotBlank() }
+            ?: context.getString(R.string.reminder_default_title)
         DeviceTools.forgetReminder(context, id)
         // Turning the connector off cancels pending alarms;
         // this is the belt to that braces for an alarm that
@@ -38,7 +39,7 @@ class ReminderReceiver : BroadcastReceiver() {
             manager.createNotificationChannel(
                 NotificationChannel(
                     CHANNEL_ID,
-                    "Reminders",
+                    context.getString(R.string.reminder_channel_name),
                     NotificationManager.IMPORTANCE_HIGH,
                 ),
             )

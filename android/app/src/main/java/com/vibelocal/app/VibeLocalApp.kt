@@ -111,7 +111,7 @@ class AppContainer(val appContext: Context) {
     val chatHistory = ChatHistoryStore(dataDirs)
 
     /** Named assistants (pals). */
-    val pals = PalStore(dataDirs)
+    val pals = PalStore(appContext, dataDirs)
 
     /** The user's own profile ("My Profile"), local only. */
     val profile = UserProfileStore(appContext, dataDirs)

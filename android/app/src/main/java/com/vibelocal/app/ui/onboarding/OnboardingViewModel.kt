@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import android.os.Build
 import com.vibelocal.app.AppContainer
+import com.vibelocal.app.R
 import com.vibelocal.app.core.DeviceSpeedStat
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.util.DeviceProfile
@@ -112,7 +113,8 @@ class OnboardingViewModel(
                     _state.update {
                         it.copy(
                             loading = false,
-                            error = exception.message ?: "scan failed",
+                            error = exception.message
+                                ?: container.appContext.getString(R.string.onboarding_scan_failed),
                         )
                     }
                 },
@@ -212,7 +214,7 @@ class OnboardingViewModel(
      * (or fails to start) never blocks the model download.
      */
     fun download(entry: MobileCatalogEntry): String? {
-        val error = container.downloads.start(entry.toCandidate())
+        val error = container.downloads.start(entry.toCandidate(container.appContext))
         if (error != null) {
             _state.update { it.copy(downloadError = error) }
             return error

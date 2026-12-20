@@ -98,7 +98,9 @@ fun SkillsScreen(
             val copied = runCatching {
                 context.contentResolver.openInputStream(uri)?.buffered()?.use { input ->
                     temp.outputStream().buffered().use { output -> input.copyTo(output) }
-                } ?: throw IllegalStateException("Could not read the selected file")
+                } ?: throw IllegalStateException(
+                    context.getString(R.string.skills_read_failed),
+                )
             }
             if (copied.isFailure) {
                 Toast.makeText(

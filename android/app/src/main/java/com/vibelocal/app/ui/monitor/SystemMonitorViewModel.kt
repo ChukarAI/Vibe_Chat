@@ -22,6 +22,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vibelocal.app.R
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.detectNpuLabel
@@ -112,7 +113,7 @@ data class MonitorUiState(
     val batteryPercent: Int? = null,
     val batteryCharging: Boolean = false,
     val batteryTempCelsius: Double? = null,
-    val batteryHealth: String? = null,
+    val batteryHealth: Int? = null,
     val thermalCelsius: Double? = null,
     /** PowerManager.THERMAL_STATUS_* value. */
     val thermalStatus: Int = 0,
@@ -529,7 +530,7 @@ class SystemMonitorViewModel(private val container: AppContainer) : ViewModel() 
             batteryPercent = if (level >= 0 && scale > 0) level * 100 / scale else null,
             charging = charging,
             batteryTempCelsius = if (tempTenths >= 0) tempTenths / 10.0 else null,
-            batteryHealth = batteryHealthName(health).takeIf { it != "unknown" },
+            batteryHealth = batteryHealthLabelRes(health),
             displaySize = displaySize,
             refreshRates = refreshRates,
             wifiEnabled = wifi.enabled,
@@ -891,7 +892,7 @@ private data class MonitorSample(
     val batteryPercent: Int?,
     val charging: Boolean,
     val batteryTempCelsius: Double?,
-    val batteryHealth: String?,
+    val batteryHealth: Int?,
     val displaySize: String?,
     val refreshRates: DisplayRefreshRates?,
     val wifiEnabled: Boolean,
@@ -948,26 +949,26 @@ private val ARM_CORE_NAMES: Map<String, Pair<String, Int>> = mapOf(
     "0xd87" to ("Cortex-A725" to 13),
 )
 
-/** Thermal status name, mirroring MainScreen's mapping. NONE is
+/** Thermal status label, mirroring MainScreen's mapping. NONE is
  * the normal state, so it reads "normal", not "none". */
-fun thermalStatusName(status: Int): String = when (status) {
-    android.os.PowerManager.THERMAL_STATUS_NONE -> "normal"
-    android.os.PowerManager.THERMAL_STATUS_LIGHT -> "light"
-    android.os.PowerManager.THERMAL_STATUS_MODERATE -> "moderate"
-    android.os.PowerManager.THERMAL_STATUS_SEVERE -> "severe"
-    android.os.PowerManager.THERMAL_STATUS_CRITICAL -> "critical"
-    android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> "emergency"
-    android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> "shutdown"
-    else -> "normal"
+fun thermalStatusLabelRes(status: Int): Int = when (status) {
+    android.os.PowerManager.THERMAL_STATUS_NONE -> R.string.monitor_thermal_normal
+    android.os.PowerManager.THERMAL_STATUS_LIGHT -> R.string.monitor_thermal_light
+    android.os.PowerManager.THERMAL_STATUS_MODERATE -> R.string.monitor_thermal_moderate
+    android.os.PowerManager.THERMAL_STATUS_SEVERE -> R.string.monitor_thermal_severe
+    android.os.PowerManager.THERMAL_STATUS_CRITICAL -> R.string.monitor_thermal_critical
+    android.os.PowerManager.THERMAL_STATUS_EMERGENCY -> R.string.monitor_thermal_emergency
+    android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> R.string.monitor_thermal_shutdown
+    else -> R.string.monitor_thermal_normal
 }
 
-/** Battery health name from BatteryManager.EXTRA_HEALTH. */
-fun batteryHealthName(health: Int): String = when (health) {
-    BatteryManager.BATTERY_HEALTH_GOOD -> "good"
-    BatteryManager.BATTERY_HEALTH_OVERHEAT -> "overheating"
-    BatteryManager.BATTERY_HEALTH_DEAD -> "dead"
-    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "over voltage"
-    BatteryManager.BATTERY_HEALTH_UNSPECIFIED_FAILURE -> "unknown"
-    BatteryManager.BATTERY_HEALTH_COLD -> "cold"
-    else -> "unknown"
+/** Battery health label from BatteryManager.EXTRA_HEALTH;
+ * null when unknown, so no row is shown. */
+fun batteryHealthLabelRes(health: Int): Int? = when (health) {
+    BatteryManager.BATTERY_HEALTH_GOOD -> R.string.monitor_battery_health_good
+    BatteryManager.BATTERY_HEALTH_OVERHEAT -> R.string.monitor_battery_health_overheating
+    BatteryManager.BATTERY_HEALTH_DEAD -> R.string.monitor_battery_health_dead
+    BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> R.string.monitor_battery_health_over_voltage
+    BatteryManager.BATTERY_HEALTH_COLD -> R.string.monitor_battery_health_cold
+    else -> null
 }

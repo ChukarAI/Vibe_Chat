@@ -69,6 +69,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.ui.common.ErrorBanner
+import com.vibelocal.app.ui.common.modelBadgeLabel
 import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.topScrollFade
@@ -773,7 +774,7 @@ private fun ModelCard(
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            entry.description,
+            stringResource(entry.descriptionRes),
             color = BalloonMuted,
             fontSize = 13.5.sp,
             lineHeight = 19.sp,
@@ -785,7 +786,7 @@ private fun ModelCard(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            entry.badges.forEach { badge -> BalloonChip(badge) }
+            entry.badges.forEach { badge -> BalloonChip(modelBadgeLabel(badge)) }
             if (entry.forceCpu) {
                 BalloonChip(stringResource(R.string.onboarding_cpu_only))
             }
@@ -1164,6 +1165,21 @@ private fun SurveyStep(
     }
 }
 
+/** Localised survey chip label; the stored value stays as-is. */
+@Composable
+private fun surveyOptionLabel(option: String): String = when (option) {
+    "chat" -> stringResource(R.string.onboarding_survey_use_chat)
+    "coding" -> stringResource(R.string.onboarding_survey_use_coding)
+    "writing" -> stringResource(R.string.onboarding_survey_use_writing)
+    "learning" -> stringResource(R.string.onboarding_survey_use_learning)
+    "photos" -> stringResource(R.string.onboarding_survey_use_photos)
+    "voice" -> stringResource(R.string.onboarding_survey_use_voice)
+    "short answers" -> stringResource(R.string.onboarding_survey_style_short)
+    "detailed answers" -> stringResource(R.string.onboarding_survey_style_detailed)
+    "step by step" -> stringResource(R.string.onboarding_survey_style_step)
+    else -> option
+}
+
 private val SurveyUseOptions =
     listOf("chat", "coding", "writing", "learning", "photos", "voice")
 private val SurveyStyleOptions =
@@ -1215,7 +1231,7 @@ private fun ChipWrap(
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     ) {
                         Text(
-                            option,
+                            surveyOptionLabel(option),
                             color = if (isSelected) Color(0xFF0B0F14) else BalloonText,
                             fontSize = 14.sp,
                         )

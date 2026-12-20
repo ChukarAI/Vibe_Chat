@@ -19,6 +19,7 @@ import android.provider.CalendarContract
 import android.provider.ContactsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import com.vibelocal.app.R
 import com.vibelocal.app.core.MAX_PENDING_REMINDERS
 import com.vibelocal.app.core.Reminder
 import com.vibelocal.app.core.GRID_CAPABILITIES
@@ -784,37 +785,70 @@ class DeviceTools(
     ): Pair<String, String> {
         val target = PhoneControlService.instance
             ?.knownTargetLabel()
-        val inApp = target?.let { " in $it" }.orEmpty()
+        val inApp = target?.let {
+            context.getString(R.string.phone_action_in_app, it)
+        }.orEmpty()
         return when (call.tool) {
-            "phone_read_screen" ->
-                "Read the current screen$inApp" to
-                    "Read the current screen$inApp"
+            "phone_read_screen" -> {
+                val text = context.getString(
+                    R.string.phone_action_read_screen, inApp,
+                )
+                text to text
+            }
             "phone_tap" -> {
                 val dialog = call.stringArg("text")
-                    ?.let { "Tap \"$it\"$inApp" }
-                    ?: "Tap at (${call.arguments["x"]}, " +
-                        "${call.arguments["y"]})$inApp"
-                dialog to "Tap an element$inApp"
+                    ?.let {
+                        context.getString(R.string.phone_action_tap, it, inApp)
+                    }
+                    ?: context.getString(
+                        R.string.phone_action_tap_at,
+                        call.arguments["x"].toString(),
+                        call.arguments["y"].toString(),
+                        inApp,
+                    )
+                dialog to context.getString(
+                    R.string.phone_action_tap_element, inApp,
+                )
             }
             "phone_type" ->
-                "Type \"${call.stringArg("text") ?: ""}\"$inApp" to
-                    "Type text$inApp"
+                context.getString(
+                    R.string.phone_action_type,
+                    call.stringArg("text") ?: "",
+                    inApp,
+                ) to context.getString(R.string.phone_action_type_text, inApp)
             "phone_scroll" -> {
-                val text = "Scroll " +
-                    (call.stringArg("direction") ?: "down") + inApp
+                val direction = when (call.stringArg("direction") ?: "down") {
+                    "down" -> context.getString(R.string.phone_scroll_down)
+                    "up" -> context.getString(R.string.phone_scroll_up)
+                    "left" -> context.getString(R.string.phone_scroll_left)
+                    "right" -> context.getString(R.string.phone_scroll_right)
+                    else -> call.stringArg("direction") ?: "down"
+                }
+                val text = context.getString(
+                    R.string.phone_action_scroll, direction, inApp,
+                )
                 text to text
             }
             "phone_open_app" -> {
-                val text = "Open the app \"" +
-                    (call.stringArg("name") ?: "") + "\""
+                val text = context.getString(
+                    R.string.phone_action_open_app,
+                    call.stringArg("name") ?: "",
+                )
                 text to text
             }
-            "phone_back" ->
-                "Press Back$inApp" to "Press Back$inApp"
-            "phone_home" -> "Press Home" to "Press Home"
+            "phone_back" -> {
+                val text = context.getString(R.string.phone_action_back, inApp)
+                text to text
+            }
+            "phone_home" -> {
+                val text = context.getString(R.string.phone_action_home)
+                text to text
+            }
             "phone_wait" -> {
-                val text = "Wait " +
-                    (call.arguments["seconds"] ?: "2") + " seconds"
+                val text = context.getString(
+                    R.string.phone_action_wait,
+                    (call.arguments["seconds"] ?: "2").toString(),
+                )
                 text to text
             }
             else -> call.tool to call.tool
@@ -831,12 +865,15 @@ class DeviceTools(
         call: ToolCall,
     ): Pair<String, String> = when (call.tool) {
         "web_search" ->
-            "Search the web for " +
-                "\"${call.stringArg("query") ?: ""}\"" to
-                "Search the web"
+            context.getString(
+                R.string.web_action_search_for,
+                call.stringArg("query") ?: "",
+            ) to context.getString(R.string.web_action_search)
         "web_fetch" ->
-            "Read the web page ${normalizedWebUrl(call) ?: ""}" to
-                "Read a web page"
+            context.getString(
+                R.string.web_action_read_page,
+                normalizedWebUrl(call) ?: "",
+            ) to context.getString(R.string.web_action_read_a_page)
         else -> call.tool to call.tool
     }
 

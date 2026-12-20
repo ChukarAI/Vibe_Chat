@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
+import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.LanWorkerController
 import com.vibelocal.app.core.ServerStatus
@@ -200,7 +201,12 @@ class ApiServerViewModel(private val container: AppContainer) : ViewModel() {
                 onSuccess = { data ->
                     val count = (data as? JSONObject)?.optJSONArray("data")?.length() ?: 0
                     _state.update {
-                        it.copy(testRunning = false, testResult = "200 OK · ${ms} ms · $count model(s)")
+                        it.copy(
+                            testRunning = false,
+                            testResult = container.appContext.getString(
+                                R.string.api_test_result, ms, count,
+                            ),
+                        )
                     }
                 },
                 onFailure = { e ->

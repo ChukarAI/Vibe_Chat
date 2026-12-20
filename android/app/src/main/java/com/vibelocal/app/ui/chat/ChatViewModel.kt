@@ -218,7 +218,7 @@ data class ChatUiState(
      * (see loadSelected). Cleared by a new chat or opening a session.
      */
     val replyGate: Boolean = false,
-    val sessionTitle: String = "New chat",
+    val sessionTitle: String = "",
     val activePal: Pal? = null,
     val systemPrompt: String? = null,
     /** "My Profile": who the user is; folded into a payload only
@@ -336,6 +336,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     private val _state = MutableStateFlow(
         ChatUiState(
+            sessionTitle = container.appContext.getString(R.string.chat_new),
             stripThink = container.prefs.stripThink,
             idleTimeoutSecs = container.prefs.idleTimeoutSecs,
             ngl = container.prefs.defaultNgl,
@@ -1323,13 +1324,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     sentGeneration.reasoningEffort
                         ?.let { ThinkingLevels.label(it) }
                         ?: if (proModeAtSend) {
-                            listOf("Standard", "Harder", "Deep")[
-                                generationAtSend.thinkingLevel.coerceIn(0, 2)
-                            ]
+                            listOf(
+                                R.string.picker_thinking_standard,
+                                R.string.picker_thinking_harder,
+                                R.string.picker_thinking_deep,
+                            )[generationAtSend.thinkingLevel.coerceIn(0, 2)]
+                                .let { container.appContext.getString(it) }
                         } else if (generationAtSend.thinkHarder) {
-                            "Harder"
+                            container.appContext
+                                .getString(R.string.picker_thinking_harder)
                         } else {
-                            "Standard"
+                            container.appContext
+                                .getString(R.string.picker_thinking_standard)
                         }
                 if (generation == activeGeneration) {
                     _streaming.update {
@@ -3107,14 +3113,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // "New chat (branch)" — the same derivation persistCurrent
         // uses for the original.
         val baseTitle =
-            if (s.sessionTitle == container.appContext.getString(R.string.chat_new)) {
+            if (s.sessionTitle.isBlank() ||
+                s.sessionTitle == container.appContext.getString(R.string.chat_new)
+            ) {
                 ChatHistoryStore.deriveTitle(branchMessages)
             } else {
                 s.sessionTitle
             }
         val branch = ChatSession(
             id = container.chatHistory.newId(),
-            title = "$baseTitle (branch)",
+            title = container.appContext
+                .getString(R.string.chat_branch_title, baseTitle),
             createdAtMs = now,
             updatedAtMs = now,
             pinned = false,

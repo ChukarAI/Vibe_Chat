@@ -4306,24 +4306,39 @@ private fun messageDetailsLine(message: ChatMessage): String {
         // check when chat speed disagrees with the benchmark.
         message.nThreads?.takeIf { it > 0 }?.let { threads ->
             val batch = message.nThreadsBatch?.takeIf { it > 0 }
-            val placement = when {
-                message.perfCores.isNullOrEmpty() ->
-                    if (message.perfCores == null) {
-                        " · placement unknown"
-                    } else {
-                        " · no core mask"
-                    }
-                else -> " · cores ${message.perfCores.joinToString(",")}"
-            } + (message.inferenceNice?.let { " · nice $it" } ?: "") +
-                (when {
-                    message.uiCores == null -> ""
-                    message.uiCores.isEmpty() -> " · ui cores none"
-                    else -> " · ui cores ${message.uiCores.joinToString(",")}"
-                })
+            val placementParts = listOfNotNull(
+                when {
+                    message.perfCores.isNullOrEmpty() ->
+                        if (message.perfCores == null) {
+                            stringResource(R.string.chat_details_placement_unknown)
+                        } else {
+                            stringResource(R.string.chat_details_no_core_mask)
+                        }
+                    else -> stringResource(
+                        R.string.chat_details_cores,
+                        message.perfCores.joinToString(","),
+                    )
+                },
+                message.inferenceNice?.let {
+                    stringResource(R.string.chat_details_nice, it)
+                },
+                when {
+                    message.uiCores == null -> null
+                    message.uiCores.isEmpty() ->
+                        stringResource(R.string.chat_details_ui_cores_none)
+                    else -> stringResource(
+                        R.string.chat_details_ui_cores,
+                        message.uiCores.joinToString(","),
+                    )
+                },
+            )
+            val placement = placementParts.joinToString("") { " · $it" }
             parts += if (batch != null && batch != threads) {
-                "$threads/$batch threads$placement"
+                stringResource(
+                    R.string.chat_details_threads_batch, threads, batch, placement,
+                )
             } else {
-                "$threads threads$placement"
+                stringResource(R.string.chat_details_threads, threads, placement)
             }
         }
         val draftRate = com.vibelocal.app.core.draftAcceptanceRate(

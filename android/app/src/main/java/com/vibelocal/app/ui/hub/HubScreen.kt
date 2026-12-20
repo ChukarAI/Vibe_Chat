@@ -95,6 +95,7 @@ import com.vibelocal.app.data.HfSort
 import com.vibelocal.app.core.makerFromModelName
 import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.ui.common.HoldToConfirmButton
+import com.vibelocal.app.ui.common.modelBadgeLabel
 import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
 import com.vibelocal.app.ui.common.SwapText
@@ -220,7 +221,7 @@ fun HubScreen(
     val catalog = MOBILE_CATALOG_ANDROID.filter { entry ->
         (catalogQuery.isEmpty() ||
             entry.name.lowercase().contains(catalogQuery) ||
-            entry.description.lowercase().contains(catalogQuery) ||
+            context.getString(entry.descriptionRes).lowercase().contains(catalogQuery) ||
             entry.filename.lowercase().contains(catalogQuery) ||
             "gguf".contains(catalogQuery)) &&
             (!state.catalogFitOnly || viewModel.entryFits(entry))
@@ -369,7 +370,7 @@ fun HubScreen(
                     ) {
                         catalogTags.forEach { (tag, count) ->
                             TagChip(
-                                label = "$tag · $count",
+                                label = "${modelBadgeLabel(tag)} · $count",
                                 selected = tagFilter == tag,
                                 onClick = {
                                     tagFilter = if (tagFilter == tag) null else tag
@@ -443,7 +444,7 @@ fun HubScreen(
                                     .firstOrNull {
                                         it.matchesCatalog(entry.repo, entry.quant)
                                     }
-                                    ?.displayLine(com.vibelocal.app.util.DeviceProfile.deviceLabel),
+                                    ?.let { communitySpeedLine(it) },
                                 entry = entry,
                                 downloaded = downloaded,
                                 download = download,
@@ -959,6 +960,52 @@ private fun sortLabel(sort: HfSort): String = when (sort) {
 }
 
 /**
+ * Community speed/score line for a catalog card, localised.
+ * Mirrors DeviceSpeedStat.displayLine: an estimated row never
+ * presents a score as measured.
+ */
+@Composable
+private fun communitySpeedLine(
+    stat: com.vibelocal.app.core.DeviceSpeedStat,
+): String? {
+    val parts = mutableListOf<String>()
+    stat.decodeTokSMedian?.let { median ->
+        parts += stringResource(
+            if (stat.samples == 1) {
+                R.string.hub_speed_line_one
+            } else {
+                R.string.hub_speed_line_other
+            },
+            median,
+            com.vibelocal.app.util.DeviceProfile.deviceLabel,
+            stat.samples,
+        )
+    }
+    if (!stat.estimated) {
+        stat.deviceScore?.let { score ->
+            val kind = stringResource(
+                when {
+                    score.isDeviceKind -> R.string.vb_device_score
+                    score.isRunKind -> R.string.vb_run_score
+                    else -> R.string.vb_speed_score
+                },
+            )
+            parts += buildString {
+                append(kind).append(' ').append(score.formattedScore)
+                score.speedLabel?.let { append(" · ").append(it) }
+            }
+        }
+    }
+    val line = parts.joinToString(" · ")
+    if (line.isEmpty()) return null
+    return if (stat.estimated) {
+        stringResource(R.string.hub_speed_estimate, line)
+    } else {
+        line
+    }
+}
+
+/**
  * Catalog model detail, unfolded inside its own card
  * (user, 2026-12-15: no second window below the row).
  * Compact single column for the half-width card: every
@@ -978,7 +1025,7 @@ private fun CatalogDetailContent(
     val context = LocalContext.current
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
-            text = entry.description,
+            text = stringResource(entry.descriptionRes),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -987,7 +1034,7 @@ private fun CatalogDetailContent(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                entry.badges.forEach { CapabilityChip(it) }
+                entry.badges.forEach { CapabilityChip(modelBadgeLabel(it)) }
             }
         }
         // Fit verdict lives in the detail, not on the card face
