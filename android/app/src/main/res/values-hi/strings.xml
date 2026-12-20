@@ -306,7 +306,7 @@
     <string name="grid_fleet">Worker नोड</string>
     <string name="grid_no_nodes">अभी कोई Worker नोड नहीं जुड़ा।</string>
     <string name="grid_planner">MoE विशेषज्ञ विभाजन योजना</string>
-    <string name="grid_model">Model</string>
+    <string name="grid_model">मॉडल</string>
     <string name="grid_context">संदर्भ लंबाई</string>
     <string name="grid_plan_button">MoE योजना बनाएँ</string>
     <string name="grid_plan_summary">%1$d विशेषज्ञ · प्रति token शीर्ष-%2$d · अनुमानित %3$s tok/s · एकल Worker नोड की तुलना में %4$s×</string>
@@ -395,7 +395,7 @@
     <string name="tab_local_api">स्थानीय API</string>
     <string name="tab_logs">लॉग</string>
     <string name="tab_system_monitor">सिस्टम मॉनिटर</string>
-    <string name="tab_models">Models</string>
+    <string name="tab_models">मॉडल</string>
     <string name="tab_pals">सहायक</string>
     <string name="tab_settings">सेटिंग्स</string>
     <string name="tab_info">ऐप जानकारी</string>
@@ -437,7 +437,7 @@
     <string name="chat_no_models_title">अभी कोई model नहीं</string>
     <string name="chat_no_models_body">पहले model डाउनलोड करें — फ़ोन के पास चलाने को कुछ नहीं है।</string>
     <string name="chat_no_models_browse">models देखें</string>
-    <string name="chat_model_title">Model</string>
+    <string name="chat_model_title">मॉडल</string>
     <string name="chat_load">लोड करें</string>
     <string name="chat_manage">प्रबंधन करें</string>
     <string name="chat_unload">अनलोड करें</string>
@@ -693,7 +693,7 @@
     <string name="monitor_device_name">डिवाइस</string>
     <string name="monitor_android">Android संस्करण</string>
     <string name="monitor_chipset">चिपसेट</string>
-    <string name="monitor_cpu_model">CPU model</string>
+    <string name="monitor_cpu_model">CPU मॉडल</string>
     <string name="monitor_cores">CPU कोर</string>
     <string name="monitor_display">डिस्प्ले</string>
     <string name="monitor_refresh">रीफ़्रेश दर</string>
@@ -701,7 +701,7 @@
     <string name="monitor_charging">चार्ज हो रहा है</string>
     <string name="monitor_thermal">thermal</string>
     <string name="monitor_poll_note">मान हर 5 सेकंड में रीफ़्रेश होते हैं।</string>
-    <string name="monitor_gpu_model">GPU model</string>
+    <string name="monitor_gpu_model">GPU मॉडल</string>
     <string name="monitor_battery_title">बैटरी</string>
     <string name="monitor_battery_temp">बैटरी तापमान</string>
     <string name="monitor_battery_health">बैटरी स्वास्थ्य</string>
@@ -874,7 +874,7 @@
     <string name="api_model_empty">अभी कोई स्थानीय model नहीं</string>
     <string name="api_model_empty_body">Hub में model डाउनलोड करें, फिर यहाँ चुनें।</string>
     <string name="api_logs_note">ऐप लॉग से सर्वर लॉग पंक्तियाँ।</string>
-    <string name="models_title">Models</string>
+    <string name="models_title">मॉडल</string>
     <string name="models_ready_title">इस्तेमाल के लिए तैयार</string>
     <string name="models_ready_empty">इस डिवाइस पर अभी कोई model नहीं। नीचे खोजें या स्थानीय फ़ाइल जोड़ें।</string>
     <string name="models_downloads_title">डाउनलोड</string>
@@ -1237,19 +1237,19 @@
     <string name="settings_model_title">Model डिफ़ॉल्ट</string>
     <string name="settings_ngl">GPU लेयर (ngl, 0 = केवल CPU)</string>
     <string name="settings_ctx">संदर्भ लंबाई</string>
-    <string name="settings_draft">Draft model (speculative decoding)</string>
+    <string name="settings_draft">ड्राफ़्ट मॉडल (स्पेकुलेटिव डिकोडिंग)</string>
     <string name="settings_draft_none">कोई नहीं</string>
     <string name="settings_draft_hint">उसी परिवार का छोटा draft model token प्रस्तावित करता है और मुख्य model उन्हें सत्यापित करता है। यदि draft लोड न हो सके, मुख्य model अकेला लोड होता है और कारण दिखाया जाता है — चैट कभी नहीं टूटती।</string>
-    <string name="settings_speculative">Speculative decoding (Pro)</string>
+    <string name="settings_speculative">स्पेकुलेटिव डिकोडिंग (Pro)</string>
     <string name="settings_draft_length">Draft लंबाई</string>
     <string name="settings_draft_backend">Draft बैकएंड</string>
     <string name="settings_draft_backend_cpu">CPU</string>
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">हाइब्रिड — CPU + GPU</string>
     <string name="settings_draft_backend_hint">GPU/हाइब्रिड draft लेयर केवल तभी सक्रिय होती हैं जब मुख्य model भी GPU पर चले; अन्यथा draft CPU पर चलता है।</string>
-    <string name="vb_speculative_title">Speculative decoding (Pro)</string>
+    <string name="vb_speculative_title">स्पेकुलेटिव डिकोडिंग (Pro)</string>
     <string name="vb_speculative_detail">Draft model प्रस्तावित करता है, मुख्य model सत्यापित करता है। केवल रन स्कोर — कभी डिवाइस स्कोर नहीं।</string>
-    <string name="vb_speculative_draft">Draft model</string>
+    <string name="vb_speculative_draft">ड्राफ़्ट मॉडल</string>
     <string name="vb_speculative_length">Draft लंबाई</string>
     <string name="vb_speculative_sweep">लंबाई 2/4/6/8 स्वीप करें</string>
     <string name="vb_speculative_sweep_detail">प्रति लंबाई 15 s प्रोब, फिर विजेता निरंतर फिर चलता है (60 s)। निरंतर आँकड़े परिणाम हैं।</string>
@@ -1267,8 +1267,8 @@
     <string name="vb_speculative_main_backend">मुख्य बैकएंड</string>
     <string name="vb_speculative_pro_hint">speculative decoding इस्तेमाल करने के लिए मेरी प्रोफ़ाइल में Pro मोड चालू करें।</string>
     <string name="vb_speculative_npu">Speculative decoding के लिए CPU, GPU या हाइब्रिड चाहिए — NPU नहीं</string>
-    <string name="vb_result_speculative">Speculative</string>
-    <string name="vb_result_draft">Draft</string>
+    <string name="vb_result_speculative">स्पेकुलेटिव</string>
+    <string name="vb_result_draft">ड्राफ़्ट</string>
     <string name="vb_result_draft_acceptance">Draft स्वीकृति</string>
     <string name="settings_advanced_title">उन्नत model सेटिंग्स</string>
     <string name="settings_advanced_show">उन्नत सेटिंग्स दिखाएँ</string>
@@ -1375,7 +1375,7 @@
     <string name="drawer_branched">शाखा चैट</string>
     <string name="drawer_import_failed">वह फ़ाइल आयात नहीं हो सकी।</string>
     <string name="drawer_import_done">%1$d चैट आयात हुईं।</string>
-    <string name="drawer_models">Models</string>
+    <string name="drawer_models">मॉडल</string>
     <string name="models_tab_catalog">सूची</string>
     <string name="models_tab_installed">इंस्टॉल किए गए</string>
     <string name="models_tab_remote">दूरस्थ</string>
