@@ -20,7 +20,15 @@ import java.util.Locale
 enum class AppLanguage(val locale: Locale?) {
     SYSTEM(null),
     ENGLISH(Locale.US),
+    CHINESE(Locale.forLanguageTag("zh-CN-u-nu-latn")),
+    GERMAN(Locale.forLanguageTag("de-u-nu-latn")),
+    FRENCH(Locale.forLanguageTag("fr-u-nu-latn")),
+    SPANISH(Locale.forLanguageTag("es-u-nu-latn")),
+    JAPANESE(Locale.forLanguageTag("ja-u-nu-latn")),
     PERSIAN(Locale.forLanguageTag("fa-u-nu-latn")),
+    RUSSIAN(Locale.forLanguageTag("ru-u-nu-latn")),
+    ARABIC(Locale.forLanguageTag("ar-u-nu-latn")),
+    HINDI(Locale.forLanguageTag("hi-u-nu-latn")),
 }
 
 /** Same language/region, Latin digits forced. */

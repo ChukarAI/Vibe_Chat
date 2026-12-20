@@ -1084,7 +1084,15 @@
     <string name="settings_page_language">Language</string>
     <string name="settings_language_system">System default</string>
     <string name="settings_language_english">English</string>
-    <string name="settings_language_persian">فارسی</string>
+    <string name="settings_language_persian">Persian</string>
+    <string name="settings_language_german">Deutsch</string>
+    <string name="settings_language_spanish">Español</string>
+    <string name="settings_language_french">Français</string>
+    <string name="settings_language_arabic">العربية</string>
+    <string name="settings_language_hindi">हिन्दी</string>
+    <string name="settings_language_russian">Русский</string>
+    <string name="settings_language_chinese">中文</string>
+    <string name="settings_language_japanese">日本語</string>
     <string name="settings_language_note">Text follows your language. The layout stays left-to-right, even for right-to-left languages.</string>
     <string name="settings_page_general">General</string>
     <string name="settings_page_providers">Providers</string>

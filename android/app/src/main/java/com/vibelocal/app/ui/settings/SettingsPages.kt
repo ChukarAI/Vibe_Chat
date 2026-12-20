@@ -2791,7 +2791,9 @@ private fun accentName(color: AccentColor): String = stringResource(
 // ---------------------------------------------------------------- Language
 
 /**
- * Settings → Language: System default / English / Persian.
+ * Settings → Language: System default, then English, Chinese,
+ * German, French, Spanish, Japanese, Persian, Russian, Arabic,
+ * Hindi (exact order, user 2026-12-20).
  * Picking one persists it and recreates the activity so the
  * locale applies everywhere. RTL languages change text only;
  * MainActivity forces LTR layout, so the UI never mirrors.
@@ -2823,9 +2825,49 @@ fun LanguagePage() {
                     onSelect = { pick(com.vibelocal.app.data.AppLanguage.ENGLISH) },
                 )
                 OptionRow(
+                    label = stringResource(R.string.settings_language_chinese),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.CHINESE,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.CHINESE) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_german),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.GERMAN,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.GERMAN) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_french),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.FRENCH,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.FRENCH) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_spanish),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.SPANISH,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.SPANISH) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_japanese),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.JAPANESE,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.JAPANESE) },
+                )
+                OptionRow(
                     label = stringResource(R.string.settings_language_persian),
                     selected = selected == com.vibelocal.app.data.AppLanguage.PERSIAN,
                     onSelect = { pick(com.vibelocal.app.data.AppLanguage.PERSIAN) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_russian),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.RUSSIAN,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.RUSSIAN) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_arabic),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.ARABIC,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.ARABIC) },
+                )
+                OptionRow(
+                    label = stringResource(R.string.settings_language_hindi),
+                    selected = selected == com.vibelocal.app.data.AppLanguage.HINDI,
+                    onSelect = { pick(com.vibelocal.app.data.AppLanguage.HINDI) },
                 )
                 Text(
                     text = stringResource(R.string.settings_language_note),
