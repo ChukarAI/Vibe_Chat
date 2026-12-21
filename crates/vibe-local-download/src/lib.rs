@@ -112,6 +112,7 @@
 #![forbid(unsafe_code)]
 
 pub mod download;
+pub mod fetcher;
 pub mod js;
 
 pub use download::{build_auth_headers, is_hugging_face_url};

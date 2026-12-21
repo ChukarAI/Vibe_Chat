@@ -8,9 +8,11 @@
 //!
 //! Licensed under Apache-2.0.
 
+use std::collections::HashMap;
 use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use serde_json::{Value, json};
@@ -862,6 +864,185 @@ pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_setNativeLibr
 ) -> jstring {
     let dir = jstr(&mut env, &lib_dir);
     guarded(&mut env, move || api_set_native_lib_dir(&dir))
+}
+
+// ---------------------------------------------------------------------------
+// Rust model downloader (weak-network resume/retry; see
+// vibe-local-download::fetcher). Runs WITHOUT the bridge state lock:
+// a multi-GB download must never block chat/engine calls.
+// ---------------------------------------------------------------------------
+
+static DOWNLOADS: Mutex<Option<HashMap<String, Arc<AtomicBool>>>> = Mutex::new(None);
+
+fn download_cancel_flag(id: &str) -> Arc<AtomicBool> {
+    let mut guard = DOWNLOADS.lock().unwrap();
+    guard
+        .get_or_insert_with(HashMap::new)
+        .entry(id.to_string())
+        .or_insert_with(|| Arc::new(AtomicBool::new(false)))
+        .clone()
+}
+
+/// Build the progress sink around a Kotlin `DownloadCallback`
+/// (`onProgress(done: Long, total: Long, stage: String, attempt: Int):
+/// Boolean`). Same threading rules as [`delta_callback`]; a false
+/// return (or a Kotlin exception) cancels the download.
+fn download_callback(
+    env: &mut JNIEnv,
+    callback: &JObject,
+) -> Option<vibe_local_download::fetcher::ProgressCallback> {
+    if callback.as_raw().is_null() {
+        return None;
+    }
+    let vm = env.get_java_vm().ok()?;
+    let global = env.new_global_ref(callback).ok()?;
+    Some(Arc::new(
+        move |done: u64, total: u64, stage, attempt: u32| -> bool {
+            let Ok(mut guard) = vm.attach_current_thread() else {
+                return false;
+            };
+            let env = &mut *guard;
+            let Ok(jstage) = env.new_string(stage.as_str()) else {
+                let _ = env.exception_clear();
+                return false;
+            };
+            let obj: JObject = jstage.into();
+            let result = env.call_method(
+                &global,
+                "onProgress",
+                "(JJLjava/lang/String;I)Z",
+                &[
+                    JValue::Long(done as jlong),
+                    JValue::Long(total as jlong),
+                    JValue::Object(&obj),
+                    JValue::Int(attempt as jint),
+                ],
+            );
+            match result {
+                Ok(value) => value.z().unwrap_or(false),
+                Err(_) => {
+                    let _ = env.exception_clear();
+                    false
+                }
+            }
+        },
+    ))
+}
+
+/// Blocking download. Spec JSON:
+/// `{"id","url","dest","size"?,"sha256"?,"headers"?{...}}`.
+/// Envelope error carries `kind`: cancelled | hard | hash_mismatch |
+/// exhausted, so Kotlin can keep/delete the saved plan correctly.
+fn api_download_file(
+    spec_json: &str,
+    progress: Option<vibe_local_download::fetcher::ProgressCallback>,
+) -> Value {
+    let parsed: Value = match serde_json::from_str(spec_json) {
+        Ok(v) => v,
+        Err(e) => {
+            return json!({"ok": false, "kind": "hard", "error": format!("bad download spec: {e}")});
+        }
+    };
+    let get = |k: &str| {
+        parsed
+            .get(k)
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string()
+    };
+    let id = get("id");
+    let headers: Vec<(String, String)> = parsed
+        .get("headers")
+        .and_then(|h| h.as_object())
+        .map(|o| {
+            o.iter()
+                .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+                .collect()
+        })
+        .unwrap_or_default();
+    let spec = vibe_local_download::fetcher::DownloadSpec {
+        url: get("url"),
+        dest: PathBuf::from(get("dest")),
+        expected_size: parsed
+            .get("size")
+            .and_then(|v| v.as_u64())
+            .filter(|s| *s > 0),
+        sha256: parsed
+            .get("sha256")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        headers,
+    };
+    if spec.url.is_empty() || spec.dest.as_os_str().is_empty() {
+        return json!({"ok": false, "kind": "hard", "error": "download spec needs url and dest"});
+    }
+    let cancel = download_cancel_flag(&id);
+    cancel.store(false, Ordering::Relaxed);
+    let result = vibe_local_download::fetcher::download(
+        &spec,
+        &vibe_local_download::fetcher::DownloadOptions::default(),
+        &cancel,
+        progress.as_ref(),
+    );
+    if let Some(map) = DOWNLOADS.lock().unwrap().as_mut() {
+        map.remove(&id);
+    }
+    use vibe_local_download::fetcher::DownloadError;
+    match result {
+        Ok(outcome) => json!({"ok": true, "data": {
+            "bytes": outcome.bytes,
+            "attempts": outcome.attempts,
+            "resumed_from": outcome.resumed_from,
+        }}),
+        Err(DownloadError::Cancelled) => {
+            json!({"ok": false, "kind": "cancelled", "error": "download cancelled"})
+        }
+        Err(DownloadError::Hard {
+            message,
+            hash_mismatch,
+        }) => json!({
+            "ok": false,
+            "kind": if hash_mismatch { "hash_mismatch" } else { "hard" },
+            "error": message,
+        }),
+        Err(DownloadError::Exhausted { message, attempts }) => json!({
+            "ok": false, "kind": "exhausted", "error": message, "attempts": attempts,
+        }),
+    }
+}
+
+fn api_cancel_download(id: &str) -> Value {
+    download_cancel_flag(id).store(true, Ordering::Relaxed);
+    json!({"ok": true, "data": {"cancelled": id}})
+}
+
+/// Blocking: call from a worker thread only. Progress goes to
+/// `callback`; returning false there (or `cancelDownload`) stops it
+/// and keeps the partial for resume.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_downloadFile(
+    mut env: JNIEnv,
+    _class: JClass,
+    spec_json: JString,
+    callback: JObject,
+) -> jstring {
+    let spec = jstr(&mut env, &spec_json);
+    let progress = download_callback(&mut env, &callback);
+    guarded(
+        &mut env,
+        std::panic::AssertUnwindSafe(move || api_download_file(&spec, progress)),
+    )
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_vibelocal_app_core_VibeLocalBridge_cancelDownload(
+    mut env: JNIEnv,
+    _class: JClass,
+    id: JString,
+) -> jstring {
+    let id = jstr(&mut env, &id);
+    guarded(&mut env, move || api_cancel_download(&id))
 }
 
 // ---------------------------------------------------------------------------

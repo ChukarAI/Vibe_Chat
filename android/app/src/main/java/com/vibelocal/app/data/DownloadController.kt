@@ -8,6 +8,7 @@ import com.vibelocal.app.core.ModelCandidate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -98,9 +99,51 @@ class DownloadController(
         val filename = DataDirManager.sanitizeModelFilename(candidate.filename)
             ?: return context.getString(R.string.common_unknown_error)
         if (activeIds.containsKey(filename)) return null
+        if (jobs.containsKey(filename)) return null
         if (dataDirs.listModels().any { it.name == filename }) {
             return context.getString(R.string.download_already_exists)
         }
+        meta[filename] = candidate
+        if (RustDownloader.isAvailable) {
+            // Rust weak-network downloader: resolve+pin the plan
+            // first, then download with Range resume / stall
+            // detection / backoff retries. An existing partial+plan
+            // resumes instead of restarting. Only when the Hub will
+            // not pin the file do we fall back to DownloadManager.
+            put(filename, DownloadState(filename, Status.QUEUED, 0f))
+            jobs[filename] = scope.launch {
+                try {
+                    val existing = plans.loadPlan(filename)?.files
+                        ?.find { it.savePath == filename }
+                    val file = existing ?: run {
+                        resolveAndSavePlan(candidate, filename)
+                        plans.loadPlan(filename)?.files?.find { it.savePath == filename }
+                    }
+                    if (file != null) {
+                        runPlannedDownload(filename, file)
+                    } else {
+                        startViaDownloadManager(candidate, filename)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(filename, e.message ?: context.getString(R.string.common_unknown_error))
+                } finally {
+                    // startViaDownloadManager replaces jobs[filename]
+                    // with its poll job; only remove our own entry.
+                    if (jobs[filename] === currentCoroutineContext()[Job]) {
+                        jobs.remove(filename)
+                    }
+                }
+            }
+            return null
+        }
+        return startViaDownloadManager(candidate, filename)
+    }
+
+    /** Fresh download via the system DownloadManager (fallback when
+     *  the Rust downloader or a pinned plan is unavailable). */
+    private fun startViaDownloadManager(candidate: ModelCandidate, filename: String): String? {
         return try {
             // Clear any stale partial file from a previous attempt.
             stagingDir().resolve(filename).delete()
@@ -200,29 +243,49 @@ class DownloadController(
             }
             return
         }
+        runPlannedDownload(filename, file)
+    }
+
+    /**
+     * Downloads one planned file into staging and imports it.
+     * Prefers the Rust weak-network downloader; falls back to the
+     * Kotlin [ResumableDownloader] when the native library is
+     * unavailable. Failure keeps partial + plan (paused, resumable)
+     * except a hash mismatch, which deletes both.
+     */
+    private suspend fun runPlannedDownload(filename: String, file: PlannedFile) {
         put(filename, DownloadState(filename, Status.RUNNING, 0f, context.getString(R.string.download_resume_starting)))
         val partial = stagingDir().resolve(filename)
         val headers = DownloadAuth.buildAuthHeaders(listOf(file.url), hfToken())
-        val result = downloader.download(
+        val onProgress: (Long, Long) -> Unit = { done, total ->
+            val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
+            put(filename, DownloadState(filename, Status.RUNNING, progress))
+        }
+        val onStage: (ResumeStage, Int) -> Unit = { stage, attempt ->
+            val message = when (stage) {
+                ResumeStage.CONNECTING -> context.getString(R.string.download_resume_connecting)
+                ResumeStage.RETRYING -> context.getString(
+                    R.string.download_retrying_attempt,
+                    attempt + 1,
+                )
+                ResumeStage.STALLED -> context.getString(R.string.download_resume_stalled)
+            }
+            val current = _states.value[filename]
+            put(filename, DownloadState(filename, Status.RUNNING, current?.progress, message))
+        }
+        val result = RustDownloader.download(
+            id = filename,
             planned = file,
             partial = partial,
             authHeaders = headers,
-            onProgress = { done, total ->
-                val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
-                put(filename, DownloadState(filename, Status.RUNNING, progress))
-            },
-            onStage = { stage, attempt ->
-                val message = when (stage) {
-                    ResumeStage.CONNECTING -> context.getString(R.string.download_resume_connecting)
-                    ResumeStage.RETRYING -> context.getString(
-                        R.string.download_resume_retrying,
-                        attempt + 1, 5,
-                    )
-                    ResumeStage.STALLED -> context.getString(R.string.download_resume_stalled)
-                }
-                val current = _states.value[filename]
-                put(filename, DownloadState(filename, Status.RUNNING, current?.progress, message))
-            },
+            onProgress = onProgress,
+            onStage = onStage,
+        ) ?: downloader.download(
+            planned = file,
+            partial = partial,
+            authHeaders = headers,
+            onProgress = onProgress,
+            onStage = onStage,
         )
         result.fold(
             onSuccess = { completed ->
@@ -334,6 +397,7 @@ class DownloadController(
     }
 
     fun cancel(filename: String) {
+        RustDownloader.cancel(filename)
         activeIds[filename]?.let { manager.remove(it) }
         jobs[filename]?.cancel()
         activeIds.remove(filename)

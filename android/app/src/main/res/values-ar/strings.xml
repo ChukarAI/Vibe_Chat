@@ -85,6 +85,7 @@
     <string name="download_resume_starting">جارٍ الاستئناف…</string>
     <string name="download_resume_connecting">جارٍ الاتصال…</string>
     <string name="download_resume_retrying">إعادة المحاولة (%1$d من %2$d)…</string>
+    <string name="download_retrying_attempt">إعادة المحاولة (المحاولة %1$d)…</string>
     <string name="download_resume_stalled">توقف التقدم، جارٍ إعادة الاتصال…</string>
     <string name="download_resume_no_plan">لا توجد خطة تنزيل محفوظة، ابدأ تنزيلًا جديدًا.</string>
     <string name="download_interrupted_title">انقطع</string>

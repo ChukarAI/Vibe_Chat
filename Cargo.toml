@@ -47,6 +47,7 @@ vibe-local-types = { path = "crates/vibe-local-types" }
 vibe-local-sampling = { path = "crates/vibe-local-sampling" }
 vibe-local-embedding = { path = "crates/vibe-local-embedding" }
 vibe-local-decision = { path = "crates/vibe-local-decision" }
+vibe-local-download = { path = "crates/vibe-local-download" }
 
 [profile.release]
 lto = "thin"

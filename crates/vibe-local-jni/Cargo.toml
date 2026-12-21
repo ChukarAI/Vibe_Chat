@@ -19,6 +19,7 @@ vibe-local-core.workspace = true
 vibe-local-engine.workspace = true
 vibe-local-cli.workspace = true
 vibe-local-cluster.workspace = true
+vibe-local-download.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -85,6 +85,7 @@
     <string name="download_resume_starting">फिर शुरू हो रहा है…</string>
     <string name="download_resume_connecting">कनेक्ट हो रहा है…</string>
     <string name="download_resume_retrying">फिर कोशिश हो रही है (%2$d में से %1$d)…</string>
+    <string name="download_retrying_attempt">फिर कोशिश कर रहे हैं (प्रयास %1$d)…</string>
     <string name="download_resume_stalled">रुक गया, फिर कनेक्ट हो रहा है…</string>
     <string name="download_resume_no_plan">कोई सहेजी डाउनलोड योजना नहीं — नया डाउनलोड शुरू करें।</string>
     <string name="download_interrupted_title">बाधित</string>

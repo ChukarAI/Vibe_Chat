@@ -91,6 +91,7 @@
     <string name="download_resume_starting">در حال ادامه…</string>
     <string name="download_resume_connecting">در حال اتصال…</string>
     <string name="download_resume_retrying">تلاش دوباره (%1$d از %2$d)…</string>
+    <string name="download_retrying_attempt">تلاش دوباره (تلاش %1$d)…</string>
     <string name="download_resume_stalled">گیر کرده، در حال اتصال دوباره…</string>
     <string name="download_resume_no_plan">برنامه دانلود ذخیره‌شده‌ای نیست؛ یک دانلود تازه شروع کن.</string>
     <string name="download_interrupted_title">قطع شد</string>

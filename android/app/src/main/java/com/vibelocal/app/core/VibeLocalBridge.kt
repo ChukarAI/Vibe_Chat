@@ -38,6 +38,17 @@ interface LoadStageCallback {
     fun onStage(stage: String)
 }
 
+/**
+ * Sink for Rust-downloader progress, called from the native worker
+ * thread at most every ~200 ms and on stage changes
+ * ("connecting" / "downloading" / "retrying" / "stalled" /
+ * "verifying"). Return false to cancel; the partial file is kept
+ * for resume. Same threading rules as [ChatStreamCallback].
+ */
+interface DownloadCallback {
+    fun onProgress(done: Long, total: Long, stage: String, attempt: Int): Boolean
+}
+
 object VibeLocalBridge {
 
     init {
@@ -99,6 +110,16 @@ object VibeLocalBridge {
      *  a "load cancelled by user" error. Safe to call while a load
      *  is blocked on another thread; no-op when idle. */
     external fun cancelLoad(): String
+
+    /** Blocking weak-network download (Range resume, stall
+     *  detection, backoff retries, SHA-256 verify) in Rust.
+     *  [specJson]: {"id","url","dest","size","sha256","headers"}.
+     *  Error envelope carries "kind": cancelled | hard |
+     *  hash_mismatch | exhausted. Worker thread only. */
+    external fun downloadFile(specJson: String, callback: DownloadCallback): String
+
+    /** Stop the in-flight [downloadFile] with this id; partial kept. */
+    external fun cancelDownload(id: String): String
 
     external fun unloadModel(): String
 

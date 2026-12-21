@@ -85,6 +85,7 @@
     <string name="download_resume_starting">Reanudando…</string>
     <string name="download_resume_connecting">Conectando…</string>
     <string name="download_resume_retrying">Reintentando (%1$d de %2$d)…</string>
+    <string name="download_retrying_attempt">Reintentando (intento %1$d)…</string>
     <string name="download_resume_stalled">Atascado, reconectando…</string>
     <string name="download_resume_no_plan">Sin plan de descarga guardado — inicia una descarga nueva.</string>
     <string name="download_interrupted_title">Interrumpido</string>

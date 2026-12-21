@@ -95,6 +95,7 @@
     <string name="download_resume_starting">Resuming…</string>
     <string name="download_resume_connecting">Connecting…</string>
     <string name="download_resume_retrying">Retrying (%1$d of %2$d)…</string>
+    <string name="download_retrying_attempt">Retrying (attempt %1$d)…</string>
     <string name="download_resume_stalled">Stalled, reconnecting…</string>
     <string name="download_resume_no_plan">No saved download plan — start a fresh download.</string>
     <string name="download_interrupted_title">Interrupted</string>

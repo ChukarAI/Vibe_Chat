@@ -85,6 +85,7 @@
     <string name="download_resume_starting">正在继续…</string>
     <string name="download_resume_connecting">正在连接…</string>
     <string name="download_resume_retrying">正在重试（第 %1$d 次，共 %2$d 次）…</string>
+    <string name="download_retrying_attempt">正在重试（第 %1$d 次）…</string>
     <string name="download_resume_stalled">已停滞，正在重新连接…</string>
     <string name="download_resume_no_plan">没有已保存的下载计划 — 请重新开始下载。</string>
     <string name="download_interrupted_title">已中断</string>
