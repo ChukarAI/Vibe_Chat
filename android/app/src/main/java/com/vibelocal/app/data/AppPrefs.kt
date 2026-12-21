@@ -717,6 +717,14 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_AGENT_MODE, false)
         set(value) = sp.edit().putBoolean(KEY_AGENT_MODE, value).apply()
 
+    /** Size of the active agent's PIPO at the top of the chat
+     * (Settings, under the agent-mode switch). */
+    var pipoSize: PipoSize
+        get() = runCatching {
+            PipoSize.valueOf(sp.getString(KEY_PIPO_SIZE, null) ?: PipoSize.MEDIUM.name)
+        }.getOrDefault(PipoSize.MEDIUM)
+        set(value) = sp.edit().putString(KEY_PIPO_SIZE, value.name).apply()
+
     var activeAssistantId: String?
         get() = sp.getString(KEY_ACTIVE_ASSISTANT, null)?.takeIf { it.isNotBlank() }
         set(value) = sp.edit().putString(KEY_ACTIVE_ASSISTANT, value).apply()
@@ -906,6 +914,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DEFAULT_CACHE_V = "default_cache_type_v"
         private const val KEY_ACTIVE_ASSISTANT = "active_assistant_id"
         private const val KEY_AGENT_MODE = "agent_mode_enabled"
+        private const val KEY_PIPO_SIZE = "pipo_size"
 
         /** Flash-attention modes the engine accepts. */
         val FLASH_ATTN_MODES = listOf("auto", "on", "off")

@@ -2240,7 +2240,7 @@ fun ChatScreen(
                     },
                     character = state.activePal?.character ?: "pipo",
                     contentDescription = state.activePal?.name,
-                    modifier = Modifier.size(46.dp),
+                    modifier = Modifier.size(state.pipoSize.sizeDp),
                 )
                 Spacer(Modifier.weight(1f))
             }

@@ -1651,6 +1651,7 @@
     <string name="models_no_bench_rank">まだ Vibe Bench の順位はありません</string>
     <string name="settings_agent_mode">エージェントモード</string>
     <string name="settings_agent_mode_sub">チャットの上部にマイエージェント</string>
+    <string name="settings_pipo_size">PIPOのサイズ</string>
     <string name="settings_my_agents">マイエージェント</string>
     <string name="pals_field_character">キャラクター</string>
 </resources>

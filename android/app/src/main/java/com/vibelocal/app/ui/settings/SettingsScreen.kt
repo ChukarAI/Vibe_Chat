@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -39,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -49,6 +52,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +63,7 @@ import kotlinx.coroutines.launch
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.ui.pals.AssistantListContent
 import com.vibelocal.app.ui.vibebench.PerformanceSettingsPage
@@ -66,6 +71,8 @@ import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.NavigationGuard
+import com.vibelocal.app.ui.common.PipoCharacter
+import com.vibelocal.app.ui.common.PipoState
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -366,6 +373,7 @@ fun SettingsScreen(
         var topProfile by remember { mutableStateOf<UserProfile?>(null) }
         var topAssistant by remember { mutableStateOf<Pal?>(null) }
         var agentMode by remember { mutableStateOf(container.prefs.agentModeEnabled) }
+        var pipoSize by remember { mutableStateOf(container.prefs.pipoSize) }
         LaunchedEffect(Unit) {
             topProfile = container.profile.load()
             val pals = container.pals.list()
@@ -380,6 +388,8 @@ fun SettingsScreen(
             R.string.settings_my_profile,
             R.string.settings_page_assistant,
             R.string.settings_page_hardware,
+            R.string.settings_agent_mode,
+            R.string.settings_pipo_size,
         ).any {
             stringResource(it).contains(query, ignoreCase = true) ||
                 titleMatches(it, query)
@@ -451,6 +461,85 @@ fun SettingsScreen(
                                             container.prefs.agentModeEnabled = it
                                         },
                                     )
+                                }
+                                if (agentMode) {
+                                    HorizontalDivider(
+                                        thickness = 0.5.dp,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        color = hairlineColor(),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.settings_pipo_size),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        // Live preview at the exact size
+                                        // the chat top bar will wear, in a
+                                        // fixed slot so the row does not
+                                        // jump while choosing.
+                                        Box(
+                                            modifier = Modifier.size(72.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            PipoCharacter(
+                                                state = PipoState.IDLE,
+                                                character = topAssistant?.character ?: "pipo",
+                                                modifier = Modifier.size(pipoSize.sizeDp),
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        PipoSize.entries.forEach { option ->
+                                            val selected = option == pipoSize
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        if (selected) {
+                                                            MaterialTheme.colorScheme.primaryContainer
+                                                        } else {
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh
+                                                        },
+                                                    )
+                                                    .selectable(
+                                                        selected = selected,
+                                                        role = Role.RadioButton,
+                                                        indication = null,
+                                                        interactionSource = remember {
+                                                            MutableInteractionSource()
+                                                        },
+                                                    ) {
+                                                        pipoSize = option
+                                                        container.prefs.pipoSize = option
+                                                    }
+                                                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(option.labelRes),
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    },
+                                                    maxLines = 1,
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

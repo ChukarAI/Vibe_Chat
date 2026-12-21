@@ -61,6 +61,7 @@ import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.ReplyNotifier
 import com.vibelocal.app.data.ToolConfirmationGate
 import com.vibelocal.app.data.UserProfile
@@ -155,6 +156,8 @@ data class ChatUiState(
      * agent's PIPO lives at the top of the chat; off = today's
      * chat, model pill only. */
     val agentMode: Boolean = false,
+    /** Size of the active agent's PIPO (Settings). */
+    val pipoSize: PipoSize = PipoSize.MEDIUM,
     /** Tool action waiting for the user's Allow (kind +
      * plain-words description), or null. Every phone_* and
      * web search/fetch call parks here first. */
@@ -354,6 +357,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             generation = GenerationSettings.fromJsonString(container.prefs.generationPresetJson),
             showMemoryUsage = container.prefs.showMemoryUsage,
             avatarSize = container.prefs.avatarSize,
+            pipoSize = container.prefs.pipoSize,
             chatFontSizeSp = container.prefs.chatFontSizeSp,
             tempWarningEnabled = container.prefs.tempWarningEnabled,
             temperatureUnit = container.prefs.temperatureUnit,
@@ -728,6 +732,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(
                 proMode = proMode,
                 agentMode = container.prefs.agentModeEnabled,
+                pipoSize = container.prefs.pipoSize,
                 generation = if (proModeChanged) {
                     generationForMode(it.generation, proMode)
                 } else {
@@ -3382,13 +3387,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun refreshProMode() {
         val proMode = container.prefs.proMode
         val agentMode = container.prefs.agentModeEnabled
+        val pipoSize = container.prefs.pipoSize
         if (proMode == _state.value.proMode &&
-            agentMode == _state.value.agentMode
+            agentMode == _state.value.agentMode &&
+            pipoSize == _state.value.pipoSize
         ) return
         _state.update {
             it.copy(
                 proMode = proMode,
                 agentMode = agentMode,
+                pipoSize = pipoSize,
                 generation = generationForMode(it.generation, proMode),
             )
         }

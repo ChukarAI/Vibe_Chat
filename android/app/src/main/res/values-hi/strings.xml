@@ -1651,6 +1651,7 @@
     <string name="models_no_bench_rank">अभी Vibe Bench रैंक नहीं है</string>
     <string name="settings_agent_mode">एजेंट मोड</string>
     <string name="settings_agent_mode_sub">चैट के ऊपर मेरे एजेंट</string>
+    <string name="settings_pipo_size">PIPO का आकार</string>
     <string name="settings_my_agents">मेरे एजेंट</string>
     <string name="pals_field_character">चरित्र</string>
 </resources>

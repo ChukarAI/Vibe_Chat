@@ -1651,6 +1651,7 @@
     <string name="models_no_bench_rank">Aún sin puesto en Vibe Bench</string>
     <string name="settings_agent_mode">Modo agente</string>
     <string name="settings_agent_mode_sub">Mis agentes en la parte superior del chat</string>
+    <string name="settings_pipo_size">Tamaño de PIPO</string>
     <string name="settings_my_agents">Mis agentes</string>
     <string name="pals_field_character">Personaje</string>
 </resources>
