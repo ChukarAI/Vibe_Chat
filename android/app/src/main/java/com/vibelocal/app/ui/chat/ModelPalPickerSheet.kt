@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
@@ -1387,11 +1389,15 @@ internal fun thinkingLevelLabelRes(level: String): Int? =
  * them through the centre slot — the chosen level lands sharp
  * and full-size beside the accent dot, its neighbours tilt
  * away, shrink and fade. Tapping anywhere in the row advances
- * exactly one level, wrapping from the last back to the first
- * while continuing in the same direction — it never spins
- * backward. One animated float drives
- * every label, so the cost is a single 700 ms tween on tap and
- * nothing at rest. Levels are real per-reply token budgets
+ * exactly one level; swiping up/down on the wheel itself (on
+ * "Medium", say) steps one level that way (user, 2026-12-21).
+ * The motion is deliberately slow and heavy, not fast and
+ * smooth: the wheel resists the finger, needs a long drag for
+ * one detent, and settles over ~1.1 s. Wrapping continues in
+ * the swipe's direction instead of spinning back through
+ * every level. One animated float drives every label, so the
+ * cost is a single tween per step and nothing at rest.
+ * Levels are real per-reply token budgets
  * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
  */
 @Composable
@@ -1428,11 +1434,14 @@ private fun ThinkingLevelWheel(
     } else {
         fallbackLabels
     }
-    // Forward-only wheel position (user, 2026-12-14): this
-    // virtual position only ever increases, so wrapping from
-    // the last level to the first continues through the slot
-    // instead of tweening backward through every level. Each
-    // label is drawn at its nearest virtual copy below.
+    // Virtual wheel position: wrapping from the last level to
+    // the first (or back) continues through the slot in the
+    // step's own direction instead of tweening through every
+    // level. Each label is drawn at its nearest virtual copy
+    // below. A step moves the target first, so when the
+    // selected index lands the effect below sees it already
+    // matched and adds nothing; only an outside change (model
+    // switch) still rolls forward to meet it.
     var targetPosition by remember(labels) {
         mutableFloatStateOf(selectedIndex.toFloat())
     }
@@ -1442,6 +1451,16 @@ private fun ThinkingLevelWheel(
         val forwardSteps =
             (selectedIndex - currentIndex + labels.size) % labels.size
         if (forwardSteps != 0) targetPosition += forwardSteps
+    }
+    val selectStep: (Int) -> Unit = { direction ->
+        if (labels.size > 1) {
+            val currentIndex =
+                ((targetPosition.roundToInt() % labels.size) + labels.size) % labels.size
+            targetPosition += direction
+            onSelect(
+                (currentIndex + direction + labels.size) % labels.size,
+            )
+        }
     }
     val reducedMotion = rememberReducedMotion()
     // The animated position is keyed by the label set, like
@@ -1459,13 +1478,44 @@ private fun ThinkingLevelWheel(
         if (reducedMotion) {
             wheelAnim.snapTo(targetPosition)
         } else {
+            // Slow and heavy (user, 2026-12-21): a long
+            // ease-in-out with a slow start, like turning a
+            // weighted wheel — not the old fast expo glide.
             wheelAnim.animateTo(
                 targetPosition,
-                tween(700, easing = EaseOutExpo),
+                tween(
+                    durationMillis = 1100,
+                    easing = CubicBezierEasing(0.65f, 0f, 0.25f, 1f),
+                ),
             )
         }
     }
-    val animated = wheelAnim.value
+    // Swipe on the wheel (user, 2026-12-21): up steps to the
+    // next level, down to the previous. Heavy by design —
+    // the labels follow at a third of the finger's travel,
+    // capped under one detent, and a step needs a long
+    // 72 dp drag; one swipe is always exactly one level,
+    // however far or fast it goes. Releasing short settles
+    // back with the same slow weight.
+    val density = LocalDensity.current
+    val dragThresholdPx = with(density) { 72.dp.toPx() }
+    val dragStepPx = with(density) { 38.dp.toPx() }
+    var dragTotalPx by remember(labels) { mutableFloatStateOf(0f) }
+    var dragging by remember(labels) { mutableStateOf(false) }
+    val dragOffsetPx by animateFloatAsState(
+        targetValue = if (dragging) dragTotalPx else 0f,
+        animationSpec = if (dragging || reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = 650,
+                easing = CubicBezierEasing(0.65f, 0f, 0.25f, 1f),
+            )
+        },
+        label = "thinkingWheelDrag",
+    )
+    val animated = wheelAnim.value +
+        (-dragOffsetPx / dragStepPx * 0.32f).coerceIn(-0.8f, 0.8f)
     val effortDescription = stringResource(
         R.string.picker_thinking_effort_value,
         labels[selectedIndex],
@@ -1499,7 +1549,7 @@ private fun ThinkingLevelWheel(
                 role = Role.Button,
                 onClickLabel = effortDescription,
             ) {
-                onSelect((selectedIndex + 1) % labels.size)
+                selectStep(1)
             }
             .padding(vertical = 12.dp),
     ) {
@@ -1533,6 +1583,34 @@ private fun ThinkingLevelWheel(
             modifier = Modifier
                 .width(132.dp)
                 .height(104.dp)
+                // Swipe up/down on the wheel itself (on
+                // "Medium"): up is the next level, down the
+                // previous, one heavy detent per swipe.
+                // Consuming the drag keeps the picker's own
+                // swipe-up dismiss from stealing it.
+                .pointerInput(labels) {
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            dragTotalPx = 0f
+                        },
+                        onDragEnd = {
+                            val total = dragTotalPx
+                            dragging = false
+                            dragTotalPx = 0f
+                            if (kotlin.math.abs(total) >= dragThresholdPx) {
+                                selectStep(if (total < 0f) 1 else -1)
+                            }
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            dragTotalPx = 0f
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        dragTotalPx += dragAmount
+                    }
+                }
                 // Clip to the wheel's own bounds only (user,
                 // 2026-12-14): distant levels translate up to
                 // ~228 dp from the slot at alpha 0.14, so
