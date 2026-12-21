@@ -1587,6 +1587,9 @@
     <string name="skills_read_failed">Impossible de lire le fichier sélectionné</string>
     <string name="reminder_default_title">Rappel</string>
     <string name="reminder_channel_name">Rappels</string>
+    <string name="reply_channel_name">Réponses</string>
+    <string name="reply_notification_title">Réponse prête</string>
+    <string name="reply_notification_text">Le modèle a terminé sa réponse</string>
     <string name="scan_gpu_unknown">GPU inconnu</string>
     <string name="download_entry_gone">L\'entrée de téléchargement a disparu</string>
     <string name="download_file_missing">Le fichier téléchargé est manquant ou vide</string>

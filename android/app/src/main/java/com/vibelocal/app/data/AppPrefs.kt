@@ -410,6 +410,18 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_VOICE_AUTO_READ, value).apply()
 
     /**
+     * The one-time POST_NOTIFICATIONS ask for the reply-ready
+     * notification (user, 2026-12-21) has been shown. Asked once,
+     * on the first send after the feature landed; a refusal is
+     * never nagged again — the user can still grant it from
+     * system settings, and the notifier checks the live grant.
+     */
+    var replyNotificationPermissionAsked: Boolean
+        get() = sp.getBoolean(KEY_REPLY_NOTIFICATION_ASKED, false)
+        set(value) = sp.edit()
+            .putBoolean(KEY_REPLY_NOTIFICATION_ASKED, value).apply()
+
+    /**
      * Auto-compress (chat ⋯ menu toggle, default ON): when the
      * context window passes 80% full before a send, older turns
      * are summarised by the loaded model into a compact summary
@@ -834,6 +846,8 @@ class AppPrefs(context: Context) {
         val ATTACHMENT_IMAGE_LIMITS = listOf(5, 10, 20, 0)
         private const val KEY_VOICE_MODEL = "voice_model_path"
         private const val KEY_VOICE_AUTO_READ = "voice_auto_read"
+        private const val KEY_REPLY_NOTIFICATION_ASKED =
+            "reply_notification_permission_asked"
         private const val KEY_AUTO_COMPRESS = "auto_compress"
         private const val KEY_STT_MODEL = "stt_model_path"
         private const val KEY_ONLINE_SPEECH_RECOGNITION = "online_speech_recognition"

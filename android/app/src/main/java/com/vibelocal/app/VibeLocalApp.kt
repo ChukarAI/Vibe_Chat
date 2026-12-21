@@ -21,6 +21,7 @@ import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
 import com.vibelocal.app.data.LauncherIcon
 import com.vibelocal.app.data.PalStore
+import com.vibelocal.app.data.ReplyNotifier
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.data.UserProfileStore
 import com.vibelocal.app.data.ProjectStore
@@ -75,6 +76,9 @@ class AppContainer(val appContext: Context) {
     fun onActivityStarted() {
         startedActivities++
         appForeground.value = true
+        // Back in the app, the finished reply is on screen:
+        // its notification has done its job.
+        ReplyNotifier.cancel(appContext)
     }
 
     fun onActivityStopped() {

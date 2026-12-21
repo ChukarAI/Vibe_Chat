@@ -1,6 +1,7 @@
 package com.vibelocal.app.ui.chat
 
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.ViewModel
@@ -60,6 +61,7 @@ import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.ReplyNotifier
 import com.vibelocal.app.data.ToolConfirmationGate
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.data.TemperatureUnit
@@ -1590,16 +1592,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                     ) + ")_"
                             else -> parsedContent
                         }
+                        val replyModelName = stats.model
+                            ?.substringAfterLast('/')
+                            ?.takeIf { name -> name.isNotBlank() }
+                            ?: currentModelName()
                         _streaming.value = StreamingReplyState()
                         _state.update { current ->
                             val withReply = current.messages + ChatMessage(
                                 role = ChatRoles.ASSISTANT,
                                 content = cleanContent,
                                 createdAtMs = System.currentTimeMillis(),
-                                modelName = stats.model
-                                    ?.substringAfterLast('/')
-                                    ?.takeIf { name -> name.isNotBlank() }
-                                    ?: currentModelName(),
+                                modelName = replyModelName,
                                 promptTokens = stats.promptTokens,
                                 completionTokens = stats.completionTokens,
                                 tokensPerSec = stats.tokensPerSec,
@@ -1641,6 +1644,26 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             )
                         }
                         persistCurrent()
+                        // Reply-ready notification (user,
+                        // 2026-12-21): the user left the app while
+                        // the model was generating, so tell them
+                        // the reply landed. Backgrounded only —
+                        // in the foreground it is already on
+                        // screen — and never for a stopped partial
+                        // (the user stopped it themselves). A
+                        // follow-up restart never reaches here:
+                        // its stale reply returns above.
+                        if (!stats.cancelled &&
+                            !container.appForeground.value
+                        ) {
+                            ReplyNotifier.notifyReplyReady(
+                                container.appContext,
+                                replyModelName?.let {
+                                    shortModelName(it)
+                                },
+                                cleanContent,
+                            )
+                        }
                         // Auto-read: when the user opted in, the
                         // finished reply is read aloud sentence by
                         // sentence. Playback waits for completion
@@ -1844,6 +1867,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun setVoiceAutoRead(value: Boolean) {
         container.prefs.voiceAutoRead = value
         _state.update { it.copy(voiceAutoRead = value) }
+    }
+
+    /**
+     * True exactly once: the first send on Android 13+ while the
+     * notification permission is not granted, so the screen can
+     * ask for it in context (the reply-ready notification needs
+     * it). The ask is recorded before it shows, so a refusal —
+     * or the dialog being swiped away — never nags again.
+     */
+    fun consumeReplyNotificationPermissionAsk(): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        if (ReplyNotifier.permissionGranted(container.appContext)) {
+            return false
+        }
+        if (container.prefs.replyNotificationPermissionAsked) {
+            return false
+        }
+        container.prefs.replyNotificationPermissionAsked = true
+        return true
     }
 
     /** Auto-compress toggle (the more menu's switch). Takes effect

@@ -1587,6 +1587,9 @@
     <string name="skills_read_failed">चुनी फ़ाइल नहीं पढ़ी जा सकी</string>
     <string name="reminder_default_title">रिमाइंडर</string>
     <string name="reminder_channel_name">रिमाइंडर</string>
+    <string name="reply_channel_name">जवाब</string>
+    <string name="reply_notification_title">जवाब तैयार है</string>
+    <string name="reply_notification_text">मॉडल ने जवाब पूरा कर लिया</string>
     <string name="scan_gpu_unknown">अज्ञात GPU</string>
     <string name="download_entry_gone">डाउनलोड प्रविष्टि गायब हो गई</string>
     <string name="download_file_missing">डाउनलोड फ़ाइल गायब या खाली है</string>

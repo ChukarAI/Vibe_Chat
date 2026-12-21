@@ -787,6 +787,15 @@ fun ChatScreen(
         }
     }
 
+    // Reply-ready notification (user, 2026-12-21): asked once,
+    // on the first send, so leaving the app mid-reply can still
+    // notify. No toast either way — the system dialog already
+    // said what it was for, and a refusal is never nagged.
+    val replyNotificationPermission =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestPermission(),
+        ) { }
+
     fun startVoiceInput() {
         if (voiceListening) return
         // Online recognition OFF (Settings -> Voice): local
@@ -2063,6 +2072,14 @@ fun ChatScreen(
                     // send() clears the draft (state + stored).
                     viewModel.send(text, replyTo = replyTarget)
                     replyTarget = null
+                    if (viewModel
+                            .consumeReplyNotificationPermissionAsk()
+                    ) {
+                        replyNotificationPermission.launch(
+                            android.Manifest.permission
+                                .POST_NOTIFICATIONS,
+                        )
+                    }
                 },
                 onStop = viewModel::stop,
                 onAttach = { attachMenu = true },

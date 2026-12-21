@@ -1587,6 +1587,9 @@
     <string name="skills_read_failed">No se pudo leer el archivo seleccionado</string>
     <string name="reminder_default_title">Recordatorio</string>
     <string name="reminder_channel_name">Recordatorios</string>
+    <string name="reply_channel_name">Respuestas</string>
+    <string name="reply_notification_title">Respuesta lista</string>
+    <string name="reply_notification_text">El modelo terminó de responder</string>
     <string name="scan_gpu_unknown">GPU desconocida</string>
     <string name="download_entry_gone">La entrada de descarga desapareció</string>
     <string name="download_file_missing">El archivo descargado falta o está vacío</string>

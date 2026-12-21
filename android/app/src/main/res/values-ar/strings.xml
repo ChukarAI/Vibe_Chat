@@ -1587,6 +1587,9 @@
     <string name="skills_read_failed">تعذر قراءة الملف المختار</string>
     <string name="reminder_default_title">تذكير</string>
     <string name="reminder_channel_name">التذكيرات</string>
+    <string name="reply_channel_name">الردود</string>
+    <string name="reply_notification_title">الرد جاهز</string>
+    <string name="reply_notification_text">أنهى النموذج الرد</string>
     <string name="scan_gpu_unknown">GPU غير معروف</string>
     <string name="download_entry_gone">اختفى إدخال التنزيل</string>
     <string name="download_file_missing">الملف المنزل مفقود أو فارغ</string>
