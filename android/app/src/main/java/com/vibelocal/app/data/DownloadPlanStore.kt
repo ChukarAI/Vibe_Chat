@@ -36,26 +36,46 @@ import java.io.File
  * Anything else is discarded and treated as "no plan" — never
  * repaired in place. A record with no resume info is dropped on
  * read, and progress is clamped to 0..1.
+ *
+ * Magnet plans are the one relaxation: `url` is a magnet URI,
+ * `source` is `("magnet", <40-hex infohash>, <filename>)`, `size`
+ * may be 0 (unknown until the torrent metadata arrives) and
+ * `sha256` may be empty (the infohash and torrent piece hashes
+ * still verify every byte; SHA-256 is checked when present). The
+ * magnet URI's infohash must equal `source.revision`. HF plans
+ * keep the strict validation above, unchanged.
  */
 data class PlanSource(val repo: String, val revision: String, val path: String)
 
 /** One file in a saved download plan (the reference's kept fields). */
 data class PlannedFile(
-    /** Pinned resolve URL: https://huggingface.co/<repo>/resolve/<40-hex commit>/<path>. */
+    /**
+     * Pinned resolve URL:
+     * https://huggingface.co/<repo>/resolve/<40-hex commit>/<path>,
+     * or a magnet URI for a magnet plan (see [isMagnet]).
+     */
     val url: String,
     /** Filename inside the staging dir. */
     val savePath: String,
-    /** Expected total bytes, > 0. */
+    /** Expected total bytes, > 0; 0 only for a magnet plan whose size is not known yet. */
     val size: Long,
-    /** Expected lowercase hex SHA-256. */
+    /** Expected lowercase hex SHA-256; empty only for a magnet plan without a known hash. */
     val sha256: String,
     val source: PlanSource,
     /** "model" | "mmproj". */
     val purpose: String,
     val resumeKey: String?,
-    /** Repo id, e.g. "Qwen/Qwen3-0.6B-GGUF". */
+    /** Repo id, e.g. "Qwen/Qwen3-0.6B-GGUF"; "magnet" for a pasted magnet link. */
     val modelId: String,
-)
+) {
+    /** True for a torrent plan: source repo "magnet", revision = infohash. */
+    val isMagnet: Boolean get() = source.repo == MAGNET_REPO
+
+    companion object {
+        /** [PlanSource.repo] value that marks a magnet plan. */
+        const val MAGNET_REPO = "magnet"
+    }
+}
 
 /** The saved plan for one download id. */
 data class DownloadPlan(val version: Int = 1, val files: List<PlannedFile>)
@@ -186,28 +206,41 @@ class DownloadPlanStore(private val dataDirs: DataDirManager) {
     private fun parsePlannedFile(o: JSONObject?): PlannedFile? {
         if (o == null) return null
         val url = o.optString("url").takeIf { it.isNotBlank() } ?: return null
-        if (!DownloadAuth.isHuggingFaceUrl(url)) return null
         val savePath = o.optString("save_path").takeIf { it.isNotBlank() } ?: return null
         if (savePath.contains('/') || savePath.contains('\\')) return null
         val size = o.optLong("size", -1)
-        if (size <= 0) return null
         val sha256 = o.optString("sha256")
-        if (!SHA256_HEX.matches(sha256)) return null
         val source = o.optJSONObject("source") ?: return null
         val repo = source.optString("repo").takeIf { it.isNotBlank() } ?: return null
         val revision = source.optString("revision")
         if (!PINNED_REVISION.matches(revision)) return null
         val path = source.optString("path").takeIf { it.isNotBlank() } ?: return null
-        // The URL itself must be the pinned form — a plan whose URL
-        // points at `resolve/main/...` while `source.revision` is
-        // pinned would resume onto a moving revision.
-        val pinned = PINNED_URL.matchEntire(url) ?: return null
-        if (pinned.groupValues[1] != repo ||
-            pinned.groupValues[2] != revision ||
-            pinned.groupValues[3] != path
-        ) return null
         val purpose = o.optString("purpose").takeIf { it.isNotBlank() } ?: return null
         val modelId = o.optString("model_id").takeIf { it.isNotBlank() } ?: return null
+        if (repo == PlannedFile.MAGNET_REPO) {
+            // Magnet plan: the URL is a magnet URI whose infohash
+            // is the pinned revision, the path is the bare
+            // filename, size may be 0 (unknown until metadata) and
+            // sha256 may be empty (piece hashes + infohash still
+            // verify; SHA-256 is checked when present).
+            if (MagnetUri.infoHashHex(url) != revision) return null
+            if (path != savePath) return null
+            if (size < 0) return null
+            if (sha256.isNotEmpty() && !SHA256_HEX.matches(sha256)) return null
+        } else {
+            // HF plan: the strict original validation, unchanged.
+            if (!DownloadAuth.isHuggingFaceUrl(url)) return null
+            if (size <= 0) return null
+            if (!SHA256_HEX.matches(sha256)) return null
+            // The URL itself must be the pinned form — a plan whose URL
+            // points at `resolve/main/...` while `source.revision` is
+            // pinned would resume onto a moving revision.
+            val pinned = PINNED_URL.matchEntire(url) ?: return null
+            if (pinned.groupValues[1] != repo ||
+                pinned.groupValues[2] != revision ||
+                pinned.groupValues[3] != path
+            ) return null
+        }
         return PlannedFile(
             url = url,
             savePath = savePath,

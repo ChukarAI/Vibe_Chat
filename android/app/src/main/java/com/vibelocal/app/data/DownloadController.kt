@@ -19,13 +19,18 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Downloads candidate models with the system DownloadManager.
+ * Downloads candidate models: Hugging Face over HTTPS (Rust
+ * downloader / DownloadManager) or, when the candidate carries a
+ * magnet URI and the user picks it, BitTorrent via the Rust
+ * downloader only.
  *
  * DownloadManager can only write to external/app-external locations, so files
  * land in getExternalFilesDir("vibe_downloads") first and are then moved into
  * "<dataDir>/models" (internal storage or SAF USB OTG root) by [DataDirManager].
  *
- * Security: only URLs starting with https://huggingface.co/ are accepted.
+ * Security: HF downloads only accept URLs starting with
+ * https://huggingface.co/, and the HF token is only ever sent to
+ * Hugging Face hosts — never to magnet peers or trackers.
  */
 class DownloadController(
     private val context: Context,
@@ -42,6 +47,9 @@ class DownloadController(
 ) {
 
     enum class Status { QUEUED, RUNNING, IMPORTING, DONE, FAILED, PAUSED }
+
+    /** Where a download fetches its bytes from. */
+    enum class DownloadSource { HUGGING_FACE, MAGNET }
 
     data class DownloadState(
         val filename: String,
@@ -80,12 +88,53 @@ class DownloadController(
     private val meta = ConcurrentHashMap<String, ModelCandidate>()
 
     /**
-     * Enqueues a download. Returns null on success, or a user-facing error
-     * string when the request was refused.
+     * The source each download was started with, keyed like [meta],
+     * so [retry] reuses the user's choice instead of silently
+     * switching back to Hugging Face.
      */
-    fun start(candidate: ModelCandidate): String? {
-        if (!candidate.isDownloadUrlTrusted) {
-            return context.getString(R.string.download_invalid_url)
+    private val sources = ConcurrentHashMap<String, DownloadSource>()
+
+    /**
+     * Total size learned from progress for a magnet plan saved
+     * with size 0 (unknown until metadata), so the interrupted
+     * record can still show real numbers.
+     */
+    private val learnedTotals = ConcurrentHashMap<String, Long>()
+
+    /**
+     * Enqueues a download from [source]. Returns null on success, or
+     * a user-facing error string when the request was refused.
+     *
+     * A saved plan is reused only when it matches the chosen
+     * source; switching source resolves/saves a fresh plan for the
+     * new source and keeps the partial file (the Rust downloader
+     * piece-verifies it for magnet, Range-resumes for HF).
+     */
+    fun start(
+        candidate: ModelCandidate,
+        source: DownloadSource = DownloadSource.HUGGING_FACE,
+    ): String? {
+        // Magnet validation happens up front so a bad link or a
+        // missing native library is refused synchronously, with a
+        // plain message, instead of failing inside the job.
+        val magnetUri = if (source == DownloadSource.MAGNET) {
+            val raw = candidate.magnetUri
+                ?: return context.getString(R.string.magnet_invalid)
+            val normalized = MagnetUri.normalized(raw.trim())
+                ?: return context.getString(R.string.magnet_invalid)
+            val sha = candidate.sha256?.trim()?.lowercase()
+            if (!sha.isNullOrEmpty() && !SHA256_HEX.matches(sha)) {
+                return context.getString(R.string.magnet_invalid)
+            }
+            if (!RustDownloader.isAvailable) {
+                return context.getString(R.string.magnet_unavailable)
+            }
+            normalized
+        } else {
+            if (!candidate.isDownloadUrlTrusted) {
+                return context.getString(R.string.download_invalid_url)
+            }
+            null
         }
         // No models folder, no download: importing at the end would
         // fail after gigabytes — refuse up front instead (drive
@@ -104,6 +153,49 @@ class DownloadController(
             return context.getString(R.string.download_already_exists)
         }
         meta[filename] = candidate
+        sources[filename] = source
+        if (magnetUri != null) {
+            // The magnet plan is fully determined by the candidate:
+            // no resolution round-trip. Saving it replaces any HF
+            // plan for this filename; the partial file stays and
+            // the Rust side piece-verifies what is already there.
+            put(filename, DownloadState(filename, Status.QUEUED, 0f))
+            jobs[filename] = scope.launch {
+                try {
+                    val file = PlannedFile(
+                        url = magnetUri,
+                        savePath = filename,
+                        size = candidate.sizeBytes.coerceAtLeast(0),
+                        sha256 = candidate.sha256?.trim()?.lowercase() ?: "",
+                        source = PlanSource(
+                            PlannedFile.MAGNET_REPO,
+                            // normalized() only succeeds with a valid
+                            // infohash, so this cannot be null.
+                            MagnetUri.infoHashHex(magnetUri)!!,
+                            filename,
+                        ),
+                        purpose = if (filename.contains("mmproj", ignoreCase = true)) {
+                            "mmproj"
+                        } else {
+                            "model"
+                        },
+                        resumeKey = null,
+                        modelId = candidate.hfRepo,
+                    )
+                    plans.savePlan(filename, DownloadPlan(files = listOf(file)))
+                    runPlannedDownload(filename, file)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    fail(filename, e.message ?: context.getString(R.string.common_unknown_error))
+                } finally {
+                    if (jobs[filename] === currentCoroutineContext()[Job]) {
+                        jobs.remove(filename)
+                    }
+                }
+            }
+            return null
+        }
         if (RustDownloader.isAvailable) {
             // Rust weak-network downloader: resolve+pin the plan
             // first, then download with Range resume / stall
@@ -115,14 +207,28 @@ class DownloadController(
                 try {
                     val existing = plans.loadPlan(filename)?.files
                         ?.find { it.savePath == filename }
-                    val file = existing ?: run {
+                    // Reuse the saved plan only when it is an HF
+                    // plan; a magnet plan means the user switched
+                    // source, so resolve a fresh HF plan instead.
+                    val file = existing?.takeIf { !it.isMagnet } ?: run {
                         resolveAndSavePlan(candidate, filename)
-                        plans.loadPlan(filename)?.files?.find { it.savePath == filename }
+                        plans.loadPlan(filename)?.files
+                            ?.find { it.savePath == filename && !it.isMagnet }
                     }
-                    if (file != null) {
-                        runPlannedDownload(filename, file)
-                    } else {
-                        startViaDownloadManager(candidate, filename)
+                    when {
+                        file != null -> runPlannedDownload(filename, file)
+                        existing != null -> {
+                            // Switched from magnet, but the Hub will
+                            // not pin the file. DownloadManager
+                            // would delete the partial, so fail
+                            // honestly and keep partial + magnet
+                            // plan for a magnet retry.
+                            fail(
+                                filename,
+                                context.getString(R.string.download_source_switch_failed),
+                            )
+                        }
+                        else -> startViaDownloadManager(candidate, filename)
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -139,6 +245,50 @@ class DownloadController(
             return null
         }
         return startViaDownloadManager(candidate, filename)
+    }
+
+    /**
+     * Starts a download from a user-pasted magnet link. The file
+     * lands under [filename] (a bare `.gguf` name) and is verified
+     * by torrent piece hashes, plus SHA-256 when [sha256] is given
+     * (empty means not given). Returns null on success, or a
+     * user-facing error string.
+     */
+    fun startMagnet(magnetUri: String, filename: String, sha256: String): String? {
+        val uri = magnetUri.trim()
+        val name = filename.trim()
+        val sha = sha256.trim().lowercase()
+        // The typed name must already be a bare .gguf filename:
+        // sanitizing must be a no-op, so a path like "a/b.gguf" is
+        // refused instead of silently renamed.
+        if (DataDirManager.sanitizeModelFilename(name) != name ||
+            name.length <= ".gguf".length ||
+            !name.endsWith(".gguf", ignoreCase = true) ||
+            (sha.isNotEmpty() && !SHA256_HEX.matches(sha)) ||
+            MagnetUri.infoHashHex(uri) == null
+        ) {
+            return context.getString(R.string.magnet_invalid)
+        }
+        val candidate = ModelCandidate(
+            modelId = name.dropLast(".gguf".length),
+            hfRepo = PlannedFile.MAGNET_REPO,
+            filename = name,
+            quant = "",
+            family = "dense",
+            totalParamsB = 0.0,
+            activeParamsB = 0.0,
+            // Unknown until the torrent metadata arrives.
+            sizeBytes = 0,
+            downloadUrl = uri,
+            estRamMb = 0,
+            fit = "ram",
+            ngl = 0,
+            reasons = emptyList(),
+            estSpeedupVsDense7b = 0.0,
+            magnetUri = uri,
+            sha256 = sha.ifEmpty { null },
+        )
+        return start(candidate, DownloadSource.MAGNET)
     }
 
     /** Fresh download via the system DownloadManager (fallback when
@@ -231,7 +381,7 @@ class DownloadController(
             // candidate is still remembered — never guess a revision.
             val candidate = meta[filename]
             if (candidate != null) {
-                start(candidate)
+                start(candidate, sources[filename] ?: DownloadSource.HUGGING_FACE)
             } else {
                 put(
                     filename,
@@ -243,6 +393,32 @@ class DownloadController(
             }
             return
         }
+        // Remember the plan's source (and rebuild a candidate when
+        // this process never started the download, e.g. after a
+        // relaunch) so a later Retry reuses the same source.
+        sources[filename] =
+            if (file.isMagnet) DownloadSource.MAGNET else DownloadSource.HUGGING_FACE
+        if (meta[filename] == null) {
+            meta[filename] = ModelCandidate(
+                modelId = file.modelId,
+                hfRepo = file.modelId,
+                filename = if (file.isMagnet) file.savePath else file.source.path,
+                quant = "",
+                family = "dense",
+                totalParamsB = 0.0,
+                activeParamsB = 0.0,
+                sizeBytes = file.size,
+                downloadUrl = file.url,
+                estRamMb = 0,
+                fit = "ram",
+                ngl = 0,
+                reasons = emptyList(),
+                estSpeedupVsDense7b = 0.0,
+                sizeSource = if (file.size > 0) "measured" else "estimated",
+                magnetUri = if (file.isMagnet) file.url else null,
+                sha256 = file.sha256.ifEmpty { null },
+            )
+        }
         runPlannedDownload(filename, file)
     }
 
@@ -250,20 +426,32 @@ class DownloadController(
      * Downloads one planned file into staging and imports it.
      * Prefers the Rust weak-network downloader; falls back to the
      * Kotlin [ResumableDownloader] when the native library is
-     * unavailable. Failure keeps partial + plan (paused, resumable)
-     * except a hash mismatch, which deletes both.
+     * unavailable. A magnet plan has no Kotlin fallback: without
+     * the native library it pauses with an honest message instead.
+     * Failure keeps partial + plan (paused, resumable) except a
+     * hash mismatch, which deletes both.
      */
     private suspend fun runPlannedDownload(filename: String, file: PlannedFile) {
+        learnedTotals.remove(filename)
         put(filename, DownloadState(filename, Status.RUNNING, 0f, context.getString(R.string.download_resume_starting)))
         val partial = stagingDir().resolve(filename)
-        val headers = DownloadAuth.buildAuthHeaders(listOf(file.url), hfToken())
+        // Auth headers must never go to magnet peers/trackers.
+        // DownloadAuth already returns empty for non-HF URLs; the
+        // explicit guard keeps that true even if its rules change.
+        val headers = if (file.isMagnet) {
+            emptyMap()
+        } else {
+            DownloadAuth.buildAuthHeaders(listOf(file.url), hfToken())
+        }
         val onProgress: (Long, Long) -> Unit = { done, total ->
+            if (total > 0) learnedTotals[filename] = total
             val progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else null
             put(filename, DownloadState(filename, Status.RUNNING, progress))
         }
         val onStage: (ResumeStage, Int) -> Unit = { stage, attempt ->
             val message = when (stage) {
                 ResumeStage.CONNECTING -> context.getString(R.string.download_resume_connecting)
+                ResumeStage.FINDING_PEERS -> context.getString(R.string.magnet_finding_peers)
                 ResumeStage.RETRYING -> context.getString(
                     R.string.download_retrying_attempt,
                     attempt + 1,
@@ -273,14 +461,30 @@ class DownloadController(
             val current = _states.value[filename]
             put(filename, DownloadState(filename, Status.RUNNING, current?.progress, message))
         }
-        val result = RustDownloader.download(
+        val rustResult = RustDownloader.download(
             id = filename,
             planned = file,
             partial = partial,
             authHeaders = headers,
             onProgress = onProgress,
             onStage = onStage,
-        ) ?: downloader.download(
+        )
+        if (rustResult == null && file.isMagnet) {
+            // Native library unavailable: nothing else here speaks
+            // BitTorrent, so pause honestly. Partial + plan stay,
+            // and Resume works once the library is present.
+            recordInterruptedFor(filename)
+            val current = _states.value[filename]
+            put(
+                filename,
+                DownloadState(
+                    filename, Status.PAUSED, current?.progress,
+                    context.getString(R.string.magnet_unavailable),
+                ),
+            )
+            return
+        }
+        val result = rustResult ?: downloader.download(
             planned = file,
             partial = partial,
             authHeaders = headers,
@@ -364,20 +568,23 @@ class DownloadController(
         val plan = plans.loadPlan(filename) ?: return
         val file = plan.files.find { it.savePath == filename } ?: plan.files.firstOrNull() ?: return
         val current = _states.value[filename]
-        val done = ((current?.progress ?: 0f) * file.size).toLong().coerceIn(0, file.size)
+        // A magnet plan may be saved with size 0; use the total
+        // learned from progress when there is one.
+        val total = if (file.size > 0) file.size else learnedTotals[filename] ?: 0L
+        val done = ((current?.progress ?: 0f) * total).toLong().coerceIn(0, total)
         plans.recordInterrupted(
             InterruptedDownload(
                 id = filename,
                 name = filename,
                 current = done,
-                total = file.size,
-                progress = if (file.size > 0) (done.toFloat() / file.size).coerceIn(0f, 1f) else 0f,
+                total = total,
+                progress = if (total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f,
                 resume = ResumeInfo(
                     modelPath = filename,
                     mmprojPath = null,
-                    modelSha256 = file.sha256,
+                    modelSha256 = file.sha256.ifEmpty { null },
                     mmprojSha256 = null,
-                    modelSize = file.size,
+                    modelSize = total.takeIf { it > 0 },
                     mmprojSize = null,
                 ),
             ),
@@ -386,14 +593,15 @@ class DownloadController(
     }
 
     /**
-     * Re-starts a failed download from the candidate remembered in [start].
-     * Returns null on success, or a user-facing error string. Without this
-     * the Retry button could never work: the detail sheet that held the
-     * candidate is closed when a download fails.
+     * Re-starts a failed download from the candidate remembered in [start],
+     * from the same source it was started with. Returns null on success,
+     * or a user-facing error string. Without this the Retry button could
+     * never work: the detail sheet that held the candidate is closed when
+     * a download fails.
      */
     fun retry(filename: String): String? {
         val candidate = meta[filename] ?: return context.getString(R.string.common_unknown_error)
-        return start(candidate)
+        return start(candidate, sources[filename] ?: DownloadSource.HUGGING_FACE)
     }
 
     fun cancel(filename: String) {
@@ -418,6 +626,7 @@ class DownloadController(
                 )
             } else {
                 meta.remove(filename)
+                sources.remove(filename)
                 put(filename, DownloadState(filename, Status.FAILED, null, context.getString(R.string.download_canceled)))
             }
         }
@@ -571,5 +780,6 @@ class DownloadController(
     companion object {
         private const val STAGING_DIR = "vibe_downloads"
         private const val POLL_INTERVAL_MS = 500L
+        private val SHA256_HEX = Regex("[0-9a-f]{64}")
     }
 }

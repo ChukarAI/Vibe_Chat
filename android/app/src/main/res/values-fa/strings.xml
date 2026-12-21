@@ -1633,4 +1633,17 @@
     <string name="web_action_search">جست‌وجوی وب</string>
     <string name="web_action_read_page">خواندن صفحه وب %1$s</string>
     <string name="web_action_read_a_page">خواندن یک صفحه وب</string>
+    <string name="models_add_magnet">افزودن لینک مگنت…</string>
+    <string name="magnet_dialog_title">افزودن لینک مگنت</string>
+    <string name="magnet_uri_hint">لینک مگنت</string>
+    <string name="magnet_filename_hint">نام فایل</string>
+    <string name="magnet_sha256_hint">SHA-256 (اختیاری)</string>
+    <string name="magnet_privacy_note">دانلود مگنت به همتاهای دیگر وصل می‌شود، پس همتاها و ردیاب‌ها می‌توانند نشانی IP شما را ببینند. فایل با هش‌های قطعه‌های تورنت بررسی می‌شود و اگر SHA-256 داده شده باشد با آن هم بررسی می‌شود.</string>
+    <string name="magnet_invalid">آن لینک مگنت، نام فایل یا SHA-256 معتبر نیست. نام فایل باید به .gguf ختم شود.</string>
+    <string name="magnet_unavailable">دانلود مگنت به دانلودکنندهٔ نیتیو نیاز دارد که در این نسخه در دسترس نیست.</string>
+    <string name="magnet_source_label">منبع دانلود</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">مگنت</string>
+    <string name="magnet_finding_peers">در حال یافتن همتاها…</string>
+    <string name="download_source_switch_failed">تغییر منبع دانلود ممکن نشد. فایل ناقص و برنامهٔ قبلی نگه داشته شدند.</string>
 </resources>

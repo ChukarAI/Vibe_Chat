@@ -1627,4 +1627,17 @@
     <string name="web_action_search">Das Web durchsuchen</string>
     <string name="web_action_read_page">Die Webseite %1$s lesen</string>
     <string name="web_action_read_a_page">Eine Webseite lesen</string>
+    <string name="models_add_magnet">Magnet-Link hinzufügen…</string>
+    <string name="magnet_dialog_title">Magnet-Link hinzufügen</string>
+    <string name="magnet_uri_hint">Magnet-Link</string>
+    <string name="magnet_filename_hint">Dateiname</string>
+    <string name="magnet_sha256_hint">SHA-256 (optional)</string>
+    <string name="magnet_privacy_note">Magnet-Downloads verbinden sich mit anderen Peers, daher können Peers und Tracker Ihre IP-Adresse sehen. Die Datei wird über die Piece-Hashes des Torrents geprüft und, wenn angegeben, zusätzlich über SHA-256.</string>
+    <string name="magnet_invalid">Dieser Magnet-Link, Dateiname oder SHA-256 ist ungültig. Der Dateiname muss auf .gguf enden.</string>
+    <string name="magnet_unavailable">Magnet-Downloads brauchen den nativen Downloader, der in dieser Version nicht verfügbar ist.</string>
+    <string name="magnet_source_label">Download-Quelle</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">Magnet</string>
+    <string name="magnet_finding_peers">Peers werden gesucht…</string>
+    <string name="download_source_switch_failed">Die Download-Quelle konnte nicht gewechselt werden. Die Teildatei und der bisherige Plan wurden behalten.</string>
 </resources>

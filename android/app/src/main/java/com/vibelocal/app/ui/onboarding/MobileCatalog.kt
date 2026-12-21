@@ -47,6 +47,14 @@ data class MobileCatalogEntry(
     val supportsThinking: Boolean,
     val badges: List<String>,
     val isOnboarding: Boolean,
+    /**
+     * Magnet URI for the same file, when a torrent source is
+     * known; null (every current entry) means Hugging Face only.
+     * Never invent one: it must point at the exact catalog file.
+     */
+    val magnetUri: String? = null,
+    /** Expected lowercase hex SHA-256 of the file, when known. */
+    val sha256: String? = null,
 ) {
     /** "<owner>/<repo>" — id is "<owner>/<repo>/<file.gguf>". */
     val repo: String get() = id.substringBeforeLast("/")
@@ -98,6 +106,8 @@ data class MobileCatalogEntry(
             mmprojSizeBytes = mmprojSizeBytes ?: 0L,
             badges = badges,
             forceCpu = forceCpu,
+            magnetUri = magnetUri,
+            sha256 = sha256,
         )
     }
 

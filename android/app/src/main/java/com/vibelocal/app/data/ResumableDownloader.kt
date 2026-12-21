@@ -48,7 +48,8 @@ import java.security.MessageDigest
  *   retrying / stalled) are separate and never publish
  *   transferred=0/total=0.
  */
-enum class ResumeStage { CONNECTING, RETRYING, STALLED }
+/** FINDING_PEERS is magnet-only (Rust downloader); the Kotlin HTTP path never emits it. */
+enum class ResumeStage { CONNECTING, FINDING_PEERS, RETRYING, STALLED }
 
 /** A resume failure. [hashMismatch] tells the caller to delete the plan too. */
 class ResumeFailed(message: String, val hashMismatch: Boolean = false) : Exception(message)

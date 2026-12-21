@@ -1627,4 +1627,17 @@
     <string name="web_action_search">Rechercher sur le web</string>
     <string name="web_action_read_page">Lire la page web %1$s</string>
     <string name="web_action_read_a_page">Lire une page web</string>
+    <string name="models_add_magnet">Ajouter un lien magnet…</string>
+    <string name="magnet_dialog_title">Ajouter un lien magnet</string>
+    <string name="magnet_uri_hint">Lien magnet</string>
+    <string name="magnet_filename_hint">Nom du fichier</string>
+    <string name="magnet_sha256_hint">SHA-256 (facultatif)</string>
+    <string name="magnet_privacy_note">Les téléchargements magnet se connectent à d\'autres pairs, donc les pairs et les trackers peuvent voir votre adresse IP. Le fichier est vérifié par les hachages des pièces du torrent, et par SHA-256 lorsqu\'il est fourni.</string>
+    <string name="magnet_invalid">Ce lien magnet, ce nom de fichier ou ce SHA-256 n\'est pas valide. Le nom du fichier doit se terminer par .gguf.</string>
+    <string name="magnet_unavailable">Les téléchargements magnet nécessitent le téléchargeur natif, qui n\'est pas disponible dans cette version.</string>
+    <string name="magnet_source_label">Source du téléchargement</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">Magnet</string>
+    <string name="magnet_finding_peers">Recherche de pairs…</string>
+    <string name="download_source_switch_failed">Impossible de changer la source du téléchargement. Le fichier partiel et le plan précédent ont été conservés.</string>
 </resources>

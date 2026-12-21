@@ -1627,4 +1627,17 @@
     <string name="web_action_search">Искать в вебе</string>
     <string name="web_action_read_page">Прочитать веб-страницу %1$s</string>
     <string name="web_action_read_a_page">Прочитать веб-страницу</string>
+    <string name="models_add_magnet">Добавить magnet-ссылку…</string>
+    <string name="magnet_dialog_title">Добавить magnet-ссылку</string>
+    <string name="magnet_uri_hint">Magnet-ссылка</string>
+    <string name="magnet_filename_hint">Имя файла</string>
+    <string name="magnet_sha256_hint">SHA-256 (необязательно)</string>
+    <string name="magnet_privacy_note">Magnet-загрузки подключаются к другим пирам, поэтому пиры и трекеры могут видеть ваш IP-адрес. Файл проверяется по хэшам частей торрента, а также по SHA-256, если он указан.</string>
+    <string name="magnet_invalid">Эта magnet-ссылка, имя файла или SHA-256 недействительны. Имя файла должно заканчиваться на .gguf.</string>
+    <string name="magnet_unavailable">Для magnet-загрузок нужен нативный загрузчик, который недоступен в этой сборке.</string>
+    <string name="magnet_source_label">Источник загрузки</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">Magnet</string>
+    <string name="magnet_finding_peers">Поиск пиров…</string>
+    <string name="download_source_switch_failed">Не удалось сменить источник загрузки. Частичный файл и прежний план сохранены.</string>
 </resources>

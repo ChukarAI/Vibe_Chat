@@ -1627,4 +1627,17 @@
     <string name="web_action_search">वेब खोजें</string>
     <string name="web_action_read_page">वेब पृष्ठ %1$s पढ़ें</string>
     <string name="web_action_read_a_page">वेब पृष्ठ पढ़ें</string>
+    <string name="models_add_magnet">Magnet link जोड़ें…</string>
+    <string name="magnet_dialog_title">Magnet link जोड़ें</string>
+    <string name="magnet_uri_hint">Magnet link</string>
+    <string name="magnet_filename_hint">फ़ाइल का नाम</string>
+    <string name="magnet_sha256_hint">SHA-256 (वैकल्पिक)</string>
+    <string name="magnet_privacy_note">Magnet download अन्य peers से जुड़ता है, इसलिए peers और trackers आपका IP address देख सकते हैं। फ़ाइल torrent piece hashes से सत्यापित होती है, और SHA-256 दिए जाने पर उससे भी।</string>
+    <string name="magnet_invalid">वह magnet link, फ़ाइल का नाम या SHA-256 मान्य नहीं है। फ़ाइल का नाम .gguf पर समाप्त होना चाहिए।</string>
+    <string name="magnet_unavailable">Magnet download के लिए native downloader चाहिए, जो इस build में उपलब्ध नहीं है।</string>
+    <string name="magnet_source_label">Download source</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">Magnet</string>
+    <string name="magnet_finding_peers">Peers खोजे जा रहे हैं…</string>
+    <string name="download_source_switch_failed">Download source बदला नहीं जा सका। आंशिक फ़ाइल और पिछली योजना रखी गई।</string>
 </resources>

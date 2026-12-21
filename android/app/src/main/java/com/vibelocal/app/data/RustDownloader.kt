@@ -24,6 +24,14 @@ import java.io.File
  * success. Auth headers are re-attached per redirect hop only to
  * Hugging Face hosts (enforced in Rust).
  *
+ * A magnet plan's `url` is a magnet URI instead: the Rust side
+ * fetches the torrent metadata and pieces from peers, verifying
+ * piece hashes (and SHA-256 when the plan carries one). Size may
+ * be 0 and sha256 empty until the metadata is known; both are
+ * then omitted from the spec. There is no Kotlin fallback for
+ * magnet plans — the caller fails honestly when this returns
+ * null for one.
+ *
  * Returns null when the native library is unavailable, so the
  * caller can fall back to the Kotlin [ResumableDownloader] /
  * DownloadManager path instead of failing.
@@ -46,20 +54,25 @@ object RustDownloader {
         onStage: (stage: ResumeStage, attempt: Int) -> Unit,
     ): Result<File>? {
         if (!NativeLib.isAvailable) return null
-        val spec = JSONObject()
+        val specJson = JSONObject()
             .put("id", id)
             .put("url", planned.url)
             .put("dest", partial.absolutePath)
-            .put("size", planned.size)
-            .put("sha256", planned.sha256)
+        // Unknown size / hash (magnet plan before metadata) are
+        // omitted rather than sent as 0 / "".
+        if (planned.size > 0) specJson.put("size", planned.size)
+        if (planned.sha256.isNotEmpty()) specJson.put("sha256", planned.sha256)
+        val spec = specJson
             .put("headers", JSONObject(authHeaders))
             .toString()
         val callback = object : DownloadCallback {
             override fun onProgress(done: Long, total: Long, stage: String, attempt: Int): Boolean {
                 when (stage) {
                     "connecting" -> onStage(ResumeStage.CONNECTING, attempt)
+                    "finding_peers" -> onStage(ResumeStage.FINDING_PEERS, attempt)
                     "retrying" -> onStage(ResumeStage.RETRYING, attempt)
                     "stalled" -> onStage(ResumeStage.STALLED, attempt)
+                    // "downloading" / "verifying" carry byte counts.
                     else -> onProgress(done, if (total > 0) total else planned.size)
                 }
                 return true

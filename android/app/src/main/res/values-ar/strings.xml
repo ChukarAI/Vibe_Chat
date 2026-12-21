@@ -1627,4 +1627,17 @@
     <string name="web_action_search">البحث على الويب</string>
     <string name="web_action_read_page">قراءة صفحة الويب %1$s</string>
     <string name="web_action_read_a_page">قراءة صفحة ويب</string>
+    <string name="models_add_magnet">إضافة رابط مغناطيسي…</string>
+    <string name="magnet_dialog_title">إضافة رابط مغناطيسي</string>
+    <string name="magnet_uri_hint">الرابط المغناطيسي</string>
+    <string name="magnet_filename_hint">اسم الملف</string>
+    <string name="magnet_sha256_hint">SHA-256 (اختياري)</string>
+    <string name="magnet_privacy_note">تتصل التنزيلات المغناطيسية بأقران آخرين، لذا يمكن للأقران والمتتبعات رؤية عنوان IP الخاص بك. يتم التحقق من الملف بواسطة تجزئات قطع التورنت، وبواسطة SHA-256 عند تقديمه.</string>
+    <string name="magnet_invalid">هذا الرابط المغناطيسي أو اسم الملف أو SHA-256 غير صالح. يجب أن ينتهي اسم الملف بـ .gguf.</string>
+    <string name="magnet_unavailable">تحتاج التنزيلات المغناطيسية إلى أداة التنزيل الأصلية، وهي غير متوفرة في هذا الإصدار.</string>
+    <string name="magnet_source_label">مصدر التنزيل</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">مغناطيسي</string>
+    <string name="magnet_finding_peers">جارٍ البحث عن أقران…</string>
+    <string name="download_source_switch_failed">تعذر تبديل مصدر التنزيل. تم الاحتفاظ بالملف الجزئي والخطة السابقة.</string>
 </resources>

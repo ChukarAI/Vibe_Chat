@@ -174,6 +174,7 @@ fun HubScreen(
     val context = LocalContext.current
     val state by viewModel.state.collectAsStateWithLifecycle()
     var showRemoteSheet by remember { mutableStateOf(false) }
+    var showMagnetDialog by remember { mutableStateOf(false) }
     var inspectModel by remember { mutableStateOf<ModelFile?>(null) }
     var deleteModel by remember { mutableStateOf<ModelFile?>(null) }
     var loadingPath by remember { mutableStateOf<String?>(null) }
@@ -354,6 +355,13 @@ fun HubScreen(
                             },
                         )
                         DropdownMenuItem(
+                            text = { Text(stringResource(R.string.models_add_magnet)) },
+                            onClick = {
+                                addMenu = false
+                                showMagnetDialog = true
+                            },
+                        )
+                        DropdownMenuItem(
                             text = { Text(stringResource(R.string.settings_api_pick)) },
                             onClick = {
                                 addMenu = false
@@ -519,10 +527,11 @@ fun HubScreen(
                                         downloaded = downloaded,
                                         fits = viewModel.entryFits(entry),
                                         freeRamMb = state.freeRamMb,
-                                        onDownload = { withVision ->
+                                        onDownload = { withVision, useMagnet ->
                                             viewModel.downloadCatalogEntry(
                                                 entry,
                                                 withVision,
+                                                useMagnet,
                                             )
                                         },
                                         onCollapse = {
@@ -808,6 +817,16 @@ fun HubScreen(
         )
     }
 
+    if (showMagnetDialog) {
+        MagnetDialog(
+            onConfirm = { magnetUri, filename, sha256 ->
+                showMagnetDialog = false
+                viewModel.addMagnet(magnetUri, filename, sha256)
+            },
+            onDismiss = { showMagnetDialog = false },
+        )
+    }
+
     inspectModel?.let { model ->
         AlertDialog(
             onDismissRequest = {
@@ -1050,10 +1069,13 @@ private fun CatalogDetailContent(
     downloaded: Boolean,
     fits: Boolean,
     freeRamMb: Long,
-    onDownload: (Boolean) -> Unit,
+    onDownload: (withVision: Boolean, useMagnet: Boolean) -> Unit,
     onCollapse: () -> Unit,
 ) {
     val context = LocalContext.current
+    // Download source choice, only shown when the entry carries a
+    // magnet URI; Hugging Face stays the default.
+    var useMagnet by remember(entry.id) { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = stringResource(entry.descriptionRes),
@@ -1112,16 +1134,45 @@ private fun CatalogDetailContent(
             )
         }
         if (!downloaded) {
+            if (entry.magnetUri != null) {
+                Text(
+                    text = stringResource(R.string.magnet_source_label),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TagChip(
+                        label = stringResource(R.string.magnet_source_hf),
+                        selected = !useMagnet,
+                        onClick = { useMagnet = false },
+                    )
+                    TagChip(
+                        label = stringResource(R.string.magnet_source_magnet),
+                        selected = useMagnet,
+                        onClick = { useMagnet = true },
+                    )
+                }
+                if (useMagnet) {
+                    Text(
+                        text = stringResource(R.string.magnet_privacy_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             if (fits) {
                 VibePrimaryButton(
-                    onClick = { onDownload(false) },
+                    onClick = { onDownload(false, useMagnet) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.models_dl_text_only))
                 }
                 if (entry.mmprojId != null) {
                     FilledTonalButton(
-                        onClick = { onDownload(true) },
+                        onClick = { onDownload(true, useMagnet) },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
@@ -1133,7 +1184,7 @@ private fun CatalogDetailContent(
                 }
             } else {
                 VibePrimaryButton(
-                    onClick = { onDownload(false) },
+                    onClick = { onDownload(false, useMagnet) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(stringResource(R.string.hub_download_anyway))
@@ -1378,6 +1429,66 @@ private fun RemoteServerDialog(
         confirmButton = {
             TextButton(onClick = { onSave(url, apiKey.ifBlank { null }) }) {
                 Text(stringResource(R.string.common_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
+        },
+    )
+}
+
+/**
+ * "Add magnet link…": paste a magnet URI, name the .gguf file it
+ * lands as, optionally pin its SHA-256. Validation lives in
+ * [DownloadController.startMagnet]; a refusal surfaces as the
+ * screen's notice dialog.
+ */
+@Composable
+private fun MagnetDialog(
+    onConfirm: (magnetUri: String, filename: String, sha256: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var magnetUri by remember { mutableStateOf("") }
+    var filename by remember { mutableStateOf("") }
+    var sha256 by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.magnet_dialog_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = magnetUri,
+                    onValueChange = { magnetUri = it },
+                    label = { Text(stringResource(R.string.magnet_uri_hint)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = filename,
+                    onValueChange = { filename = it },
+                    label = { Text(stringResource(R.string.magnet_filename_hint)) },
+                    placeholder = { Text("model.gguf") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = sha256,
+                    onValueChange = { sha256 = it },
+                    label = { Text(stringResource(R.string.magnet_sha256_hint)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text(
+                    text = stringResource(R.string.magnet_privacy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(magnetUri, filename, sha256) }) {
+                Text(stringResource(R.string.common_download))
             }
         },
         dismissButton = {

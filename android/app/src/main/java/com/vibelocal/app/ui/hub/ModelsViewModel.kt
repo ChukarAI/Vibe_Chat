@@ -146,10 +146,21 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
      * Downloads a curated-catalog entry (and its mmproj when
      * [withVision] and one exists). The candidate URL is the Hugging
      * Face resolve URL for the catalog file, so the DownloadController's
-     * https://huggingface.co/ trust check passes.
+     * https://huggingface.co/ trust check passes. With [useMagnet]
+     * the model file comes from the entry's magnet URI instead;
+     * the mmproj still comes from Hugging Face.
      */
-    fun downloadCatalogEntry(entry: MobileCatalogEntry, withVision: Boolean) {
-        val error = container.downloads.start(entry.toCandidate(container.appContext))
+    fun downloadCatalogEntry(
+        entry: MobileCatalogEntry,
+        withVision: Boolean,
+        useMagnet: Boolean = false,
+    ) {
+        val source = if (useMagnet) {
+            DownloadController.DownloadSource.MAGNET
+        } else {
+            DownloadController.DownloadSource.HUGGING_FACE
+        }
+        val error = container.downloads.start(entry.toCandidate(container.appContext), source)
         if (error != null) {
             _state.update { it.copy(message = error) }
             return
@@ -158,6 +169,18 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
             entry.toMmprojCandidate()?.let { mmproj ->
                 container.downloads.start(mmproj)
             }
+        }
+    }
+
+    /**
+     * Downloads a model from a user-pasted magnet link, saved as
+     * [filename]. [sha256] may be empty (piece hashes still
+     * verify). A refusal surfaces in [ModelsUiState.message].
+     */
+    fun addMagnet(magnetUri: String, filename: String, sha256: String) {
+        val error = container.downloads.startMagnet(magnetUri, filename, sha256)
+        if (error != null) {
+            _state.update { it.copy(message = error) }
         }
     }
 

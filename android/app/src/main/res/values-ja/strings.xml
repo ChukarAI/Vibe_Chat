@@ -1627,4 +1627,17 @@
     <string name="web_action_search">Web を検索</string>
     <string name="web_action_read_page">Web ページ %1$s を読む</string>
     <string name="web_action_read_a_page">Web ページを読む</string>
+    <string name="models_add_magnet">マグネットリンクを追加…</string>
+    <string name="magnet_dialog_title">マグネットリンクを追加</string>
+    <string name="magnet_uri_hint">マグネットリンク</string>
+    <string name="magnet_filename_hint">ファイル名</string>
+    <string name="magnet_sha256_hint">SHA-256（任意）</string>
+    <string name="magnet_privacy_note">マグネットダウンロードは他のピアに接続するため、ピアやトラッカーにあなたのIPアドレスが見えます。ファイルはトレントのピースハッシュで検証され、SHA-256が指定された場合はそれでも検証されます。</string>
+    <string name="magnet_invalid">そのマグネットリンク、ファイル名、またはSHA-256は無効です。ファイル名は .gguf で終わる必要があります。</string>
+    <string name="magnet_unavailable">マグネットダウンロードにはネイティブダウンローダーが必要ですが、このビルドでは利用できません。</string>
+    <string name="magnet_source_label">ダウンロード元</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">マグネット</string>
+    <string name="magnet_finding_peers">ピアを検索中…</string>
+    <string name="download_source_switch_failed">ダウンロード元を切り替えられませんでした。部分ファイルと以前のプランは保持されました。</string>
 </resources>

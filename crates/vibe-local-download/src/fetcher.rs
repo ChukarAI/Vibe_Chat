@@ -98,6 +98,7 @@ impl Default for DownloadOptions {
 /// in the progress callback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
+    FindingPeers,
     Connecting,
     Downloading,
     Retrying,
@@ -108,6 +109,7 @@ pub enum Stage {
 impl Stage {
     pub fn as_str(&self) -> &'static str {
         match self {
+            Stage::FindingPeers => "finding_peers",
             Stage::Connecting => "connecting",
             Stage::Downloading => "downloading",
             Stage::Retrying => "retrying",
@@ -156,7 +158,7 @@ impl std::fmt::Display for DownloadError {
 
 impl std::error::Error for DownloadError {}
 
-fn hard(message: impl Into<String>) -> DownloadError {
+pub(crate) fn hard(message: impl Into<String>) -> DownloadError {
     DownloadError::Hard {
         message: message.into(),
         hash_mismatch: false,
@@ -193,6 +195,9 @@ pub fn download(
     cancel: &AtomicBool,
     progress: Option<&ProgressCallback>,
 ) -> Result<DownloadOutcome, DownloadError> {
+    if spec.url.trim_start().starts_with("magnet:?") {
+        return crate::magnet::download_magnet(spec, options, cancel, progress);
+    }
     if let Some(parent) = spec.dest.parent() {
         std::fs::create_dir_all(parent)
             .map_err(|e| hard(format!("cannot create download folder: {e}")))?;
@@ -324,7 +329,7 @@ fn report(progress: Option<&ProgressCallback>, done: u64, total: u64, stage: Sta
 /// Exponential backoff with deterministic jitter (no rand dependency):
 /// base * 2^n capped, plus up to +25% from a cheap hash of the
 /// attempt and the clock. `Retry-After` wins when larger.
-fn sleep_backoff(
+pub(crate) fn sleep_backoff(
     options: &DownloadOptions,
     stalled_attempts: u32,
     retry_after: Option<Duration>,
@@ -599,18 +604,30 @@ fn stream_body(
 }
 
 fn verify(spec: &DownloadSpec, progress: Option<&ProgressCallback>) -> Result<(), DownloadError> {
+    verify_path(&spec.dest, spec, progress)
+}
+
+/// SHA-256 verification of `path` against the plan in `spec`
+/// (no-op when the plan pins no hash). A mismatch deletes `path`.
+/// Shared with the magnet source, which verifies its `.part`
+/// before moving it into place.
+pub(crate) fn verify_path(
+    path: &std::path::Path,
+    spec: &DownloadSpec,
+    progress: Option<&ProgressCallback>,
+) -> Result<(), DownloadError> {
     let Some(expected) = &spec.sha256 else {
         return Ok(());
     };
     report(
         progress,
-        file_len(&spec.dest),
+        file_len(path),
         spec.expected_size.unwrap_or(0),
         Stage::Verifying,
         0,
     );
-    let mut file = std::fs::File::open(&spec.dest)
-        .map_err(|e| hard(format!("cannot read downloaded file: {e}")))?;
+    let mut file =
+        std::fs::File::open(path).map_err(|e| hard(format!("cannot read downloaded file: {e}")))?;
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; CHUNK];
     loop {
@@ -628,7 +645,7 @@ fn verify(spec: &DownloadSpec, progress: Option<&ProgressCallback>) -> Result<()
         .map(|b| format!("{b:02x}"))
         .collect();
     if !actual.eq_ignore_ascii_case(expected.trim()) {
-        let _ = std::fs::remove_file(&spec.dest);
+        let _ = std::fs::remove_file(path);
         return Err(DownloadError::Hard {
             message: "downloaded file failed its integrity check and was deleted".into(),
             hash_mismatch: true,

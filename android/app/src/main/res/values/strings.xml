@@ -1712,4 +1712,17 @@
     <string name="web_action_search">Search the web</string>
     <string name="web_action_read_page">Read the web page %1$s</string>
     <string name="web_action_read_a_page">Read a web page</string>
+    <string name="models_add_magnet">Add magnet link…</string>
+    <string name="magnet_dialog_title">Add magnet link</string>
+    <string name="magnet_uri_hint">Magnet link</string>
+    <string name="magnet_filename_hint">File name</string>
+    <string name="magnet_sha256_hint">SHA-256 (optional)</string>
+    <string name="magnet_privacy_note">Magnet downloads connect to other peers, so peers and trackers can see your IP address. The file is verified by torrent piece hashes, and by SHA-256 when one is given.</string>
+    <string name="magnet_invalid">That magnet link, file name or SHA-256 is not valid. The file name must end in .gguf.</string>
+    <string name="magnet_unavailable">Magnet downloads need the native downloader, which is not available in this build.</string>
+    <string name="magnet_source_label">Download source</string>
+    <string name="magnet_source_hf">Hugging Face</string>
+    <string name="magnet_source_magnet">Magnet</string>
+    <string name="magnet_finding_peers">Finding peers…</string>
+    <string name="download_source_switch_failed">Could not switch the download source. The partial file and the previous plan were kept.</string>
 </resources>

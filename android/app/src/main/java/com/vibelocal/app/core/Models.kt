@@ -110,6 +110,18 @@ data class ModelCandidate(
     val badges: List<String> = emptyList(),
     /** The catalog forces this model onto CPU (mobile QAT builds). */
     val forceCpu: Boolean = false,
+    /**
+     * Magnet URI (`magnet:?xt=urn:btih:<infohash>`) for the same
+     * file, when a torrent source is known; null when Hugging Face
+     * is the only source. The catalog carries none yet.
+     */
+    val magnetUri: String? = null,
+    /**
+     * Expected lowercase hex SHA-256 of the file, when known. A
+     * magnet download verifies torrent piece hashes always, and
+     * this hash too when present.
+     */
+    val sha256: String? = null,
 ) {
     val isMoe: Boolean get() = family.equals("moe", ignoreCase = true)
 
@@ -138,6 +150,8 @@ data class ModelCandidate(
             mmprojSizeBytes = o.long("mmproj_size_bytes"),
             badges = o.stringList("badges"),
             forceCpu = o.bool("force_cpu"),
+            magnetUri = o.strOrNull("magnet_uri"),
+            sha256 = o.strOrNull("sha256"),
         )
     }
 }
