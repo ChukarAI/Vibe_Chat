@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -49,7 +50,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -62,10 +65,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
@@ -79,6 +89,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -1753,34 +1764,17 @@ private fun CatalogCard(
         when {
             active && download != null -> {
                 Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.models_downloading),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontSize = 12.sp,
-                            ),
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f),
-                        )
-                        download.progress?.let { progress ->
-                            Text(
-                                text = "${(progress * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontSize = 12.sp,
-                                ),
-                                color = kimiMutedTextColor(),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    LinearProgressIndicator(
-                        progress = { download.progress ?: 0f },
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.primaryContainer,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(5.dp)
-                            .clip(CircleShape),
+                    // The progress lives inside the Download
+                    // pill itself (user, 2026-12-21): the pill
+                    // fills with the exact theme bubble colour
+                    // as the download advances, instead of a
+                    // separate bar under a label. Tapping it
+                    // pauses; the explicit Cancel / Pause row
+                    // stays below so neither action hides.
+                    ModelsDownloadProgressButton(
+                        download = download,
+                        onPause = onPauseDownload,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1840,6 +1834,249 @@ private fun CatalogCard(
                     onClick = onDownload,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * The Download pill while a download runs: progress fills the
+ * button itself, left to right, in the exact theme bubble
+ * colour (primaryContainer — the same fill the idle Download
+ * pill takes), over the neutral track the Cancel / Pause pills
+ * use. A thin readable-primary leading edge marks the fill
+ * boundary where a pastel on white would otherwise be faint.
+ *
+ * The label is drawn twice: once in the track's text colour,
+ * and once in onPrimaryContainer clipped to exactly the filled
+ * region, so every letter stays readable whichever side of the
+ * fill edge it sits on (white text in the BLACK theme, white
+ * text over a pastel in dark). Both copies are cleared from
+ * semantics; the button announces the label and Pause once.
+ *
+ * Queued fills nothing, importing fills everything, and a
+ * running download with no known total shows a moving segment
+ * instead of a fabricated percentage. The animated values are
+ * read only in the draw and layout phases, so the fill motion
+ * never recomposes the card. Reduced motion snaps the fill and
+ * parks the indeterminate segment.
+ */
+@Composable
+private fun ModelsDownloadProgressButton(
+    download: DownloadController.DownloadState,
+    onPause: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion()
+    val indeterminate =
+        download.status == DownloadController.Status.RUNNING &&
+            download.progress == null
+    val target = when (download.status) {
+        DownloadController.Status.IMPORTING -> 1f
+        DownloadController.Status.QUEUED -> 0f
+        else -> (download.progress ?: 0f).coerceIn(0f, 1f)
+    }
+    val filled = animateFloatAsState(
+        targetValue = target,
+        animationSpec = if (reduced) {
+            snap()
+        } else {
+            tween(350, easing = CubicBezierEasing(0.2f, 0f, 0f, 1f))
+        },
+        label = "downloadButtonFill",
+    )
+    val sweep = remember { Animatable(0f) }
+    LaunchedEffect(indeterminate, reduced) {
+        if (indeterminate && !reduced) {
+            while (true) {
+                sweep.snapTo(0f)
+                sweep.animateTo(1f, tween(1200, easing = LinearEasing))
+            }
+        } else {
+            sweep.snapTo(0f)
+        }
+    }
+    // Fill region as fractions of the pill width, read in the
+    // draw/layout phases only. The indeterminate segment is
+    // 35% wide and travels fully across; reduced motion parks
+    // it at the left.
+    fun fillStart(): Float = if (indeterminate) {
+        if (reduced) 0f else -0.35f + 1.35f * sweep.value
+    } else {
+        0f
+    }
+    fun fillEnd(): Float = if (indeterminate) {
+        fillStart() + 0.35f
+    } else {
+        filled.value
+    }
+    val label = when (download.status) {
+        DownloadController.Status.QUEUED ->
+            stringResource(R.string.models_dl_queued)
+        DownloadController.Status.IMPORTING ->
+            stringResource(R.string.models_dl_importing)
+        else -> download.progress?.let {
+            stringResource(
+                R.string.models_dl_progress,
+                (it.coerceIn(0f, 1f) * 100).toInt(),
+            )
+        } ?: stringResource(R.string.models_dl_running)
+    }
+    // The card is narrow: "Downloading… 42%" plus the pause
+    // glyph ellipsises inside it, so the visible label is the
+    // percentage alone (the fill itself says downloading, the
+    // glyph says tap pauses). The full label above is what
+    // TalkBack announces.
+    val visibleLabel = when (download.status) {
+        DownloadController.Status.QUEUED ->
+            stringResource(R.string.models_dl_queued)
+        DownloadController.Status.IMPORTING ->
+            stringResource(R.string.download_progress_pct, 100)
+        else -> download.progress?.let {
+            stringResource(
+                R.string.download_progress_pct,
+                (it.coerceIn(0f, 1f) * 100).toInt(),
+            )
+        } ?: stringResource(R.string.models_dl_running)
+    }
+    val pauseLabel = stringResource(R.string.models_pause)
+    val fillColor = MaterialTheme.colorScheme.primaryContainer
+    val edgeColor = MaterialTheme.colorScheme.primary
+    Surface(
+        onClick = onPause,
+        shape = CircleShape,
+        color = if (LocalVibeDark.current) {
+            MaterialTheme.colorScheme.surfaceVariant
+        } else {
+            MaterialTheme.colorScheme.surface
+        },
+        border = BorderStroke(0.5.dp, hairlineColor()),
+        shadowElevation = 0.dp,
+        modifier = modifier
+            .height(40.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = "$label. $pauseLabel"
+            },
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .drawBehind {
+                    val start = (fillStart() * size.width)
+                        .coerceIn(0f, size.width)
+                    val end = (fillEnd() * size.width)
+                        .coerceIn(0f, size.width)
+                    if (end > start) {
+                        drawRect(
+                            color = fillColor,
+                            topLeft = Offset(
+                                start,
+                                0f,
+                            ),
+                            size = Size(
+                                end - start,
+                                size.height,
+                            ),
+                        )
+                        // Leading edge, only while the fill is
+                        // still travelling inside the pill.
+                        if (end < size.width) {
+                            drawRect(
+                                color = edgeColor,
+                                topLeft = Offset(
+                                    (end - 1.5.dp.toPx())
+                                        .coerceAtLeast(start),
+                                    0f,
+                                ),
+                                size = Size(
+                                    1.5.dp.toPx(),
+                                    size.height,
+                                ),
+                            )
+                        }
+                    }
+                },
+        ) {
+            val pillWidth = maxWidth
+            @Composable
+            fun PillLabel(color: Color) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 12.dp)
+                        .clearAndSetSemantics { },
+                ) {
+                    Icon(
+                        painter = painterResource(
+                            R.drawable.ic_keyline_pause,
+                        ),
+                        contentDescription = null,
+                        tint = color,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = visibleLabel,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            PillLabel(MaterialTheme.colorScheme.onSurface)
+            // The same label in the fill's text colour, clipped
+            // to the filled region. The clip width and the
+            // inner offset are read in the layout phase, so
+            // the travelling edge never recomposes the label.
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .offset {
+                        IntOffset(
+                            x = (fillStart() * pillWidth.toPx())
+                                .toInt()
+                                .coerceAtLeast(0),
+                            y = 0,
+                        )
+                    }
+                    .layout { measurable, constraints ->
+                        val startPx = (
+                            fillStart() * constraints.maxWidth
+                            ).toInt().coerceIn(0, constraints.maxWidth)
+                        val endPx = (
+                            fillEnd() * constraints.maxWidth
+                            ).toInt().coerceIn(0, constraints.maxWidth)
+                        val widthPx = (endPx - startPx).coerceAtLeast(0)
+                        val placeable = measurable.measure(
+                            constraints.copy(
+                                minWidth = constraints.maxWidth,
+                                maxWidth = constraints.maxWidth,
+                                minHeight = constraints.maxHeight,
+                                maxHeight = constraints.maxHeight,
+                            ),
+                        )
+                        layout(widthPx, constraints.maxHeight) {
+                            placeable.place(-startPx, 0)
+                        }
+                    }
+                    .clipToBounds(),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(pillWidth)
+                        .fillMaxHeight(),
+                ) {
+                    PillLabel(
+                        MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
         }
     }
