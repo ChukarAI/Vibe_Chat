@@ -1481,6 +1481,9 @@
     <string name="models_may_not_run">May not run</string>
     <string name="models_add_model">Add model</string>
     <string name="drawer_search_chats">Search chats</string>
+    <string name="drawer_search">Search</string>
+    <string name="drawer_profile_local">Local profile</string>
+    <string name="drawer_profile_hide_search">Hide search</string>
 
     <!-- Drawer live status strip -->
     <string name="strip_cpu">CPU</string>

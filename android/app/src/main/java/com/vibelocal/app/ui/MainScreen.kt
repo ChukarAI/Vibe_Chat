@@ -50,6 +50,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.animation.core.tween
@@ -71,6 +72,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -81,6 +84,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.pointerInput
@@ -160,6 +166,7 @@ import com.vibelocal.app.ui.projects.ProjectsViewModel
 import com.vibelocal.app.ui.scan.ScanMatchScreen
 import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.scan.ScanViewModel
+import com.vibelocal.app.ui.settings.ProfileAvatar
 import com.vibelocal.app.ui.settings.SettingsPage
 import com.vibelocal.app.ui.settings.SettingsScreen
 import com.vibelocal.app.ui.settings.SettingsViewModel
@@ -178,6 +185,7 @@ import com.vibelocal.app.ui.theme.sidebarBackground
 import com.vibelocal.app.ui.theme.sidebarForeground
 import com.vibelocal.app.ui.vibebench.VibeBenchScreen
 import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -189,8 +197,10 @@ import kotlinx.coroutines.launch
  *
  * The drawer itself holds four menu items (redesign): Models, Skills,
  * Connectors, Benchmark — plus New Chat and the live status strip at the top, the
- * Projects and Chat history sections below them, and the chat search
- * bar + Settings pinned at the bottom. Every other destination moved
+ * Projects and Chat history sections below them, a plain Search
+ * row above Models, and the local profile card pinned at the
+ * bottom (tap it and it slides down to reveal the search field
+ * underneath; its gear opens Settings). Every other destination moved
  * into Settings as a grouped-card row, so all 35 PARITY routes stay
  * reachable; the full Projects screen is still reachable from
  * Settings, and the thread history lives in the drawer itself.
@@ -1042,8 +1052,12 @@ private fun SafetyBanners(container: AppContainer) {
  * no logo, no name) — the live status stats directly below, then
  * four menu items — Models, Skills, Connectors, Benchmark — the Workspace
  * section (collapsible, chevron after the label) and the Chat
- * history section. Bottom (pinned, not scrolling): the white
- * Search pill + Settings disc.
+ * history section. Bottom (pinned, not scrolling): the local
+ * profile card (photo, name, gear for Settings) covering the
+ * search pill; tapping the card slides it down and reveals the
+ * pill underneath. There is no website account or live user
+ * stats yet, so the card reads the on-device profile only and
+ * says so; nothing is invented.
  *
  * Measured from his Kimi drawer reference
  * (1000058171_4_hply.png, 920 px = 411 dp, 2.236 px/dp): sheet
@@ -1081,8 +1095,9 @@ private fun SafetyBanners(container: AppContainer) {
  * adds no second sampler. The project and chat reads live here too,
  * so their changes recompose only the drawer subtree.
  *
- * The bottom search bar navigates nowhere: it expands the Chat
- * history section, scrolls its search field into view and focuses it
+ * Search lives in two places that are one thing: the plain
+ * Search row above Models and the pill under the profile card.
+ * Either expands the Chat history section and focuses the pill
  * (the query itself lives in MainScreen and is shared).
  */
 @Composable
@@ -1183,11 +1198,11 @@ private fun DrawerContent(
     // Index of the Chat history header in the drawer LazyColumn, so
     // the bottom search field can scroll the list into view when it
     // takes focus. Counted from the top: top row (1) + status
-    // strip (1) + menu rows (5: Models, Skills,
+    // strip (1) + menu rows (6: Search, Models, Skills,
     // Connectors, Benchmark, Workspace) + the Workspace section — New workspace
     // row (1) + project rows, or the empty line (1) — when expanded.
     val chatHeaderIndex = remember(projectsAnimation.rendered, projects.size) {
-        var index = 1 + 1 + 5
+        var index = 1 + 1 + 6
         if (projectsAnimation.rendered) {
             index += 1 + if (projects.isEmpty()) 1 else projects.size
         }
@@ -1199,16 +1214,16 @@ private fun DrawerContent(
     // the rows then look like they suddenly appear when the
     // user scrolls. If the header is not fully visible, scroll
     // it up first so the cascade is seen. Workspace header is
-    // item 6 (top row, status strip, four menu rows); Chat
+    // item 7 (top row, status strip, Search + four menu rows); Chat
     // history uses chatHeaderIndex above.
     LaunchedEffect(projectsExpanded) {
         if (!projectsExpanded) return@LaunchedEffect
         val info = drawerListState.layoutInfo
-        val header = info.visibleItemsInfo.firstOrNull { it.index == 6 }
+        val header = info.visibleItemsInfo.firstOrNull { it.index == 7 }
         if (header == null ||
             header.offset + header.size > info.viewportEndOffset
         ) {
-            drawerListState.animateScrollToItem(6)
+            drawerListState.animateScrollToItem(7)
         }
     }
     LaunchedEffect(chatHistoryExpanded) {
@@ -1233,6 +1248,44 @@ private fun DrawerContent(
         if (!searchScrollPending || !chatHistoryExpanded) return@LaunchedEffect
         drawerListState.scrollToItem(chatHeaderIndex)
         searchScrollPending = false
+    }
+
+    // Bottom profile card + the search pill underneath it (user,
+    // 2026-12-21): the card is the local profile only; no
+    // website login or live stats exist yet, so no numbers are
+    // shown or invented. Reloaded each time the drawer opens so
+    // edits in Settings -> My Profile show here. Tapping the
+    // card slides it down and reveals the search pill; tapping
+    // again (or closing the drawer) covers it back up.
+    val context = LocalContext.current
+    val container = remember {
+        (context.applicationContext as VibeLocalApp).container
+    }
+    var profile by remember {
+        mutableStateOf(container.profile.cached())
+    }
+    var searchRevealed by rememberSaveable { mutableStateOf(false) }
+    val searchFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(visible) {
+        if (visible) {
+            profile = container.profile.load()
+        } else {
+            searchRevealed = false
+        }
+    }
+    LaunchedEffect(searchRevealed) {
+        if (searchRevealed) {
+            // Let the card slide down before the keyboard rises
+            // over it.
+            if (!reducedMotion) delay(280)
+            runCatching { searchFocus.requestFocus() }
+        }
+    }
+    val revealSearch = {
+        searchRevealed = true
+        chatHistoryExpanded = true
+        searchScrollPending = true
     }
 
     // Stable lambdas: fresh inline ones made every thread row
@@ -1326,6 +1379,18 @@ private fun DrawerContent(
                 LiveStatusStrip(
                     state = monitorState,
                     modifier = Modifier.padding(top = 24.dp, bottom = 32.dp),
+                )
+            }
+            // Search as a plain text row above Models, like the
+            // menu rows below it (user, 2026-12-21): it reveals
+            // the search pill under the bottom profile card and
+            // focuses it.
+            item(key = "search_row") {
+                DrawerPlainRow(
+                    iconRes = R.drawable.ic_keyline_search,
+                    label = stringResource(R.string.drawer_search),
+                    selected = searchRevealed,
+                    onClick = revealSearch,
                 )
             }
             // Kimi-style plain rows: icon + label, no card, no
@@ -1526,41 +1591,51 @@ private fun DrawerContent(
                 }
             }
         }
-        // Bottom, pinned: the chat search field + Settings. This
-        // field IS the search — the only one. Typing filters the
-        // Chat history list; taking focus expands the section and
-        // scrolls its header into view, so the filtered results are
-        // visible while typing.
-        // Bottom, pinned, Kimi's bottom buttons copied (user,
-        // 2026-12-12: "Kimi's bottom buttons are really pretty,
-        // take from those"), measured on 1000058171_4_hply.png
-        // (2.238 px/dp): pill/discs ~110 px = 49 dp tall (48 dp
-        // here, on the 46 dp top-row rhythm +2), fill #F2F2F2 —
-        // a step DARKER than the #F5F5F5 sheet, not white — with
-        // a ~#EFEFEF hairline edge and a soft shadow below
-        // (#EEE at 6 dp under the pill); 16 dp from the sheet
-        // edge, 8 dp between pill and disc (pill ends x~497 px,
-        // disc starts x~515 px); search glyph 33 px = 15 dp
-        // (18 dp icon box) starting 18 dp inside the pill,
-        // label 9 dp after it. We have one real disc action —
-        // Settings — and no bell/scan feature to invent Kimi's
-        // other two discs for.
-        Row(
+        // Bottom, pinned (user, 2026-12-21): the local profile
+        // card in place of the old search pill, like his
+        // reference (rounded-square photo, name, muted line
+        // under it, gear at the right edge). The search pill
+        // lives underneath the card: tapping the card slides it
+        // down and the pill is revealed above it; tapping again
+        // slides it back up and covers the pill. The gear is
+        // Settings, replacing the old bottom disc. No website
+        // account or live stats exist yet, so the muted line
+        // says the profile is local instead of inventing a role
+        // or numbers.
+        val cardSlide by animateDpAsState(
+            targetValue = if (searchRevealed) 56.dp else 0.dp,
+            animationSpec = tween(
+                durationMillis = if (reducedMotion) 0 else 280,
+                easing = FastOutSlowInEasing,
+            ),
+            label = "drawerProfileCardSlide",
+        )
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = 12.dp)
+                .height(68.dp + cardSlide),
         ) {
+            // The search pill, under the card. Typing filters
+            // the Chat history list; taking focus expands the
+            // section and scrolls its header into view, so the
+            // filtered results are visible while typing.
             Surface(
                 modifier = Modifier
-                    .weight(1f)
+                    .fillMaxWidth()
                     .height(48.dp)
+                    // Covered by the card: out of the semantics
+                    // tree too, not just out of sight.
+                    .then(
+                        if (searchRevealed) {
+                            Modifier
+                        } else {
+                            Modifier.clearAndSetSemantics { }
+                        },
+                    )
                     .then(kimiSoftShadow(RoundedCornerShape(24.dp), 10.dp, strength = 0.7f)),
                 shape = RoundedCornerShape(24.dp),
                 color = kimiDrawerBottomSurfaceColor(),
-                // White pill, hairline edge, soft shadow — Kimi's
-                // search field. Placeholder grey #767676 on white
-                // is 4.54:1; typed text near-black.
                 border = BorderStroke(0.5.dp, hairlineColor()),
                 shadowElevation = 0.dp,
             ) {
@@ -1569,6 +1644,7 @@ private fun DrawerContent(
                     onValueChange = onChatSearchQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(searchFocus)
                         .onFocusChanged { focus ->
                             if (focus.isFocused) {
                                 chatHistoryExpanded = true
@@ -1577,9 +1653,6 @@ private fun DrawerContent(
                         }
                         .padding(horizontal = 18.dp, vertical = 12.dp),
                     singleLine = true,
-                    // 13.5 sp Light (15 sp Regular before the
-                    // 2026-12-12 size round): Poppins reads bigger
-                    // than Kimi's face sp-for-sp.
                     textStyle = MaterialTheme.typography.bodyLarge.copy(
                         fontSize = 13.5.sp,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -1625,17 +1698,87 @@ private fun DrawerContent(
                     },
                 )
             }
-            Spacer(Modifier.width(8.dp))
-            // Settings as a Kimi bottom disc: 48 dp, #F2F2F2 fill,
-            // hairline edge, soft shadow — the same height as the
-            // search pill beside it. One real disc action only.
-            DrawerTopDisc(
-                iconRes = R.drawable.ic_keyline_settings,
-                contentDescription = stringResource(R.string.tab_settings),
-                onClick = onNavigateSettings,
-                size = 48.dp,
-                color = kimiDrawerBottomSurfaceColor(),
+            // The profile card, covering the pill until tapped.
+            val profileName = profile?.displayName.orEmpty()
+            val cardDescription = stringResource(
+                if (searchRevealed) {
+                    R.string.drawer_profile_hide_search
+                } else {
+                    R.string.drawer_search_chats
+                },
             )
+            Surface(
+                onClick = {
+                    if (searchRevealed) {
+                        searchRevealed = false
+                        focusManager.clearFocus()
+                    } else {
+                        revealSearch()
+                    }
+                },
+                shape = RoundedCornerShape(20.dp),
+                color = kimiDrawerBottomSurfaceColor(),
+                border = BorderStroke(0.5.dp, hairlineColor()),
+                shadowElevation = 0.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .offset { IntOffset(0, cardSlide.roundToPx()) }
+                    .then(kimiSoftShadow(RoundedCornerShape(20.dp), 10.dp, strength = 0.7f))
+                    .semantics { contentDescription = cardDescription },
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 12.dp, end = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ProfileAvatar(
+                        photoPath = container.profile.photoPath(),
+                        displayName = profileName,
+                        size = 44.dp,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = profileName.ifBlank {
+                                stringResource(R.string.settings_my_profile)
+                            },
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Normal,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(
+                                if (profileName.isBlank()) {
+                                    R.string.settings_my_profile_sub
+                                } else {
+                                    R.string.drawer_profile_local
+                                },
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = kimiDrawerMutedTextColor(),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(
+                        onClick = onNavigateSettings,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_keyline_settings),
+                            contentDescription = stringResource(R.string.tab_settings),
+                            tint = kimiDrawerMutedTextColor(),
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 

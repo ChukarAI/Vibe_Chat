@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">Läuft vielleicht nicht</string>
     <string name="models_add_model">Modell hinzufügen</string>
     <string name="drawer_search_chats">Chats suchen</string>
+    <string name="drawer_search">Suche</string>
+    <string name="drawer_profile_local">Lokales Profil</string>
+    <string name="drawer_profile_hide_search">Suche ausblenden</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">App-CPU</string>
     <string name="strip_cpu_idle">%1$.0f%% Leerlauf</string>

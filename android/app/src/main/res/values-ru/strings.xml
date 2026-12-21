@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">Может не запуститься</string>
     <string name="models_add_model">Добавить модель</string>
     <string name="drawer_search_chats">Поиск чатов</string>
+    <string name="drawer_search">Поиск</string>
+    <string name="drawer_profile_local">Локальный профиль</string>
+    <string name="drawer_profile_hide_search">Скрыть поиск</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU приложения</string>
     <string name="strip_cpu_idle">%1$.0f%% простоя</string>

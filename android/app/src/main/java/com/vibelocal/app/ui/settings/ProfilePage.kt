@@ -42,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -552,8 +553,9 @@ private fun ProfileFields(
 }
 
 /**
- * Circular profile avatar: the stored photo when set, else the
- * person's initial on the theme pastel, else a person icon.
+ * Profile avatar: the stored photo when set, else the person's
+ * initial on the theme pastel, else a person icon. Circular by
+ * default; the drawer profile card passes a rounded square.
  */
 @Composable
 fun ProfileAvatar(
@@ -562,6 +564,7 @@ fun ProfileAvatar(
     displayName: String = "",
     size: androidx.compose.ui.unit.Dp = 56.dp,
     modifier: Modifier = Modifier,
+    shape: Shape = CircleShape,
 ) {
     val bitmap = remember(photoPath, photoVersion) {
         photoPath?.let { path -> profileAvatarBitmap(path, photoVersion) }
@@ -569,7 +572,7 @@ fun ProfileAvatar(
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(MaterialTheme.colorScheme.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {

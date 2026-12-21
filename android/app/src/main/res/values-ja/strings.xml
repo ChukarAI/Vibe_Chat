@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">動作しないかもしれません</string>
     <string name="models_add_model">モデルを追加</string>
     <string name="drawer_search_chats">チャットを検索</string>
+    <string name="drawer_search">検索</string>
+    <string name="drawer_profile_local">ローカルプロフィール</string>
+    <string name="drawer_profile_hide_search">検索を隠す</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">アプリ CPU</string>
     <string name="strip_cpu_idle">アイドル %1$.0f%%</string>

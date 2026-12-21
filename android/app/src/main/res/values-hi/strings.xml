@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">नहीं चल सकता</string>
     <string name="models_add_model">model जोड़ें</string>
     <string name="drawer_search_chats">चैट खोजें</string>
+    <string name="drawer_search">खोजें</string>
+    <string name="drawer_profile_local">स्थानीय प्रोफ़ाइल</string>
+    <string name="drawer_profile_hide_search">खोज छिपाएँ</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">ऐप CPU</string>
     <string name="strip_cpu_idle">%1$.0f%% निष्क्रिय</string>

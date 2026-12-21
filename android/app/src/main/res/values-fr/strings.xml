@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">Ne tournera peut-être pas</string>
     <string name="models_add_model">Ajouter un modèle</string>
     <string name="drawer_search_chats">Rechercher des chats</string>
+    <string name="drawer_search">Rechercher</string>
+    <string name="drawer_profile_local">Profil local</string>
+    <string name="drawer_profile_hide_search">Masquer la recherche</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU de l\'app</string>
     <string name="strip_cpu_idle">%1$.0f%% inactif</string>

@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">قد لا يعمل</string>
     <string name="models_add_model">إضافة نموذج</string>
     <string name="drawer_search_chats">ابحث في الدردشات</string>
+    <string name="drawer_search">بحث</string>
+    <string name="drawer_profile_local">الملف الشخصي المحلي</string>
+    <string name="drawer_profile_hide_search">إخفاء البحث</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU التطبيق</string>
     <string name="strip_cpu_idle">%1$.0f%% خامل</string>

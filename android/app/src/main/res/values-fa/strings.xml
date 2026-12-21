@@ -1408,6 +1408,9 @@
     <string name="models_may_not_run">شاید اجرا نشود</string>
     <string name="models_add_model">افزودن مدل</string>
     <string name="drawer_search_chats">جستجوی چت‌ها</string>
+    <string name="drawer_search">جستجو</string>
+    <string name="drawer_profile_local">پروفایل محلی</string>
+    <string name="drawer_profile_hide_search">پنهان کردن جستجو</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU اپ</string>
     <string name="strip_cpu_idle">%1$.0f%% بیکار</string>

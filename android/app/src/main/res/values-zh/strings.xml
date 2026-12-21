@@ -1402,6 +1402,9 @@
     <string name="models_may_not_run">可能无法运行</string>
     <string name="models_add_model">添加模型</string>
     <string name="drawer_search_chats">搜索聊天</string>
+    <string name="drawer_search">搜索</string>
+    <string name="drawer_profile_local">本地资料</string>
+    <string name="drawer_profile_hide_search">隐藏搜索</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">应用 CPU</string>
     <string name="strip_cpu_idle">%1$.0f%% 空闲</string>
