@@ -6401,12 +6401,22 @@ mod tests {
             internal_port: port,
             idle_secs: 300,
         });
-        engine
-            .load(LoadRequest {
+        // ETXTBSY flake: a parallel test's fork can briefly
+        // inherit the write fd of this just-written script.
+        let mut attempt = 0;
+        loop {
+            match engine.load(LoadRequest {
                 path: model_path.to_string_lossy().into_owned(),
                 ..req_for(2048, 0, "cpu")
-            })
-            .unwrap();
+            }) {
+                Ok(()) => break,
+                Err(e) if e.to_string().contains("Text file busy") && attempt < 20 => {
+                    attempt += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => panic!("fake bitnet load failed: {e}"),
+            }
+        }
         (engine, model_path)
     }
 
