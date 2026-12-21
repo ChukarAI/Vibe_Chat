@@ -36,6 +36,12 @@ import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.resolveHeartColour
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
+import com.vibelocal.app.core.PipoAnimation
+import com.vibelocal.app.core.pipoAnimationForReaction
+import com.vibelocal.app.core.shouldInvitePipoMarker
+import com.vibelocal.app.core.aiReactionInvite
+import com.vibelocal.app.core.EXPRESSIVENESS_OFF
+import com.vibelocal.app.core.EXPRESSIVENESS_RARE
 import com.vibelocal.app.core.stripStreamingReactionMarker
 import com.vibelocal.app.core.isToolCallWrapper
 import com.vibelocal.app.core.looksLikeToolCallStart
@@ -158,6 +164,12 @@ data class ChatUiState(
     val agentMode: Boolean = false,
     /** Diameter of the circle PIPO lives in (Customization). */
     val pipoSize: PipoSize = PipoSize.MEDIUM,
+    /** One-shot character animation the model asked for with its
+     * trailing reaction marker (agent mode), or the happy hop on a
+     * finished reply. Null = app-driven state only. The screen
+     * plays it once per [pipoAnimationKey], then lets it expire. */
+    val pipoAnimation: PipoAnimation? = null,
+    val pipoAnimationKey: Long = 0L,
     /** Theme accent, for the PIPO circle ring. */
     val accentColor: com.vibelocal.app.data.AccentColor =
         com.vibelocal.app.data.AccentColor.SILVER,
@@ -1280,7 +1292,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 ) {
                                     ""
                                 } else if (
-                                    _state.value.aiReactionsEnabled
+                                    _state.value.aiReactionsEnabled ||
+                                    _state.value.agentMode
                                 ) {
                                     // Reaction-marker machinery
                                     // (a trailing [react:<emoji>],
@@ -1582,9 +1595,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 stats.content to null
                             }
+                        val expressiveness =
+                            _state.value.activePal?.expressiveness ?: "balanced"
                         val aiReaction =
-                            if (_state.value.aiReactionsEnabled) {
+                            if (_state.value.aiReactionsEnabled &&
+                                expressiveness != EXPRESSIVENESS_OFF
+                            ) {
                                 parsedReaction
+                            } else {
+                                null
+                            }
+                        // Agent mode: the same marker drives PIPO.
+                        // A funny user reaction the model answers
+                        // with [react:😂] plays the laugh; no marker
+                        // still gets the small done hop. The badge
+                        // above stays gated on its own setting.
+                        val pipoAnimation =
+                            if (_state.value.agentMode && !stats.cancelled &&
+                                expressiveness != EXPRESSIVENESS_OFF
+                            ) {
+                                pipoAnimationForReaction(parsedReaction)
+                                    ?: PipoAnimation.HAPPY.takeIf {
+                                        expressiveness != EXPRESSIVENESS_RARE
+                                    }
                             } else {
                                 null
                             }
@@ -1656,6 +1689,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             current.copy(
                                 messages = withAiReaction,
                                 lastReplyStreamed = chunks > 1,
+                                pipoAnimation = pipoAnimation
+                                    ?: current.pipoAnimation,
+                                pipoAnimationKey = if (pipoAnimation != null) {
+                                    current.pipoAnimationKey + 1
+                                } else {
+                                    current.pipoAnimationKey
+                                },
                             )
                         }
                         persistCurrent()
@@ -2162,7 +2202,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 0L
             }) +
             estimateTokens(accessNotes) +
-            (if (s.aiReactionsEnabled) estimateTokens(AI_REACTION_INVITE) else 0L) +
+            (if (s.aiReactionsEnabled || s.agentMode) estimateTokens(AI_REACTION_INVITE) else 0L) +
             (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
         val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
             overheadTokens
@@ -2479,11 +2519,21 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             // ternary model cannot carry meta-instructions
             // beside a 5-token request; reactions simply do
             // not ride BitNet payloads.
-            if (_state.value.aiReactionsEnabled &&
-                status?.engine != "bitnet-server"
+            if (shouldInvitePipoMarker(
+                    agentMode = _state.value.agentMode,
+                    aiReactionsEnabled = _state.value.aiReactionsEnabled,
+                    engine = status?.engine,
+                    expressiveness = _state.value.activePal
+                        ?.expressiveness ?: "balanced",
+                )
             ) {
                 if (isNotEmpty()) append("\n\n")
-                append(AI_REACTION_INVITE)
+                append(
+                    aiReactionInvite(
+                        _state.value.activePal?.expressiveness
+                            ?: "balanced",
+                    ),
+                )
             }
             // Connector tools: only relevant, toggled-on and
             // permission-granted groups are taught. A relevant

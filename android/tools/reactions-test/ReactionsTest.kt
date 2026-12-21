@@ -1,4 +1,10 @@
 import com.vibelocal.app.core.AI_REACTION_INVITE
+import com.vibelocal.app.core.PipoAnimation
+import com.vibelocal.app.core.isOneShot
+import com.vibelocal.app.core.oneShotDurationMs
+import com.vibelocal.app.core.pipoAnimationForReaction
+import com.vibelocal.app.core.shouldInvitePipoMarker
+import com.vibelocal.app.core.aiReactionInvite
 import com.vibelocal.app.core.QUICK_REACTIONS
 import com.vibelocal.app.core.MEANING_GLOSS
 import com.vibelocal.app.core.ReactionUsage
@@ -598,6 +604,26 @@ fun main() {
     )
     check("payload trailing roles", trailing.map { it.first }, listOf("user", "assistant", "user"))
     check("payload trailing note", trailing[2].second.contains("👍"), true)
+
+    // --- 12. PIPO marker mapping (agent mode character) ---
+    check("pipo laugh marker", pipoAnimationForReaction("😂"), PipoAnimation.LAUGH)
+    check("pipo sad marker", pipoAnimationForReaction("😢"), PipoAnimation.SAD)
+    check("pipo surprised marker", pipoAnimationForReaction("😮"), PipoAnimation.SURPRISED)
+    check("pipo wave marker", pipoAnimationForReaction("🙏"), PipoAnimation.WAVE)
+    check("pipo heart marker", pipoAnimationForReaction("❤️"), PipoAnimation.HAPPY)
+    check("pipo unknown marker happy", pipoAnimationForReaction("😊"), PipoAnimation.HAPPY)
+    check("pipo no marker", pipoAnimationForReaction(null), null)
+    check("pipo wake one-shot", PipoAnimation.WAKE.isOneShot, true)
+    check("pipo wake duration", PipoAnimation.WAKE.oneShotDurationMs, 1700L)
+    check("pipo sleep not one-shot", PipoAnimation.SLEEP.isOneShot, false)
+    check("pipo invite agent mode", shouldInvitePipoMarker(true, false, "llama-server"), true)
+    check("pipo invite badges only", shouldInvitePipoMarker(false, true, "llama-server"), true)
+    check("pipo invite off", shouldInvitePipoMarker(false, false, "llama-server"), false)
+    check("pipo invite never bitnet", shouldInvitePipoMarker(true, true, "bitnet-server"), false)
+    check("pipo invite expressiveness off", shouldInvitePipoMarker(true, true, "llama-server", "off"), false)
+    check("pipo invite rare wording", aiReactionInvite("rare").contains("only rarely"), true)
+    check("pipo invite balanced wording", aiReactionInvite("balanced").contains("when it fits"), true)
+    check("pipo invite expressive wording", aiReactionInvite("expressive").contains("Most of your replies"), true)
 
     println("reactions-check: $passed passed, $failed failed")
     if (failed > 0) throw IllegalStateException("$failed reaction check(s) failed")

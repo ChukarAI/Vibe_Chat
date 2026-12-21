@@ -1656,4 +1656,9 @@
     <string name="settings_pipo_size">PIPO 大小</string>
     <string name="settings_my_agents">我的智能体</string>
     <string name="pals_field_character">角色</string>
+    <string name="pals_field_expressiveness">表现程度</string>
+    <string name="pals_expressiveness_off">关闭</string>
+    <string name="pals_expressiveness_rare">很少</string>
+    <string name="pals_expressiveness_balanced">均衡</string>
+    <string name="pals_expressiveness_expressive">丰富</string>
 </resources>

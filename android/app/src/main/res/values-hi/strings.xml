@@ -1656,4 +1656,9 @@
     <string name="settings_pipo_size">PIPO का आकार</string>
     <string name="settings_my_agents">मेरे एजेंट</string>
     <string name="pals_field_character">चरित्र</string>
+    <string name="pals_field_expressiveness">अभिव्यक्ति</string>
+    <string name="pals_expressiveness_off">बंद</string>
+    <string name="pals_expressiveness_rare">दुर्लभ</string>
+    <string name="pals_expressiveness_balanced">संतुलित</string>
+    <string name="pals_expressiveness_expressive">अभिव्यंजक</string>
 </resources>

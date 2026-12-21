@@ -1656,4 +1656,9 @@
     <string name="settings_pipo_size">Размер PIPO</string>
     <string name="settings_my_agents">Мои агенты</string>
     <string name="pals_field_character">Персонаж</string>
+    <string name="pals_field_expressiveness">Выразительность</string>
+    <string name="pals_expressiveness_off">Выкл.</string>
+    <string name="pals_expressiveness_rare">Редко</string>
+    <string name="pals_expressiveness_balanced">Сбалансированно</string>
+    <string name="pals_expressiveness_expressive">Выразительно</string>
 </resources>

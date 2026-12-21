@@ -246,6 +246,7 @@ import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rmsToLevel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.ChatMessage
+import com.vibelocal.app.core.oneShotDurationMs
 import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.core.ContextTurn
 import com.vibelocal.app.core.contextUsage
@@ -562,10 +563,46 @@ fun ChatScreen(
             }
         }
     }
+    // PIPO wake one-shot: shake (or any wake tap) startles the
+    // character awake at the same moment the Zzz pour down.
+    var pipoWakeKey by remember { mutableLongStateOf(0L) }
+    var pipoWakeExpiredKey by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(pipoWakeKey) {
+        if (pipoWakeKey > 0L) {
+            delay(
+                com.vibelocal.app.core.PipoAnimation.WAKE
+                    .oneShotDurationMs,
+            )
+            pipoWakeExpiredKey = pipoWakeKey
+        }
+    }
+    val wakeWithPipo: () -> Unit = {
+        if (wakeActive && !state.loadingModel) pipoWakeKey++
+        viewModel.wakePreviousModel()
+    }
     rememberShakeToWake(
         enabled = wakeActive && !state.loadingModel,
-        onShake = viewModel::wakePreviousModel,
+        onShake = wakeWithPipo,
     )
+    // Model-marker one-shot expiry: play once, then the
+    // app-driven state (idle/thinking/...) resumes.
+    var pipoMarkerExpiredKey by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.pipoAnimationKey) {
+        val animation = state.pipoAnimation
+        if (animation != null && state.pipoAnimationKey > 0L) {
+            delay(animation.oneShotDurationMs)
+            pipoMarkerExpiredKey = state.pipoAnimationKey
+        }
+    }
+    // Idle variants rotate every 12 s so resting PIPO does not
+    // repeat the same loop forever.
+    var pipoIdleTick by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(state.agentMode) {
+        while (state.agentMode) {
+            delay(12_000)
+            pipoIdleTick++
+        }
+    }
 
     // A .gguf dropped into the models folder while the app runs only
     // shows up when the list is re-read — the picker sheet used to open
@@ -2124,14 +2161,14 @@ fun ChatScreen(
                     else -> null
                 },
                 onHintTap = if (wakeActive && !state.loadingModel) {
-                    viewModel::wakePreviousModel
+                    wakeWithPipo
                 } else {
                     null
                 },
                 // Normal capsule while asleep; arrow tap wakes.
                 wakeAsleep = wakeActive,
                 wakeLoading = state.loadingModel,
-                onWake = viewModel::wakePreviousModel,
+                onWake = wakeWithPipo,
                 onCapsuleBounds = { bounds -> composerBounds = bounds },
                 backdrop = chatBackdrop,
                 backdropOriginWindow = {
@@ -2224,23 +2261,53 @@ fun ChatScreen(
             if (state.agentMode) {
                 val streamingNow by viewModel.streaming
                     .collectAsStateWithLifecycle()
+                val pipoWakePlaying =
+                    pipoWakeKey > 0L && pipoWakeExpiredKey != pipoWakeKey
+                val pipoMarker = state.pipoAnimation?.takeIf {
+                    state.pipoAnimationKey > 0L &&
+                        pipoMarkerExpiredKey != state.pipoAnimationKey
+                }
                 com.vibelocal.app.ui.common.PipoCircle(
                     state = when {
-                        state.loadError != null ->
-                            com.vibelocal.app.ui.common.PipoState.ERROR
+                        // Shake/tap wake: startle + dizzy while the
+                        // Zzz fall, ahead of the loading thinking.
+                        pipoWakePlaying ->
+                            com.vibelocal.app.ui.common.PipoState.WAKE
+                        // Model asleep after inactivity: PIPO
+                        // sleeps with it, Zzz and all.
                         wakeActive && !state.loadingModel ->
                             com.vibelocal.app.ui.common.PipoState.SLEEP
+                        state.loadError != null ->
+                            com.vibelocal.app.ui.common.PipoState.ERROR
                         voiceListening ->
                             com.vibelocal.app.ui.common.PipoState.LISTENING
                         state.sending && streamingNow.text.isNotEmpty() ->
                             com.vibelocal.app.ui.common.PipoState.SPEAKING
                         state.sending || state.loadingModel ->
                             com.vibelocal.app.ui.common.PipoState.THINKING
-                        else -> com.vibelocal.app.ui.common.PipoState.IDLE
+                        // Model marker expression (laugh, sad,
+                        // surprised, wave, happy) once the reply
+                        // has landed.
+                        pipoMarker != null -> pipoMarker
+                        else -> com.vibelocal.app.core.PIPO_IDLE_VARIANTS[
+                            (pipoIdleTick %
+                                com.vibelocal.app.core.PIPO_IDLE_VARIANTS.size)
+                                .toInt()
+                        ]
                     },
                     character = state.activePal?.character ?: "pipo",
                     diameter = state.pipoSize.sizeDp,
                     ring = state.accentColor.ring,
+                    animationKey = when {
+                        pipoWakePlaying -> pipoWakeKey
+                        pipoMarker != null -> state.pipoAnimationKey
+                        else -> 0L
+                    },
+                    onTap = if (wakeActive && !state.loadingModel) {
+                        wakeWithPipo
+                    } else {
+                        null
+                    },
                     contentDescription = state.activePal?.name,
                 )
                 Spacer(Modifier.weight(1f))
@@ -2394,7 +2461,7 @@ fun ChatScreen(
                         R.string.chat_wake_reload,
                         previousModel?.name?.let(::shortModelName) ?: "",
                     ),
-                    onWake = viewModel::wakePreviousModel,
+                    onWake = wakeWithPipo,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .offset { zzzOffset },

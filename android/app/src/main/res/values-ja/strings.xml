@@ -1656,4 +1656,9 @@
     <string name="settings_pipo_size">PIPOのサイズ</string>
     <string name="settings_my_agents">マイエージェント</string>
     <string name="pals_field_character">キャラクター</string>
+    <string name="pals_field_expressiveness">表現の多さ</string>
+    <string name="pals_expressiveness_off">オフ</string>
+    <string name="pals_expressiveness_rare">まれ</string>
+    <string name="pals_expressiveness_balanced">バランス</string>
+    <string name="pals_expressiveness_expressive">豊か</string>
 </resources>

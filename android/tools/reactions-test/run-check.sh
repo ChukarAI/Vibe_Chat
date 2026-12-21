@@ -14,11 +14,13 @@ REPO="$HOME/workspace/projects/github-projects/Vibe_Local/android/app/src/main/j
 # them on exit (success or failure) so the repo tree stays clean —
 # a previous run left both untracked and the parent had to clean
 # them (2026-12-11).
-trap 'rm -f "$DIR/Reactions.kt" "$DIR/reactions-check.jar"' EXIT
+trap 'rm -f "$DIR/Reactions.kt" "$DIR/PipoAnimation.kt" "$DIR/reactions-check.jar"' EXIT
 cp "$REPO/Reactions.kt" "$DIR/Reactions.kt"
+cp "$REPO/PipoAnimation.kt" "$DIR/PipoAnimation.kt"
 
 "$KOTLINC" -d "$DIR/reactions-check.jar" \
   "$DIR/Reactions.kt" \
+  "$DIR/PipoAnimation.kt" \
   "$DIR/ReactionsTest.kt"
 
 java -cp "$DIR/reactions-check.jar:$KOTLIN_LIB/kotlin-stdlib.jar" ReactionsTestKt

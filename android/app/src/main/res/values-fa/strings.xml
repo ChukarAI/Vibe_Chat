@@ -1662,4 +1662,9 @@
     <string name="settings_pipo_size">اندازه PIPO</string>
     <string name="settings_my_agents">ایجنت‌های من</string>
     <string name="pals_field_character">کاراکتر</string>
+    <string name="pals_field_expressiveness">بیانگری</string>
+    <string name="pals_expressiveness_off">خاموش</string>
+    <string name="pals_expressiveness_rare">کم</string>
+    <string name="pals_expressiveness_balanced">متعادل</string>
+    <string name="pals_expressiveness_expressive">پربیان</string>
 </resources>

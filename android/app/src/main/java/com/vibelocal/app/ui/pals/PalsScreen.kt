@@ -472,6 +472,9 @@ private fun PalEditorSheet(
     var tone by rememberSaveable(pal.id) { mutableStateOf(pal.tone) }
     var icon by rememberSaveable(pal.id) { mutableStateOf(pal.icon) }
     var character by rememberSaveable(pal.id) { mutableStateOf(pal.character) }
+    var expressiveness by rememberSaveable(pal.id) {
+        mutableStateOf(pal.expressiveness)
+    }
     var useTemperature by rememberSaveable(pal.id) { mutableStateOf(pal.temperature != null) }
     var temperature by rememberSaveable(pal.id) {
         mutableStateOf(pal.temperature ?: 0.7f)
@@ -599,6 +602,56 @@ private fun PalEditorSheet(
                                 state = com.vibelocal.app.ui.common.PipoState.IDLE,
                                 character = key,
                                 modifier = Modifier.size(40.dp),
+                            )
+                        }
+                    }
+                }
+                // Expressiveness: how often this agent's model may
+                // react with emoji + character animation. Idle,
+                // thinking and listening always play.
+                Text(
+                    text = stringResource(R.string.pals_field_expressiveness),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    PalStore.EXPRESSIVENESS.forEach { key ->
+                        val selected = key == expressiveness
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                )
+                                .clickable(interactionSource = null, indication = null) {
+                                    expressiveness = key
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (key) {
+                                        "off" -> R.string.pals_expressiveness_off
+                                        "rare" -> R.string.pals_expressiveness_rare
+                                        "expressive" ->
+                                            R.string.pals_expressiveness_expressive
+                                        else ->
+                                            R.string.pals_expressiveness_balanced
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
                     }
@@ -794,6 +847,7 @@ private fun PalEditorSheet(
                             tone = tone,
                             icon = icon,
                             character = character,
+                            expressiveness = expressiveness,
                             temperature = if (useTemperature) temperature else null,
                         ),
                     )

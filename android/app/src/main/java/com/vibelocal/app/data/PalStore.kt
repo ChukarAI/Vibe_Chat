@@ -35,6 +35,10 @@ data class Pal(
     /** Character key (see [PalStore.CHARACTERS]) shown at the top
      * of the chat in agent mode. */
     val character: String = "pipo",
+    /** Expressiveness key (core EXPRESSIVENESS_LEVELS): how often
+     * this agent's model may react with emoji + character
+     * animation. Idle/thinking/listening always play. */
+    val expressiveness: String = "balanced",
 ) {
     /** System prompt with the tone preset folded in. */
     val effectiveSystemPrompt: String
@@ -89,6 +93,7 @@ class PalStore(
                 .put("tone", p.tone)
                 .put("icon", p.icon)
                 .put("character", p.character)
+                .put("expressiveness", p.expressiveness)
             p.defaultModelPath?.let { o.put("default_model_path", it) }
             p.temperature?.let { o.put("temperature", it.toDouble()) }
             val prompts = JSONArray()
@@ -122,6 +127,8 @@ class PalStore(
             tone = o.optString("tone").takeIf { it in TONES } ?: "friendly",
             icon = o.optString("icon").takeIf { it in ICONS } ?: "bot",
             character = o.optString("character").takeIf { it in CHARACTERS } ?: "pipo",
+            expressiveness = o.optString("expressiveness")
+                .takeIf { it in EXPRESSIVENESS } ?: "balanced",
             temperature = if (o.isNull("temperature")) {
                 null
             } else {
@@ -155,6 +162,9 @@ class PalStore(
         /** Icon keys for the assistant disc (mapped to drawables in the UI). */
         /** Character variants an agent can wear (PIPO family). */
         val CHARACTERS = listOf("pipo", "pipo-mint", "pipo-rose", "pipo-sky")
+
+        /** Expressiveness keys (mirror core EXPRESSIVENESS_LEVELS). */
+        val EXPRESSIVENESS = listOf("off", "rare", "balanced", "expressive")
 
         val ICONS = listOf(
             "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",

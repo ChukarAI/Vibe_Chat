@@ -1741,4 +1741,9 @@
     <string name="settings_pipo_size">PIPO size</string>
     <string name="settings_my_agents">My Agents</string>
     <string name="pals_field_character">Character</string>
+    <string name="pals_field_expressiveness">Expressiveness</string>
+    <string name="pals_expressiveness_off">Off</string>
+    <string name="pals_expressiveness_rare">Rare</string>
+    <string name="pals_expressiveness_balanced">Balanced</string>
+    <string name="pals_expressiveness_expressive">Expressive</string>
 </resources>

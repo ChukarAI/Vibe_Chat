@@ -1656,4 +1656,9 @@
     <string name="settings_pipo_size">حجم PIPO</string>
     <string name="settings_my_agents">وكلائي</string>
     <string name="pals_field_character">الشخصية</string>
+    <string name="pals_field_expressiveness">التعبير</string>
+    <string name="pals_expressiveness_off">إيقاف</string>
+    <string name="pals_expressiveness_rare">نادر</string>
+    <string name="pals_expressiveness_balanced">متوازن</string>
+    <string name="pals_expressiveness_expressive">معبّر</string>
 </resources>
