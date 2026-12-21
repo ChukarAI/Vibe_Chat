@@ -4,6 +4,7 @@ import com.vibelocal.app.core.DeviceBenchmarkPayload
 import com.vibelocal.app.core.DeviceScore
 import com.vibelocal.app.core.DeviceScoreParser
 import com.vibelocal.app.core.DeviceSpeedStat
+import com.vibelocal.app.core.VibeBenchRank
 import com.vibelocal.app.core.QueuedSubmission
 import com.vibelocal.app.core.SubmissionQueueLogic
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +32,7 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
     private fun idFile() = File(dataDirs.dataDirPath, "benchmark_install_id.txt")
     private fun queueFile() = File(dataDirs.dataDirPath, "benchmark_submission_queue.json")
     private fun hashCacheFile() = File(dataDirs.dataDirPath, "benchmark_gguf_hash_cache.json")
+    private fun rankCacheFile() = File(dataDirs.dataDirPath, "vibe_bench_rank_cache.json")
 
     /**
      * First 16 hex chars of the GGUF file's SHA-256, computed on IO
@@ -252,6 +254,74 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                     }
                 } finally {
                     conn.disconnect()
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    /**
+     * Public Vibe Bench ranks for catalog cards. One cached GET of
+     * the public configs leaderboard (6 h on disk, so opening Models
+     * does not hit the worker/D1 every time); rank is the position
+     * among configs sorted by overall score. Only model_id, quant
+     * and overall_score are read. No match or no network = no rank,
+     * never an invented number.
+     */
+    suspend fun vibeBenchRanks(): List<VibeBenchRank> =
+        withContext(Dispatchers.IO) {
+            val cache = rankCacheFile()
+            val fresh = cache.isFile &&
+                System.currentTimeMillis() - cache.lastModified() < 6 * 60 * 60 * 1000L
+            val body = if (fresh) {
+                runCatching { cache.readText() }.getOrNull()
+            } else {
+                runCatching {
+                    val url = DeviceBenchmarkPayload.SUBMIT_URL.replace(
+                        "/api/telemetry/device",
+                        "/api/leaderboard?view=configs",
+                    )
+                    val conn = URL(url).openConnection() as HttpURLConnection
+                    try {
+                        conn.connectTimeout = 15_000
+                        conn.readTimeout = 15_000
+                        if (conn.responseCode !in 200..299) {
+                            null
+                        } else {
+                            conn.inputStream.bufferedReader().readText().also {
+                                runCatching { cache.writeText(it) }
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }.getOrNull() ?: runCatching { cache.readText() }.getOrNull()
+            } ?: return@withContext emptyList()
+            runCatching {
+                val trimmed = body.trim()
+                val rows = if (trimmed.startsWith("[")) {
+                    JSONArray(trimmed)
+                } else {
+                    val root = JSONObject(trimmed)
+                    root.optJSONArray("rows") ?: root.optJSONArray("configs")
+                        ?: root.optJSONArray("results")
+                        ?: root.optJSONArray("leaderboard") ?: JSONArray()
+                }
+                val configs = (0 until rows.length()).mapNotNull { i ->
+                    val r = rows.optJSONObject(i) ?: return@mapNotNull null
+                    val score = r.optDouble("overall_score", Double.NaN)
+                    val modelId = r.optString("model_id")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                        ?: r.optString("hf_repo_id")
+                    val quant = r.optString("quant")
+                    if (!score.isFinite() || score <= 0 ||
+                        modelId.isBlank() || quant.isBlank()
+                    ) {
+                        null
+                    } else {
+                        Triple(modelId, quant, score)
+                    }
+                }.sortedByDescending { it.third }
+                configs.mapIndexed { index, (modelId, quant, score) ->
+                    VibeBenchRank(modelId, quant, index + 1, score)
                 }
             }.getOrDefault(emptyList())
         }

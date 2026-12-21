@@ -74,6 +74,8 @@ data class ModelsUiState(
     /** Community measured speed on this device, by model repo id.
      *  Empty until the server has rows for this device — never faked. */
     val deviceStats: List<com.vibelocal.app.core.DeviceSpeedStat> = emptyList(),
+    /** Public Vibe Bench quality ranks, matched by repo + quant. */
+    val vibeBenchRanks: List<com.vibelocal.app.core.VibeBenchRank> = emptyList(),
 )
 
 /** A picked file whose name collides with an existing model. */
@@ -110,6 +112,12 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                 "",
             )
             if (stats.isNotEmpty()) _state.update { it.copy(deviceStats = stats) }
+        }
+        viewModelScope.launch {
+            val ranks = container.deviceBenchmark.vibeBenchRanks()
+            if (ranks.isNotEmpty()) {
+                _state.update { it.copy(vibeBenchRanks = ranks) }
+            }
         }
         viewModelScope.launch {
             container.downloads.states.collect { states ->

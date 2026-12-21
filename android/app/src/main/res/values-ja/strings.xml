@@ -1647,4 +1647,6 @@
     <string name="magnet_source_magnet">マグネット</string>
     <string name="magnet_finding_peers">ピアを検索中…</string>
     <string name="download_source_switch_failed">ダウンロード元を切り替えられませんでした。部分ファイルと以前のプランは保持されました。</string>
+    <string name="models_bench_rank">#%1$d · %2$d</string>
+    <string name="models_no_bench_rank">まだ Vibe Bench の順位はありません</string>
 </resources>

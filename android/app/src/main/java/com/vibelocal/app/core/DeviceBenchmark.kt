@@ -736,3 +736,23 @@ data class DeviceSpeedStat(
         }
     }
 }
+
+/** Public Vibe Bench quality rank for one exact catalog config.
+ *  [rank] is the position among public leaderboard configs sorted
+ *  by overall score; [score] is that config's overall score. Only
+ *  public fields are read by the app, never private-suite data. */
+data class VibeBenchRank(
+    val modelId: String,
+    val quant: String,
+    val rank: Int,
+    val score: Double,
+) {
+    fun matchesCatalog(repoId: String, catalogQuant: String?): Boolean {
+        if (!modelId.equals(repoId.trim(), ignoreCase = true)) return false
+        val rowQuant = quant.trim().uppercase().replace('-', '_')
+        val entryQuant = catalogQuant?.trim()?.uppercase()?.replace('-', '_')
+        return rowQuant.isNotEmpty() && rowQuant != "UNKNOWN" &&
+            entryQuant != null && entryQuant.isNotEmpty() &&
+            entryQuant != "UNKNOWN" && rowQuant == entryQuant
+    }
+}

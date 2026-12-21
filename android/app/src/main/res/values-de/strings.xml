@@ -1647,4 +1647,6 @@
     <string name="magnet_source_magnet">Magnet</string>
     <string name="magnet_finding_peers">Peers werden gesucht…</string>
     <string name="download_source_switch_failed">Die Download-Quelle konnte nicht gewechselt werden. Die Teildatei und der bisherige Plan wurden behalten.</string>
+    <string name="models_bench_rank">#%1$d · %2$d</string>
+    <string name="models_no_bench_rank">Noch kein Vibe-Bench-Rang</string>
 </resources>

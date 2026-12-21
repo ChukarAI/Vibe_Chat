@@ -1647,4 +1647,6 @@
     <string name="magnet_source_magnet">مغناطيسي</string>
     <string name="magnet_finding_peers">جارٍ البحث عن أقران…</string>
     <string name="download_source_switch_failed">تعذر تبديل مصدر التنزيل. تم الاحتفاظ بالملف الجزئي والخطة السابقة.</string>
+    <string name="models_bench_rank">#%1$d · %2$d</string>
+    <string name="models_no_bench_rank">لا ترتيب في Vibe Bench بعد</string>
 </resources>

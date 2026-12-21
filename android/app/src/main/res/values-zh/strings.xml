@@ -1647,4 +1647,6 @@
     <string name="magnet_source_magnet">磁力链接</string>
     <string name="magnet_finding_peers">正在查找节点…</string>
     <string name="download_source_switch_failed">无法切换下载来源。已保留部分文件和之前的计划。</string>
+    <string name="models_bench_rank">#%1$d · %2$d</string>
+    <string name="models_no_bench_rank">尚无 Vibe Bench 排名</string>
 </resources>

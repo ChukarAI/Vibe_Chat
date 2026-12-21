@@ -133,6 +133,10 @@ fun TenderCard(
     expanded: Boolean = false,
     detail: (@Composable () -> Unit)? = null,
     logo: @Composable () -> Unit,
+    // Sketch face (Models, 2026-12-21): rank line under the
+    // logo, then company smaller than the model title.
+    rankLine: String? = null,
+    companyLine: String? = null,
     title: String,
     subtitle: String?,
     extraLine: String? = null,
@@ -162,9 +166,19 @@ fun TenderCard(
     var extraLineHeightDp by remember(extraLine, fontScale) {
         mutableFloatStateOf(2f + 30f * fontScale)
     }
-    val textGrowthDp = (fontScale - 1f).coerceAtLeast(0f) * 33f +
+    val sketchFace = rankLine != null
+    val textGrowthDp = (fontScale - 1f).coerceAtLeast(0f) *
+        (if (sketchFace) 76f else 33f) +
         if (extraLine.isNullOrEmpty()) 0f else extraLineHeightDp
-    val faceHeight = (if (tallAction) 292.dp else 254.dp) +
+    val faceHeight = (
+        if (sketchFace) {
+            if (tallAction) 318.dp else 280.dp
+        } else if (tallAction) {
+            292.dp
+        } else {
+            254.dp
+        }
+        ) +
         textGrowthDp.dp
     val animatedFaceHeight by animateDpAsState(
         targetValue = faceHeight,
@@ -252,7 +266,11 @@ fun TenderCard(
                         .fillMaxWidth()
                         .layout { measurable, constraints ->
                             val heightPx = (
-                                (170f - 50f * progress.value).dp
+                                if (sketchFace) {
+                                    (150f - 46f * progress.value).dp
+                                } else {
+                                    (170f - 50f * progress.value).dp
+                                }
                                 ).roundToPx()
                             val placeable = measurable.measure(
                                 constraints.copy(
@@ -267,31 +285,65 @@ fun TenderCard(
                 ) {
                     logo()
                 }
-                Spacer(Modifier.height(15.dp))
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 16.sp,
-                        fontWeight = FontWeight.Normal,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                )
-                if (!subtitle.isNullOrEmpty()) {
-                    Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(if (sketchFace) 8.dp else 15.dp))
+                if (rankLine != null) {
                     Text(
-                        text = subtitle,
+                        text = rankLine,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Normal,
+                        ),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                if (!companyLine.isNullOrEmpty()) {
+                    Text(
+                        text = companyLine,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = 12.sp,
-                            lineHeight = 15.sp,
+                            lineHeight = 14.sp,
                             fontWeight = FontWeight.Light,
                         ),
                         color = kimiMutedTextColor(),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = if (sketchFace) 17.sp else 13.sp,
+                        lineHeight = if (sketchFace) 22.sp else 16.sp,
+                        fontWeight = FontWeight.Normal,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!subtitle.isNullOrEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = if (sketchFace) 11.sp else 12.sp,
+                            lineHeight = if (sketchFace) 14.sp else 15.sp,
+                            fontWeight = FontWeight.Light,
+                        ),
+                        color = kimiMutedTextColor(),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 if (!extraLine.isNullOrEmpty()) {

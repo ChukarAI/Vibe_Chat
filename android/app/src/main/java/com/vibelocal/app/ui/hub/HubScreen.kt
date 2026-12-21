@@ -178,13 +178,9 @@ fun HubScreen(
     var inspectModel by remember { mutableStateOf<ModelFile?>(null) }
     var deleteModel by remember { mutableStateOf<ModelFile?>(null) }
     var loadingPath by remember { mutableStateOf<String?>(null) }
-    // The catalog entry whose detail is unfolded inside its
-    // own card (null = none). No detail sheet, no detail
-    // screen, and no panel below the row (user, 2026-12-15).
-    var expandedCatalogId by remember { mutableStateOf<String?>(null) }
-    // The catalog card currently revealed (the component's
-    // hover state): first tap reveals its Download pill,
-    // second tap unfolds the detail inside the card.
+    // The catalog card currently revealed: one tap raises the
+    // Download pill inside the same fixed card; no detail
+    // section ever opens below it (user sketch, 2026-12-21).
     var revealedCatalogId by remember { mutableStateOf<String?>(null) }
 
     val pickLocal = rememberLauncherForActivityResult(
@@ -468,35 +464,28 @@ fun HubScreen(
                                 it.filename == entry.filename
                             }
                             CatalogCard(
-                                speedLine = state.deviceStats
-                                    .firstOrNull {
+                                rank = state.vibeBenchRanks
+                                    .filter {
                                         it.matchesCatalog(entry.repo, entry.quant)
                                     }
-                                    ?.let { communitySpeedLine(it) },
+                                    .minByOrNull { it.rank },
                                 entry = entry,
                                 downloaded = downloaded,
                                 download = download,
                                 revealed = revealedCatalogId == entry.id,
-                                expanded = expandedCatalogId == entry.id,
                                 onTap = {
-                                    if (revealedCatalogId != entry.id) {
-                                        revealedCatalogId = entry.id
-                                        expandedCatalogId = null
-                                    } else {
-                                        expandedCatalogId =
-                                            if (expandedCatalogId ==
-                                                entry.id
-                                            ) {
-                                                null
-                                            } else {
-                                                entry.id
-                                            }
-                                    }
+                                    revealedCatalogId =
+                                        if (revealedCatalogId == entry.id) {
+                                            null
+                                        } else {
+                                            entry.id
+                                        }
                                 },
-                                onDownload = {
+                                onDownload = { useMagnet ->
                                     viewModel.downloadCatalogEntry(
                                         entry,
                                         withVision = entry.mmprojId != null,
+                                        useMagnet = useMagnet,
                                     )
                                 },
                                 onLoad = {
@@ -521,27 +510,8 @@ fun HubScreen(
                                 onResumeDownload = {
                                     viewModel.resumeDownload(entry.filename)
                                 },
-                                detail = {
-                                    CatalogDetailContent(
-                                        entry = entry,
-                                        downloaded = downloaded,
-                                        fits = viewModel.entryFits(entry),
-                                        freeRamMb = state.freeRamMb,
-                                        onDownload = { withVision, useMagnet ->
-                                            viewModel.downloadCatalogEntry(
-                                                entry,
-                                                withVision,
-                                                useMagnet,
-                                            )
-                                        },
-                                        onCollapse = {
-                                            expandedCatalogId = null
-                                        },
-                                    )
-                                },
                                 modifier = Modifier.weight(1f),
                             )
-                        }
                         if (rowEntries.size == 1) {
                             Spacer(Modifier.weight(1f))
                         }
@@ -1007,206 +977,6 @@ private fun sortLabel(sort: HfSort): String = when (sort) {
     HfSort.LIKES -> stringResource(R.string.models_sort_likes)
     HfSort.LAST_MODIFIED -> stringResource(R.string.models_sort_recent)
     HfSort.NEWEST -> stringResource(R.string.models_sort_newest)
-}
-
-/**
- * Community speed/score line for a catalog card, localised.
- * Mirrors DeviceSpeedStat.displayLine: an estimated row never
- * presents a score as measured.
- */
-@Composable
-private fun communitySpeedLine(
-    stat: com.vibelocal.app.core.DeviceSpeedStat,
-): String? {
-    val parts = mutableListOf<String>()
-    stat.decodeTokSMedian?.let { median ->
-        parts += stringResource(
-            if (stat.samples == 1) {
-                R.string.hub_speed_line_one
-            } else {
-                R.string.hub_speed_line_other
-            },
-            median,
-            com.vibelocal.app.util.DeviceProfile.deviceLabel,
-            stat.samples,
-        )
-    }
-    if (!stat.estimated) {
-        stat.deviceScore?.let { score ->
-            val kind = stringResource(
-                when {
-                    score.isDeviceKind -> R.string.vb_device_score
-                    score.isRunKind -> R.string.vb_run_score
-                    else -> R.string.vb_speed_score
-                },
-            )
-            parts += buildString {
-                append(kind).append(' ').append(score.formattedScore)
-                score.speedLabel?.let { append(" · ").append(it) }
-            }
-        }
-    }
-    val line = parts.joinToString(" · ")
-    if (line.isEmpty()) return null
-    return if (stat.estimated) {
-        stringResource(R.string.hub_speed_estimate, line)
-    } else {
-        line
-    }
-}
-
-/**
- * Catalog model detail, unfolded inside its own card
- * (user, 2026-12-15: no second window below the row).
- * Compact single column for the half-width card: every
- * control full-width and stacked, nothing squeezed into
- * the old full-width rows.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CatalogDetailContent(
-    entry: MobileCatalogEntry,
-    downloaded: Boolean,
-    fits: Boolean,
-    freeRamMb: Long,
-    onDownload: (withVision: Boolean, useMagnet: Boolean) -> Unit,
-    onCollapse: () -> Unit,
-) {
-    val context = LocalContext.current
-    // Download source choice, only shown when the entry carries a
-    // magnet URI; Hugging Face stays the default.
-    var useMagnet by remember(entry.id) { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(entry.descriptionRes),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (entry.badges.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                entry.badges.forEach { CapabilityChip(modelBadgeLabel(it)) }
-            }
-        }
-        // Fit verdict lives in the detail, not on the card face
-        // (user, 2026-12-13: card stays uncluttered).
-        runVerdict(entry, freeRamMb)?.let { VerdictChip(it) }
-        Text(
-            text = stringResource(
-                R.string.onboarding_download_size,
-                formatSize(entry.sizeBytes),
-            ),
-            style = MaterialTheme.typography.bodySmall,
-        )
-        entry.mmprojSizeBytes?.let {
-            Text(
-                text = stringResource(
-                    R.string.hub_mmproj_size,
-                    formatSize(it),
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Text(
-            text = stringResource(
-                R.string.hub_ram_needed,
-                entry.toCandidate().estRamMb,
-                freeRamMb,
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (!fits) {
-            Text(
-                text = stringResource(R.string.hub_no_fit_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = statusWarningColor(),
-            )
-        }
-        if (downloaded) {
-            Text(
-                text = stringResource(R.string.common_downloaded),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
-        if (!downloaded) {
-            if (entry.magnetUri != null) {
-                Text(
-                    text = stringResource(R.string.magnet_source_label),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    TagChip(
-                        label = stringResource(R.string.magnet_source_hf),
-                        selected = !useMagnet,
-                        onClick = { useMagnet = false },
-                    )
-                    TagChip(
-                        label = stringResource(R.string.magnet_source_magnet),
-                        selected = useMagnet,
-                        onClick = { useMagnet = true },
-                    )
-                }
-                if (useMagnet) {
-                    Text(
-                        text = stringResource(R.string.magnet_privacy_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-            if (fits) {
-                VibePrimaryButton(
-                    onClick = { onDownload(false, useMagnet) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.models_dl_text_only))
-                }
-                if (entry.mmprojId != null) {
-                    FilledTonalButton(
-                        onClick = { onDownload(true, useMagnet) },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            stringResource(
-                                R.string.models_dl_with_vision,
-                            ),
-                        )
-                    }
-                }
-            } else {
-                VibePrimaryButton(
-                    onClick = { onDownload(false, useMagnet) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.hub_download_anyway))
-                }
-            }
-        }
-        ExternalLinkRow(
-            label = stringResource(R.string.hub_view_hf),
-            onClick = {
-                val intent = Intent(
-                    Intent.ACTION_VIEW,
-                    Uri.parse("https://huggingface.co/${entry.repo}"),
-                )
-                runCatching { context.startActivity(intent) }
-            },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        TextButton(
-            onClick = onCollapse,
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-        ) { Text(stringResource(R.string.common_close)) }
-    }
 }
 
 @Composable
@@ -1686,70 +1456,6 @@ private fun TagChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/**
- * Run verdict from the real estimate: the candidate's estimated
- * RAM need (file size + 512 MB, see MobileCatalogEntry) against
- * the phone's currently free RAM. Likely to run at <=70% of free
- * RAM (headroom for KV cache + the app), May run at <=100%,
- * May not run above that. Unknown free RAM (0) shows no chip.
- */
-private enum class RunVerdict { LIKELY, MAY, MAY_NOT }
-
-private fun runVerdict(entry: MobileCatalogEntry, freeRamMb: Long): RunVerdict? {
-    if (freeRamMb <= 0L) return null
-    val need = entry.toCandidate().estRamMb
-    return when {
-        need <= freeRamMb * 0.7 -> RunVerdict.LIKELY
-        need <= freeRamMb -> RunVerdict.MAY
-        else -> RunVerdict.MAY_NOT
-    }
-}
-
-@Composable
-private fun VerdictChip(verdict: RunVerdict) {
-    val (labelRes, fg, bg) = when (verdict) {
-        RunVerdict.LIKELY -> Triple(
-            R.string.models_likely_run, Color(0xFF1E7B4F), Color(0xFFDFF2E6),
-        )
-        RunVerdict.MAY -> Triple(
-            R.string.models_may_run, Color(0xFF8A6D1A), Color(0xFFF7ECD2),
-        )
-        RunVerdict.MAY_NOT -> Triple(
-            R.string.models_may_not_run, Color(0xFF9C3B32), Color(0xFFF9E3E0),
-        )
-    }
-    // Pill, not the reference's 8 dp chip (differentiation round).
-    Surface(shape = CircleShape, color = bg, shadowElevation = 0.dp) {
-        Text(
-            text = stringResource(labelRes),
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Light,
-            ),
-            color = fg,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
-}
-
-/** Capability tag chip (thinking/vision/… from real catalog badges). */
-@Composable
-private fun CapabilityChip(label: String) {
-    // Theme-colour sweep (2026-12-12): capability chips were
-    // fixed purple/teal; now every chip is the exact theme
-    // bubble with the readable accent shade as its text.
-    val fg = MaterialTheme.colorScheme.primary
-    val bg = MaterialTheme.colorScheme.primaryContainer
-    Surface(shape = CircleShape, color = bg, shadowElevation = 0.dp) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-            color = fg,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
-    }
-}
-
 /** Display name for a catalog card: the entry name without its
  * parenthetical parameter count ("LFM 2 (700M)" -> "LFM 2"), which
  * moves to the small subtitle line under the name. */
@@ -1772,32 +1478,28 @@ private fun catalogCardParams(entry: MobileCatalogEntry): String? =
         ?: parseModelDisplayName(entry.filename).size
 
 /**
- * One catalog model card: the tender-fireant-6 component with
- * its hover behaviour (see TenderCard) — fixed 254 dp card,
- * maker logo centred in the tall image area, name with small
- * params · maker · size under it, the quant as the tag pill
- * top-left, status dot top-right (green only when the model
- * is really on the device). The Download pill starts clipped
- * below the card edge; the first tap shrinks the logo area
- * and raises it, the second tap unfolds the detail inside
- * this same card. Downloading/paused/failed cards stay revealed so
- * their controls are never clipped away.
+ * One catalog model card, per the user's sketch (2026-12-21):
+ * logo on top, Vibe Bench rank + score under it, company
+ * smaller than the model name, then params · quant · download
+ * size in small type. Every line is single-line with reserved
+ * height, so text never overlaps. One tap shrinks the logo
+ * area and raises Download inside this same fixed card; no
+ * detail section opens below it. Downloading/paused/failed
+ * cards stay revealed so controls are never clipped away.
  */
 @Composable
 private fun CatalogCard(
-    speedLine: String? = null,
+    rank: com.vibelocal.app.core.VibeBenchRank?,
     entry: MobileCatalogEntry,
     downloaded: Boolean,
     download: DownloadController.DownloadState?,
     revealed: Boolean,
-    expanded: Boolean,
     onTap: () -> Unit,
-    onDownload: () -> Unit,
+    onDownload: (useMagnet: Boolean) -> Unit,
     onLoad: () -> Unit,
     onCancelDownload: () -> Unit,
     onPauseDownload: () -> Unit,
     onResumeDownload: () -> Unit,
-    detail: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Name parsing is pure per entry; without remember every
@@ -1809,13 +1511,14 @@ private fun CatalogCard(
         makerFromModelName(entry.name)
             ?: makerFromModelName(entry.filename)
     }
-    val subtitle = remember(entry.id, maker) {
+    val subtitle = remember(entry.id) {
         listOfNotNull(
             catalogCardParams(entry),
-            maker?.displayName,
+            quant.takeIf { it != "unknown" },
             formatSize(entry.totalSizeBytes),
         ).joinToString(" · ")
     }
+    var useMagnet by remember(entry.id) { mutableStateOf(false) }
     val cardName = remember(entry.id) { catalogCardName(entry) }
     // Dark contrast, same fix as the connector cards: the soft
     // card is #2A2A2A and the plain surface / maker disc are
@@ -1838,11 +1541,8 @@ private fun CatalogCard(
             !downloaded)
     TenderCard(
         revealed = revealed || needsControls,
-        expanded = expanded,
-        detail = detail,
         onTap = onTap,
         modifier = modifier,
-        tag = quant,
         connected = downloaded,
         dotDescription = stringResource(
             if (downloaded) {
@@ -1851,7 +1551,8 @@ private fun CatalogCard(
                 R.string.common_not_downloaded
             },
         ),
-        tallAction = active,
+        tallAction = active ||
+            (entry.magnetUri != null && !downloaded),
         logo = {
             if (maker != null) {
                 MakerDisc(
@@ -1868,9 +1569,19 @@ private fun CatalogCard(
                 )
             }
         },
+        rankLine = if (rank != null) {
+            stringResource(
+                R.string.models_bench_rank,
+                rank.rank,
+                rank.score.toInt(),
+            )
+        } else {
+            stringResource(R.string.models_no_bench_rank)
+        },
+        companyLine = maker?.displayName
+            ?: entry.repo.substringBefore("/"),
         title = cardName,
         subtitle = subtitle,
-        extraLine = speedLine,
     ) {
         when {
             active && download != null -> {
@@ -1921,7 +1632,7 @@ private fun CatalogCard(
                     label = stringResource(R.string.common_retry),
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     fill = MaterialTheme.colorScheme.primaryContainer,
-                    onClick = onDownload,
+                    onClick = { onDownload(useMagnet) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1935,16 +1646,32 @@ private fun CatalogCard(
                 )
             }
             else -> {
-                ModelsPillButton(
-                    label = stringResource(R.string.common_download),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    // Download takes the exact theme bubble
-                    // pastel (user, 2026-12-13) — never the
-                    // component's black.
-                    fill = MaterialTheme.colorScheme.primaryContainer,
-                    onClick = onDownload,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (entry.magnetUri != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            TagChip(
+                                label = stringResource(R.string.magnet_source_hf),
+                                selected = !useMagnet,
+                                onClick = { useMagnet = false },
+                            )
+                            TagChip(
+                                label = stringResource(R.string.magnet_source_magnet),
+                                selected = useMagnet,
+                                onClick = { useMagnet = true },
+                            )
+                        }
+                    }
+                    ModelsPillButton(
+                        label = stringResource(R.string.common_download),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = { onDownload(useMagnet) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }

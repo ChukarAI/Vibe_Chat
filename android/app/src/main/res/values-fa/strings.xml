@@ -1653,4 +1653,6 @@
     <string name="magnet_source_magnet">مگنت</string>
     <string name="magnet_finding_peers">در حال یافتن همتاها…</string>
     <string name="download_source_switch_failed">تغییر منبع دانلود ممکن نشد. فایل ناقص و برنامهٔ قبلی نگه داشته شدند.</string>
+    <string name="models_bench_rank">#%1$d · %2$d</string>
+    <string name="models_no_bench_rank">هنوز رتبه Vibe Bench ندارد</string>
 </resources>
