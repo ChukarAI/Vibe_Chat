@@ -49,6 +49,18 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
+ * Prism-glass welcome backdrop (user reference images,
+ * 2026-12-21): a dark starry glass planet wrapped by a
+ * tilted iridescent ring, rainbow rim light, sparkle dust
+ * inside the glass, and faint diagonal prism streaks in
+ * the pastel palette of his fourth reference
+ * (#E9D9FF / #C9F1FF / #D5FFF6 / #FFE8D6). Seasoning only:
+ * the ring, rim and streaks carry the prism; text, chips
+ * and the white CTA stay plain for readability. All of it
+ * is static canvas work — no blur, no shader, brushes and
+ * dust positions built once — so it costs one draw, and
+ * the ring reads the bubble value in the draw phase only.
+ *
  * Balloon-style first-run backdrop (user reference video,
  * 2026-12-19, left phone): black starfield, a thin wireframe
  * globe, and one big glass bubble that rises from the bottom
@@ -137,6 +149,162 @@ internal fun Starfield(modifier: Modifier = Modifier) {
     }
 }
 
+// Prism palette: pastels from the reference swatches, plus
+// the vivid rim colours of the ringed-planet references.
+internal val PrismViolet = Color(0xFFE9D9FF)
+internal val PrismCyan = Color(0xFFC9F1FF)
+internal val PrismMint = Color(0xFFD5FFF6)
+internal val PrismPeach = Color(0xFFFFE8D6)
+private val PrismRimColors = listOf(
+    Color(0xFFFF9E57), Color(0xFFFFE8D6), Color(0xFFD5FFF6),
+    Color(0xFF6EE7D8), Color(0xFFC9F1FF), Color(0xFF7FB2E5),
+    Color(0xFFB18CFF), Color(0xFFE9D9FF), Color(0xFFFF8FB3),
+    Color(0xFFFF9E57),
+)
+private val PrismRingSoft = PrismRimColors.map { it.copy(alpha = 0.16f) }
+private val PrismRingMain = PrismRimColors.map { it.copy(alpha = 0.55f) }
+private val PrismSparkles = listOf(PrismViolet, PrismCyan, PrismMint, PrismPeach, Color.White)
+
+/** Subtle prism edge for the white welcome CTA. */
+internal val PrismCtaBrush = Brush.linearGradient(
+    listOf(PrismViolet, PrismCyan, PrismMint, PrismPeach),
+)
+
+/**
+ * Faint diagonal prism light streaks across the black,
+ * like light through the reference glass. Static: drawn
+ * once, never animated, alpha kept low so the headline
+ * and chips stay readable over it.
+ */
+@Composable
+internal fun PrismStreaks(modifier: Modifier = Modifier) {
+    val bands = remember {
+        listOf(
+            Triple(0.16f, 0.20f, PrismViolet),
+            Triple(0.44f, 0.13f, PrismCyan),
+            Triple(0.70f, 0.17f, PrismPeach),
+        )
+    }
+    Canvas(modifier) {
+        rotate(degrees = -30f, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            for ((yFrac, hFrac, tint) in bands) {
+                val bandH = size.height * hFrac
+                val top = size.height * yFrac - bandH / 2f
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            tint.copy(alpha = 0.10f),
+                            tint.copy(alpha = 0.16f),
+                            Color.Transparent,
+                        ),
+                        startY = top,
+                        endY = top + bandH,
+                    ),
+                    topLeft = Offset(-size.width * 0.4f, top),
+                    size = Size(size.width * 1.8f, bandH),
+                )
+                // Bright glass edge along the band centre.
+                drawLine(
+                    color = Color.White.copy(alpha = 0.13f),
+                    start = Offset(-size.width * 0.4f, top + bandH * 0.52f),
+                    end = Offset(size.width * 1.4f, top + bandH * 0.52f),
+                    strokeWidth = 1.4f,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The tilted iridescent ring around the globe, from the
+ * ringed glass-planet references: a soft wide band, a
+ * rainbow sweep-gradient core, a hairline of white, and
+ * sparkle dust riding the ellipse. Fades in with the
+ * bubble's rise ([progress] read in draw only), so the
+ * opening dome stays clean and the ring arrives with
+ * the orb.
+ */
+@Composable
+internal fun PrismRing(progress: () -> Float, modifier: Modifier = Modifier) {
+    // Sparkle angles/radii along the ring, built once.
+    val dust = remember {
+        FloatArray(36 * 3).also { arr ->
+            var seed = 0x51AB3
+            fun next(): Float {
+                seed = seed * 1103515245 + 12345
+                return ((seed ushr 16) and 0x7FFF) / 32767f
+            }
+            for (i in 0 until 36) {
+                arr[i * 3] = next() * TWO_PI
+                arr[i * 3 + 1] = 0.94f + next() * 0.12f
+                arr[i * 3 + 2] = 0.8f + next() * 1.6f
+            }
+        }
+    }
+    Canvas(modifier) {
+        val p = progress().coerceIn(0f, 1f)
+        if (p <= 0.01f) return@Canvas
+        val c = Offset(size.width / 2f, size.height / 2f)
+        val a = size.width * 0.47f
+        val b = size.height * 0.40f
+        val rectTopLeft = Offset(c.x - a, c.y - b)
+        val rectSize = Size(a * 2f, b * 2f)
+        rotate(degrees = -24f, pivot = c) {
+            // Soft outer glow band.
+            drawOval(
+                brush = Brush.sweepGradient(PrismRingSoft, center = c),
+                topLeft = rectTopLeft, size = rectSize,
+                alpha = p,
+                style = Stroke(width = size.minDimension * 0.085f),
+            )
+            // Rainbow glass core.
+            drawOval(
+                brush = Brush.sweepGradient(PrismRingMain, center = c),
+                topLeft = rectTopLeft, size = rectSize,
+                alpha = p,
+                style = Stroke(width = size.minDimension * 0.026f),
+            )
+            // White hairline on the glass edge.
+            drawOval(
+                color = Color.White.copy(alpha = 0.38f),
+                topLeft = rectTopLeft, size = rectSize,
+                alpha = p,
+                style = Stroke(width = 1.3f),
+            )
+            // Hot highlight where light catches the ring.
+            drawArc(
+                color = Color.White,
+                alpha = 0.75f * p,
+                startAngle = 168f, sweepAngle = 52f, useCenter = false,
+                topLeft = rectTopLeft, size = rectSize,
+                style = Stroke(width = size.minDimension * 0.02f),
+            )
+            drawArc(
+                color = Color(0xFF7FB2E5),
+                alpha = 0.8f * p,
+                startAngle = 318f, sweepAngle = 40f, useCenter = false,
+                topLeft = rectTopLeft, size = rectSize,
+                style = Stroke(width = size.minDimension * 0.02f),
+            )
+            // Sparkle dust riding the ellipse.
+            for (i in 0 until 36) {
+                val ang = dust[i * 3]
+                val rr = dust[i * 3 + 1]
+                drawCircle(
+                    color = PrismSparkles[i % PrismSparkles.size],
+                    radius = dust[i * 3 + 2],
+                    center = Offset(
+                        c.x + cos(ang) * a * rr,
+                        c.y + sin(ang) * b * rr,
+                    ),
+                    alpha = 0.55f * p,
+                )
+            }
+        }
+    }
+}
+
 private val GlobeLatitudes = floatArrayOf(-0.82f, -0.58f, -0.3f, 0f, 0.3f, 0.58f, 0.82f)
 private val GlobeLongitudes = floatArrayOf(0.18f, 0.42f, 0.66f, 0.88f)
 
@@ -181,9 +349,13 @@ private val BubbleBodyColors = listOf(
     Color(0xFF0A1119).copy(alpha = 0.96f),
 )
 private val BubbleRimColors = listOf(
-    Color.White.copy(alpha = 0.75f),
-    Color(0xFF7FB2E5).copy(alpha = 0.28f),
-    Color.Transparent,
+    Color.White.copy(alpha = 0.85f),
+    Color(0xFFFFE8D6).copy(alpha = 0.55f),
+    Color(0xFF6EE7D8).copy(alpha = 0.45f),
+    Color(0xFFC9F1FF).copy(alpha = 0.55f),
+    Color(0xFFB18CFF).copy(alpha = 0.45f),
+    Color(0xFFFF8FB3).copy(alpha = 0.40f),
+    Color.White.copy(alpha = 0.85f),
 )
 private val BubbleSpecularSoft = Color.White.copy(alpha = 0.20f)
 private val BubbleSpecularHard = Color.White.copy(alpha = 0.55f)
@@ -200,6 +372,25 @@ private val BubbleArcViolet = Color(0xFFB18CFF)
  */
 @Composable
 internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
+    // Sparkle dust inside the glass, unit-disc positions
+    // built once; drawn relative to the bubble each frame
+    // of its one entry animation, nothing recomposes.
+    val dust = remember {
+        FloatArray(30 * 3).also { arr ->
+            var seed = 0x7C41D
+            fun next(): Float {
+                seed = seed * 1103515245 + 12345
+                return ((seed ushr 16) and 0x7FFF) / 32767f
+            }
+            for (i in 0 until 30) {
+                val ang = next() * TWO_PI
+                val rr = sqrt(next()) * 0.88f
+                arr[i * 3] = cos(ang) * rr
+                arr[i * 3 + 1] = sin(ang) * rr
+                arr[i * 3 + 2] = 0.7f + next() * 1.5f
+            }
+        }
+    }
     Canvas(modifier) {
         val p = progress().coerceIn(0f, 1f)
         val startR = size.width * 0.58f
@@ -221,12 +412,20 @@ internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
             radius = r,
             center = c,
         )
-        // Rim light.
+        // Sparkle dust suspended in the glass.
+        for (i in 0 until 30) {
+            drawCircle(
+                color = PrismSparkles[i % PrismSparkles.size],
+                radius = dust[i * 3 + 2] * (0.4f + p * 0.6f),
+                center = Offset(c.x + dust[i * 3] * r, c.y + dust[i * 3 + 1] * r),
+                alpha = 0.35f + p * 0.3f,
+            )
+        }
+        // Prism rim light: rainbow sweep around the edge.
         drawCircle(
-            brush = Brush.verticalGradient(
+            brush = Brush.sweepGradient(
                 colors = BubbleRimColors,
-                startY = c.y - r,
-                endY = c.y + r * 0.4f,
+                center = c,
             ),
             radius = r,
             center = c,
@@ -469,12 +668,14 @@ private val BalloonChromeStyle = BalloonLetterBase.copy(
     brush = Brush.verticalGradient(
         listOf(
             Color(0xFFFFFFFF),
-            Color(0xFFDCE9F5),
+            Color(0xFFE9D9FF),
+            Color(0xFFC9F1FF),
             Color(0xFF8FB0D1),
             Color(0xFF3E5A78),
             Color(0xFF162636),
             Color(0xFF7FA6C9),
-            Color(0xFFE8F2FB),
+            Color(0xFFD5FFF6),
+            Color(0xFFFFE8D6),
         ),
     ),
 )

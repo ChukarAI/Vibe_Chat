@@ -253,12 +253,23 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun OnboardingBackdrop(heroAlpha: Float, bubble: State<Float>) {
     Box(Modifier.fillMaxSize()) {
+        PrismStreaks(Modifier.fillMaxSize().alpha(heroAlpha))
         Starfield(Modifier.fillMaxSize())
         WireGlobe(
             modifier = Modifier
                 .size(300.dp)
                 .align(Alignment.TopCenter)
                 .offset(y = 234.dp)
+                .alpha(heroAlpha),
+        )
+        // Tilted prism ring around the globe, arriving
+        // with the orb (draw-phase progress read only).
+        PrismRing(
+            progress = { bubble.value },
+            modifier = Modifier
+                .size(width = 366.dp, height = 204.dp)
+                .align(Alignment.TopCenter)
+                .offset(y = 282.dp)
                 .alpha(heroAlpha),
         )
         GlassBubble(
@@ -284,6 +295,7 @@ private fun BalloonCta(
             .height(56.dp)
             .clip(RoundedCornerShape(50))
             .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+            .border(1.dp, PrismCtaBrush, RoundedCornerShape(50))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
