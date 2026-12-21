@@ -116,7 +116,6 @@ import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.apiProvidersItems
 import com.vibelocal.app.ui.common.ExternalLinkRow
 import com.vibelocal.app.ui.common.SectionCard
-import com.vibelocal.app.ui.onboarding.MOBILE_CATALOG_ANDROID
 import com.vibelocal.app.ui.onboarding.MobileCatalogEntry
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -131,9 +130,9 @@ import com.vibelocal.app.ui.common.TenderCard
 import com.vibelocal.app.ui.common.topScrollFade
 
 /**
- * Hub (parity spec §2.3, routes `/hub/` + `/hub/$modelId`): the curated
- * mobile catalog FIRST (the 18 Android entries from the reference's
- * published `models/mobile.json`), with Hugging Face search as a
+ * Hub (parity spec §2.3, routes `/hub/` + `/hub/$modelId`): the
+ * benchmarked catalog FIRST (exact measured configs from the live
+ * Vibe Bench leaderboard only), with Hugging Face search as a
  * secondary "Search more on Hugging Face" section — never the other way
  * round. Below the catalog: models already on this device, downloads in
  * progress, the HF browser, and local import / remote server (Vibe Local
@@ -222,19 +221,20 @@ fun HubScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Curated catalog, locally filtered: the query matches name or
-    // description, and the fit switch hides entries that need more RAM
-    // than the phone has free. Recommended (onboarding-default) entries
-    // sort first.
+    // Benchmarked catalog, locally filtered: only exact measured
+    // Vibe Bench configs reach state.catalogEntries. The query
+    // matches name or description, and the fit switch hides
+    // entries that need more RAM than the phone has free. Entries
+    // keep leaderboard rank order.
     val catalogQuery = state.catalogQuery.trim().lowercase()
-    val catalog = MOBILE_CATALOG_ANDROID.filter { entry ->
+    val catalog = state.catalogEntries.filter { entry ->
         (catalogQuery.isEmpty() ||
             entry.name.lowercase().contains(catalogQuery) ||
             context.getString(entry.descriptionRes).lowercase().contains(catalogQuery) ||
             entry.filename.lowercase().contains(catalogQuery) ||
             "gguf".contains(catalogQuery)) &&
             (!state.catalogFitOnly || viewModel.entryFits(entry))
-    }.sortedByDescending { it.isOnboarding }
+    }
 
     // Models page (user, 2026-12-12: "make our Models page like
     // this" — reference 1000057959_11_1w8f.png): back arrow, big
@@ -250,11 +250,10 @@ fun HubScreen(
     var tagFilter by remember { mutableStateOf<String?>(null) }
     var installedQuery by remember { mutableStateOf("") }
 
-    // Tag chips only for badges the catalog actually carries
-    // (vision, thinking, fast, everyday, agentic, multilingual,
-    // efficient, MTP, Q4_K_M) — no invented "Uncensored" tag.
-    val catalogTags = remember {
-        MOBILE_CATALOG_ANDROID.flatMap { it.badges }
+    // Tag chips only for badges the benchmarked catalog actually
+    // carries (its quants and thinking) — no invented tags.
+    val catalogTags = remember(state.catalogEntries) {
+        state.catalogEntries.flatMap { it.badges }
             .groupingBy { it }.eachCount().entries
             .sortedByDescending { it.value }
     }
@@ -279,7 +278,7 @@ fun HubScreen(
             if (!collapsedDownloads.add(download.filename)) {
                 continue
             }
-            val entry = MOBILE_CATALOG_ANDROID.firstOrNull {
+            val entry = state.catalogEntries.firstOrNull {
                 it.filename == download.filename
             }
             if (entry != null && revealedCatalogId == entry.id) {
@@ -425,7 +424,7 @@ fun HubScreen(
                 }
                 item {
                     Text(
-                        text = stringResource(R.string.models_popular),
+                        text = stringResource(R.string.models_benchmarked_title),
                         style = MaterialTheme.typography.bodyLarge.copy(fontSize = 15.sp),
                         color = kimiMutedTextColor(),
                     )
@@ -434,10 +433,17 @@ fun HubScreen(
                     item {
                         EmptyHint(
                             stringResource(
-                                if (state.catalogFitOnly && catalogQuery.isEmpty()) {
-                                    R.string.hub_no_fit_all
-                                } else {
-                                    R.string.hub_no_match
+                                when {
+                                    state.catalogLoading ->
+                                        R.string.models_benchmarked_loading
+                                    state.catalogLoadFailed &&
+                                        catalogQuery.isEmpty() &&
+                                        !state.catalogFitOnly ->
+                                        R.string.models_benchmarked_unavailable
+                                    state.catalogFitOnly &&
+                                        catalogQuery.isEmpty() ->
+                                        R.string.hub_no_fit_all
+                                    else -> R.string.hub_no_match
                                 },
                             ),
                         )
@@ -1473,7 +1479,8 @@ private fun catalogCardName(entry: MobileCatalogEntry): String =
  * token (Gemma "E2B"), or the filename's size token. Null when the
  * catalog carries none — never invented. */
 private fun catalogCardParams(entry: MobileCatalogEntry): String? =
-    CATALOG_PARAMS_PAREN.find(entry.name)?.groupValues?.get(1)
+    entry.paramsLabel
+        ?: CATALOG_PARAMS_PAREN.find(entry.name)?.groupValues?.get(1)
         ?: CATALOG_PARAMS_EFFECTIVE.find(entry.name)?.groupValues?.get(1)
         ?: parseModelDisplayName(entry.filename).size
 

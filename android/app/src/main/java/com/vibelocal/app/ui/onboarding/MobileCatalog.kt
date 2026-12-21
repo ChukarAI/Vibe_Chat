@@ -62,6 +62,11 @@ data class MobileCatalogEntry(
      * the size and the hash describe the same file.
      */
     val sha256: String? = null,
+    /** Parameter label from the leaderboard row, when known. */
+    val paramsLabel: String? = null,
+    /** Exact leaderboard quant, when the filename alone would
+     * not parse it back (Q6_K, NVFP4, UD-Q8_K_XL). */
+    val quantLabel: String? = null,
 ) {
     /** "<owner>/<repo>" — id is "<owner>/<repo>/<file.gguf>". */
     val repo: String get() = id.substringBeforeLast("/")
@@ -73,7 +78,7 @@ data class MobileCatalogEntry(
      * speed/score rows then never match this entry, rather than a
      * row for a different quant being shown on its card.
      */
-    val quant: String get() = CATALOG_QUANT_REGEX.find(filename)?.value ?: "unknown"
+    val quant: String get() = quantLabel ?: CATALOG_QUANT_REGEX.find(filename)?.value ?: "unknown"
     val mmprojFilename: String? get() = mmprojId?.substringAfterLast("/")
     /** Total bytes to fetch (model + mmproj when present). */
     val totalSizeBytes: Long get() = sizeBytes + (mmprojSizeBytes ?: 0L)

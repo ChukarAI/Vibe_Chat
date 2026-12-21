@@ -756,3 +756,17 @@ data class VibeBenchRank(
             entryQuant != "UNKNOWN" && rowQuant == entryQuant
     }
 }
+
+/** One exact measured config from the public Vibe Bench
+ * leaderboard: the repo and GGUF filename that were actually
+ * benchmarked, at that quant. Estimated rows never become
+ * catalog configs. */
+data class VibeBenchCatalogConfig(
+    val modelId: String,
+    val quant: String,
+    val filename: String,
+    val totalParamsB: Double?,
+    val supportsThinking: Boolean,
+    val rank: Int,
+    val score: Double,
+)

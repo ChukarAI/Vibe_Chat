@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Model, प्रारूप या quant</string>
     <string name="models_popular">लोकप्रिय Models</string>
+    <string name="models_benchmarked_title">Vibe Bench पर बेंचमार्क किए गए</string>
+    <string name="models_benchmarked_desc">Vibe Bench पर बेंचमार्क किया गया</string>
+    <string name="models_benchmarked_loading">बेंचमार्क किए गए मॉडल लोड हो रहे हैं…</string>
+    <string name="models_benchmarked_unavailable">Vibe Bench कैटलॉग लोड नहीं हो सका। कनेक्शन जांचें और Models फिर खोलें।</string>
     <string name="models_downloading">डाउनलोड हो रहा है</string>
     <string name="models_pause">रोकें</string>
     <string name="models_likely_run">चलने की संभावना</string>

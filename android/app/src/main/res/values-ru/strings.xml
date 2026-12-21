@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Модель, формат или квант</string>
     <string name="models_popular">Популярные модели</string>
+    <string name="models_benchmarked_title">Измерены в Vibe Bench</string>
+    <string name="models_benchmarked_desc">Измерено в Vibe Bench</string>
+    <string name="models_benchmarked_loading">Загрузка измеренных моделей…</string>
+    <string name="models_benchmarked_unavailable">Не удалось загрузить каталог Vibe Bench. Проверьте соединение и снова откройте Models.</string>
     <string name="models_downloading">Скачивание</string>
     <string name="models_pause">Пауза</string>
     <string name="models_likely_run">Скорее всего запустится</string>

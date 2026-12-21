@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Modell, Format oder Quant</string>
     <string name="models_popular">Beliebte Modelle</string>
+    <string name="models_benchmarked_title">Auf Vibe Bench gemessen</string>
+    <string name="models_benchmarked_desc">Auf Vibe Bench gemessen</string>
+    <string name="models_benchmarked_loading">Gemessene Modelle werden geladen…</string>
+    <string name="models_benchmarked_unavailable">Der Vibe-Bench-Katalog konnte nicht geladen werden. Verbindung prüfen und Models erneut öffnen.</string>
     <string name="models_downloading">Wird heruntergeladen</string>
     <string name="models_pause">Pause</string>
     <string name="models_likely_run">Läuft wahrscheinlich</string>

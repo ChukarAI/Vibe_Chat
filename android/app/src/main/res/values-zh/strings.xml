@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">模型、格式或量化</string>
     <string name="models_popular">热门模型</string>
+    <string name="models_benchmarked_title">已在 Vibe Bench 测评</string>
+    <string name="models_benchmarked_desc">已在 Vibe Bench 测评</string>
+    <string name="models_benchmarked_loading">正在加载已测评模型…</string>
+    <string name="models_benchmarked_unavailable">无法加载 Vibe Bench 目录。请检查连接并重新打开 Models。</string>
     <string name="models_downloading">下载中</string>
     <string name="models_pause">暂停</string>
     <string name="models_likely_run">很可能能运行</string>

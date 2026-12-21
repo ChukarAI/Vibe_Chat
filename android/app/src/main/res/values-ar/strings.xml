@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">النموذج أو الصيغة أو التكميم</string>
     <string name="models_popular">النماذج الشائعة</string>
+    <string name="models_benchmarked_title">تم قياسها في Vibe Bench</string>
+    <string name="models_benchmarked_desc">تم قياسه في Vibe Bench</string>
+    <string name="models_benchmarked_loading">جارٍ تحميل النماذج المقاسة…</string>
+    <string name="models_benchmarked_unavailable">تعذر تحميل كتالوج Vibe Bench. تحقق من الاتصال وأعد فتح Models.</string>
     <string name="models_downloading">جارٍ التنزيل</string>
     <string name="models_pause">إيقاف مؤقت</string>
     <string name="models_likely_run">من المرجح أن يعمل</string>

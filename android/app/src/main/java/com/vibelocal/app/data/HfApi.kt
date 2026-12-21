@@ -49,6 +49,8 @@ data class HfModel(
 data class HfFile(
     val filename: String,
     val sizeBytes: Long?,
+    /** LFS SHA-256 (`oid`) when the Hub reports a usable one. */
+    val sha256: String? = null,
 ) {
     /** True for a vision projection (mmproj) file. */
     val isMmproj: Boolean get() = filename.contains("mmproj", ignoreCase = true)
@@ -159,7 +161,9 @@ class HfApi {
                     val name = s.str("rfilename").takeIf { it.isNotBlank() } ?: continue
                     val lfs = s.optJSONObject("lfs")
                     val size = if (lfs != null && !lfs.isNull("size")) lfs.optLong("size") else null
-                    files += HfFile(name, size)
+                    val oid = lfs?.optString("oid")?.lowercase()
+                        ?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
+                    files += HfFile(name, size, oid)
                 }
                 HfModelDetail(repoId, files)
             }

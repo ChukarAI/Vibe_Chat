@@ -1397,6 +1397,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Modèle, format ou quantification</string>
     <string name="models_popular">Modèles populaires</string>
+    <string name="models_benchmarked_title">Mesurés sur Vibe Bench</string>
+    <string name="models_benchmarked_desc">Mesuré sur Vibe Bench</string>
+    <string name="models_benchmarked_loading">Chargement des modèles mesurés…</string>
+    <string name="models_benchmarked_unavailable">Impossible de charger le catalogue Vibe Bench. Vérifiez votre connexion et rouvrez Models.</string>
     <string name="models_downloading">Téléchargement</string>
     <string name="models_pause">Pause</string>
     <string name="models_likely_run">Tournera probablement</string>

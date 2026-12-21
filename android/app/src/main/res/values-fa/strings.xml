@@ -1403,6 +1403,10 @@
     <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">مدل، فرمت یا کوانت</string>
     <string name="models_popular">مدل‌های محبوب</string>
+    <string name="models_benchmarked_title">بنچمارک‌شده در Vibe Bench</string>
+    <string name="models_benchmarked_desc">در Vibe Bench بنچمارک شده است</string>
+    <string name="models_benchmarked_loading">در حال بارگذاری مدل‌های بنچمارک‌شده…</string>
+    <string name="models_benchmarked_unavailable">کاتالوگ Vibe Bench بارگذاری نشد. اتصال را بررسی کن و Models را دوباره باز کن.</string>
     <string name="models_downloading">در حال دانلود</string>
     <string name="models_pause">مکث</string>
     <string name="models_likely_run">احتمالاً اجرا می‌شود</string>

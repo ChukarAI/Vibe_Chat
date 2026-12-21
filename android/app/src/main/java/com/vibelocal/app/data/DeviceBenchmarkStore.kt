@@ -258,71 +258,146 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
             }.getOrDefault(emptyList())
         }
 
-    /**
-     * Public Vibe Bench ranks for catalog cards. One cached GET of
-     * the public configs leaderboard (6 h on disk, so opening Models
-     * does not hit the worker/D1 every time); rank is the position
-     * among configs sorted by overall score. Only model_id, quant
-     * and overall_score are read. No match or no network = no rank,
-     * never an invented number.
-     */
-    suspend fun vibeBenchRanks(): List<VibeBenchRank> =
+    /** Raw public configs leaderboard body, cached 6 h on disk
+     * so opening Models does not hit the worker/D1 every time.
+     * A stale cache is used when the network fails; no body at
+     * all returns null and callers show no invented data. */
+    private suspend fun leaderboardBody(): String? =
         withContext(Dispatchers.IO) {
             val cache = rankCacheFile()
             val fresh = cache.isFile &&
                 System.currentTimeMillis() - cache.lastModified() < 6 * 60 * 60 * 1000L
-            val body = if (fresh) {
-                runCatching { cache.readText() }.getOrNull()
-            } else {
-                runCatching {
-                    val url = DeviceBenchmarkPayload.SUBMIT_URL.replace(
-                        "/api/telemetry/device",
-                        "/api/leaderboard?view=configs",
-                    )
-                    val conn = URL(url).openConnection() as HttpURLConnection
-                    try {
-                        conn.connectTimeout = 15_000
-                        conn.readTimeout = 15_000
-                        if (conn.responseCode !in 200..299) {
-                            null
-                        } else {
-                            conn.inputStream.bufferedReader().readText().also {
-                                runCatching { cache.writeText(it) }
-                            }
-                        }
-                    } finally {
-                        conn.disconnect()
-                    }
-                }.getOrNull() ?: runCatching { cache.readText() }.getOrNull()
-            } ?: return@withContext emptyList()
-            runCatching {
-                val trimmed = body.trim()
-                val rows = if (trimmed.startsWith("[")) {
-                    JSONArray(trimmed)
-                } else {
-                    val root = JSONObject(trimmed)
-                    root.optJSONArray("rows") ?: root.optJSONArray("configs")
-                        ?: root.optJSONArray("results")
-                        ?: root.optJSONArray("leaderboard") ?: JSONArray()
+            if (fresh) {
+                runCatching { cache.readText() }.getOrNull()?.let {
+                    return@withContext it
                 }
-                val configs = (0 until rows.length()).mapNotNull { i ->
-                    val r = rows.optJSONObject(i) ?: return@mapNotNull null
-                    val score = r.optDouble("overall_score", Double.NaN)
-                    val modelId = r.optString("model_id")
-                        .takeIf { it.isNotBlank() && it != "null" }
-                        ?: r.optString("hf_repo_id")
-                    val quant = r.optString("quant")
-                    if (!score.isFinite() || score <= 0 ||
-                        modelId.isBlank() || quant.isBlank()
-                    ) {
+            }
+            runCatching {
+                val url = DeviceBenchmarkPayload.SUBMIT_URL.replace(
+                    "/api/telemetry/device",
+                    "/api/leaderboard?view=configs",
+                )
+                val conn = URL(url).openConnection() as HttpURLConnection
+                try {
+                    conn.connectTimeout = 15_000
+                    conn.readTimeout = 15_000
+                    if (conn.responseCode !in 200..299) {
                         null
                     } else {
-                        Triple(modelId, quant, score)
+                        conn.inputStream.bufferedReader().readText().also {
+                            runCatching { cache.writeText(it) }
+                        }
                     }
-                }.sortedByDescending { it.third }
-                configs.mapIndexed { index, (modelId, quant, score) ->
+                } finally {
+                    conn.disconnect()
+                }
+            }.getOrNull() ?: runCatching { cache.readText() }.getOrNull()
+        }
+
+    private fun leaderboardRows(body: String): List<JSONObject> {
+        val trimmed = body.trim()
+        val rows = if (trimmed.startsWith("[")) {
+            JSONArray(trimmed)
+        } else {
+            val root = JSONObject(trimmed)
+            root.optJSONArray("rows") ?: root.optJSONArray("configs")
+                ?: root.optJSONArray("results")
+                ?: root.optJSONArray("leaderboard") ?: JSONArray()
+        }
+        return (0 until rows.length()).mapNotNull { rows.optJSONObject(it) }
+    }
+
+    private fun rowModelId(row: JSONObject): String =
+        row.optString("model_id")
+            .takeIf { it.isNotBlank() && it != "null" }
+            ?: row.optString("hf_repo_id")
+
+    /**
+     * Public Vibe Bench ranks for catalog cards. Rank is the
+     * position among configs sorted by overall score. Only
+     * model_id, quant and overall_score are read. No match or
+     * no network = no rank, never an invented number.
+     */
+    suspend fun vibeBenchRanks(): List<VibeBenchRank> {
+        val body = leaderboardBody() ?: return emptyList()
+        return runCatching {
+            leaderboardRows(body).mapNotNull { r ->
+                val score = r.optDouble("overall_score", Double.NaN)
+                val modelId = rowModelId(r)
+                val quant = r.optString("quant")
+                if (!score.isFinite() || score <= 0 ||
+                    modelId.isBlank() || quant.isBlank()
+                ) {
+                    null
+                } else {
+                    Triple(modelId, quant, score)
+                }
+            }.sortedByDescending { it.third }
+                .mapIndexed { index, (modelId, quant, score) ->
                     VibeBenchRank(modelId, quant, index + 1, score)
                 }
-            }.getOrDefault(emptyList())
-        }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Exact measured configs for the Models catalog (user,
+     * 2026-12-21: only models benchmarked on bench.chukarai.cv).
+     * Estimated rows are excluded. Thinking-mode duplicates of
+     * the same repo + quant + file collapse to their best
+     * score, keeping that config's leaderboard rank.
+     */
+    suspend fun vibeBenchCatalogConfigs(): List<com.vibelocal.app.core.VibeBenchCatalogConfig> {
+        val body = leaderboardBody() ?: return emptyList()
+        return runCatching {
+            val ranked = leaderboardRows(body).mapNotNull { r ->
+                val score = r.optDouble("overall_score", Double.NaN)
+                val modelId = rowModelId(r)
+                val quant = r.optString("quant")
+                if (!score.isFinite() || score <= 0 ||
+                    modelId.isBlank() || quant.isBlank()
+                ) {
+                    null
+                } else {
+                    r to score
+                }
+            }.sortedByDescending { it.second }
+            val best = linkedMapOf<String, com.vibelocal.app.core.VibeBenchCatalogConfig>()
+            ranked.forEachIndexed { index, (r, score) ->
+                if (r.optBoolean("is_estimated", false)) return@forEachIndexed
+                val modelId = rowModelId(r)
+                val quant = r.optString("quant").trim()
+                val filename = r.optString("gguf_filename").trim()
+                if (!modelId.contains("/") ||
+                    !filename.endsWith(".gguf", ignoreCase = true) ||
+                    quant.isBlank() || quant.equals("unknown", ignoreCase = true)
+                ) {
+                    return@forEachIndexed
+                }
+                val key = "${modelId.lowercase()}|${quant.uppercase()}|${filename.lowercase()}"
+                if (key in best) return@forEachIndexed
+                val modes = r.optJSONArray("supported_reasoning_modes")
+                val supportsThinking = if (modes != null) {
+                    (0 until modes.length()).any {
+                        val mode = modes.optString(it).lowercase()
+                        mode.isNotBlank() && mode != "off" && mode != "none"
+                    }
+                } else {
+                    val mode = r.optString("reasoning_mode").lowercase()
+                    mode.isNotBlank() && mode != "off" && mode != "none"
+                }
+                best[key] = com.vibelocal.app.core.VibeBenchCatalogConfig(
+                    modelId = modelId,
+                    quant = quant,
+                    filename = filename,
+                    totalParamsB = r.optDouble("total_params_b", Double.NaN)
+                        .takeIf { it.isFinite() && it > 0 },
+                    supportsThinking = supportsThinking,
+                    rank = index + 1,
+                    score = score,
+                )
+            }
+            best.values.sortedBy { it.rank }
+        }.getOrDefault(emptyList())
+    }
+
 }

@@ -33,6 +33,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 data class ModelsUiState(
@@ -76,6 +78,12 @@ data class ModelsUiState(
     val deviceStats: List<com.vibelocal.app.core.DeviceSpeedStat> = emptyList(),
     /** Public Vibe Bench quality ranks, matched by repo + quant. */
     val vibeBenchRanks: List<com.vibelocal.app.core.VibeBenchRank> = emptyList(),
+    /** Models catalog: exact measured Vibe Bench configs only,
+     * resolved to their real Hugging Face files. Never the old
+     * static catalog and never an estimated leaderboard row. */
+    val catalogEntries: List<MobileCatalogEntry> = emptyList(),
+    val catalogLoading: Boolean = true,
+    val catalogLoadFailed: Boolean = false,
 )
 
 /** A picked file whose name collides with an existing model. */
@@ -119,12 +127,157 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { it.copy(vibeBenchRanks = ranks) }
             }
         }
+        viewModelScope.launch { loadBenchmarkCatalog() }
         viewModelScope.launch {
             container.downloads.states.collect { states ->
                 _state.update {
                     it.copy(downloads = states.values.sortedBy { d -> d.filename.lowercase() })
                 }
             }
+        }
+    }
+
+    private fun catalogCacheFile() =
+        File(container.dataDirs.dataDirPath, "vibe_bench_catalog_cache.json")
+
+    private suspend fun cachedCatalog(): List<MobileCatalogEntry> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray(catalogCacheFile().readText())
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val id = o.optString("id")
+                    val size = o.optLong("sizeBytes", 0L)
+                    if (!id.contains("/") || size <= 0) {
+                        null
+                    } else {
+                        MobileCatalogEntry(
+                            id = id,
+                            name = o.optString("name").ifBlank {
+                                id.substringBeforeLast("/").substringAfterLast("/")
+                            },
+                            descriptionRes = R.string.models_benchmarked_desc,
+                            sizeBytes = size,
+                            mmprojId = null,
+                            mmprojSizeBytes = null,
+                            forceCpu = false,
+                            supportsThinking = o.optBoolean("supportsThinking"),
+                            badges = o.optJSONArray("badges")?.let { badges ->
+                                (0 until badges.length()).mapNotNull {
+                                    badges.optString(it).takeIf { b -> b.isNotBlank() }
+                                }
+                            } ?: emptyList(),
+                            isOnboarding = false,
+                            sha256 = o.optString("sha256").takeIf { it.isNotBlank() },
+                            paramsLabel = o.optString("paramsLabel")
+                                .takeIf { it.isNotBlank() },
+                            quantLabel = o.optString("quantLabel")
+                                .takeIf { it.isNotBlank() },
+                        )
+                    }
+                }
+            }.getOrDefault(emptyList())
+        }
+
+    private suspend fun cacheCatalog(entries: List<MobileCatalogEntry>) =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val arr = JSONArray()
+                entries.forEach { entry ->
+                    arr.put(
+                        JSONObject()
+                            .put("id", entry.id)
+                            .put("name", entry.name)
+                            .put("sizeBytes", entry.sizeBytes)
+                            .put("supportsThinking", entry.supportsThinking)
+                            .put("badges", JSONArray(entry.badges))
+                            .put("sha256", entry.sha256 ?: "")
+                            .put("paramsLabel", entry.paramsLabel ?: "")
+                            .put("quantLabel", entry.quantLabel ?: ""),
+                    )
+                }
+                catalogCacheFile().writeText(arr.toString())
+            }
+            Unit
+        }
+
+    /**
+     * Builds the Models catalog from the live public Vibe Bench
+     * leaderboard only. Each measured config is resolved against
+     * its Hugging Face repo so the card shows the exact file's
+     * real size and SHA-256; a config whose file cannot be
+     * resolved is left out rather than shown with invented data.
+     * The last resolved catalog is cached for offline opening;
+     * a successful refresh replaces it wholesale, so a model
+     * removed from the leaderboard leaves the catalog too.
+     */
+    private suspend fun loadBenchmarkCatalog() {
+        val cached = cachedCatalog()
+        if (cached.isNotEmpty()) {
+            _state.update {
+                it.copy(catalogEntries = cached, catalogLoading = false)
+            }
+        }
+        val configs = container.deviceBenchmark.vibeBenchCatalogConfigs()
+        if (configs.isEmpty()) {
+            _state.update {
+                it.copy(
+                    catalogLoading = false,
+                    catalogLoadFailed = cached.isEmpty(),
+                )
+            }
+            return
+        }
+        val filesByRepo = configs.map { it.modelId }.distinct()
+            .associateWith { repo ->
+                hf.modelFiles(repo, hfToken()).getOrNull()?.files
+                    ?.associateBy { it.filename } ?: emptyMap()
+            }
+        val entries = configs.mapNotNull { config ->
+            val file = filesByRepo[config.modelId]?.get(config.filename)
+                ?: return@mapNotNull null
+            val size = file.sizeBytes?.takeIf { it > 0 }
+                ?: return@mapNotNull null
+            val name = config.modelId.substringAfterLast("/")
+                .removeSuffix("-GGUF").removeSuffix("_GGUF")
+                .removeSuffix("-gguf").removeSuffix("_gguf")
+            MobileCatalogEntry(
+                id = "${config.modelId}/${config.filename}",
+                name = name,
+                descriptionRes = R.string.models_benchmarked_desc,
+                sizeBytes = size,
+                mmprojId = null,
+                mmprojSizeBytes = null,
+                forceCpu = false,
+                supportsThinking = config.supportsThinking,
+                badges = listOfNotNull(
+                    config.quant,
+                    "thinking".takeIf { config.supportsThinking },
+                ),
+                isOnboarding = false,
+                sha256 = file.sha256,
+                paramsLabel = config.totalParamsB?.let {
+                    "%.1fB".format(java.util.Locale.US, it)
+                },
+                quantLabel = config.quant,
+            )
+        }
+        if (entries.isEmpty()) {
+            _state.update {
+                it.copy(
+                    catalogLoading = false,
+                    catalogLoadFailed = cached.isEmpty(),
+                )
+            }
+            return
+        }
+        cacheCatalog(entries)
+        _state.update {
+            it.copy(
+                catalogEntries = entries,
+                catalogLoading = false,
+                catalogLoadFailed = false,
+            )
         }
     }
 
