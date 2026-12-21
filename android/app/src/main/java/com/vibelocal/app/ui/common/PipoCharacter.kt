@@ -225,15 +225,17 @@ fun PipoCharacter(
  * [diameter] is the circle size the user picks in Settings ->
  * Customization; the character scales inside it, inset so the
  * leaf and wings stay within the ring. The Customization
- * preview wears this exact component at the exact diameter,
- * so what is previewed is what the chat shows.
+ * preview wears this exact circle at the exact diameter but
+ * empty ([showCharacter] = false, user 2026-12-21); the chat
+ * top bar keeps PIPO inside it.
  */
 @Composable
 fun PipoCircle(
-    state: PipoState,
+    state: PipoState = PipoState.IDLE,
     character: String = "pipo",
     diameter: Dp,
     ring: Color,
+    showCharacter: Boolean = true,
     contentDescription: String? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -251,11 +253,13 @@ fun PipoCircle(
             .border(2.dp, ring, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        PipoCharacter(
-            state = state,
-            character = character,
-            contentDescription = contentDescription,
-            modifier = Modifier.size(shownDiameter * 0.8f),
-        )
+        if (showCharacter) {
+            PipoCharacter(
+                state = state,
+                character = character,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(shownDiameter * 0.8f),
+            )
+        }
     }
 }

@@ -156,7 +156,6 @@ import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.PipoCircle
-import com.vibelocal.app.ui.common.PipoState
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
@@ -2154,16 +2153,15 @@ private fun AppearancePreview(
                 )
             }
         }
-        // PIPO inside its circle at the top centre of the
-        // preview (user, 2026-12-21): the same component and
-        // the exact diameter the chat top bar wears, so the
-        // size picked in the section below is what is seen
-        // here. Never an empty circle.
+        // Empty circle at the top centre of the preview
+        // (user, 2026-12-21): the same circle and exact
+        // diameter the chat top bar wears, so the size picked
+        // in the section below is what is seen here, but with
+        // no character inside it. PIPO stays in the chat.
         PipoCircle(
-            state = PipoState.IDLE,
-            character = state.pipoCharacter,
             diameter = state.pipoSize.sizeDp,
             ring = ring,
+            showCharacter = false,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .zIndex(1f),

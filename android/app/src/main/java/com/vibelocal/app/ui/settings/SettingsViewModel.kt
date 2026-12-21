@@ -85,8 +85,6 @@ data class SettingsUiState(
     val bubbleGradient: Boolean = true,
     /** Diameter of the circle PIPO lives in (Customization). */
     val pipoSize: PipoSize = PipoSize.MEDIUM,
-    /** Active agent's character variant, for the preview. */
-    val pipoCharacter: String = "pipo",
     /** Chat background dressing (Settings -> Customization). */
     val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     /** Temperature ring ceiling °C (Settings → Customization). */
@@ -219,19 +217,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { it.copy(lanState = lan) }
             }
         }
-        refreshPipoCharacter()
         refreshModels()
-    }
-
-    /** Active agent's character for the Customization preview. */
-    private fun refreshPipoCharacter() {
-        viewModelScope.launch {
-            val pals = container.pals.list()
-            val active = pals.firstOrNull {
-                it.id == container.prefs.activeAssistantId
-            } ?: pals.firstOrNull()
-            _state.update { it.copy(pipoCharacter = active?.character ?: "pipo") }
-        }
     }
 
     /** PIPO circle size (Settings -> Customization): persists;
