@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">表面效果</string>
     <string name="settings_surface_effect_glass">玻璃</string>
     <string name="settings_surface_effect_frosted">磨砂</string>
+    <string name="settings_bubble_gradient_title">聊天泡泡</string>
+    <string name="settings_bubble_gradient_gradient">渐变</string>
+    <string name="settings_bubble_gradient_flat">纯色</string>
     <string name="settings_background_title">聊天背景</string>
     <string name="settings_background_particles_always">上升形状始终开启</string>
     <string name="settings_background_particles_always_body">让上升形状保留在整个聊天背后，而不只是空的主页。模型休眠时它们会变成 z。</string>

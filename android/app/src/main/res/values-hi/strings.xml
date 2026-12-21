@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">सतह प्रभाव</string>
     <string name="settings_surface_effect_glass">काँच</string>
     <string name="settings_surface_effect_frosted">फ़्रॉस्टेड</string>
+    <string name="settings_bubble_gradient_title">चैट बबल</string>
+    <string name="settings_bubble_gradient_gradient">ग्रेडिएंट</string>
+    <string name="settings_bubble_gradient_flat">फ्लैट</string>
     <string name="settings_background_title">चैट पृष्ठभूमि</string>
     <string name="settings_background_particles_always">उठती आकृतियाँ हमेशा चालू</string>
     <string name="settings_background_particles_always_body">उठती आकृतियाँ केवल खाली होम के पीछे नहीं, पूरी चैट के पीछे रखें। model सोते समय वे z बन जाती हैं।</string>

@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
             val liveThemeMode by container.themeModeFlow.collectAsStateWithLifecycle()
             val surfaceEffect by container.surfaceEffectFlow.collectAsStateWithLifecycle()
             val chatBackground by container.chatBackgroundFlow.collectAsStateWithLifecycle()
+            val bubbleGradient by container.bubbleGradientFlow.collectAsStateWithLifecycle()
             val liveDark = resolveDarkTheme(liveThemeMode, systemDark)
             // Touch the bar appearance only when it actually
             // flips: re-applying it on every recomposition (every
@@ -102,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 accent = accent,
                 surfaceEffect = surfaceEffect,
                 chatBackground = chatBackground,
+                bubbleGradient = bubbleGradient,
             ) {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 // X-style cold-start zoom through the VL star; the

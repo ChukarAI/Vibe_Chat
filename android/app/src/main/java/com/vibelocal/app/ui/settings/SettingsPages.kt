@@ -164,6 +164,7 @@ import com.vibelocal.app.ui.common.KeyValueRow
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
+import com.vibelocal.app.ui.theme.bubbleGradientBrush
 import com.vibelocal.app.ui.theme.hairlineColor
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
@@ -1285,6 +1286,7 @@ fun InterfacePage(
                 state = state,
                 onModeChange = viewModel::setThemeMode,
                 onSurfaceEffectChange = viewModel::setSurfaceEffect,
+                onBubbleGradientChange = viewModel::setBubbleGradient,
             )
         }
         item(key = "customization-chatTheme") {
@@ -1446,6 +1448,7 @@ fun InterfacePage(
                     viewModel.setChatBackground(
                         com.vibelocal.app.data.ChatBackgroundSettings(),
                     )
+                    viewModel.setBubbleGradient(true)
                 }) {
                     Text(stringResource(R.string.settings_interface_reset))
                 }
@@ -2048,6 +2051,7 @@ private fun AppearancePreview(
     state: SettingsUiState,
     onModeChange: (ThemeMode) -> Unit,
     onSurfaceEffectChange: (SurfaceEffect) -> Unit,
+    onBubbleGradientChange: (Boolean) -> Unit,
 ) {
     val frameShape = RoundedCornerShape(
         topStart = 30.dp,
@@ -2199,6 +2203,7 @@ private fun AppearancePreview(
                     height = 59.dp,
                     radius = 16.dp,
                     accent = false,
+                    gradient = state.bubbleGradient,
                     modifier = Modifier.align(Alignment.Start),
                 )
                 PreviewBubble(
@@ -2206,6 +2211,7 @@ private fun AppearancePreview(
                     height = 42.dp,
                     radius = 16.dp,
                     accent = true,
+                    gradient = state.bubbleGradient,
                     modifier = Modifier.align(Alignment.End),
                 )
                 PreviewBubble(
@@ -2213,6 +2219,7 @@ private fun AppearancePreview(
                     height = 21.dp,
                     radius = 11.dp,
                     accent = false,
+                    gradient = state.bubbleGradient,
                     modifier = Modifier.align(Alignment.Start),
                 )
                 PreviewBubble(
@@ -2220,6 +2227,7 @@ private fun AppearancePreview(
                     height = 20.dp,
                     radius = 10.dp,
                     accent = true,
+                    gradient = state.bubbleGradient,
                     modifier = Modifier.align(Alignment.End),
                 )
                 // Cut off by the frame's bottom edge, like the
@@ -2230,6 +2238,7 @@ private fun AppearancePreview(
                     height = 64.dp,
                     radius = 16.dp,
                     accent = false,
+                    gradient = state.bubbleGradient,
                     modifier = Modifier.align(Alignment.Start),
                 )
             }
@@ -2319,6 +2328,138 @@ private fun AppearancePreview(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
+    // Bubble fill toggle, centred under the preview (user,
+    // 2026-12-21): gradient theme bubbles (the default) or the
+    // flat pastel. The sample bubbles above show it live.
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+    ) {
+        BubbleGradientToggle(
+            gradient = state.bubbleGradient,
+            ring = ring,
+            onGradientChange = onBubbleGradientChange,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                text = stringResource(R.string.settings_bubble_gradient_title),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                text = stringResource(
+                    if (state.bubbleGradient) {
+                        R.string.settings_bubble_gradient_gradient
+                    } else {
+                        R.string.settings_bubble_gradient_flat
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    }
+}
+
+/**
+ * Circular bubble-fill toggle centred under the preview, same
+ * design language as the corner toggles: surface circle,
+ * accent ring, soft shadow, no ripple. Inside sits a miniature
+ * chat bubble filled exactly as the real bubbles are — theme
+ * gradient or flat pastel — so the icon IS the state. Tap
+ * flips it; the preview bubbles and the chat follow live.
+ */
+@Composable
+private fun BubbleGradientToggle(
+    gradient: Boolean,
+    ring: Color,
+    onGradientChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reduced = rememberReducedMotion()
+    val description = stringResource(R.string.settings_bubble_gradient_title) +
+        ": " + stringResource(
+            if (gradient) {
+                R.string.settings_bubble_gradient_gradient
+            } else {
+                R.string.settings_bubble_gradient_flat
+            },
+        ) + " → " + stringResource(
+            if (gradient) {
+                R.string.settings_bubble_gradient_flat
+            } else {
+                R.string.settings_bubble_gradient_gradient
+            },
+        )
+    Box(
+        modifier = modifier
+            .size(56.dp)
+            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .border(PreviewFrameStroke, ring, CircleShape)
+            .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                onGradientChange(!gradient)
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = gradient,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (scaleIn(tween(500, delayMillis = 200)) +
+                        fadeIn(tween(500, delayMillis = 200))) togetherWith
+                        (scaleOut(tween(500)) + fadeOut(tween(500)))
+                }
+            },
+            label = "bubbleGradientIcon",
+        ) { current ->
+            val bubble = MaterialTheme.colorScheme.primaryContainer
+            Box(
+                modifier = Modifier
+                    .width(30.dp)
+                    .height(24.dp)
+                    .clip(
+                        RoundedCornerShape(
+                            topStart = 9.dp,
+                            topEnd = 9.dp,
+                            bottomStart = 9.dp,
+                            bottomEnd = 3.dp,
+                        ),
+                    )
+                    .then(
+                        if (current) {
+                            Modifier.background(
+                                bubbleGradientBrush(
+                                    bubble,
+                                    LocalVibeDark.current,
+                                ),
+                            )
+                        } else {
+                            Modifier.background(bubble)
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(3) {
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .background(
+                                    MaterialTheme.colorScheme
+                                        .onPrimaryContainer,
+                                    CircleShape,
+                                ),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -2520,18 +2661,28 @@ private fun PreviewBubble(
     height: Dp,
     radius: Dp,
     accent: Boolean,
+    gradient: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    // Same fill rule as the real chat bubbles, so the preview
+    // shows the gradient/flat choice live (user, 2026-12-21).
+    val color = if (accent) {
+        MaterialTheme.colorScheme.primaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
     Box(
         modifier = modifier
             .width(width)
             .height(height)
             .clip(RoundedCornerShape(radius))
-            .background(
-                if (accent) {
-                    MaterialTheme.colorScheme.primaryContainer
+            .then(
+                if (gradient) {
+                    Modifier.background(
+                        bubbleGradientBrush(color, LocalVibeDark.current),
+                    )
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
+                    Modifier.background(color)
                 },
             ),
     )

@@ -1147,6 +1147,9 @@
     <string name="settings_surface_effect_title">افکت سطح</string>
     <string name="settings_surface_effect_glass">شیشه‌ای</string>
     <string name="settings_surface_effect_frosted">مات</string>
+    <string name="settings_bubble_gradient_title">حباب‌های گپ</string>
+    <string name="settings_bubble_gradient_gradient">گرادیان</string>
+    <string name="settings_bubble_gradient_flat">تخت</string>
     <string name="settings_background_title">پس‌زمینهٔ چت</string>
     <string name="settings_background_particles_always">شکل‌های بالا‌رونده همیشه روشن</string>
     <string name="settings_background_particles_always_body">شکل‌های بالا‌رونده را پشت کل چت نگه دار، نه فقط صفحهٔ خالی خانه. وقتی مدل می‌خوابد، به z تبدیل می‌شوند.</string>

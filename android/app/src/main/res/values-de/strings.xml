@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">Oberflächeneffekt</string>
     <string name="settings_surface_effect_glass">Glas</string>
     <string name="settings_surface_effect_frosted">Mattiert</string>
+    <string name="settings_bubble_gradient_title">Chat-Blasen</string>
+    <string name="settings_bubble_gradient_gradient">Verlauf</string>
+    <string name="settings_bubble_gradient_flat">Flach</string>
     <string name="settings_background_title">Chat-Hintergrund</string>
     <string name="settings_background_particles_always">Aufsteigende Formen immer ein</string>
     <string name="settings_background_particles_always_body">Behalte die aufsteigenden Formen hinter dem ganzen Chat, nicht nur dem leeren Start. Sie werden zu z, während das Modell schläft.</string>

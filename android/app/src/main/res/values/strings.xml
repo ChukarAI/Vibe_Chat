@@ -1210,6 +1210,9 @@
     <string name="settings_surface_effect_title">Surface effect</string>
     <string name="settings_surface_effect_glass">Glass</string>
     <string name="settings_surface_effect_frosted">Frosted</string>
+    <string name="settings_bubble_gradient_title">Chat bubbles</string>
+    <string name="settings_bubble_gradient_gradient">Gradient</string>
+    <string name="settings_bubble_gradient_flat">Flat</string>
     <string name="settings_background_title">Chat background</string>
     <string name="settings_background_particles_always">Rising shapes always on</string>
     <string name="settings_background_particles_always_body">Keep the rising shapes behind the whole chat, not just the empty home. They become z\'s while the model sleeps.</string>

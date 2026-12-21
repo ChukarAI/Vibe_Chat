@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">تأثير السطح</string>
     <string name="settings_surface_effect_glass">زجاج</string>
     <string name="settings_surface_effect_frosted">مصنفر</string>
+    <string name="settings_bubble_gradient_title">فقاعات المحادثة</string>
+    <string name="settings_bubble_gradient_gradient">متدرج</string>
+    <string name="settings_bubble_gradient_flat">مسطح</string>
     <string name="settings_background_title">خلفية الدردشة</string>
     <string name="settings_background_particles_always">الأشكال الصاعدة دائمًا مفعلة</string>
     <string name="settings_background_particles_always_body">إبقاء الأشكال الصاعدة خلف الدردشة كلها، لا الصفحة الرئيسية الفارغة فقط. تصبح حرف z أثناء نوم النموذج.</string>

@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">Эффект поверхности</string>
     <string name="settings_surface_effect_glass">Стекло</string>
     <string name="settings_surface_effect_frosted">Матовый</string>
+    <string name="settings_bubble_gradient_title">Пузыри чата</string>
+    <string name="settings_bubble_gradient_gradient">Градиент</string>
+    <string name="settings_bubble_gradient_flat">Плоский</string>
     <string name="settings_background_title">Фон чата</string>
     <string name="settings_background_particles_always">Поднимающиеся фигуры всегда включены</string>
     <string name="settings_background_particles_always_body">Держать поднимающиеся фигуры за всем чатом, а не только за пустым главным экраном. Пока модель спит, они становятся буквами z.</string>

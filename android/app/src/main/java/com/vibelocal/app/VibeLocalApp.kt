@@ -60,6 +60,11 @@ class AppContainer(val appContext: Context) {
      * picking Glass/Frosted in Customization applies live. */
     val surfaceEffectFlow = MutableStateFlow(prefs.surfaceEffect)
 
+    /** Chat bubble gradient/flat, reactive like the accent:
+     * the Customization toggle applies live in chat and in
+     * the preview. Gradient is the default. */
+    val bubbleGradientFlow = MutableStateFlow(prefs.bubbleGradient)
+
     /** Chat background dressing, reactive like the accent:
      * picking shapes/pattern in Customization applies live. */
     val chatBackgroundFlow = MutableStateFlow(prefs.chatBackground)

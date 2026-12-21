@@ -290,7 +290,9 @@ import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.ui.theme.PoppinsBody
 import com.vibelocal.app.ui.theme.LocalVibeAccent
+import com.vibelocal.app.ui.theme.LocalVibeBubbleGradient
 import com.vibelocal.app.ui.theme.LocalVibeChatBackground
+import com.vibelocal.app.ui.theme.bubbleGradientBrush
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.LocalVibeSurfaceEffect
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -3697,7 +3699,25 @@ private fun MessageBubble(
                                 }
                             }
                             .clip(bubbleShape)
-                            .background(bubbleColor)
+                            // Theme gradient by default, flat
+                            // pastel when the user picks it in
+                            // Customization (2026-12-21). Error
+                            // bubbles stay flat: the error colour
+                            // must read as an error, not dressing.
+                            .then(
+                                if (LocalVibeBubbleGradient.current &&
+                                    !message.isError
+                                ) {
+                                    Modifier.background(
+                                        bubbleGradientBrush(
+                                            bubbleColor,
+                                            LocalVibeDark.current,
+                                        ),
+                                    )
+                                } else {
+                                    Modifier.background(bubbleColor)
+                                },
+                            )
                             .then(
                                 if (message.isError) {
                                     Modifier.border(

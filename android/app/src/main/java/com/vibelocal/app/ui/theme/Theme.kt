@@ -16,8 +16,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import com.vibelocal.app.data.AccentColor
@@ -43,6 +47,44 @@ val LocalVibeSurfaceEffect = staticCompositionLocalOf { SurfaceEffect.GLASS }
 /** Chat background dressing the user picked (plain/off default).
  * The chat background field and the Customization preview read it. */
 val LocalVibeChatBackground = staticCompositionLocalOf { ChatBackgroundSettings() }
+
+/** Chat bubble fill: theme gradient (default) or flat theme
+ * pastel (user, 2026-12-21). Message bubbles and the
+ * Customization preview read it. */
+val LocalVibeBubbleGradient = staticCompositionLocalOf { true }
+
+/**
+ * The bubble gradient over [color] (the theme pastel for the
+ * user bubble, the assistant surface for its bubble): a lighter
+ * top-left melting through the exact colour to a slightly
+ * deeper bottom-right, diagonal like the prism references.
+ * The middle stop IS the flat colour, so text contrast stays
+ * the measured flat-bubble contrast over most of the bubble;
+ * the deepened tail stays within 10-16% toward black, which
+ * keeps near-black text on pastels (and white on the charcoal
+ * bubble) readable at every point.
+ */
+fun bubbleGradientBrush(color: Color, dark: Boolean): Brush {
+    // A dark fill (BLACK accent, dark assistant surface) carries
+    // light text: lightening it 45% toward white dropped that
+    // text to 3.67:1, so dark fills lighten 25% instead (7.16:1
+    // on the charcoal bubble, measured). Pastels carry near-black
+    // text and can lighten freely.
+    val lighten = when {
+        color.luminance() < 0.2f -> 0.25f
+        dark -> 0.18f
+        else -> 0.45f
+    }
+    return Brush.linearGradient(
+        colors = listOf(
+            lerp(color, Color.White, lighten),
+            color,
+            lerp(color, Color.Black, if (dark) 0.16f else 0.10f),
+        ),
+        start = Offset.Zero,
+        end = Offset.Infinite,
+    )
+}
 
 /** Functional status colours (measured ≥ 4.5:1 on bg and card, both themes). */
 @Composable
@@ -282,6 +324,7 @@ fun VibeLocalTheme(
     accent: AccentColor = AccentColor.SILVER,
     surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
     chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
+    bubbleGradient: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
@@ -334,6 +377,7 @@ fun VibeLocalTheme(
             LocalVibeAccent provides accent,
             LocalVibeSurfaceEffect provides surfaceEffect,
             LocalVibeChatBackground provides chatBackground,
+            LocalVibeBubbleGradient provides bubbleGradient,
             // Default content colour for anything not inside a
             // Surface/Scaffold (drawer sheet, onboarding): without
             // this, uncoloured Text falls back to black and vanishes

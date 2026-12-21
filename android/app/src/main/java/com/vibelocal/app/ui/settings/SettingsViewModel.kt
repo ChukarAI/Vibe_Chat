@@ -80,6 +80,8 @@ data class SettingsUiState(
     val temperatureUnit: TemperatureUnit = TemperatureUnit.CELSIUS,
     /** Floating-surface material (Settings -> Customization). */
     val surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
+    /** Chat bubble fill: theme gradient (default) or flat. */
+    val bubbleGradient: Boolean = true,
     /** Chat background dressing (Settings -> Customization). */
     val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     /** Temperature ring ceiling °C (Settings → Customization). */
@@ -172,6 +174,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             accentColor = container.prefs.accentColor,
             temperatureUnit = container.prefs.temperatureUnit,
             surfaceEffect = container.prefs.surfaceEffect,
+            bubbleGradient = container.prefs.bubbleGradient,
                 chatBackground = container.prefs.chatBackground,
                 tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
             appVersion = readAppVersion(container),
@@ -285,6 +288,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 accentColor = container.prefs.accentColor,
                 temperatureUnit = container.prefs.temperatureUnit,
                 surfaceEffect = container.prefs.surfaceEffect,
+                bubbleGradient = container.prefs.bubbleGradient,
                 chatBackground = container.prefs.chatBackground,
                 tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
@@ -490,6 +494,14 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Chat background dressing: writes prefs + the container
      * flow, applies live in chat and the preview. */
+    /** Chat bubble gradient/flat: writes prefs + the container
+     * flow, applies live in chat and the preview. */
+    fun setBubbleGradient(gradient: Boolean) {
+        container.prefs.bubbleGradient = gradient
+        container.bubbleGradientFlow.value = gradient
+        _state.update { it.copy(bubbleGradient = gradient) }
+    }
+
     fun setChatBackground(settings: ChatBackgroundSettings) {
         container.prefs.chatBackground = settings
         container.chatBackgroundFlow.value = settings
@@ -539,6 +551,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         container.themeModeFlow.value = container.prefs.themeMode
         container.surfaceEffectFlow.value = container.prefs.surfaceEffect
         container.chatBackgroundFlow.value = container.prefs.chatBackground
+        container.bubbleGradientFlow.value = container.prefs.bubbleGradient
         refresh()
     }
 

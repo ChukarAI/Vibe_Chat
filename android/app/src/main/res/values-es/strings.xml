@@ -1141,6 +1141,9 @@
     <string name="settings_surface_effect_title">Efecto de superficie</string>
     <string name="settings_surface_effect_glass">Cristal</string>
     <string name="settings_surface_effect_frosted">Esmerilado</string>
+    <string name="settings_bubble_gradient_title">Burbujas de chat</string>
+    <string name="settings_bubble_gradient_gradient">Degradado</string>
+    <string name="settings_bubble_gradient_flat">Plano</string>
     <string name="settings_background_title">Fondo del chat</string>
     <string name="settings_background_particles_always">Formas ascendentes siempre activadas</string>
     <string name="settings_background_particles_always_body">Mantener las formas ascendentes tras todo el chat, no solo en el inicio vacío. Se convierten en z cuando el modelo duerme.</string>

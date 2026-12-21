@@ -305,6 +305,13 @@ class AppPrefs(context: Context) {
             .getOrDefault(SurfaceEffect.GLASS)
         set(value) = sp.edit().putString(KEY_SURFACE_EFFECT, value.name).apply()
 
+    /** Chat bubble fill (Settings -> Customization): a soft
+     * theme gradient (default, user 2026-12-21) or the flat
+     * theme pastel. */
+    var bubbleGradient: Boolean
+        get() = sp.getBoolean(KEY_BUBBLE_GRADIENT, true)
+        set(value) = sp.edit().putBoolean(KEY_BUBBLE_GRADIENT, value).apply()
+
     /** Chat background dressing (Settings -> Customization).
      * Plain/off by default; see [ChatBackgroundSettings]. */
     var chatBackground: ChatBackgroundSettings
@@ -829,6 +836,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ACCENT_SILVER_MIGRATED = "accent_silver_migrated"
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
         private const val KEY_SURFACE_EFFECT = "surface_effect"
+        private const val KEY_BUBBLE_GRADIENT = "bubble_gradient"
         private const val KEY_BG_PARTICLES_ALWAYS_ON = "bg_particles_always_on"
         private const val KEY_BG_PARTICLE_SHAPE = "bg_particle_shape"
         private const val KEY_BG_PATTERN = "bg_pattern"
