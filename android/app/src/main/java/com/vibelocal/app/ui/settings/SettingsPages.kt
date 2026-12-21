@@ -1496,8 +1496,8 @@ private fun BackgroundSwipeCard(
     val accent = MaterialTheme.colorScheme.primary
     Column(
         modifier = modifier
-            .height(168.dp)
-            .clip(RoundedCornerShape(24.dp))
+            .height(96.dp)
+            .clip(RoundedCornerShape(20.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .pointerInput(labels) {
                 detectHorizontalDragGestures(
@@ -1529,12 +1529,12 @@ private fun BackgroundSwipeCard(
             .semantics {
                 contentDescription = "$title: ${labels[selectedIndex]}"
             }
-            .padding(horizontal = 12.dp, vertical = 16.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
+            style = MaterialTheme.typography.titleSmall,
             color = accent,
             maxLines = 1,
         )
@@ -1542,7 +1542,7 @@ private fun BackgroundSwipeCard(
         // Option wheel on its side: the chosen label centred
         // and sharp, neighbours faint and tilted at the edges.
         Box(
-            modifier = Modifier.fillMaxWidth().height(44.dp),
+            modifier = Modifier.fillMaxWidth().height(30.dp),
             contentAlignment = Alignment.Center,
         ) {
             labels.forEachIndexed { index, label ->
@@ -1562,12 +1562,12 @@ private fun BackgroundSwipeCard(
                     val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.graphicsLayer {
-                            translationX = distance * 92.dp.toPx()
+                            translationX = distance * 76.dp.toPx()
                             alpha = 0.14f + 0.86f * closeness
                             val scale = 0.72f + 0.28f * closeness
                             scaleX = scale
@@ -1578,12 +1578,12 @@ private fun BackgroundSwipeCard(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(5.dp))
         // Accent dot under the chosen option, like the
         // thinking wheel's dot beside the level.
         Box(
             modifier = Modifier
-                .size(7.dp)
+                .size(6.dp)
                 .background(accent, CircleShape),
         )
         Spacer(Modifier.weight(1f))
