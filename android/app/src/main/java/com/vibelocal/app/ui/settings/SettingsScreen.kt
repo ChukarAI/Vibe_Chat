@@ -63,7 +63,6 @@ import kotlinx.coroutines.launch
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.Pal
-import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.ui.pals.AssistantListContent
 import com.vibelocal.app.ui.vibebench.PerformanceSettingsPage
@@ -71,8 +70,6 @@ import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.NavigationGuard
-import com.vibelocal.app.ui.common.PipoCharacter
-import com.vibelocal.app.ui.common.PipoState
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -351,7 +348,12 @@ fun SettingsScreen(
                 val rows = section.rows.filter { row ->
                     stringResource(row.titleRes).contains(query, ignoreCase = true) ||
                         titleMatches(row.titleRes, query) ||
-                        (row.subtitle?.contains(query, ignoreCase = true) == true)
+                        (row.subtitle?.contains(query, ignoreCase = true) == true) ||
+                        // PIPO circle size lives in Customization.
+                        (row.titleRes == R.string.settings_page_interface &&
+                            (stringResource(R.string.settings_pipo_size)
+                                .contains(query, ignoreCase = true) ||
+                                titleMatches(R.string.settings_pipo_size, query)))
                 }
                 val groupMatches = stringResource(section.titleRes)
                     .contains(query, ignoreCase = true) ||
@@ -373,7 +375,6 @@ fun SettingsScreen(
         var topProfile by remember { mutableStateOf<UserProfile?>(null) }
         var topAssistant by remember { mutableStateOf<Pal?>(null) }
         var agentMode by remember { mutableStateOf(container.prefs.agentModeEnabled) }
-        var pipoSize by remember { mutableStateOf(container.prefs.pipoSize) }
         LaunchedEffect(Unit) {
             topProfile = container.profile.load()
             val pals = container.pals.list()
@@ -389,7 +390,6 @@ fun SettingsScreen(
             R.string.settings_page_assistant,
             R.string.settings_page_hardware,
             R.string.settings_agent_mode,
-            R.string.settings_pipo_size,
         ).any {
             stringResource(it).contains(query, ignoreCase = true) ||
                 titleMatches(it, query)
@@ -461,85 +461,6 @@ fun SettingsScreen(
                                             container.prefs.agentModeEnabled = it
                                         },
                                     )
-                                }
-                                if (agentMode) {
-                                    HorizontalDivider(
-                                        thickness = 0.5.dp,
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = hairlineColor(),
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, top = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = stringResource(R.string.settings_pipo_size),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                        // Live preview at the exact size
-                                        // the chat top bar will wear, in a
-                                        // fixed slot so the row does not
-                                        // jump while choosing.
-                                        Box(
-                                            modifier = Modifier.size(72.dp),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            PipoCharacter(
-                                                state = PipoState.IDLE,
-                                                character = topAssistant?.character ?: "pipo",
-                                                modifier = Modifier.size(pipoSize.sizeDp),
-                                            )
-                                        }
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        PipoSize.entries.forEach { option ->
-                                            val selected = option == pipoSize
-                                            Box(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(CircleShape)
-                                                    .background(
-                                                        if (selected) {
-                                                            MaterialTheme.colorScheme.primaryContainer
-                                                        } else {
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                                        },
-                                                    )
-                                                    .selectable(
-                                                        selected = selected,
-                                                        role = Role.RadioButton,
-                                                        indication = null,
-                                                        interactionSource = remember {
-                                                            MutableInteractionSource()
-                                                        },
-                                                    ) {
-                                                        pipoSize = option
-                                                        container.prefs.pipoSize = option
-                                                    }
-                                                    .padding(horizontal = 4.dp, vertical = 8.dp),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                Text(
-                                                    text = stringResource(option.labelRes),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = if (selected) {
-                                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurface
-                                                    },
-                                                    maxLines = 1,
-                                                )
-                                            }
-                                        }
-                                    }
                                 }
                             }
                         }

@@ -2224,7 +2224,7 @@ fun ChatScreen(
             if (state.agentMode) {
                 val streamingNow by viewModel.streaming
                     .collectAsStateWithLifecycle()
-                com.vibelocal.app.ui.common.PipoCharacter(
+                com.vibelocal.app.ui.common.PipoCircle(
                     state = when {
                         state.loadError != null ->
                             com.vibelocal.app.ui.common.PipoState.ERROR
@@ -2239,8 +2239,9 @@ fun ChatScreen(
                         else -> com.vibelocal.app.ui.common.PipoState.IDLE
                     },
                     character = state.activePal?.character ?: "pipo",
+                    diameter = state.pipoSize.sizeDp,
+                    ring = state.accentColor.ring,
                     contentDescription = state.activePal?.name,
-                    modifier = Modifier.size(state.pipoSize.sizeDp),
                 )
                 Spacer(Modifier.weight(1f))
             }

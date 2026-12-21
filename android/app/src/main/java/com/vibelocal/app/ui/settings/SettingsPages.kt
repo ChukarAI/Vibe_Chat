@@ -134,6 +134,7 @@ import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AppPrefs
 import com.vibelocal.app.data.BackgroundPattern
 import com.vibelocal.app.data.ParticleShape
+import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.GenerationSettings
@@ -154,6 +155,8 @@ import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.VibeRadio
 import com.vibelocal.app.ui.common.VibeSlider
 import com.vibelocal.app.ui.common.InfoBanner
+import com.vibelocal.app.ui.common.PipoCircle
+import com.vibelocal.app.ui.common.PipoState
 import com.vibelocal.app.ui.common.LocalVibeAnimationsVisible
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
@@ -1103,6 +1106,53 @@ fun InterfacePage(
                 )
             }
         }
+        // PIPO circle size (user, 2026-12-21): the diameter of
+        // the circle the character lives in at the top of the
+        // chat. The control sits here, below the preview; the
+        // preview above wears the same circle at the same size.
+        item(key = "customization-pipoSize") {
+            SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_pipo_size)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PipoSize.entries.forEach { option ->
+                        val selected = option == state.pipoSize
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceContainerHigh
+                                    },
+                                )
+                                .selectable(
+                                    selected = selected,
+                                    role = Role.RadioButton,
+                                    indication = null,
+                                    interactionSource = remember { MutableInteractionSource() },
+                                ) { viewModel.setPipoSize(option) }
+                                .padding(horizontal = 4.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = stringResource(option.labelRes),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+        }
         item(key = "customization-background") {
             BackgroundSection(state = state, viewModel = viewModel)
         }
@@ -1255,6 +1305,7 @@ fun InterfacePage(
                         com.vibelocal.app.data.ChatBackgroundSettings(),
                     )
                     viewModel.setBubbleGradient(true)
+                    viewModel.setPipoSize(PipoSize.MEDIUM)
                 }) {
                     Text(stringResource(R.string.settings_interface_reset))
                 }
@@ -2103,6 +2154,20 @@ private fun AppearancePreview(
                 )
             }
         }
+        // PIPO inside its circle at the top centre of the
+        // preview (user, 2026-12-21): the same component and
+        // the exact diameter the chat top bar wears, so the
+        // size picked in the section below is what is seen
+        // here. Never an empty circle.
+        PipoCircle(
+            state = PipoState.IDLE,
+            character = state.pipoCharacter,
+            diameter = state.pipoSize.sizeDp,
+            ring = ring,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .zIndex(1f),
+        )
         SurfaceEffectToggle(
             effect = state.surfaceEffect,
             ring = ring,

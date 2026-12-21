@@ -156,8 +156,11 @@ data class ChatUiState(
      * agent's PIPO lives at the top of the chat; off = today's
      * chat, model pill only. */
     val agentMode: Boolean = false,
-    /** Size of the active agent's PIPO (Settings). */
+    /** Diameter of the circle PIPO lives in (Customization). */
     val pipoSize: PipoSize = PipoSize.MEDIUM,
+    /** Theme accent, for the PIPO circle ring. */
+    val accentColor: com.vibelocal.app.data.AccentColor =
+        com.vibelocal.app.data.AccentColor.SILVER,
     /** Tool action waiting for the user's Allow (kind +
      * plain-words description), or null. Every phone_* and
      * web search/fetch call parks here first. */
@@ -358,6 +361,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             showMemoryUsage = container.prefs.showMemoryUsage,
             avatarSize = container.prefs.avatarSize,
             pipoSize = container.prefs.pipoSize,
+            accentColor = container.accentColorFlow.value,
             chatFontSizeSp = container.prefs.chatFontSizeSp,
             tempWarningEnabled = container.prefs.tempWarningEnabled,
             temperatureUnit = container.prefs.temperatureUnit,
@@ -470,6 +474,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             container.prefs.reactionHeartColour,
                             accent.heartEmoji,
                         ),
+                        accentColor = accent,
                     )
                 }
             }

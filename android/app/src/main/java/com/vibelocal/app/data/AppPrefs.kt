@@ -717,8 +717,8 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_AGENT_MODE, false)
         set(value) = sp.edit().putBoolean(KEY_AGENT_MODE, value).apply()
 
-    /** Size of the active agent's PIPO at the top of the chat
-     * (Settings, under the agent-mode switch). */
+    /** Diameter of the circle PIPO lives in at the top of
+     * the chat (Settings -> Customization). */
     var pipoSize: PipoSize
         get() = runCatching {
             PipoSize.valueOf(sp.getString(KEY_PIPO_SIZE, null) ?: PipoSize.MEDIUM.name)

@@ -25,6 +25,7 @@ import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.LauncherIcon
+import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.SttModel
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.data.ThemeMode
@@ -82,6 +83,10 @@ data class SettingsUiState(
     val surfaceEffect: SurfaceEffect = SurfaceEffect.GLASS,
     /** Chat bubble fill: theme gradient (default) or flat. */
     val bubbleGradient: Boolean = true,
+    /** Diameter of the circle PIPO lives in (Customization). */
+    val pipoSize: PipoSize = PipoSize.MEDIUM,
+    /** Active agent's character variant, for the preview. */
+    val pipoCharacter: String = "pipo",
     /** Chat background dressing (Settings -> Customization). */
     val chatBackground: ChatBackgroundSettings = ChatBackgroundSettings(),
     /** Temperature ring ceiling °C (Settings → Customization). */
@@ -175,6 +180,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             temperatureUnit = container.prefs.temperatureUnit,
             surfaceEffect = container.prefs.surfaceEffect,
             bubbleGradient = container.prefs.bubbleGradient,
+            pipoSize = container.prefs.pipoSize,
                 chatBackground = container.prefs.chatBackground,
                 tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
             appVersion = readAppVersion(container),
@@ -213,7 +219,26 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 _state.update { it.copy(lanState = lan) }
             }
         }
+        refreshPipoCharacter()
         refreshModels()
+    }
+
+    /** Active agent's character for the Customization preview. */
+    private fun refreshPipoCharacter() {
+        viewModelScope.launch {
+            val pals = container.pals.list()
+            val active = pals.firstOrNull {
+                it.id == container.prefs.activeAssistantId
+            } ?: pals.firstOrNull()
+            _state.update { it.copy(pipoCharacter = active?.character ?: "pipo") }
+        }
+    }
+
+    /** PIPO circle size (Settings -> Customization): persists;
+     * the preview and the chat top bar follow the same pref. */
+    fun setPipoSize(size: PipoSize) {
+        container.prefs.pipoSize = size
+        _state.update { it.copy(pipoSize = size) }
     }
 
     fun refreshModels() {
@@ -289,6 +314,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
                 temperatureUnit = container.prefs.temperatureUnit,
                 surfaceEffect = container.prefs.surfaceEffect,
                 bubbleGradient = container.prefs.bubbleGradient,
+                pipoSize = container.prefs.pipoSize,
                 chatBackground = container.prefs.chatBackground,
                 tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
                 attachmentsEnabled = container.prefs.attachmentsEnabled,
@@ -315,6 +341,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             apiProviders = com.vibelocal.app.core.parseGridApiProviders(container.prefs.gridApiProviders),
             )
         }
+        refreshPipoCharacter()
         refreshModels()
     }
 

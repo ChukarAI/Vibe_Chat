@@ -1,12 +1,21 @@
 package com.vibelocal.app.ui.common
 
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
@@ -14,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -26,6 +36,9 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.vibelocal.app.ui.theme.kimiSoftShadow
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -202,5 +215,47 @@ fun PipoCharacter(
                 }
             }
         }
+    }
+}
+
+
+/**
+ * PIPO inside its circle: the disc the character lives in at
+ * the top of the chat (like the Muse / dots avatar circle).
+ * [diameter] is the circle size the user picks in Settings ->
+ * Customization; the character scales inside it, inset so the
+ * leaf and wings stay within the ring. The Customization
+ * preview wears this exact component at the exact diameter,
+ * so what is previewed is what the chat shows.
+ */
+@Composable
+fun PipoCircle(
+    state: PipoState,
+    character: String = "pipo",
+    diameter: Dp,
+    ring: Color,
+    contentDescription: String? = null,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val shownDiameter by animateDpAsState(
+        targetValue = diameter,
+        animationSpec = if (reducedMotion) snap() else tween(280),
+        label = "pipoCircleSize",
+    )
+    Box(
+        modifier = modifier
+            .size(shownDiameter)
+            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.2f))
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .border(2.dp, ring, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        PipoCharacter(
+            state = state,
+            character = character,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(shownDiameter * 0.8f),
+        )
     }
 }
