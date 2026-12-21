@@ -621,6 +621,15 @@ private fun SettingsTopBar(onBack: () -> Unit, modifier: Modifier = Modifier) {
  * the search field. The X clears the query and restores the full
  * list. The field never takes focus on its own — the keyboard opens
  * only when the user taps it.
+ *
+ * Behind the pill sits the backdrop from the user's reference
+ * (2026-12-21): a soft sheet/shadow and a page-background veil
+ * reaching past the pill's own bounds — above it, to the screen
+ * edges and through the bottom padding — so rows scrolling under
+ * or peeking around the capsule melt away instead of staying
+ * readable through the gaps. It is drawn behind the pill and
+ * attached to it, so it rises with the keyboard, and it is
+ * pointer-transparent: touches still reach the rows underneath.
  */
 @Composable
 private fun SettingsSearchPill(
@@ -628,47 +637,102 @@ private fun SettingsSearchPill(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surface,
-        shadowElevation = 8.dp,
-    ) {
-        TextField(
-            value = query,
-            onValueChange = onQueryChange,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.settings_search_hint)) },
-            leadingIcon = {
-                Icon(
-                    painter = painterResource(R.drawable.ic_keyline_search),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+    val backdrop = settingsPageBackground()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .drawBehind {
+                // Veil: transparent well above the pill, nearly
+                // opaque by its lower edge, so text and buttons
+                // underneath fade into the page instead of
+                // showing through around the capsule.
+                val veilTop = -36.dp.toPx()
+                val veilBottom = size.height + 18.dp.toPx()
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to backdrop.copy(alpha = 0f),
+                        0.32f to backdrop.copy(alpha = 0.42f),
+                        0.58f to backdrop.copy(alpha = 0.82f),
+                        1f to backdrop.copy(alpha = 0.97f),
+                        startY = veilTop,
+                        endY = veilBottom,
+                    ),
+                    topLeft = Offset(-16.dp.toPx(), veilTop),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width + 32.dp.toPx(),
+                        veilBottom - veilTop,
+                    ),
+                )
+                // The soft sheet peeking out below the pill in
+                // the reference: two offset, low-alpha rounded
+                // rects read as its shadowed lower edge without
+                // a blur pass.
+                val sheetRadius = androidx.compose.ui.geometry.CornerRadius(
+                    20.dp.toPx(),
+                    20.dp.toPx(),
+                )
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.07f),
+                    topLeft = Offset(-5.dp.toPx(), 10.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width + 10.dp.toPx(),
+                        size.height + 6.dp.toPx(),
+                    ),
+                    cornerRadius = sheetRadius,
+                )
+                drawRoundRect(
+                    color = backdrop.copy(alpha = 0.55f),
+                    topLeft = Offset(-5.dp.toPx(), 7.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(
+                        size.width + 10.dp.toPx(),
+                        size.height + 6.dp.toPx(),
+                    ),
+                    cornerRadius = sheetRadius,
                 )
             },
-            trailingIcon = if (query.isNotEmpty()) {
-                {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_keyline_x),
-                            contentDescription = stringResource(R.string.common_clear),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 8.dp,
+        ) {
+            TextField(
+                value = query,
+                onValueChange = onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(stringResource(R.string.settings_search_hint)) },
+                leadingIcon = {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_keyline_search),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                trailingIcon = if (query.isNotEmpty()) {
+                    {
+                        IconButton(onClick = { onQueryChange("") }) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_keyline_x),
+                                contentDescription = stringResource(R.string.common_clear),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                }
-            } else {
-                null
-            },
-            singleLine = true,
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                disabledContainerColor = Color.Transparent,
-                focusedIndicatorColor = Color.Transparent,
-                unfocusedIndicatorColor = Color.Transparent,
-                disabledIndicatorColor = Color.Transparent,
-            ),
-        )
+                } else {
+                    null
+                },
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    disabledContainerColor = Color.Transparent,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent,
+                    disabledIndicatorColor = Color.Transparent,
+                ),
+            )
+        }
     }
 }
 
