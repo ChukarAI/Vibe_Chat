@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">チャットを検索</string>
     <string name="drawer_search">検索</string>
     <string name="drawer_profile_local">ローカルプロフィール</string>
+    <string name="drawer_profile_stats">ハードウェア %1$d · 公開済み %2$d · %3$s</string>
+    <string name="drawer_profile_stats_no_published">ハードウェア %1$d · %2$s</string>
+    <string name="drawer_profile_public">公開</string>
+    <string name="drawer_profile_private">非公開</string>
     <string name="drawer_profile_hide_search">検索を隠す</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">アプリ CPU</string>

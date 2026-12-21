@@ -1483,6 +1483,10 @@
     <string name="drawer_search_chats">Search chats</string>
     <string name="drawer_search">Search</string>
     <string name="drawer_profile_local">Local profile</string>
+    <string name="drawer_profile_stats">%1$d hardware · %2$d published · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d hardware · %2$s</string>
+    <string name="drawer_profile_public">Public</string>
+    <string name="drawer_profile_private">Private</string>
     <string name="drawer_profile_hide_search">Hide search</string>
 
     <!-- Drawer live status strip -->

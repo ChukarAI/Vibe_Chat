@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">Chats suchen</string>
     <string name="drawer_search">Suche</string>
     <string name="drawer_profile_local">Lokales Profil</string>
+    <string name="drawer_profile_stats">%1$d Geräte · %2$d veröffentlicht · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d Geräte · %2$s</string>
+    <string name="drawer_profile_public">Öffentlich</string>
+    <string name="drawer_profile_private">Privat</string>
     <string name="drawer_profile_hide_search">Suche ausblenden</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">App-CPU</string>

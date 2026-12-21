@@ -112,8 +112,12 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.AppContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.ChukarProfileStats
+import com.vibelocal.app.core.ProfileStats
 import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.TemperatureUnit
@@ -1264,12 +1268,22 @@ private fun DrawerContent(
     var profile by remember {
         mutableStateOf(container.profile.cached())
     }
+    // Chukar Profile stats (Mentor contract): cached value at
+    // once, one GET per drawer open, never polled. Signed out
+    // the client sends nothing and this stays null, so the
+    // card keeps its local line with no invented numbers.
+    var profileStats by remember {
+        mutableStateOf<ProfileStats?>(ChukarProfileStats.cached(context))
+    }
     var searchRevealed by rememberSaveable { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     LaunchedEffect(visible) {
         if (visible) {
             profile = container.profile.load()
+            profileStats = withContext(Dispatchers.IO) {
+                ChukarProfileStats.refresh(context)
+            }
         } else {
             searchRevealed = false
         }
@@ -1753,7 +1767,29 @@ private fun DrawerContent(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = stringResource(
+                            text = profileStats?.let { stats ->
+                                val visibility = stringResource(
+                                    if (stats.isPublic) {
+                                        R.string.drawer_profile_public
+                                    } else {
+                                        R.string.drawer_profile_private
+                                    },
+                                )
+                                if (stats.publishedCount != null) {
+                                    stringResource(
+                                        R.string.drawer_profile_stats,
+                                        stats.hardwareCount,
+                                        stats.publishedCount,
+                                        visibility,
+                                    )
+                                } else {
+                                    stringResource(
+                                        R.string.drawer_profile_stats_no_published,
+                                        stats.hardwareCount,
+                                        visibility,
+                                    )
+                                }
+                            } ?: stringResource(
                                 if (profileName.isBlank()) {
                                     R.string.settings_my_profile_sub
                                 } else {

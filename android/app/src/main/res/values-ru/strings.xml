@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">Поиск чатов</string>
     <string name="drawer_search">Поиск</string>
     <string name="drawer_profile_local">Локальный профиль</string>
+    <string name="drawer_profile_stats">%1$d устройств · %2$d опубликовано · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d устройств · %2$s</string>
+    <string name="drawer_profile_public">Публичный</string>
+    <string name="drawer_profile_private">Личный</string>
     <string name="drawer_profile_hide_search">Скрыть поиск</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU приложения</string>

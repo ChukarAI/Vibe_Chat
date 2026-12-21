@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">Buscar chats</string>
     <string name="drawer_search">Buscar</string>
     <string name="drawer_profile_local">Perfil local</string>
+    <string name="drawer_profile_stats">%1$d equipos · %2$d publicados · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d equipos · %2$s</string>
+    <string name="drawer_profile_public">Público</string>
+    <string name="drawer_profile_private">Privado</string>
     <string name="drawer_profile_hide_search">Ocultar búsqueda</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU de la app</string>

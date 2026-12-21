@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">搜索聊天</string>
     <string name="drawer_search">搜索</string>
     <string name="drawer_profile_local">本地资料</string>
+    <string name="drawer_profile_stats">%1$d 台设备 · 已发布 %2$d · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d 台设备 · %2$s</string>
+    <string name="drawer_profile_public">公开</string>
+    <string name="drawer_profile_private">私密</string>
     <string name="drawer_profile_hide_search">隐藏搜索</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">应用 CPU</string>

@@ -1410,6 +1410,10 @@
     <string name="drawer_search_chats">جستجوی چت‌ها</string>
     <string name="drawer_search">جستجو</string>
     <string name="drawer_profile_local">پروفایل محلی</string>
+    <string name="drawer_profile_stats">%1$d سخت‌افزار · %2$d منتشرشده · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d سخت‌افزار · %2$s</string>
+    <string name="drawer_profile_public">عمومی</string>
+    <string name="drawer_profile_private">خصوصی</string>
     <string name="drawer_profile_hide_search">پنهان کردن جستجو</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU اپ</string>

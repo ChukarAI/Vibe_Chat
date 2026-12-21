@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">चैट खोजें</string>
     <string name="drawer_search">खोजें</string>
     <string name="drawer_profile_local">स्थानीय प्रोफ़ाइल</string>
+    <string name="drawer_profile_stats">%1$d डिवाइस · %2$d प्रकाशित · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d डिवाइस · %2$s</string>
+    <string name="drawer_profile_public">सार्वजनिक</string>
+    <string name="drawer_profile_private">निजी</string>
     <string name="drawer_profile_hide_search">खोज छिपाएँ</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">ऐप CPU</string>

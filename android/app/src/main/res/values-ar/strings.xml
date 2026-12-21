@@ -1404,6 +1404,10 @@
     <string name="drawer_search_chats">ابحث في الدردشات</string>
     <string name="drawer_search">بحث</string>
     <string name="drawer_profile_local">الملف الشخصي المحلي</string>
+    <string name="drawer_profile_stats">%1$d جهاز · %2$d منشور · %3$s</string>
+    <string name="drawer_profile_stats_no_published">%1$d جهاز · %2$s</string>
+    <string name="drawer_profile_public">عام</string>
+    <string name="drawer_profile_private">خاص</string>
     <string name="drawer_profile_hide_search">إخفاء البحث</string>
     <string name="strip_cpu">CPU</string>
     <string name="strip_cpu_app">CPU التطبيق</string>
