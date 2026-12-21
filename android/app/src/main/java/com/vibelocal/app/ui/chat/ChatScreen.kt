@@ -150,6 +150,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -162,6 +163,7 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -6554,6 +6556,32 @@ private fun Composer(
         bodyAlphaDark = if (expanded) 0.74f else 0.54f,
         edgeStrength = if (expanded) 1.6f else 1f,
     )
+    // Voice glow (user, 2026-12-21, from the liquid-glass voice
+    // recorder reference — the glow only, not its component):
+    // while listening, the capsule glows in the exact theme
+    // bubble colour and the glow breathes with the real
+    // microphone level (the same sampled RMS level that drives
+    // the waveform bars; silence settles it back down). The
+    // spring matches the reference's response 0.45 / damping
+    // 0.55. Light by construction: the animated value is read
+    // only inside the two draw lambdas below, so a glow frame
+    // redraws the capsule edge and never recomposes the
+    // composer; three flat rounded-rect layers, no blur pass,
+    // no shader. Reduced motion snaps to the level.
+    val voiceGlowColor = MaterialTheme.colorScheme.primaryContainer
+    val voiceGlowLevel = animateFloatAsState(
+        targetValue = if (voiceListening) {
+            voiceLevels.lastOrNull() ?: 0f
+        } else {
+            0f
+        },
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            spring(dampingRatio = 0.55f, stiffness = 195f)
+        },
+        label = "voiceGlow",
+    )
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth()
             .onGloballyPositioned { composerBoxWindow = it.positionInWindow() }
@@ -6586,6 +6614,31 @@ private fun Composer(
             .padding(horizontal = sideInset)
             .onGloballyPositioned {
                 onCapsuleBounds?.invoke(it.boundsInWindow())
+            }
+            // Outer half of the voice glow: three theme-colour
+            // layers behind the capsule, spreading and
+            // brightening with the voice level. Placed outside
+            // animateContentSize so its clip cannot cut the
+            // halo while the capsule morphs.
+            .drawBehind {
+                val level = voiceGlowLevel.value
+                if (level > 0.01f) {
+                    val radiusPx = composerRadius.toPx()
+                    for (layer in 3 downTo 1) {
+                        val expand = (2f + 5f * level).dp.toPx() * layer
+                        drawRoundRect(
+                            color = voiceGlowColor.copy(
+                                alpha = (0.10f + 0.22f * level) / layer,
+                            ),
+                            topLeft = Offset(-expand, -expand),
+                            size = Size(
+                                size.width + expand * 2f,
+                                size.height + expand * 2f,
+                            ),
+                            cornerRadius = CornerRadius(radiusPx + expand),
+                        )
+                    }
+                }
             }
             .animateContentSize(
                 // Same 280 ms FastOutSlowIn as the width inset, so
@@ -6631,7 +6684,48 @@ private fun Composer(
                     width = if (expanded) 1.dp else 0.75.dp,
                     brush = glass.rim,
                     shape = composerShape,
-                ),
+                )
+                // Inner half of the voice glow: a theme-colour
+                // rim just inside the capsule edge, drawn over
+                // the content's edge only, thickening and
+                // brightening with the voice level.
+                .drawWithContent {
+                    drawContent()
+                    val level = voiceGlowLevel.value
+                    if (level > 0.01f) {
+                        val radiusPx = composerRadius.toPx()
+                        val softWidth = (2f + 4f * level).dp.toPx()
+                        drawRoundRect(
+                            color = voiceGlowColor.copy(
+                                alpha = 0.06f + 0.18f * level,
+                            ),
+                            topLeft = Offset(softWidth / 2f, softWidth / 2f),
+                            size = Size(
+                                size.width - softWidth,
+                                size.height - softWidth,
+                            ),
+                            cornerRadius = CornerRadius(
+                                (radiusPx - softWidth / 2f).coerceAtLeast(0f),
+                            ),
+                            style = Stroke(width = softWidth),
+                        )
+                        val rimWidth = (1f + 2.5f * level).dp.toPx()
+                        drawRoundRect(
+                            color = voiceGlowColor.copy(
+                                alpha = 0.18f + 0.55f * level,
+                            ),
+                            topLeft = Offset(rimWidth / 2f, rimWidth / 2f),
+                            size = Size(
+                                size.width - rimWidth,
+                                size.height - rimWidth,
+                            ),
+                            cornerRadius = CornerRadius(
+                                (radiusPx - rimWidth / 2f).coerceAtLeast(0f),
+                            ),
+                            style = Stroke(width = rimWidth),
+                        )
+                    }
+                },
         ) {
         if (expanded) {
             Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
