@@ -400,8 +400,10 @@ pub struct ModelSpec {
 
 /// One catalog-verified file: the quant tag, the exact GGUF filename,
 /// and the file size in bytes as published in the reference mobile
-/// catalog (`models/mobile.json`, HEAD `b3830c6`, `updated_at` 2026-11-18). Measured, never estimated
-/// from bits-per-weight.
+/// catalog (`models/mobile.json`, HEAD `b3830c6`, `updated_at` 2026-11-18),
+/// corrected to the Hugging Face API `lfs.size` on 2026-12-21 for the
+/// six entries whose published size differed slightly from the API.
+/// Measured, never estimated from bits-per-weight.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeasuredFile {
     pub quant: String,
@@ -508,7 +510,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "LiquidAI/LFM2.5-VL-3B-GGUF",
             "LFM2.5-VL-3B-Q4_0.gguf",
             "Q4_0",
-            1593894112,
+            1593894944,
             "A lightweight vision-language model that reads screens, documents and the physical world",
             Some(("mmproj-LFM2.5-VL-3B-Q8_0.gguf", 583109120)),
             &["vision", "fast"],
@@ -519,7 +521,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "LiquidAI/LFM2.5-2.6B-GGUF",
             "LFM2.5-2.6B-Q4_K_M.gguf",
             "Q4_K_M",
-            1674454848,
+            1674455040,
             "On-device agentic model: plans, calls tools, handles multi-step tasks on your phone.",
             None,
             &["thinking", "agentic"],
@@ -541,7 +543,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "LiquidAI/LFM2.5-1.2B-Thinking-GGUF",
             "LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
             "Q4_K_M",
-            730895360,
+            730899072,
             "A reasoning model optimized for math, programming, and complex problem-solving.",
             None,
             &["thinking"],
@@ -563,7 +565,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "unsloth/gemma-4-E2B-it-GGUF",
             "gemma-4-E2B-it-Q4_K_M.gguf",
             "Q4_K_M",
-            3106736256,
+            3106738272,
             "A smaller, faster Gemma 4. Same multimodal abilities — text, photos, audio.",
             Some(("mmproj-F16.gguf", 985654080)),
             &["vision", "fast", "thinking"],
@@ -574,7 +576,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "unsloth/gemma-4-E4B-it-qat-mobile-GGUF",
             "gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf",
             "UD-Q2_K_XL",
-            3219530176,
+            3219532192,
             "The most powerful on-device Gemma 4. Quantization-aware, mobile-tuned build with multimodal vision.",
             Some(("mmproj-F16.gguf", 990372672)),
             &["vision", "thinking"],
@@ -585,7 +587,7 @@ pub fn model_registry() -> Vec<ModelSpec> {
             "unsloth/gemma-4-E2B-it-qat-mobile-GGUF",
             "gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
             "UD-Q2_K_XL",
-            2186184768,
+            2186186784,
             "A smaller, faster Gemma 4. Quantization-aware, mobile-tuned build with multimodal vision.",
             Some(("mmproj-F16.gguf", 985654080)),
             &["vision", "fast", "thinking"],
@@ -1185,7 +1187,8 @@ mod tests {
             assert_eq!(spec.active_params_b, 0.0);
         }
         // Spot-checks against models/mobile.json (HEAD b3830c6): exact
-        // filenames, sizes, mmproj, badges, forceCpu.
+        // filenames, sizes, mmproj, badges, forceCpu. The QAT size is
+        // the HF API `lfs.size` (2026-12-21 correction, see MeasuredFile).
         let bonsai27 = registry
             .iter()
             .find(|s| s.model_id == "Bonsai (27B)")
@@ -1202,7 +1205,7 @@ mod tests {
             .iter()
             .find(|s| s.model_id == "Gemma 4 E4B IT (QAT)")
             .expect("Gemma 4 E4B QAT is in the mobile catalog");
-        assert_eq!(qat.measured_files[0].size_bytes, 3219530176);
+        assert_eq!(qat.measured_files[0].size_bytes, 3219532192);
         assert_eq!(qat.measured_files[0].quant, "UD-Q2_K_XL");
         assert!(qat.force_cpu, "QAT mobile builds are CPU-forced");
         let lfm700 = registry

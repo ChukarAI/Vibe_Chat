@@ -54,11 +54,12 @@ data class MobileCatalogEntry(
      */
     val magnetUri: String? = null,
     /**
-     * Expected lowercase hex SHA-256 of the file, when known.
-     * Pinned 2026-12-21 from the Hugging Face API
-     * (`/api/models/<repo>/tree/main`, `lfs.oid`) only where
-     * `lfs.size` exactly matched [sizeBytes]; entries whose
-     * catalog size differed from the API size stay null.
+     * Expected lowercase hex SHA-256 of the file. Pinned for
+     * all 18 entries on 2026-12-21 from the Hugging Face API
+     * (`/api/models/<repo>/tree/main`, `lfs.oid`); where the
+     * published catalog size differed slightly from the API's
+     * `lfs.size`, [sizeBytes] was corrected to the API value so
+     * the size and the hash describe the same file.
      */
     val sha256: String? = null,
 ) {
@@ -146,25 +147,27 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         id = "LiquidAI/LFM2.5-VL-3B-GGUF/LFM2.5-VL-3B-Q4_0.gguf",
         name = "LFM2.5-VL-3B",
         descriptionRes = R.string.catalog_desc_lfm25_vl_3b,
-        sizeBytes = 1593894112L,
+        sizeBytes = 1593894944L,
         mmprojId = "LiquidAI/LFM2.5-VL-3B-GGUF/mmproj-LFM2.5-VL-3B-Q8_0.gguf",
         mmprojSizeBytes = 583109120L,
         forceCpu = false,
         supportsThinking = false,
         badges = listOf("vision", "fast"),
         isOnboarding = false,
+        sha256 = "364224c6bd45b4ff4bf8af71f7be384ea166fa0f573d68bc0b6e10ef9ae7ae58",
     ),
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-2.6B-GGUF/LFM2.5-2.6B-Q4_K_M.gguf",
         name = "LFM2.5-2.6B",
         descriptionRes = R.string.catalog_desc_lfm25_26b,
-        sizeBytes = 1674454848L,
+        sizeBytes = 1674455040L,
         mmprojId = null,
         mmprojSizeBytes = null,
         forceCpu = false,
         supportsThinking = true,
         badges = listOf("thinking", "agentic"),
         isOnboarding = false,
+        sha256 = "02a8b7e17487d326e46d68ce0ba24211e1b80a14c4cd0597fa73c1cd697f52ed",
     ),
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-VL-1.6B-GGUF/LFM2.5-VL-1.6B-Q4_0.gguf",
@@ -183,13 +186,14 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         id = "LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
         name = "LFM 2.5 Thinking (1.2B)",
         descriptionRes = R.string.catalog_desc_lfm25_thinking_12b,
-        sizeBytes = 730895360L,
+        sizeBytes = 730899072L,
         mmprojId = null,
         mmprojSizeBytes = null,
         forceCpu = false,
         supportsThinking = true,
         badges = listOf("thinking"),
         isOnboarding = false,
+        sha256 = "4a1e1824f71091f368137b6966094461019f6af3a5aadd96033bee59fc9eaeea",
     ),
     MobileCatalogEntry(
         id = "LiquidAI/LFM2-700M-GGUF/LFM2-700M-Q4_K_M.gguf",
@@ -226,37 +230,40 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         id = "unsloth/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_K_M.gguf",
         name = "Gemma 4 E2B IT",
         descriptionRes = R.string.catalog_desc_gemma4_e2b,
-        sizeBytes = 3106736256L,
+        sizeBytes = 3106738272L,
         mmprojId = "unsloth/gemma-4-E2B-it-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 985654080L,
         forceCpu = false,
         supportsThinking = true,
         badges = listOf("vision", "fast", "thinking"),
         isOnboarding = false,
+        sha256 = "740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8",
     ),
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E4B-it-qat-mobile-GGUF/gemma-4-E4B-it-qat-UD-Q2_K_XL.gguf",
         name = "Gemma 4 E4B IT (QAT)",
         descriptionRes = R.string.catalog_desc_gemma4_e4b_qat,
-        sizeBytes = 3219530176L,
+        sizeBytes = 3219532192L,
         mmprojId = "unsloth/gemma-4-E4B-it-qat-mobile-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 990372672L,
         forceCpu = true,
         supportsThinking = true,
         badges = listOf("vision", "thinking"),
         isOnboarding = false,
+        sha256 = "79dde517866cfbb5c00230b530de17910fc7fc78f8827554d0e14281ce5faf03",
     ),
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E2B-it-qat-mobile-GGUF/gemma-4-E2B-it-qat-UD-Q2_K_XL.gguf",
         name = "Gemma 4 E2B IT (QAT)",
         descriptionRes = R.string.catalog_desc_gemma4_e2b_qat,
-        sizeBytes = 2186184768L,
+        sizeBytes = 2186186784L,
         mmprojId = "unsloth/gemma-4-E2B-it-qat-mobile-GGUF/mmproj-F16.gguf",
         mmprojSizeBytes = 985654080L,
         forceCpu = true,
         supportsThinking = true,
         badges = listOf("vision", "fast", "thinking"),
         isOnboarding = false,
+        sha256 = "0a5bbc20f91f92da96ab4870fa71b356c45b8500a7b8b9c3e0eb48359b72da28",
     ),
     MobileCatalogEntry(
         id = "ggml-org/gemma-3-1b-it-GGUF/gemma-3-1b-it-Q4_K_M.gguf",
