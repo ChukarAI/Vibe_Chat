@@ -327,7 +327,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             apiProviders = com.vibelocal.app.core.parseGridApiProviders(container.prefs.gridApiProviders),
             )
         }
-        refreshPipoCharacter()
         refreshModels()
     }
 

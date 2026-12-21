@@ -518,6 +518,7 @@ fun HubScreen(
                                 },
                                 modifier = Modifier.weight(1f),
                             )
+                        }
                         if (rowEntries.size == 1) {
                             Spacer(Modifier.weight(1f))
                         }
