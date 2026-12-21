@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -24,6 +25,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -1314,15 +1316,16 @@ fun InterfacePage(
 }
 
 /**
- * Chat background (Settings -> Customization, user 2026-12-14):
- * plain/off by default. Rising shapes can stay always-on
- * behind the chat (dots / hearts / logo stars; they become
- * the z field while the model sleeps), and a single-motif
- * vector pattern can tile the background in the theme colour
- * or a hand-picked theme colour, always at low opacity. The
- * live preview above shows both as they are picked.
+ * Chat background (Settings -> Customization, user 2026-12-14;
+ * cards 2026-12-21): plain/off by default. Shape and Pattern
+ * are two side-by-side cards, swiped left/right with the same
+ * slow, heavy detent as the thinking wheel: swipe left for
+ * the next option (Plain -> Arcs -> ...), right for the
+ * previous, one option per swipe however far it goes. The
+ * cards carry no preview of their own; the live preview at
+ * the top of Customization updates as the choice lands. The
+ * always-on toggle sits below the cards, as it was.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewModel) {
     val background = state.chatBackground
@@ -1330,6 +1333,48 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
         shape = RoundedCornerShape(24.dp),
         title = stringResource(R.string.settings_background_title),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            BackgroundSwipeCard(
+                title = stringResource(R.string.settings_background_shape),
+                labels = listOf(
+                    stringResource(R.string.settings_background_shape_circle),
+                    stringResource(R.string.settings_background_shape_heart),
+                    stringResource(R.string.settings_background_shape_star),
+                ),
+                selectedIndex = background.particleShape.ordinal,
+                onSelect = { index ->
+                    viewModel.setChatBackground(
+                        background.copy(
+                            particleShape = ParticleShape.entries[index],
+                        ),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            BackgroundSwipeCard(
+                title = stringResource(R.string.settings_background_pattern),
+                labels = listOf(
+                    stringResource(R.string.settings_background_pattern_none),
+                    stringResource(R.string.settings_background_pattern_arcs),
+                    stringResource(R.string.settings_background_pattern_semicircles),
+                    stringResource(R.string.settings_background_pattern_scallops),
+                    stringResource(R.string.settings_background_pattern_sparks),
+                ),
+                selectedIndex = background.pattern.ordinal,
+                onSelect = { index ->
+                    viewModel.setChatBackground(
+                        background.copy(
+                            pattern = BackgroundPattern.entries[index],
+                        ),
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(text = stringResource(R.string.settings_background_particles_always))
@@ -1344,95 +1389,6 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
                 checked = background.particlesAlwaysOn,
                 onCheckedChange = {
                     viewModel.setChatBackground(background.copy(particlesAlwaysOn = it))
-                },
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(text = stringResource(R.string.settings_background_shape))
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_shape_circle),
-                selected = background.particleShape == ParticleShape.CIRCLE,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(particleShape = ParticleShape.CIRCLE),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_shape_heart),
-                selected = background.particleShape == ParticleShape.HEART,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(particleShape = ParticleShape.HEART),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_shape_star),
-                selected = background.particleShape == ParticleShape.STAR,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(particleShape = ParticleShape.STAR),
-                    )
-                },
-            )
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(text = stringResource(R.string.settings_background_pattern))
-        Spacer(Modifier.height(8.dp))
-        FlowRow(
-            modifier = Modifier.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_pattern_none),
-                selected = background.pattern == BackgroundPattern.NONE,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(pattern = BackgroundPattern.NONE),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_pattern_arcs),
-                selected = background.pattern == BackgroundPattern.ARCS,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(pattern = BackgroundPattern.ARCS),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_pattern_semicircles),
-                selected = background.pattern == BackgroundPattern.SEMICIRCLES,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(pattern = BackgroundPattern.SEMICIRCLES),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_pattern_scallops),
-                selected = background.pattern == BackgroundPattern.SCALLOPS,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(pattern = BackgroundPattern.SCALLOPS),
-                    )
-                },
-            )
-            BackgroundChoiceChip(
-                label = stringResource(R.string.settings_background_pattern_sparks),
-                selected = background.pattern == BackgroundPattern.SPARKS,
-                onSelect = {
-                    viewModel.setChatBackground(
-                        background.copy(pattern = BackgroundPattern.SPARKS),
-                    )
                 },
             )
         }
@@ -1459,6 +1415,178 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
                 },
             )
         }
+    }
+}
+
+/**
+ * One Shape/Pattern card: title at the top, the chosen option
+ * named below it (Plain, Arcs, ...), its neighbours faint at
+ * the sides like the thinking wheel laid on its side. Swipe
+ * left steps to the next option, right to the previous, with
+ * the wheel's heavy feel: the labels follow at a third of
+ * the finger, a step needs a long 72 dp drag, one swipe is
+ * exactly one option, and settling takes ~1.1 s. Tapping the
+ * card advances one option for accessibility. No preview
+ * inside the card (user, 2026-12-21); the Customization
+ * preview above is the preview.
+ */
+@Composable
+private fun BackgroundSwipeCard(
+    title: String,
+    labels: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = rememberReducedMotion()
+    // Virtual position, like the thinking wheel: wrapping
+    // continues in the step's own direction instead of
+    // spinning back through every option.
+    var targetPosition by remember(labels) {
+        mutableFloatStateOf(selectedIndex.toFloat())
+    }
+    LaunchedEffect(selectedIndex, labels) {
+        val currentIndex =
+            ((targetPosition.roundToInt() % labels.size) + labels.size) % labels.size
+        val forwardSteps = (selectedIndex - currentIndex + labels.size) % labels.size
+        if (forwardSteps != 0) targetPosition += forwardSteps
+    }
+    val selectStep: (Int) -> Unit = { direction ->
+        if (labels.size > 1) {
+            val currentIndex =
+                ((targetPosition.roundToInt() % labels.size) + labels.size) % labels.size
+            targetPosition += direction
+            onSelect((currentIndex + direction + labels.size) % labels.size)
+        }
+    }
+    val positionAnim = remember(labels) { Animatable(selectedIndex.toFloat()) }
+    LaunchedEffect(targetPosition, reducedMotion) {
+        if (reducedMotion) {
+            positionAnim.snapTo(targetPosition)
+        } else {
+            positionAnim.animateTo(
+                targetPosition,
+                tween(
+                    durationMillis = 1100,
+                    easing = CubicBezierEasing(0.65f, 0f, 0.25f, 1f),
+                ),
+            )
+        }
+    }
+    val density = LocalDensity.current
+    val dragThresholdPx = with(density) { 72.dp.toPx() }
+    val dragStepPx = with(density) { 56.dp.toPx() }
+    var dragTotalPx by remember(labels) { mutableFloatStateOf(0f) }
+    var dragging by remember(labels) { mutableStateOf(false) }
+    val dragOffsetPx by animateFloatAsState(
+        targetValue = if (dragging) dragTotalPx else 0f,
+        animationSpec = if (dragging || reducedMotion) {
+            snap()
+        } else {
+            tween(
+                durationMillis = 650,
+                easing = CubicBezierEasing(0.65f, 0f, 0.25f, 1f),
+            )
+        },
+        label = "backgroundCardDrag",
+    )
+    // Finger left pulls the next option in from the right.
+    val animated = positionAnim.value +
+        (-dragOffsetPx / dragStepPx * 0.32f).coerceIn(-0.8f, 0.8f)
+    val accent = MaterialTheme.colorScheme.primary
+    Column(
+        modifier = modifier
+            .height(168.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .pointerInput(labels) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        dragging = true
+                        dragTotalPx = 0f
+                    },
+                    onDragEnd = {
+                        val total = dragTotalPx
+                        dragging = false
+                        dragTotalPx = 0f
+                        if (kotlin.math.abs(total) >= dragThresholdPx) {
+                            selectStep(if (total < 0f) 1 else -1)
+                        }
+                    },
+                    onDragCancel = {
+                        dragging = false
+                        dragTotalPx = 0f
+                    },
+                ) { change, dragAmount ->
+                    change.consume()
+                    dragTotalPx += dragAmount
+                }
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { selectStep(1) }
+            .semantics {
+                contentDescription = "$title: ${labels[selectedIndex]}"
+            }
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = accent,
+            maxLines = 1,
+        )
+        Spacer(Modifier.weight(1f))
+        // Option wheel on its side: the chosen label centred
+        // and sharp, neighbours faint and tilted at the edges.
+        Box(
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            labels.forEachIndexed { index, label ->
+                // Nearest virtual copy of this label to the
+                // animated position (wrap-safe).
+                val base = index.toFloat()
+                val copies = listOf(
+                    base - labels.size,
+                    base,
+                    base + labels.size,
+                )
+                val copy = copies.minByOrNull {
+                    kotlin.math.abs(it - animated)
+                } ?: base
+                val distance = copy - animated
+                if (kotlin.math.abs(distance) < 1.6f) {
+                    val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.graphicsLayer {
+                            translationX = distance * 92.dp.toPx()
+                            alpha = 0.14f + 0.86f * closeness
+                            val scale = 0.72f + 0.28f * closeness
+                            scaleX = scale
+                            scaleY = scale
+                            rotationZ = distance * 7f
+                        },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        // Accent dot under the chosen option, like the
+        // thinking wheel's dot beside the level.
+        Box(
+            modifier = Modifier
+                .size(7.dp)
+                .background(accent, CircleShape),
+        )
+        Spacer(Modifier.weight(1f))
     }
 }
 
@@ -2025,11 +2153,14 @@ private fun AppearancePreview(
                     fadeBottomEdge = false,
                 )
                 RisingParticles(
-                    // The preview is a mid-chat: shapes show only
-                    // when always-on is on, exactly like the chat.
-                    // Hard-coded true also ran the clock while off.
-                    active = state.chatBackground.particlesAlwaysOn,
-                    paused = false,
+                    // The preview always shows the chosen shape
+                    // so swiping the Shape card is visible here
+                    // (user, 2026-12-21); while always-on is off
+                    // the field is paused (static, no clock), and
+                    // turning always-on on sets it rising, exactly
+                    // like the chat.
+                    active = true,
+                    paused = !state.chatBackground.particlesAlwaysOn,
                     modifier = Modifier.fillMaxSize(),
                     shape = state.chatBackground.particleShape,
                 )
