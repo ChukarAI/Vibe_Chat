@@ -53,7 +53,13 @@ data class MobileCatalogEntry(
      * Never invent one: it must point at the exact catalog file.
      */
     val magnetUri: String? = null,
-    /** Expected lowercase hex SHA-256 of the file, when known. */
+    /**
+     * Expected lowercase hex SHA-256 of the file, when known.
+     * Pinned 2026-12-21 from the Hugging Face API
+     * (`/api/models/<repo>/tree/main`, `lfs.oid`) only where
+     * `lfs.size` exactly matched [sizeBytes]; entries whose
+     * catalog size differed from the API size stay null.
+     */
     val sha256: String? = null,
 ) {
     /** "<owner>/<repo>" — id is "<owner>/<repo>/<file.gguf>". */
@@ -171,6 +177,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("vision"),
         isOnboarding = false,
+        sha256 = "8186364a4e7c3ad30f6dd3d3b7a4e0074c77dd91eed6cad5d8be9090ce285804",
     ),
     MobileCatalogEntry(
         id = "LiquidAI/LFM2.5-1.2B-Thinking-GGUF/LFM2.5-1.2B-Thinking-Q4_K_M.gguf",
@@ -195,6 +202,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("fast", "everyday"),
         isOnboarding = true,
+        sha256 = "684e8406dc13321452b3f6aeca432776e2a6a7e1ad6c23f7887b8fe3efbe2efa",
     ),
     MobileCatalogEntry(
         // Voltron-1.3 Mini: Akahsizrr's finetune of
@@ -212,6 +220,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("thinking"),
         isOnboarding = false,
+        sha256 = "a2b488892214d724797f4af766b9e434ee7f0e54a9aa98bb122c4149b4bea8ca",
     ),
     MobileCatalogEntry(
         id = "unsloth/gemma-4-E2B-it-GGUF/gemma-4-E2B-it-Q4_K_M.gguf",
@@ -260,6 +269,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("fast", "everyday"),
         isOnboarding = true,
+        sha256 = "8ccc5cd1f1b3602548715ae25a66ed73fd5dc68a210412eea643eb20eb75a135",
     ),
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-4B-GGUF/Qwen3.5-4B-Q4_K_M.gguf",
@@ -272,6 +282,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("thinking", "vision"),
         isOnboarding = false,
+        sha256 = "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
     ),
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-2B-GGUF/Qwen3.5-2B-Q4_K_M.gguf",
@@ -284,6 +295,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("thinking", "vision"),
         isOnboarding = false,
+        sha256 = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223",
     ),
     MobileCatalogEntry(
         id = "unsloth/Qwen3.5-0.8B-GGUF/Qwen3.5-0.8B-Q4_K_M.gguf",
@@ -296,6 +308,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("thinking", "vision"),
         isOnboarding = true,
+        sha256 = "bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517",
     ),
     MobileCatalogEntry(
         id = "ggml-org/SmolLM3-3B-GGUF/SmolLM3-Q4_K_M.gguf",
@@ -308,6 +321,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("thinking", "multilingual"),
         isOnboarding = false,
+        sha256 = "8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e",
     ),
     MobileCatalogEntry(
         id = "prism-ml/Ternary-Bonsai-8B-gguf/Ternary-Bonsai-8B-Q2_0_g64.gguf",
@@ -320,6 +334,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("efficient"),
         isOnboarding = false,
+        sha256 = "e17b298d84ee78797916ae5c2ecc8211469cc65cccfe3080cd9a9bb503fbc55e",
     ),
     MobileCatalogEntry(
         id = "prism-ml/Bonsai-8B-gguf/Bonsai-8B-Q1_0.gguf",
@@ -332,6 +347,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("fast", "everyday"),
         isOnboarding = false,
+        sha256 = "284a335aa3fb2ced3b1b01fcb40b08aa783e3b70832767f0dd2e3fdfa134bd54",
     ),
     MobileCatalogEntry(
         id = "prism-ml/Bonsai-27B-gguf/Bonsai-27B-Q1_0.gguf",
@@ -344,6 +360,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = true,
         badges = listOf("vision", "thinking", "efficient"),
         isOnboarding = false,
+        sha256 = "17ef842e47450caeb8eaa3ebfbbab5d2f2278b62b79be107985fb69a2f819aa0",
     ),
     MobileCatalogEntry(
         id = "prithivMLmods/Qwen3.5-0.8B-MTP-GGUF/Qwen3.5-0.8B.Q4_K_M.gguf",
@@ -356,6 +373,7 @@ val MOBILE_CATALOG_ANDROID: List<MobileCatalogEntry> = listOf(
         supportsThinking = false,
         badges = listOf("MTP", "Q4_K_M"),
         isOnboarding = false,
+        sha256 = "5299ead9d218984b28aba772079104c3a2d422f579fc02d7b54a5029db515e00",
     ),
 )
 
