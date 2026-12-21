@@ -102,6 +102,7 @@ import com.vibelocal.app.ui.common.SwapText
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.EmptyHint
+import com.vibelocal.app.ui.common.apiProvidersItems
 import com.vibelocal.app.ui.common.ExternalLinkRow
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.onboarding.MOBILE_CATALOG_ANDROID
@@ -234,7 +235,8 @@ fun HubScreen(
     // Honest tab mapping to what exists: Catalog = the curated
     // mobile catalog; Installed = the on-device models folder +
     // downloads; Remote = Hugging Face search + the remote-server
-    // config (there is no remote model list surface to show).
+    // config (there is no remote model list surface to show);
+    // API = the API providers section, shared with Settings.
     var tab by remember { mutableStateOf(ModelsTab.CATALOG) }
     var addMenu by remember { mutableStateOf(false) }
     var tagFilter by remember { mutableStateOf<String?>(null) }
@@ -340,6 +342,13 @@ fun HubScreen(
                                 showRemoteSheet = true
                             },
                         )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.settings_api_pick)) },
+                            onClick = {
+                                addMenu = false
+                                tab = ModelsTab.API
+                            },
+                        )
                     }
                 }
             }
@@ -349,7 +358,7 @@ fun HubScreen(
             ModelsSegmented(tab = tab, onTab = { tab = it })
         }
 
-        if (tab != ModelsTab.REMOTE) {
+        if (tab != ModelsTab.REMOTE && tab != ModelsTab.API) {
             item {
                 ModelsSearchField(
                     value = if (tab == ModelsTab.CATALOG) state.catalogQuery else installedQuery,
@@ -722,6 +731,17 @@ fun HubScreen(
                         }
                     }
                 }
+            }
+
+            ModelsTab.API -> {
+                // API providers live in Models too (user,
+                // 2026-12-21), not only in Settings: same
+                // section, same store, Vibe Router first.
+                apiProvidersItems(
+                    providers = state.apiProviders,
+                    onAdd = viewModel::addApiProvider,
+                    onRemove = viewModel::removeApiProvider,
+                )
             }
         }
 
@@ -1362,7 +1382,7 @@ private fun formatSize(bytes: Long): String = when {
     else -> "$bytes B"
 }
 
-private enum class ModelsTab { CATALOG, INSTALLED, REMOTE }
+private enum class ModelsTab { CATALOG, INSTALLED, REMOTE, API }
 
 /**
  * Catalog / Installed / Remote segmented control, reference-style:
@@ -1377,6 +1397,7 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
         ModelsTab.CATALOG to R.string.models_tab_catalog,
         ModelsTab.INSTALLED to R.string.models_tab_installed,
         ModelsTab.REMOTE to R.string.models_tab_remote,
+        ModelsTab.API to R.string.models_tab_api,
     )
     // Glider animation (user, 2026-12-13): the pill overshoots
     // and settles with a springy cubic-bezier over 500 ms, its
@@ -1449,6 +1470,8 @@ private fun ModelsSegmented(tab: ModelsTab, onTab: (ModelsTab) -> Unit) {
                 ) {
                     Text(
                         text = stringResource(labelRes),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontSize = 13.5.sp,
                             fontWeight = if (selected) FontWeight.Normal

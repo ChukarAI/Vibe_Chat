@@ -1391,6 +1391,7 @@
     <string name="models_tab_catalog">カタログ</string>
     <string name="models_tab_installed">インストール済み</string>
     <string name="models_tab_remote">リモート</string>
+    <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">モデル、形式、または量子化</string>
     <string name="models_popular">人気モデル</string>
     <string name="models_downloading">ダウンロード中</string>

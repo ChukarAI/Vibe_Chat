@@ -12,8 +12,12 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.GridApiProvider
 import com.vibelocal.app.core.ModelCandidate
 import com.vibelocal.app.core.ModelFile
+import com.vibelocal.app.core.formatGridApiProviders
+import com.vibelocal.app.core.normalizeGridCapability
+import com.vibelocal.app.core.parseGridApiProviders
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
 import com.vibelocal.app.data.HfApi
@@ -52,6 +56,9 @@ data class ModelsUiState(
     val message: String? = null,
     val remoteHost: String = "",
     val remoteToken: String = "",
+    /** API providers (Models → API tab). Same store as
+     * Settings → API providers and the Grid screen. */
+    val apiProviders: List<GridApiProvider> = emptyList(),
     /** A local import that found a model with the same name already. */
     val importConflict: ImportConflict? = null,
     /** Curated-catalog search text (local filter, no network). */
@@ -79,6 +86,9 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
     private val _state = MutableStateFlow(
         ModelsUiState(
             remoteHost = container.prefs.remoteHost,
+            apiProviders = parseGridApiProviders(
+                container.prefs.gridApiProviders,
+            ),
             folderInfo = container.dataDirs.modelsFolderInfo(),
         ),
     )
@@ -165,6 +175,9 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                 folderInfo = container.dataDirs.modelsFolderInfo(),
                 remoteHost = container.prefs.remoteHost,
                 remoteToken = container.prefs.remoteToken,
+                apiProviders = parseGridApiProviders(
+                    container.prefs.gridApiProviders,
+                ),
             )
         }
     }
@@ -691,6 +704,37 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
             )
         }
         return true
+    }
+
+    /** Add an API provider; false = invalid, nothing stored.
+     * Same validation and store as Settings → API providers. */
+    fun addApiProvider(
+        name: String,
+        baseUrl: String,
+        apiKey: String,
+        model: String,
+        capabilitiesCsv: String,
+    ): Boolean {
+        val capabilities = capabilitiesCsv.split(',')
+            .mapNotNull { normalizeGridCapability(it) }.toSet()
+        val url = baseUrl.trim().trimEnd('/')
+        if (name.isBlank() || url.isBlank() || model.isBlank() ||
+            capabilities.isEmpty() ||
+            !(url.startsWith("https://") || url.startsWith("http://"))
+        ) return false
+        val next = _state.value.apiProviders + GridApiProvider(
+            name = name.trim(), baseUrl = url, apiKey = apiKey.trim(),
+            model = model.trim(), capabilities = capabilities,
+        )
+        container.prefs.gridApiProviders = formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
+        return true
+    }
+
+    fun removeApiProvider(provider: GridApiProvider) {
+        val next = _state.value.apiProviders - provider
+        container.prefs.gridApiProviders = formatGridApiProviders(next)
+        _state.update { it.copy(apiProviders = next) }
     }
 
     private fun hfToken(): String? = container.prefs.hfToken.takeIf { it.isNotBlank() }

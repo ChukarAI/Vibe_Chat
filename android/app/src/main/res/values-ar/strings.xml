@@ -1391,6 +1391,7 @@
     <string name="models_tab_catalog">الكتالوج</string>
     <string name="models_tab_installed">المثبتة</string>
     <string name="models_tab_remote">البعيدة</string>
+    <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">النموذج أو الصيغة أو التكميم</string>
     <string name="models_popular">النماذج الشائعة</string>
     <string name="models_downloading">جارٍ التنزيل</string>

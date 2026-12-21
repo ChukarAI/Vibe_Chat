@@ -1391,6 +1391,7 @@
     <string name="models_tab_catalog">目录</string>
     <string name="models_tab_installed">已安装</string>
     <string name="models_tab_remote">远程</string>
+    <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">模型、格式或量化</string>
     <string name="models_popular">热门模型</string>
     <string name="models_downloading">下载中</string>

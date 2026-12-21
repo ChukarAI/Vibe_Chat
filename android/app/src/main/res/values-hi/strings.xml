@@ -1391,6 +1391,7 @@
     <string name="models_tab_catalog">सूची</string>
     <string name="models_tab_installed">इंस्टॉल किए गए</string>
     <string name="models_tab_remote">दूरस्थ</string>
+    <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Model, प्रारूप या quant</string>
     <string name="models_popular">लोकप्रिय Models</string>
     <string name="models_downloading">डाउनलोड हो रहा है</string>

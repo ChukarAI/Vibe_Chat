@@ -1391,6 +1391,7 @@
     <string name="models_tab_catalog">Katalog</string>
     <string name="models_tab_installed">Installiert</string>
     <string name="models_tab_remote">Entfernt</string>
+    <string name="models_tab_api">API</string>
     <string name="models_search_catalog_hint">Modell, Format oder Quant</string>
     <string name="models_popular">Beliebte Modelle</string>
     <string name="models_downloading">Wird heruntergeladen</string>
