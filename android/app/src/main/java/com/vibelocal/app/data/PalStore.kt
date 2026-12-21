@@ -32,6 +32,9 @@ data class Pal(
     val icon: String = "bot",
     /** Sampling temperature for chats with this assistant, null = session default. */
     val temperature: Float? = null,
+    /** Character key (see [PalStore.CHARACTERS]) shown at the top
+     * of the chat in agent mode. */
+    val character: String = "pipo",
 ) {
     /** System prompt with the tone preset folded in. */
     val effectiveSystemPrompt: String
@@ -85,6 +88,7 @@ class PalStore(
                 .put("color_hex", p.colorHex)
                 .put("tone", p.tone)
                 .put("icon", p.icon)
+                .put("character", p.character)
             p.defaultModelPath?.let { o.put("default_model_path", it) }
             p.temperature?.let { o.put("temperature", it.toDouble()) }
             val prompts = JSONArray()
@@ -117,6 +121,7 @@ class PalStore(
             // pals.json files simply lack them and take defaults.
             tone = o.optString("tone").takeIf { it in TONES } ?: "friendly",
             icon = o.optString("icon").takeIf { it in ICONS } ?: "bot",
+            character = o.optString("character").takeIf { it in CHARACTERS } ?: "pipo",
             temperature = if (o.isNull("temperature")) {
                 null
             } else {
@@ -148,6 +153,9 @@ class PalStore(
         )
 
         /** Icon keys for the assistant disc (mapped to drawables in the UI). */
+        /** Character variants an agent can wear (PIPO family). */
+        val CHARACTERS = listOf("pipo", "pipo-mint", "pipo-rose", "pipo-sky")
+
         val ICONS = listOf(
             "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",
         )

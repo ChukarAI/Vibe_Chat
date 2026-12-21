@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">Не удалось сменить источник загрузки. Частичный файл и прежний план сохранены.</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">Пока нет места в Vibe Bench</string>
+    <string name="settings_agent_mode">Режим агента</string>
+    <string name="settings_agent_mode_sub">Мои агенты вверху чата</string>
+    <string name="settings_my_agents">Мои агенты</string>
+    <string name="pals_field_character">Персонаж</string>
 </resources>

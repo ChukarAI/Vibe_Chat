@@ -471,6 +471,7 @@ private fun PalEditorSheet(
     var colorHex by rememberSaveable(pal.id) { mutableStateOf(pal.colorHex) }
     var tone by rememberSaveable(pal.id) { mutableStateOf(pal.tone) }
     var icon by rememberSaveable(pal.id) { mutableStateOf(pal.icon) }
+    var character by rememberSaveable(pal.id) { mutableStateOf(pal.character) }
     var useTemperature by rememberSaveable(pal.id) { mutableStateOf(pal.temperature != null) }
     var temperature by rememberSaveable(pal.id) {
         mutableStateOf(pal.temperature ?: 0.7f)
@@ -553,6 +554,51 @@ private fun PalEditorSheet(
                                 contentDescription = key,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(22.dp),
+                            )
+                        }
+                    }
+                }
+                // Character picker: the PIPO variant this agent
+                // wears at the top of the chat in agent mode.
+                Text(
+                    text = stringResource(R.string.pals_field_character),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PalStore.CHARACTERS.forEach { key ->
+                        val selected = key == character
+                        Box(
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                )
+                                .then(
+                                    if (selected) {
+                                        Modifier.border(
+                                            2.dp,
+                                            MaterialTheme.colorScheme.primary,
+                                            CircleShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable(interactionSource = null, indication = null) {
+                                    character = key
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            com.vibelocal.app.ui.common.PipoCharacter(
+                                state = com.vibelocal.app.ui.common.PipoState.IDLE,
+                                character = key,
+                                modifier = Modifier.size(40.dp),
                             )
                         }
                     }
@@ -747,6 +793,7 @@ private fun PalEditorSheet(
                             colorHex = colorHex,
                             tone = tone,
                             icon = icon,
+                            character = character,
                             temperature = if (useTemperature) temperature else null,
                         ),
                     )

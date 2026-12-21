@@ -66,6 +66,7 @@ import com.vibelocal.app.ui.vibebench.VibeBenchViewModel
 import com.vibelocal.app.util.DeviceProfile
 import com.vibelocal.app.ui.common.CircleIconButton
 import com.vibelocal.app.ui.common.NavigationGuard
+import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import com.vibelocal.app.ui.theme.hairlineColor
@@ -364,6 +365,7 @@ fun SettingsScreen(
         }
         var topProfile by remember { mutableStateOf<UserProfile?>(null) }
         var topAssistant by remember { mutableStateOf<Pal?>(null) }
+        var agentMode by remember { mutableStateOf(container.prefs.agentModeEnabled) }
         LaunchedEffect(Unit) {
             topProfile = container.profile.load()
             val pals = container.pals.list()
@@ -414,10 +416,44 @@ fun SettingsScreen(
                         SettingsTopThree(
                             profile = topProfile,
                             assistant = topAssistant,
+                            agentMode = agentMode,
                             onProfile = { openPage(SettingsPage.PROFILE) },
                             onAssistant = { openPage(SettingsPage.ASSISTANT) },
                             onDevice = { openPage(SettingsPage.HARDWARE) },
                         )
+                    }
+                }
+                if (topThreeMatches) {
+                    item {
+                        Box(modifier = Modifier.padding(top = 12.dp)) {
+                            SettingsGroupCard {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(R.string.settings_agent_mode),
+                                            style = MaterialTheme.typography.bodyLarge,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.settings_agent_mode_sub),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    VibeSwitch(
+                                        checked = agentMode,
+                                        onCheckedChange = {
+                                            agentMode = it
+                                            container.prefs.agentModeEnabled = it
+                                        },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
                 if (filteredSections.isEmpty() && !topThreeMatches && !voiceMatches) {
@@ -866,6 +902,7 @@ private fun pageTitleRes(page: SettingsPage): Int = when (page) {
 private fun SettingsTopThree(
     profile: UserProfile?,
     assistant: Pal?,
+    agentMode: Boolean = false,
     onProfile: () -> Unit,
     onAssistant: () -> Unit,
     onDevice: () -> Unit,
@@ -886,7 +923,10 @@ private fun SettingsTopThree(
             )
             SettingsRow(
                 R.drawable.ic_keyline_bot,
-                stringResource(R.string.settings_page_assistant),
+                stringResource(
+                    if (agentMode) R.string.settings_my_agents
+                    else R.string.settings_page_assistant,
+                ),
                 assistant?.let {
                     stringResource(R.string.settings_my_assistant_sub, it.name)
                 } ?: stringResource(R.string.pals_create),

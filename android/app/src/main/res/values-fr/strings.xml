@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">Impossible de changer la source du téléchargement. Le fichier partiel et le plan précédent ont été conservés.</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">Pas encore de classement Vibe Bench</string>
+    <string name="settings_agent_mode">Mode agent</string>
+    <string name="settings_agent_mode_sub">Mes agents en haut du chat</string>
+    <string name="settings_my_agents">Mes agents</string>
+    <string name="pals_field_character">Personnage</string>
 </resources>

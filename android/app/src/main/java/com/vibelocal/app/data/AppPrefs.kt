@@ -708,6 +708,15 @@ class AppPrefs(context: Context) {
      * assistant and stores it here. Existing chats keep the
      * assistant they were started with.
      */
+    /** Agent mode (Settings, default off): off = today's chat,
+     * model pill only. On = My Agents (merged with My Assistant):
+     * several agents with personalities and characters, the
+     * active agent's PIPO lives at the top of the chat. The model
+     * pill stays the model selector either way. */
+    var agentModeEnabled: Boolean
+        get() = sp.getBoolean(KEY_AGENT_MODE, false)
+        set(value) = sp.edit().putBoolean(KEY_AGENT_MODE, value).apply()
+
     var activeAssistantId: String?
         get() = sp.getString(KEY_ACTIVE_ASSISTANT, null)?.takeIf { it.isNotBlank() }
         set(value) = sp.edit().putString(KEY_ACTIVE_ASSISTANT, value).apply()
@@ -896,6 +905,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DEFAULT_CACHE_K = "default_cache_type_k"
         private const val KEY_DEFAULT_CACHE_V = "default_cache_type_v"
         private const val KEY_ACTIVE_ASSISTANT = "active_assistant_id"
+        private const val KEY_AGENT_MODE = "agent_mode_enabled"
 
         /** Flash-attention modes the engine accepts. */
         val FLASH_ATTN_MODES = listOf("auto", "on", "off")

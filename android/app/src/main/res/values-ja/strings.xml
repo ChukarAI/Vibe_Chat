@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">ダウンロード元を切り替えられませんでした。部分ファイルと以前のプランは保持されました。</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">まだ Vibe Bench の順位はありません</string>
+    <string name="settings_agent_mode">エージェントモード</string>
+    <string name="settings_agent_mode_sub">チャットの上部にマイエージェント</string>
+    <string name="settings_my_agents">マイエージェント</string>
+    <string name="pals_field_character">キャラクター</string>
 </resources>

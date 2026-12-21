@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">Download source बदला नहीं जा सका। आंशिक फ़ाइल और पिछली योजना रखी गई।</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">अभी Vibe Bench रैंक नहीं है</string>
+    <string name="settings_agent_mode">एजेंट मोड</string>
+    <string name="settings_agent_mode_sub">चैट के ऊपर मेरे एजेंट</string>
+    <string name="settings_my_agents">मेरे एजेंट</string>
+    <string name="pals_field_character">चरित्र</string>
 </resources>

@@ -151,6 +151,10 @@ data class ChatUiState(
      * info/control — thinking wheel, message metadata,
      * context numbers, generation speed. */
     val proMode: Boolean = false,
+    /** Agent mode (Settings toggle, default off): on = the active
+     * agent's PIPO lives at the top of the chat; off = today's
+     * chat, model pill only. */
+    val agentMode: Boolean = false,
     /** Tool action waiting for the user's Allow (kind +
      * plain-words description), or null. Every phone_* and
      * web search/fetch call parks here first. */
@@ -723,6 +727,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         _state.update {
             it.copy(
                 proMode = proMode,
+                agentMode = container.prefs.agentModeEnabled,
                 generation = if (proModeChanged) {
                     generationForMode(it.generation, proMode)
                 } else {
@@ -3376,10 +3381,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * other's level. */
     fun refreshProMode() {
         val proMode = container.prefs.proMode
-        if (proMode == _state.value.proMode) return
+        val agentMode = container.prefs.agentModeEnabled
+        if (proMode == _state.value.proMode &&
+            agentMode == _state.value.agentMode
+        ) return
         _state.update {
             it.copy(
                 proMode = proMode,
+                agentMode = agentMode,
                 generation = generationForMode(it.generation, proMode),
             )
         }

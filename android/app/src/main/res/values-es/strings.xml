@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">No se pudo cambiar la fuente de descarga. Se conservaron el archivo parcial y el plan anterior.</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">Aún sin puesto en Vibe Bench</string>
+    <string name="settings_agent_mode">Modo agente</string>
+    <string name="settings_agent_mode_sub">Mis agentes en la parte superior del chat</string>
+    <string name="settings_my_agents">Mis agentes</string>
+    <string name="pals_field_character">Personaje</string>
 </resources>

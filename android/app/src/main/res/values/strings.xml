@@ -1734,4 +1734,8 @@
     <string name="download_source_switch_failed">Could not switch the download source. The partial file and the previous plan were kept.</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">No Vibe Bench rank yet</string>
+    <string name="settings_agent_mode">Agent mode</string>
+    <string name="settings_agent_mode_sub">My Agents at the top of the chat</string>
+    <string name="settings_my_agents">My Agents</string>
+    <string name="pals_field_character">Character</string>
 </resources>

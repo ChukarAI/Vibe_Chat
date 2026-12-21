@@ -1649,4 +1649,8 @@
     <string name="download_source_switch_failed">无法切换下载来源。已保留部分文件和之前的计划。</string>
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">尚无 Vibe Bench 排名</string>
+    <string name="settings_agent_mode">智能体模式</string>
+    <string name="settings_agent_mode_sub">聊天顶部显示我的智能体</string>
+    <string name="settings_my_agents">我的智能体</string>
+    <string name="pals_field_character">角色</string>
 </resources>

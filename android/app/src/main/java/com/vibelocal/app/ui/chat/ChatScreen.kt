@@ -2146,6 +2146,7 @@ fun ChatScreen(
             }
         }
 
+        LaunchedEffect(Unit) { viewModel.refreshProMode() }
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -2216,6 +2217,33 @@ fun ChatScreen(
                     .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
             )
             Spacer(Modifier.weight(1f))
+            // Agent mode: the active agent's PIPO lives at the
+            // top of the chat (like Muse / dots), showing the
+            // real state. The model pill stays the selector.
+            // Off = today's bar, nothing here.
+            if (state.agentMode) {
+                val streamingNow by viewModel.streaming
+                    .collectAsStateWithLifecycle()
+                com.vibelocal.app.ui.common.PipoCharacter(
+                    state = when {
+                        state.loadError != null ->
+                            com.vibelocal.app.ui.common.PipoState.ERROR
+                        wakeActive && !state.loadingModel ->
+                            com.vibelocal.app.ui.common.PipoState.SLEEP
+                        voiceListening ->
+                            com.vibelocal.app.ui.common.PipoState.LISTENING
+                        state.sending && streamingNow.text.isNotEmpty() ->
+                            com.vibelocal.app.ui.common.PipoState.SPEAKING
+                        state.sending || state.loadingModel ->
+                            com.vibelocal.app.ui.common.PipoState.THINKING
+                        else -> com.vibelocal.app.ui.common.PipoState.IDLE
+                    },
+                    character = state.activePal?.character ?: "pipo",
+                    contentDescription = state.activePal?.name,
+                    modifier = Modifier.size(46.dp),
+                )
+                Spacer(Modifier.weight(1f))
+            }
             // Status discs beside the right ⋯ menu button
             // (user, 2026-12-13): RAM only when its Settings
             // toggle is on, temperature only while the
