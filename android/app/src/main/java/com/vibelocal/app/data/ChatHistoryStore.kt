@@ -72,6 +72,11 @@ data class ChatSessionMeta(
     val pinned: Boolean,
     val palId: String?,
     val messageCount: Int,
+    /** Role of the last stored message ("user" / "assistant"),
+     * null for an empty chat. The drawer history dot reads it:
+     * assistant last = answered (solid theme dot); while that
+     * chat is generating the dot slow-blinks instead. */
+    val lastRole: String? = null,
     /** Id of the session this chat was branched from, null when it
      * started on its own — the drawer shows a branch icon for it. */
     val branchedFrom: String? = null,
@@ -120,6 +125,15 @@ class ChatHistoryStore(private val dataDirs: DataDirManager) {
                     pinned = o.optBoolean("pinned", false),
                     palId = o.optString("pal_id").takeIf { it.isNotBlank() },
                     messageCount = o.optJSONArray("messages")?.length() ?: 0,
+                    lastRole = o.optJSONArray("messages")?.let { messages ->
+                        if (messages.length() == 0) {
+                            null
+                        } else {
+                            messages.optJSONObject(messages.length() - 1)
+                                ?.optString("role")
+                                ?.takeIf { it.isNotBlank() }
+                        }
+                    },
                     branchedFrom = o.optString("branched_from").takeIf { it.isNotBlank() },
                 )
             }.getOrNull()

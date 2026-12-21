@@ -1443,6 +1443,8 @@
     <string name="drawer_workspace">Workspace</string>
     <string name="drawer_new_workspace">New workspace</string>
     <string name="drawer_chat_history">Chat history</string>
+    <string name="drawer_chat_generating">Generating reply</string>
+    <string name="drawer_chat_answered">Answered</string>
     <string name="drawer_done">Done</string>
     <string name="drawer_select">Select</string>
     <string name="drawer_select_all">Select all</string>

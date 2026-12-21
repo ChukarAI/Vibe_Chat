@@ -1173,6 +1173,21 @@ private fun DrawerContent(
     val sessions by remember(chatVm) {
         chatVm.state.map { it.sessions }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.sessions)
+    // The chat whose reply is generating right now, for the
+    // history dot's slow blink (user, 2026-12-21). Distinct-
+    // filtered like the slices above, so streaming tokens do
+    // not recompose the drawer — only start/stop does.
+    val generatingSessionId by remember(chatVm) {
+        chatVm.state.map {
+            if (it.sending) it.currentSessionId else null
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = if (chatVm.state.value.sending) {
+            chatVm.state.value.currentSessionId
+        } else {
+            null
+        },
+    )
     val selectionMode by remember(chatVm) {
         chatVm.state.map { it.selectionMode }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.selectionMode)
@@ -1318,6 +1333,7 @@ private fun DrawerContent(
     val threadRow: @Composable (ChatSessionMeta) -> Unit = { session ->
         ChatHistoryThreadRow(
             session = session,
+            generating = session.id == generatingSessionId,
             selectionMode = selectionMode,
             selected = session.id in selectedSessionIds,
             onOpenSession = onOpenSession,

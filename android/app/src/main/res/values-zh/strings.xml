@@ -1364,6 +1364,8 @@
     <string name="drawer_workspace">工作区</string>
     <string name="drawer_new_workspace">新建工作区</string>
     <string name="drawer_chat_history">聊天历史</string>
+    <string name="drawer_chat_generating">正在生成回复</string>
+    <string name="drawer_chat_answered">已回答</string>
     <string name="drawer_done">完成</string>
     <string name="drawer_select">选择</string>
     <string name="drawer_select_all">全选</string>

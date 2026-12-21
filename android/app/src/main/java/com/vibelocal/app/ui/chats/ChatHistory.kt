@@ -1,12 +1,21 @@
 package com.vibelocal.app.ui.chats
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -18,13 +27,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ChatSessionMeta
+import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.ui.common.VibeDropdownMenu
+import com.vibelocal.app.ui.common.rememberReducedMotion
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -47,6 +61,10 @@ import com.vibelocal.app.ui.common.VibeCheckbox
 @Composable
 internal fun ChatHistoryThreadRow(
     session: ChatSessionMeta,
+    // This chat's reply is generating right now: its history
+    // dot slow-blinks. Answered chats (assistant last) keep
+    // the same small theme dot solid (user, 2026-12-21).
+    generating: Boolean = false,
     selectionMode: Boolean,
     selected: Boolean,
     onOpenSession: (String) -> Unit,
@@ -82,6 +100,16 @@ internal fun ChatHistoryThreadRow(
                     checked = selected,
                     onCheckedChange = { onToggleSelectSession(session.id) },
                 )
+            }
+            // Status dot slot, always reserved so titles stay
+            // aligned whether a chat has a dot or not.
+            Box(
+                modifier = Modifier.width(14.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (generating || session.lastRole == ChatRoles.ASSISTANT) {
+                    ChatHistoryStatusDot(generating = generating)
+                }
             }
             Text(
                 text = session.title,
@@ -224,6 +252,50 @@ internal fun ChatHistoryThreadRow(
             )
         }
     }
+}
+
+/**
+ * The small theme dot beside a history title (user,
+ * 2026-12-21): solid when the chat is answered, slow-blinking
+ * while its reply is generating. The blink is a lazy alpha
+ * fade (1.6 s each way, read in the layer phase so only the
+ * dot redraws), never a hard on/off flash; reduced motion
+ * keeps it still at a mid alpha.
+ */
+@Composable
+private fun ChatHistoryStatusDot(generating: Boolean) {
+    val reducedMotion = rememberReducedMotion()
+    val alpha = if (generating && !reducedMotion) {
+        val transition = rememberInfiniteTransition(label = "historyDotBlink")
+        val blink by transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 0.25f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "historyDotAlpha",
+        )
+        blink
+    } else if (generating) {
+        0.6f
+    } else {
+        1f
+    }
+    val description = stringResource(
+        if (generating) {
+            R.string.drawer_chat_generating
+        } else {
+            R.string.drawer_chat_answered
+        },
+    )
+    Box(
+        modifier = Modifier
+            .size(7.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .background(MaterialTheme.colorScheme.primary, CircleShape)
+            .semantics { contentDescription = description },
+    )
 }
 
 /**

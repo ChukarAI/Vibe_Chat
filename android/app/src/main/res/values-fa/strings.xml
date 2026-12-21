@@ -1370,6 +1370,8 @@
     <string name="drawer_workspace">فضای کاری</string>
     <string name="drawer_new_workspace">فضای کاری جدید</string>
     <string name="drawer_chat_history">تاریخچه گپ</string>
+    <string name="drawer_chat_generating">در حال تولید پاسخ</string>
+    <string name="drawer_chat_answered">پاسخ داده شد</string>
     <string name="drawer_done">تمام</string>
     <string name="drawer_select">انتخاب</string>
     <string name="drawer_select_all">انتخاب همه</string>

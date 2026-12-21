@@ -1364,6 +1364,8 @@
     <string name="drawer_workspace">Espacio de trabajo</string>
     <string name="drawer_new_workspace">Espacio de trabajo nuevo</string>
     <string name="drawer_chat_history">Historial de chats</string>
+    <string name="drawer_chat_generating">Generando respuesta</string>
+    <string name="drawer_chat_answered">Respondido</string>
     <string name="drawer_done">Hecho</string>
     <string name="drawer_select">Seleccionar</string>
     <string name="drawer_select_all">Seleccionar todo</string>
