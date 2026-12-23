@@ -173,7 +173,7 @@
     <string name="vb_autotune_sustained_failed">Sustained run did not complete; showing the winner probe</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Fastest</string>
-    <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. Setups within 5% of the best count as tied: fewer CPU threads wins first (same speed, more of the phone left for the interface), then cooler thermal/sustained data. The numbers above are the 60 s sustained re-run of that winner after a thermal cooldown, so they can differ from its probe.</string>
+    <string name="vb_autotune_fastest_explanation">Ranked by shortest estimated workload (512-token prefill + 128-token decode) among the probes. Setups within 5%% of the best count as tied: fewer CPU threads wins first (same speed, more of the phone left for the interface), then cooler thermal/sustained data. The numbers above are the 60 s sustained re-run of that winner after a thermal cooldown, so they can differ from its probe.</string>
     <string name="vb_autotune_point_invalid">Invalid measurement (no measured decode window)</string>
     <string name="vb_autotune_point_invalid_detail">invalid measurement after re-probe: prefill %1$d tokens, decode %2$d tokens (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Coolest</string>
@@ -336,7 +336,7 @@
     <string name="grid_connected">Connected</string>
     <string name="grid_disconnected">Coordinator unreachable</string>
     <string name="grid_worker">This phone as a Worker node (Vibe Local)</string>
-    <string name="grid_worker_help">Joins the Master and pulls tasks outward over Wi-Fi. Battery &lt;30% and thermal guards pause work automatically; leases renew every 5s so throttled phones are never falsely reaped.</string>
+    <string name="grid_worker_help">Joins the Master and pulls tasks outward over Wi-Fi. Battery &lt;30%% and thermal guards pause work automatically; leases renew every 5s so throttled phones are never falsely reaped.</string>
     <string name="grid_workers_label">Worker tasks at once: %1$d</string>
     <string name="grid_start_worker">Start Worker node</string>
     <string name="grid_stop_worker">Stop Worker node</string>
@@ -560,7 +560,7 @@
     <string name="chat_more_context_compressed">Earlier messages compressed into a summary.</string>
     <string name="chat_more_context_compressing">Compressing earlier messages…</string>
     <string name="chat_more_auto_compress">Auto compress</string>
-    <string name="chat_more_auto_compress_sub">Summarise older messages past 80% full</string>
+    <string name="chat_more_auto_compress_sub">Summarise older messages past 80%% full</string>
     <string name="chat_export_saved">Chat exported</string>
     <string name="chat_export_failed">Export failed</string>
     <string name="chat_code_copy">Copy code</string>
@@ -1722,7 +1722,7 @@
     <string name="download_reason_device_not_found">storage not found (USB unplugged?)</string>
     <string name="download_reason_cannot_resume">cannot resume</string>
     <string name="download_reason_code">code %1$d</string>
-    <string name="phone_action_in_app"> in %1$s</string>
+    <string name="phone_action_in_app">" in %1$s"</string>
     <string name="phone_action_read_screen">Read the current screen%1$s</string>
     <string name="phone_action_tap">Tap \"%1$s\"%2$s</string>
     <string name="phone_action_tap_at">Tap at (%1$s, %2$s)%3$s</string>

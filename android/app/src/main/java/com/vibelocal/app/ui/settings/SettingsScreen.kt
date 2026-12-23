@@ -391,6 +391,7 @@ fun SettingsScreen(
             R.string.settings_page_assistant,
             R.string.settings_page_hardware,
             R.string.settings_agent_mode,
+            R.string.settings_my_agent,
         ).any {
             stringResource(it).contains(query, ignoreCase = true) ||
                 titleMatches(it, query)

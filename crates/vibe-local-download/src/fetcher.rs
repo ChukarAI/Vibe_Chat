@@ -256,6 +256,7 @@ pub fn download(
                 resumed_from,
             });
         }
+        let have_before = have;
         match attempt_once(&agent, spec, options, have, cancel, progress, attempt) {
             Ok(Attempt::Ended(now)) => {
                 have = now;
@@ -271,9 +272,21 @@ pub fn download(
                         resumed_from,
                     });
                 }
-                // Short body (truncated answer): retry from the new
-                // offset. It gained bytes, so it is not a stall.
-                stalled_attempts = 0;
+                // Short body: only real progress resets the stall
+                // counter. A server that keeps closing short with
+                // zero/few bytes must eventually exhaust, not loop.
+                if now.saturating_sub(have_before) >= PROGRESS_RESET_BYTES {
+                    stalled_attempts = 0;
+                } else {
+                    stalled_attempts += 1;
+                    if stalled_attempts >= options.max_stalled_attempts {
+                        return Err(DownloadError::Exhausted {
+                            message: "download kept ending short; partial file kept for resume"
+                                .into(),
+                            attempts: attempt,
+                        });
+                    }
+                }
                 sleep_backoff(options, 0, None, cancel)?;
                 report(
                     progress,

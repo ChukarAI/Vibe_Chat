@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">Устойчивый запуск не завершился; показан пробный запуск победителя</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · потоков: %2$d · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Самый быстрый</string>
-    <string name="vb_autotune_fastest_explanation">Ранжирование по самой короткой оценочной нагрузке (prefill на 512 токенов + decode на 128 токенов) среди проб. Конфигурации в пределах 5% от лучшей считаются равными: сначала побеждает меньшее число потоков CPU (та же скорость, больше телефона остаётся интерфейсу), затем более прохладные тепловые/устойчивые данные. Числа выше — это 60-секундный устойчивый перезапуск этого победителя после теплового остывания, поэтому они могут отличаться от его пробы.</string>
+    <string name="vb_autotune_fastest_explanation">Ранжирование по самой короткой оценочной нагрузке (prefill на 512 токенов + decode на 128 токенов) среди проб. Конфигурации в пределах 5%% от лучшей считаются равными: сначала побеждает меньшее число потоков CPU (та же скорость, больше телефона остаётся интерфейсу), затем более прохладные тепловые/устойчивые данные. Числа выше — это 60-секундный устойчивый перезапуск этого победителя после теплового остывания, поэтому они могут отличаться от его пробы.</string>
     <string name="vb_autotune_point_invalid">Недействительное измерение (нет измеренного окна decode)</string>
     <string name="vb_autotune_point_invalid_detail">недействительное измерение после повторной пробы: prefill %1$d токенов, decode %2$d токенов (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Самый прохладный</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">Подключено</string>
     <string name="grid_disconnected">Координатор недоступен</string>
     <string name="grid_worker">Этот телефон как узел Worker (Vibe Local)</string>
-    <string name="grid_worker_help">Присоединяется к Master и исходяще тянет задачи по Wi-Fi. Защита батареи &lt;30% и тепла автоматически ставит работу на паузу; аренды обновляются каждые 5 с, чтобы заторможенные телефоны никогда не убирались ошибочно.</string>
+    <string name="grid_worker_help">Присоединяется к Master и исходяще тянет задачи по Wi-Fi. Защита батареи &lt;30%% и тепла автоматически ставит работу на паузу; аренды обновляются каждые 5 с, чтобы заторможенные телефоны никогда не убирались ошибочно.</string>
     <string name="grid_workers_label">Задач Worker одновременно: %1$d</string>
     <string name="grid_start_worker">Запустить узел Worker</string>
     <string name="grid_stop_worker">Остановить узел Worker</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">Ранние сообщения сжаты в сводку.</string>
     <string name="chat_more_context_compressing">Сжатие ранних сообщений…</string>
     <string name="chat_more_auto_compress">Автосжатие</string>
-    <string name="chat_more_auto_compress_sub">Сводить старые сообщения после 80% заполнения</string>
+    <string name="chat_more_auto_compress_sub">Сводить старые сообщения после 80%% заполнения</string>
     <string name="chat_export_saved">Чат экспортирован</string>
     <string name="chat_export_failed">Ошибка экспорта</string>
     <string name="chat_code_copy">Копировать код</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">хранилище не найдено (USB отключён?)</string>
     <string name="download_reason_cannot_resume">нельзя продолжить</string>
     <string name="download_reason_code">код %1$d</string>
-    <string name="phone_action_in_app"> в %1$s</string>
+    <string name="phone_action_in_app">" в %1$s"</string>
     <string name="phone_action_read_screen">Прочитать текущий экран%1$s</string>
     <string name="phone_action_tap">Нажать «%1$s»%2$s</string>
     <string name="phone_action_tap_at">Нажать в (%1$s, %2$s)%3$s</string>

@@ -41,7 +41,10 @@ object ChukarProfileStats {
         if (token.isBlank()) {
             prefs.edit().remove(KEY_TOKEN).remove(KEY_CACHE).apply()
         } else {
-            prefs.edit().putString(KEY_TOKEN, token.trim()).apply()
+            if (sessionToken(context) != token.trim()) {
+                prefs.edit().putString(KEY_TOKEN, token.trim())
+                    .remove(KEY_CACHE).apply()
+            }
         }
     }
 
@@ -68,7 +71,12 @@ object ChukarProfileStats {
         val parsed = when {
             stats.code == 200 && stats.body != null ->
                 runCatching { parseStats(JSONObject(stats.body)) }.getOrNull()
-            stats.code == 404 -> deriveFromMe(token)
+            stats.code == 404 -> try {
+                deriveFromMe(token)
+            } catch (_: SecurityException) {
+                setSessionToken(context, "")
+                return null
+            }
             else -> null
         }
         if (parsed == null) return cached(context)
@@ -79,8 +87,12 @@ object ChukarProfileStats {
 
     private fun deriveFromMe(token: String): ProfileStats? {
         val me = get("/api/me", token)
+        if (me.code == 401 || me.code == 403) throw SecurityException("session rejected")
         if (me.code != 200 || me.body == null) return null
         val hardware = get("/api/me/hardware", token)
+        if (hardware.code == 401 || hardware.code == 403) {
+            throw SecurityException("session rejected")
+        }
         if (hardware.code != 200 || hardware.body == null) return null
         return runCatching {
             val user = JSONObject(me.body).optJSONObject("user") ?: JSONObject()

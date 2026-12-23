@@ -50,6 +50,9 @@ fn is_hf_host(url: &str) -> bool {
         Ok(parsed) => parsed,
         Err(_) => return false,
     };
+    if parsed.scheme() != "https" {
+        return false;
+    }
     let Some(host) = parsed.host_str() else {
         return false;
     };
@@ -171,9 +174,10 @@ mod port_tests {
             is_hugging_face_url("https://cdn-lfs.huggingface.co/repos/aa/bb/cc/x.gguf".to_string())
                 .unwrap()
         );
-        // Host matching is case-insensitive and scheme-agnostic.
+        // Host matching is case-insensitive; auth requires https.
         assert!(is_hugging_face_url("https://HUGGINGFACE.CO/foo".to_string()).unwrap());
-        assert!(is_hugging_face_url("ftp://huggingface.co/foo".to_string()).unwrap());
+        assert!(!is_hugging_face_url("ftp://huggingface.co/foo".to_string()).unwrap());
+        assert!(!is_hugging_face_url("http://huggingface.co/foo".to_string()).unwrap());
         // A default port is dropped from `.host`, so it still matches.
         assert!(is_hugging_face_url("https://huggingface.co:443/foo".to_string()).unwrap());
     }

@@ -356,6 +356,10 @@ impl LoadRequest {
         let explicit = self.backend.trim().to_ascii_lowercase();
         let mut req = self.clone();
         req.backend = normalize_backend(&self.backend)?;
+        req.spec_type = req
+            .spec_type
+            .as_deref()
+            .map(|t| t.trim().to_ascii_lowercase());
         match explicit.as_str() {
             "" => {}
             "cpu" => {
@@ -2590,9 +2594,7 @@ fn status_of(
         server_pid: loaded
             .as_ref()
             .and_then(|m| m.child.as_ref().map(|c| c.id())),
-        has_vision: loaded
-            .as_ref()
-            .is_some_and(|m| m.capabilities.vision || m.req.mmproj_path.is_some()),
+        has_vision: loaded.as_ref().is_some_and(|m| m.capabilities.vision),
         has_audio: loaded.as_ref().is_some_and(|m| m.capabilities.audio),
         has_video: loaded.as_ref().is_some_and(|m| m.capabilities.video),
         has_embeddings: loaded.as_ref().is_some_and(|m| m.req.embedding),
@@ -4321,15 +4323,14 @@ fn load_bitnet_model(
     // ctx from settings would leave no room for the prompt and
     // the budget math saturates to an empty/truncated prompt.
     if req.ctx < 1024 {
-        req.ctx = cap as u32;
+        req.ctx = cap.min(4096) as u32;
     }
     if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
         anyhow::bail!(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
         );
     }
-    if !is_sdt
-        && let Some(api) = crate::bitnet::android_api_level()
+    if let Some(api) = crate::bitnet::android_api_level()
         && api < crate::bitnet::BITNET_MIN_ANDROID_API
     {
         anyhow::bail!(
@@ -4357,6 +4358,11 @@ fn load_bitnet_model(
         .android_lib_dir
         .as_deref()
         .is_some_and(|dir| binary.starts_with(dir));
+    if is_sdt && packaged {
+        anyhow::bail!(
+            "SDT chat needs the SDT-patched server binary, which is not packaged yet; the in-app SDT speed test still works"
+        );
+    }
     let file_name = std::path::Path::new(&req.path)
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
@@ -7766,8 +7772,8 @@ mod tests {
                 .is_err()
         );
         if find_llama_server(None, None).is_none() {
-            // Valid mmproj + embedding flag load in builtin mode and are
-            // reported in the engine status.
+            // Valid mmproj + embedding flag load in builtin mode.
+            // Builtin chat is text-only, so vision is not claimed.
             let mmproj = tiny_gguf(dir.path(), "mmproj-F16.gguf");
             engine
                 .load(LoadRequest {
@@ -7779,7 +7785,7 @@ mod tests {
                 })
                 .unwrap();
             let status = engine.status().unwrap();
-            assert!(status.has_vision);
+            assert!(!status.has_vision);
             assert!(status.has_embeddings);
             engine.unload();
             let status = engine.status().unwrap();
@@ -7890,7 +7896,7 @@ mod tests {
             .unwrap_err();
         assert!(err.to_string().contains("model file not found"), "{err}");
         // With both files in place the catalog load succeeds in builtin
-        // mode, with the projector reported as vision.
+        // mode; builtin chat is text-only and claims no vision.
         let model_dir = dir.path().join("decision/models/clef-flash");
         std::fs::create_dir_all(&model_dir).unwrap();
         tiny_gguf(&model_dir, "Clef-Flash-Q4_K_M.gguf");
@@ -7899,7 +7905,7 @@ mod tests {
             .load_decision_model(model.clone(), dir.path(), Some("b11418".into()))
             .unwrap();
         let status = engine.status().unwrap();
-        assert!(status.has_vision);
+        assert!(!status.has_vision);
         assert!(!status.has_embeddings);
         assert!(
             status

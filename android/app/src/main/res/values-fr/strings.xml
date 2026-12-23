@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">Le test continu ne s\'est pas terminé ; affichage de la sonde gagnante</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d threads · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Le plus rapide</string>
-    <string name="vb_autotune_fastest_explanation">Classé selon la charge estimée la plus courte (prefill de 512 tokens + decode de 128 tokens) parmi les sondes. Les configurations à moins de 5% de la meilleure sont considérées à égalité : moins de threads CPU gagne d\'abord (même vitesse, plus de téléphone laissé à l\'interface), puis les données thermiques/continues les plus fraîches. Les chiffres ci-dessus sont ceux du nouveau test continu de 60 s de ce gagnant après un refroidissement thermique, ils peuvent donc différer de sa sonde.</string>
+    <string name="vb_autotune_fastest_explanation">Classé selon la charge estimée la plus courte (prefill de 512 tokens + decode de 128 tokens) parmi les sondes. Les configurations à moins de 5%% de la meilleure sont considérées à égalité : moins de threads CPU gagne d\'abord (même vitesse, plus de téléphone laissé à l\'interface), puis les données thermiques/continues les plus fraîches. Les chiffres ci-dessus sont ceux du nouveau test continu de 60 s de ce gagnant après un refroidissement thermique, ils peuvent donc différer de sa sonde.</string>
     <string name="vb_autotune_point_invalid">Mesure invalide (aucune fenêtre de decode mesurée)</string>
     <string name="vb_autotune_point_invalid_detail">mesure invalide après nouvelle sonde : prefill %1$d tokens, decode %2$d tokens (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Le plus frais</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">Connecté</string>
     <string name="grid_disconnected">Coordinateur injoignable</string>
     <string name="grid_worker">Ce téléphone comme nœud Worker (Vibe Local)</string>
-    <string name="grid_worker_help">Rejoint le Master et tire les tâches vers l\'extérieur via le Wi-Fi. Les gardes batterie &lt;30% et thermiques mettent le travail en pause automatiquement ; les baux se renouvellent toutes les 5s pour que les téléphones bridés ne soient jamais supprimés à tort.</string>
+    <string name="grid_worker_help">Rejoint le Master et tire les tâches vers l\'extérieur via le Wi-Fi. Les gardes batterie &lt;30%% et thermiques mettent le travail en pause automatiquement ; les baux se renouvellent toutes les 5s pour que les téléphones bridés ne soient jamais supprimés à tort.</string>
     <string name="grid_workers_label">Tâches Worker à la fois : %1$d</string>
     <string name="grid_start_worker">Démarrer le nœud Worker</string>
     <string name="grid_stop_worker">Arrêter le nœud Worker</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">Messages précédents compressés en un résumé.</string>
     <string name="chat_more_context_compressing">Compression des messages précédents…</string>
     <string name="chat_more_auto_compress">Compression auto</string>
-    <string name="chat_more_auto_compress_sub">Résumer les anciens messages au-delà de 80% de remplissage</string>
+    <string name="chat_more_auto_compress_sub">Résumer les anciens messages au-delà de 80%% de remplissage</string>
     <string name="chat_export_saved">Chat exporté</string>
     <string name="chat_export_failed">Échec de l\'exportation</string>
     <string name="chat_code_copy">Copier le code</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">stockage introuvable (USB débranché ?)</string>
     <string name="download_reason_cannot_resume">reprise impossible</string>
     <string name="download_reason_code">code %1$d</string>
-    <string name="phone_action_in_app"> dans %1$s</string>
+    <string name="phone_action_in_app">" dans %1$s"</string>
     <string name="phone_action_read_screen">Lire l\'écran actuel%1$s</string>
     <string name="phone_action_tap">Toucher \"%1$s\"%2$s</string>
     <string name="phone_action_tap_at">Toucher à (%1$s, %2$s)%3$s</string>

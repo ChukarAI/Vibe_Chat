@@ -1133,7 +1133,7 @@ fn part_path(dest: &Path) -> PathBuf {
 
 fn selected_piece_range(info: &TorrentInfo, file: &TorrentFile) -> (usize, usize) {
     let first = (file.offset / info.piece_length) as usize;
-    let last = ((file.offset + file.length - 1) / info.piece_length) as usize;
+    let last = ((file.offset + file.length.saturating_sub(1)) / info.piece_length) as usize;
     (first, last)
 }
 

@@ -293,10 +293,16 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
             }
             return
         }
-        cacheCatalog(entries)
+        val complete = entries.size == configs.size
+        val shown = if (complete) {
+            entries
+        } else {
+            entries + cached.filter { c -> entries.none { it.id == c.id } }
+        }
+        if (complete) cacheCatalog(entries)
         _state.update {
             it.copy(
-                catalogEntries = entries,
+                catalogEntries = shown,
                 catalogLoading = false,
                 catalogLoadFailed = false,
             )
@@ -323,7 +329,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** True when the catalog entry's estimated RAM need fits in free RAM. */
     fun entryFits(entry: MobileCatalogEntry): Boolean =
-        entry.toCandidate().estRamMb <= _state.value.freeRamMb
+        entry.totalSizeBytes / (1024L * 1024L) + 512L <= _state.value.freeRamMb
 
     /**
      * Downloads a curated-catalog entry (and its mmproj when

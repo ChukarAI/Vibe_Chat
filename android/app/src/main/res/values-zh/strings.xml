@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">持续运行未完成；显示胜出配置的探测结果</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d 线程 · 预填充 %3$.1f tok/s · 解码 %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">最快</string>
-    <string name="vb_autotune_fastest_explanation">按探测中预计工作负载最短排序（512 token 预填充 + 128 token 解码）。与最佳相差 5% 以内的配置视为并列：先取 CPU 线程更少的（速度相同，为界面留出更多手机资源），再取温度/持续数据更凉的。上面的数字是热冷却后对该胜出配置的 60 秒持续复跑，因此可能与探测结果不同。</string>
+    <string name="vb_autotune_fastest_explanation">按探测中预计工作负载最短排序（512 token 预填充 + 128 token 解码）。与最佳相差 5%% 以内的配置视为并列：先取 CPU 线程更少的（速度相同，为界面留出更多手机资源），再取温度/持续数据更凉的。上面的数字是热冷却后对该胜出配置的 60 秒持续复跑，因此可能与探测结果不同。</string>
     <string name="vb_autotune_point_invalid">测量无效（无实测解码窗口）</string>
     <string name="vb_autotune_point_invalid_detail">复测后测量仍无效：预填充 %1$d token，解码 %2$d token（预填充 %3$.1f tok/s，解码 %4$.1f tok/s）</string>
     <string name="vb_autotune_coolest">最凉</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">已连接</string>
     <string name="grid_disconnected">协调器无法连接</string>
     <string name="grid_worker">此手机作为 Worker 节点（Vibe Local）</string>
-    <string name="grid_worker_help">加入 Master 并通过 Wi-Fi 向外拉取任务。电量低于 30% 和温度保护会自动暂停工作；租约每 5 秒续期，因此被限速的手机绝不会被误回收。</string>
+    <string name="grid_worker_help">加入 Master 并通过 Wi-Fi 向外拉取任务。电量低于 30%% 和温度保护会自动暂停工作；租约每 5 秒续期，因此被限速的手机绝不会被误回收。</string>
     <string name="grid_workers_label">同时处理的 Worker 任务数：%1$d</string>
     <string name="grid_start_worker">启动 Worker 节点</string>
     <string name="grid_stop_worker">停止 Worker 节点</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">较早的消息已压缩为摘要。</string>
     <string name="chat_more_context_compressing">正在压缩较早的消息…</string>
     <string name="chat_more_auto_compress">自动压缩</string>
-    <string name="chat_more_auto_compress_sub">超过 80% 时总结较旧的消息</string>
+    <string name="chat_more_auto_compress_sub">超过 80%% 时总结较旧的消息</string>
     <string name="chat_export_saved">聊天已导出</string>
     <string name="chat_export_failed">导出失败</string>
     <string name="chat_code_copy">复制代码</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">未找到存储（USB 已拔出？）</string>
     <string name="download_reason_cannot_resume">无法继续</string>
     <string name="download_reason_code">代码 %1$d</string>
-    <string name="phone_action_in_app"> 在 %1$s 中</string>
+    <string name="phone_action_in_app">" 在 %1$s 中"</string>
     <string name="phone_action_read_screen">读取当前屏幕%1$s</string>
     <string name="phone_action_tap">点按\"%1$s\"%2$s</string>
     <string name="phone_action_tap_at">点按 (%1$s, %2$s)%3$s</string>

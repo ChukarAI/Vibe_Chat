@@ -1340,6 +1340,8 @@ private fun DrawerContent(
             }
         } else {
             searchRevealed = false
+            focusManager.clearFocus()
+            onChatSearchQueryChange("")
         }
     }
     // Only the Search row toggles search (user, 2026-12-23).
@@ -1777,15 +1779,11 @@ private fun DrawerContent(
             // The profile card, covering the pill until the
             // Search row reveals it.
             val profileName = profile?.displayName.orEmpty()
-            val cardDescription = stringResource(
-                R.string.settings_my_profile,
-            )
             Surface(
                 // Tapping the profile card must not reveal
                 // search (user, 2026-12-23); only the Search
                 // row above Models toggles it. The gear opens
                 // Settings.
-                onClick = {},
                 shape = RoundedCornerShape(20.dp),
                 color = kimiDrawerBottomSurfaceColor(),
                 border = BorderStroke(0.5.dp, hairlineColor()),
@@ -1795,7 +1793,6 @@ private fun DrawerContent(
                     .height(68.dp)
                     .offset { IntOffset(0, cardSlide.roundToPx()) }
                     .then(kimiSoftShadow(RoundedCornerShape(20.dp), 10.dp, strength = 0.7f))
-                    .semantics { contentDescription = cardDescription },
             ) {
                 Row(
                     modifier = Modifier

@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">La ejecución sostenida no se completó; mostrando la sonda ganadora</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d hilos · prefill %3$.1f tok/s · decodificación %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Más rápido</string>
-    <string name="vb_autotune_fastest_explanation">Clasificado por la carga de trabajo estimada más corta (prefill de 512 tokens + decodificación de 128 tokens) entre las sondas. Las configuraciones dentro del 5% de la mejor cuentan como empate: ganan primero menos hilos CPU (misma velocidad, más teléfono libre para la interfaz), luego datos térmicos/sostenidos más frescos. Las cifras anteriores son la repetición sostenida de 60 s de esa ganadora tras un enfriamiento térmico, así que pueden diferir de su sonda.</string>
+    <string name="vb_autotune_fastest_explanation">Clasificado por la carga de trabajo estimada más corta (prefill de 512 tokens + decodificación de 128 tokens) entre las sondas. Las configuraciones dentro del 5%% de la mejor cuentan como empate: ganan primero menos hilos CPU (misma velocidad, más teléfono libre para la interfaz), luego datos térmicos/sostenidos más frescos. Las cifras anteriores son la repetición sostenida de 60 s de esa ganadora tras un enfriamiento térmico, así que pueden diferir de su sonda.</string>
     <string name="vb_autotune_point_invalid">Medición no válida (sin ventana de decodificación medida)</string>
     <string name="vb_autotune_point_invalid_detail">medición no válida tras repetir la sonda: prefill %1$d tokens, decodificación %2$d tokens (prefill %3$.1f tok/s, decodificación %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Más fresco</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">Conectado</string>
     <string name="grid_disconnected">Coordinador inalcanzable</string>
     <string name="grid_worker">Este teléfono como nodo Worker (Vibe Local)</string>
-    <string name="grid_worker_help">Se une al Master y extrae tareas hacia fuera por Wi-Fi. Batería &lt;30% y las protecciones térmicas pausan el trabajo automáticamente; los arrendamientos se renuevan cada 5 s para que los teléfonos limitados nunca se descarten por error.</string>
+    <string name="grid_worker_help">Se une al Master y extrae tareas hacia fuera por Wi-Fi. Batería &lt;30%% y las protecciones térmicas pausan el trabajo automáticamente; los arrendamientos se renuevan cada 5 s para que los teléfonos limitados nunca se descarten por error.</string>
     <string name="grid_workers_label">Tareas Worker a la vez: %1$d</string>
     <string name="grid_start_worker">Iniciar nodo Worker</string>
     <string name="grid_stop_worker">Detener nodo Worker</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">Mensajes anteriores comprimidos en un resumen.</string>
     <string name="chat_more_context_compressing">Comprimiendo mensajes anteriores…</string>
     <string name="chat_more_auto_compress">Compresión automática</string>
-    <string name="chat_more_auto_compress_sub">Resumir mensajes antiguos al superar el 80% de llenado</string>
+    <string name="chat_more_auto_compress_sub">Resumir mensajes antiguos al superar el 80%% de llenado</string>
     <string name="chat_export_saved">Chat exportado</string>
     <string name="chat_export_failed">Exportación fallida</string>
     <string name="chat_code_copy">Copiar código</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">almacenamiento no encontrado (¿USB desconectado?)</string>
     <string name="download_reason_cannot_resume">no se puede reanudar</string>
     <string name="download_reason_code">código %1$d</string>
-    <string name="phone_action_in_app"> en %1$s</string>
+    <string name="phone_action_in_app">" en %1$s"</string>
     <string name="phone_action_read_screen">Leer la pantalla actual%1$s</string>
     <string name="phone_action_tap">Tocar \"%1$s\"%2$s</string>
     <string name="phone_action_tap_at">Tocar en (%1$s, %2$s)%3$s</string>

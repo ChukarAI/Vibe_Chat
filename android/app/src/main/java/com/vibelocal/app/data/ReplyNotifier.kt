@@ -78,7 +78,7 @@ object ReplyNotifier {
                 PendingIntent.FLAG_IMMUTABLE,
         )
         val publicVersion = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_silver)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(
                 context.getString(R.string.reply_notification_title),
             )
@@ -87,7 +87,7 @@ object ReplyNotifier {
             )
             .build()
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher_silver)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(preview)
             .setStyle(NotificationCompat.BigTextStyle().bigText(preview))

@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">継続実行が完了しませんでした。勝者のプローブを表示します</string>
     <string name="vb_autotune_point_threads">GPU %1$d%% · %2$d スレッド · プリフィル %3$.1f tok/s · デコード %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">最速</string>
-    <string name="vb_autotune_fastest_explanation">プローブの中で、推定ワークロード（512 トークンのプリフィル + 128 トークンのデコード）が最短の順にランク付けしています。ベストの 5% 以内の構成は同点とみなします。まず CPU スレッドが少ない方が勝ち（同じ速度で、インターフェースにスマホの余力がより残ります）、次に温度と継続実行のデータが涼しい方が勝ちます。上の数値は、その勝者を温度クールダウン後に 60 秒継続実行した結果なので、プローブと異なる場合があります。</string>
+    <string name="vb_autotune_fastest_explanation">プローブの中で、推定ワークロード（512 トークンのプリフィル + 128 トークンのデコード）が最短の順にランク付けしています。ベストの 5%% 以内の構成は同点とみなします。まず CPU スレッドが少ない方が勝ち（同じ速度で、インターフェースにスマホの余力がより残ります）、次に温度と継続実行のデータが涼しい方が勝ちます。上の数値は、その勝者を温度クールダウン後に 60 秒継続実行した結果なので、プローブと異なる場合があります。</string>
     <string name="vb_autotune_point_invalid">無効な測定（デコードウィンドウが測定されませんでした）</string>
     <string name="vb_autotune_point_invalid_detail">再プローブ後も無効な測定: プリフィル %1$d トークン、デコード %2$d トークン（プリフィル %3$.1f tok/s、デコード %4$.1f tok/s）</string>
     <string name="vb_autotune_coolest">最も涼しい</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">接続済み</string>
     <string name="grid_disconnected">コーディネーターに到達できません</string>
     <string name="grid_worker">このスマホを Worker ノード（Vibe Local）にする</string>
-    <string name="grid_worker_help">Master に参加し、Wi-Fi 経由で外向きにタスクを取得します。バッテリー &lt;30% と温度ガードが作業を自動で一時停止します。リースは 5 秒ごとに更新されるため、スロットリングされたスマホが誤って回収されることはありません。</string>
+    <string name="grid_worker_help">Master に参加し、Wi-Fi 経由で外向きにタスクを取得します。バッテリー &lt;30%% と温度ガードが作業を自動で一時停止します。リースは 5 秒ごとに更新されるため、スロットリングされたスマホが誤って回収されることはありません。</string>
     <string name="grid_workers_label">同時 Worker タスク数: %1$d</string>
     <string name="grid_start_worker">Worker ノードを開始</string>
     <string name="grid_stop_worker">Worker ノードを停止</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">以前のメッセージは要約に圧縮されています。</string>
     <string name="chat_more_context_compressing">以前のメッセージを圧縮中…</string>
     <string name="chat_more_auto_compress">自動圧縮</string>
-    <string name="chat_more_auto_compress_sub">80% を超えたら古いメッセージを要約</string>
+    <string name="chat_more_auto_compress_sub">80%% を超えたら古いメッセージを要約</string>
     <string name="chat_export_saved">チャットをエクスポートしました</string>
     <string name="chat_export_failed">エクスポートに失敗しました</string>
     <string name="chat_code_copy">コードをコピー</string>

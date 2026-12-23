@@ -309,8 +309,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             it.copy(sdtRunning = true, sdtResults = emptyList(), sdtError = null)
         }
         viewModelScope.launch {
-            container.repository.unloadModel()
             try {
+                container.repository.unloadModel()
                 val results = mutableListOf<SdtSpeedResult>()
                 for (pair in pairs) {
                     for ((kind, model) in listOf("SDT" to pair.sdt, "Q4_K_M" to pair.q4)) {
@@ -324,6 +324,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             }
                             val started = System.nanoTime()
                             val output = withContext(Dispatchers.IO) {
+                                val outFile = File.createTempFile("sdt-bench", ".log")
                                 val process = ProcessBuilder(
                                     binary.absolutePath,
                                     "-m", model.path,
@@ -332,11 +333,22 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                                     "-r", "3",
                                     "-t", "4,6",
                                     "-o", "json",
-                                ).redirectErrorStream(true).start()
-                                val text = process.inputStream.bufferedReader().readText()
-                                val code = process.waitFor()
-                                check(code == 0) { text.takeLast(800) }
-                                text
+                                ).redirectErrorStream(true).redirectOutput(outFile).start()
+                                try {
+                                    val finished = process.waitFor(
+                                        20, java.util.concurrent.TimeUnit.MINUTES,
+                                    )
+                                    if (!finished) {
+                                        process.destroyForcibly()
+                                        error("SDT speed test timed out")
+                                    }
+                                    val text = outFile.readText()
+                                    check(process.exitValue() == 0) { text.takeLast(800) }
+                                    text
+                                } finally {
+                                    if (process.isAlive) process.destroyForcibly()
+                                    outFile.delete()
+                                }
                             }
                             results += parseSdtBenchJson(
                                 output, pair.sizeLabel, kind,
@@ -868,7 +880,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(error = container.appContext.getString(R.string.vb_select_model_first)) }
             return
         }
-        if (s.running) return
+        if (s.running || s.sdtRunning) return
         val manualHybrid = mode == BenchRunMode.AUTOTUNE &&
             s.proMode && s.manualHybrid
         val autotune = mode == BenchRunMode.AUTOTUNE && !manualHybrid

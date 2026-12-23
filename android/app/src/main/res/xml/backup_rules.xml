@@ -3,4 +3,5 @@
     <!-- Model weights are large and re-downloadable; never back them up. -->
     <exclude domain="file" path="vibe_data/models/" />
     <exclude domain="external" path="vibe_downloads/" />
+    <exclude domain="sharedpref" path="." />
 </full-backup-content>

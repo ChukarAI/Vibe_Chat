@@ -1799,7 +1799,7 @@ fun ChatScreen(
                     text = state.loadError!!,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(
-                        start = 12.dp, end = 12.dp, top = 66.dp, bottom = 6.dp,
+                        start = 12.dp, end = 12.dp, top = if (state.agentMode) state.pipoSize.sizeDp + 42.dp else 66.dp, bottom = 6.dp,
                     ),
                 )
             }
@@ -1919,7 +1919,11 @@ fun ChatScreen(
                     // 48 dp touch height + air) above the first
                     // message; scrolled bubbles pass under its
                     // glass.
-                    top = 66.dp,
+                    top = if (state.agentMode) {
+                        state.pipoSize.sizeDp + 42.dp
+                    } else {
+                        66.dp
+                    },
                     bottom = composerReservedHeight +
                         replyGateReservedHeight +
                         VibeSpacing.sectionGap,
@@ -2518,11 +2522,12 @@ fun ChatScreen(
                             text = listOfNotNull(
                                 state.activePal?.name,
                                 agentStatus,
-                                pillParsed?.short,
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp),
                         )
                     }
                 }

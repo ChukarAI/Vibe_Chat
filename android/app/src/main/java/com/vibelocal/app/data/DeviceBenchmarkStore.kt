@@ -321,7 +321,9 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
     suspend fun vibeBenchRanks(): List<VibeBenchRank> {
         val body = leaderboardBody() ?: return emptyList()
         return runCatching {
-            leaderboardRows(body).mapNotNull { r ->
+            leaderboardRows(body).filterNot {
+                it.optBoolean("is_estimated", false)
+            }.mapNotNull { r ->
                 val score = r.optDouble("overall_score", Double.NaN)
                 val modelId = rowModelId(r)
                 val quant = r.optString("quant")
@@ -349,7 +351,9 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
     suspend fun vibeBenchCatalogConfigs(): List<com.vibelocal.app.core.VibeBenchCatalogConfig> {
         val body = leaderboardBody() ?: return emptyList()
         return runCatching {
-            val ranked = leaderboardRows(body).mapNotNull { r ->
+            val ranked = leaderboardRows(body).filterNot {
+                it.optBoolean("is_estimated", false)
+            }.mapNotNull { r ->
                 val score = r.optDouble("overall_score", Double.NaN)
                 val modelId = rowModelId(r)
                 val quant = r.optString("quant")
@@ -363,7 +367,6 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
             }.sortedByDescending { it.second }
             val best = linkedMapOf<String, com.vibelocal.app.core.VibeBenchCatalogConfig>()
             ranked.forEachIndexed { index, (r, score) ->
-                if (r.optBoolean("is_estimated", false)) return@forEachIndexed
                 val modelId = rowModelId(r)
                 val quant = r.optString("quant").trim()
                 val filename = r.optString("gguf_filename").trim()
@@ -373,7 +376,7 @@ class DeviceBenchmarkStore(private val dataDirs: DataDirManager) {
                 ) {
                     return@forEachIndexed
                 }
-                val key = "${modelId.lowercase()}|${quant.uppercase()}|${filename.lowercase()}"
+                val key = "${modelId.lowercase()}|${filename.lowercase()}"
                 if (key in best) return@forEachIndexed
                 val modes = r.optJSONArray("supported_reasoning_modes")
                 val supportsThinking = if (modes != null) {

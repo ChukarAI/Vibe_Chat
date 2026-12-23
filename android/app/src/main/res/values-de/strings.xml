@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">Dauerlauf nicht abgeschlossen; die Gewinnerprobe wird angezeigt</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d Threads · Prefill %3$.1f tok/s · Decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">Schnellste</string>
-    <string name="vb_autotune_fastest_explanation">Sortiert nach der kürzesten geschätzten Arbeitslast (512-Token-Prefill + 128-Token-Decode) unter den Proben. Einrichtungen innerhalb von 5 % der besten gelten als gleichauf: Weniger CPU-Threads gewinnen zuerst (gleiche Geschwindigkeit, mehr vom Telefon bleibt für die Oberfläche), danach kühlere Temperatur- und Dauerlaufdaten. Die Zahlen oben stammen aus dem 60 s langen Dauerlauf dieses Gewinners nach einer Abkühlpause und können daher von seiner Probe abweichen.</string>
+    <string name="vb_autotune_fastest_explanation">Sortiert nach der kürzesten geschätzten Arbeitslast (512-Token-Prefill + 128-Token-Decode) unter den Proben. Einrichtungen innerhalb von 5 %% der besten gelten als gleichauf: Weniger CPU-Threads gewinnen zuerst (gleiche Geschwindigkeit, mehr vom Telefon bleibt für die Oberfläche), danach kühlere Temperatur- und Dauerlaufdaten. Die Zahlen oben stammen aus dem 60 s langen Dauerlauf dieses Gewinners nach einer Abkühlpause und können daher von seiner Probe abweichen.</string>
     <string name="vb_autotune_point_invalid">Ungültige Messung (kein gemessenes Decode-Fenster)</string>
     <string name="vb_autotune_point_invalid_detail">ungültige Messung nach erneuter Probe: Prefill %1$d Tokens, Decode %2$d Tokens (Prefill %3$.1f tok/s, Decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">Kühlste</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">Verbunden</string>
     <string name="grid_disconnected">Koordinator nicht erreichbar</string>
     <string name="grid_worker">Dieses Telefon als Worker-Knoten (Vibe Local)</string>
-    <string name="grid_worker_help">Tritt dem Master bei und zieht Aufgaben über WLAN nach außen. Akku &lt;30 % und thermische Schutzmechanismen pausieren die Arbeit automatisch; Leases erneuern sich alle 5 s, damit gedrosselte Telefone nie fälschlich entfernt werden.</string>
+    <string name="grid_worker_help">Tritt dem Master bei und zieht Aufgaben über WLAN nach außen. Akku &lt;30 %% und thermische Schutzmechanismen pausieren die Arbeit automatisch; Leases erneuern sich alle 5 s, damit gedrosselte Telefone nie fälschlich entfernt werden.</string>
     <string name="grid_workers_label">Worker-Aufgaben gleichzeitig: %1$d</string>
     <string name="grid_start_worker">Worker-Knoten starten</string>
     <string name="grid_stop_worker">Worker-Knoten stoppen</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">Frühere Nachrichten in einer Zusammenfassung komprimiert.</string>
     <string name="chat_more_context_compressing">Frühere Nachrichten werden komprimiert…</string>
     <string name="chat_more_auto_compress">Automatisch komprimieren</string>
-    <string name="chat_more_auto_compress_sub">Ältere Nachrichten über 80 % Füllstand zusammenfassen</string>
+    <string name="chat_more_auto_compress_sub">Ältere Nachrichten über 80 %% Füllstand zusammenfassen</string>
     <string name="chat_export_saved">Chat exportiert</string>
     <string name="chat_export_failed">Export fehlgeschlagen</string>
     <string name="chat_code_copy">Code kopieren</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">Speicher nicht gefunden (USB ausgesteckt?)</string>
     <string name="download_reason_cannot_resume">kann nicht fortgesetzt werden</string>
     <string name="download_reason_code">Code %1$d</string>
-    <string name="phone_action_in_app"> in %1$s</string>
+    <string name="phone_action_in_app">" in %1$s"</string>
     <string name="phone_action_read_screen">Den aktuellen Bildschirm lesen%1$s</string>
     <string name="phone_action_tap">Auf „%1$s“ tippen%2$s</string>
     <string name="phone_action_tap_at">Tippen bei (%1$s, %2$s)%3$s</string>

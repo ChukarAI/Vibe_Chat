@@ -165,7 +165,7 @@
     <string name="vb_autotune_sustained_failed">اجرای پایدار کامل نشد؛ نتیجه بررسی برنده نمایش داده می‌شود</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d نخ · پردازش ورودی %3$.1f tok/s · تولید %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">سریع‌ترین</string>
-    <string name="vb_autotune_fastest_explanation">بر اساس کوتاه‌ترین بار کاری تخمینی (پردازش ورودی با 512 توکن + تولید با 128 توکن) میان بررسی‌ها رتبه‌بندی شده‌اند. تنظیم‌هایی که در 5% بهترین باشند مساوی حساب می‌شوند: اول نخ‌های CPU کمتر برنده‌اند (سرعت یکسان، سهم بیشتری از گوشی برای رابط کاربری می‌ماند)، بعد داده‌های حرارتی/پایدار خنک‌تر. عددهای بالا اجرای دوباره 60 ثانیه‌ای پایدار همان برنده پس از خنک‌شدن حرارتی‌اند، پس ممکن است با بررسی‌اش فرق داشته باشند.</string>
+    <string name="vb_autotune_fastest_explanation">بر اساس کوتاه‌ترین بار کاری تخمینی (پردازش ورودی با 512 توکن + تولید با 128 توکن) میان بررسی‌ها رتبه‌بندی شده‌اند. تنظیم‌هایی که در 5%% بهترین باشند مساوی حساب می‌شوند: اول نخ‌های CPU کمتر برنده‌اند (سرعت یکسان، سهم بیشتری از گوشی برای رابط کاربری می‌ماند)، بعد داده‌های حرارتی/پایدار خنک‌تر. عددهای بالا اجرای دوباره 60 ثانیه‌ای پایدار همان برنده پس از خنک‌شدن حرارتی‌اند، پس ممکن است با بررسی‌اش فرق داشته باشند.</string>
     <string name="vb_autotune_point_invalid">اندازه‌گیری نامعتبر (پنجره تولید اندازه‌گیری‌شده‌ای نیست)</string>
     <string name="vb_autotune_point_invalid_detail">اندازه‌گیری نامعتبر پس از بررسی دوباره: پردازش ورودی %1$d توکن، تولید %2$d توکن (پردازش ورودی %3$.1f tok/s، تولید %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">خنک‌ترین</string>
@@ -314,7 +314,7 @@
     <string name="grid_connected">متصل</string>
     <string name="grid_disconnected">هماهنگ‌کننده در دسترس نیست</string>
     <string name="grid_worker">این گوشی به‌عنوان نود Worker (Vibe Local)</string>
-    <string name="grid_worker_help">به Master می‌پیوندد و کارها را از طریق Wi-Fi به بیرون می‌کشد. باتری کمتر از 30% و محافظ‌های حرارتی کار را خودکار متوقف می‌کنند؛ اجاره‌ها هر 5s تمدید می‌شوند تا گوشی‌های محدودشده هرگز به‌اشتباه حذف نشوند.</string>
+    <string name="grid_worker_help">به Master می‌پیوندد و کارها را از طریق Wi-Fi به بیرون می‌کشد. باتری کمتر از 30%% و محافظ‌های حرارتی کار را خودکار متوقف می‌کنند؛ اجاره‌ها هر 5s تمدید می‌شوند تا گوشی‌های محدودشده هرگز به‌اشتباه حذف نشوند.</string>
     <string name="grid_workers_label">کارهای هم‌زمان Worker: %1$d</string>
     <string name="grid_start_worker">شروع نود Worker</string>
     <string name="grid_stop_worker">توقف نود Worker</string>
@@ -532,7 +532,7 @@
     <string name="chat_more_context_compressed">پیام‌های قبلی در یک خلاصه فشرده شدند.</string>
     <string name="chat_more_context_compressing">در حال فشرده‌سازی پیام‌های قبلی…</string>
     <string name="chat_more_auto_compress">فشرده‌سازی خودکار</string>
-    <string name="chat_more_auto_compress_sub">وقتی بیش از 80% پر شد، پیام‌های قدیمی‌تر را خلاصه کن</string>
+    <string name="chat_more_auto_compress_sub">وقتی بیش از 80%% پر شد، پیام‌های قدیمی‌تر را خلاصه کن</string>
     <string name="chat_export_saved">چت برون‌بری شد</string>
     <string name="chat_export_failed">برون‌بری ناموفق بود</string>
     <string name="chat_code_copy">کپی کد</string>
@@ -1643,7 +1643,7 @@
     <string name="download_reason_device_not_found">حافظه پیدا نشد (USB جدا شده؟)</string>
     <string name="download_reason_cannot_resume">ادامه دانلود ممکن نیست</string>
     <string name="download_reason_code">کد %1$d</string>
-    <string name="phone_action_in_app"> در %1$s</string>
+    <string name="phone_action_in_app">" در %1$s"</string>
     <string name="phone_action_read_screen">خواندن صفحه فعلی%1$s</string>
     <string name="phone_action_tap">زدن روی «%1$s»%2$s</string>
     <string name="phone_action_tap_at">زدن در (%1$s, %2$s)%3$s</string>

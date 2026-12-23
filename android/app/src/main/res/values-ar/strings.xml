@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">لم يكتمل التشغيل المستمر؛ يتم عرض اختبار الفائز</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d خيط · ملء مسبق %3$.1f tok/s · فك ترميز %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">الأسرع</string>
-    <string name="vb_autotune_fastest_explanation">مرتب حسب أقصر عبء عمل تقديري (ملء مسبق 512 رمزًا + فك ترميز 128 رمزًا) بين الاختبارات. الإعدادات ضمن 5% من الأفضل تعد متعادلة: خيوط CPU الأقل تفوز أولًا (السرعة نفسها، ويتبقى المزيد من الهاتف للواجهة)، ثم البيانات الحرارية والمستمرة الأبرد. الأرقام أعلاه هي إعادة التشغيل المستمرة لمدة 60 ثانية لذلك الفائز بعد تبريد حراري، لذا قد تختلف عن اختباره.</string>
+    <string name="vb_autotune_fastest_explanation">مرتب حسب أقصر عبء عمل تقديري (ملء مسبق 512 رمزًا + فك ترميز 128 رمزًا) بين الاختبارات. الإعدادات ضمن 5%% من الأفضل تعد متعادلة: خيوط CPU الأقل تفوز أولًا (السرعة نفسها، ويتبقى المزيد من الهاتف للواجهة)، ثم البيانات الحرارية والمستمرة الأبرد. الأرقام أعلاه هي إعادة التشغيل المستمرة لمدة 60 ثانية لذلك الفائز بعد تبريد حراري، لذا قد تختلف عن اختباره.</string>
     <string name="vb_autotune_point_invalid">قياس غير صالح (لا توجد نافذة فك ترميز مقاسة)</string>
     <string name="vb_autotune_point_invalid_detail">قياس غير صالح بعد إعادة الاختبار: ملء مسبق %1$d رمز، فك ترميز %2$d رمز (ملء مسبق %3$.1f tok/s، فك ترميز %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">الأبرد</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">متصل</string>
     <string name="grid_disconnected">المنسق غير قابل للوصول</string>
     <string name="grid_worker">هذا الهاتف كعقدة Worker ‏(Vibe Local)</string>
-    <string name="grid_worker_help">ينضم إلى Master ويسحب المهام إلى الخارج عبر Wi-Fi. توقف حراس البطارية &lt;30% والحرارة العمل تلقائيًا؛ وتتجدد عقود الإيجار كل 5 ثوانٍ حتى لا تُحصد الهواتف المخفضة الأداء خطأً أبدًا.</string>
+    <string name="grid_worker_help">ينضم إلى Master ويسحب المهام إلى الخارج عبر Wi-Fi. توقف حراس البطارية &lt;30%% والحرارة العمل تلقائيًا؛ وتتجدد عقود الإيجار كل 5 ثوانٍ حتى لا تُحصد الهواتف المخفضة الأداء خطأً أبدًا.</string>
     <string name="grid_workers_label">مهام Worker في وقت واحد: %1$d</string>
     <string name="grid_start_worker">بدء عقدة Worker</string>
     <string name="grid_stop_worker">إيقاف عقدة Worker</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">ضُغطت الرسائل السابقة في ملخص.</string>
     <string name="chat_more_context_compressing">جارٍ ضغط الرسائل السابقة…</string>
     <string name="chat_more_auto_compress">الضغط التلقائي</string>
-    <string name="chat_more_auto_compress_sub">تلخيص الرسائل الأقدم بعد تجاوز 80% امتلاء</string>
+    <string name="chat_more_auto_compress_sub">تلخيص الرسائل الأقدم بعد تجاوز 80%% امتلاء</string>
     <string name="chat_export_saved">تم تصدير الدردشة</string>
     <string name="chat_export_failed">فشل التصدير</string>
     <string name="chat_code_copy">نسخ الكود</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">التخزين غير موجود (USB مفصول؟)</string>
     <string name="download_reason_cannot_resume">لا يمكن الاستئناف</string>
     <string name="download_reason_code">الكود %1$d</string>
-    <string name="phone_action_in_app"> في %1$s</string>
+    <string name="phone_action_in_app">" في %1$s"</string>
     <string name="phone_action_read_screen">قراءة الشاشة الحالية%1$s</string>
     <string name="phone_action_tap">الضغط على \"%1$s\"%2$s</string>
     <string name="phone_action_tap_at">الضغط عند (%1$s, %2$s)%3$s</string>

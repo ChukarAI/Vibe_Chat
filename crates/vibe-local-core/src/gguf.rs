@@ -136,26 +136,30 @@ pub fn probe_capabilities(
     let mut caps = ModalCapabilities::default();
     if let Some(mm) = projector {
         let flag = |key: &str| mm.kv.get(key).and_then(GgufValue::as_bool);
-        caps.vision = flag("clip.has_vision_encoder").unwrap_or(false);
-        caps.audio = flag("clip.has_audio_encoder").unwrap_or(false);
+        let vision_flag = flag("clip.has_vision_encoder");
+        let audio_flag = flag("clip.has_audio_encoder");
+        caps.vision = vision_flag.unwrap_or(false);
+        caps.audio = audio_flag.unwrap_or(false);
         for t in &mm.tensors {
             let n = t.name.as_str();
-            if n.starts_with("v.") || n.starts_with("mm.") || n.contains("vision") {
+            if vision_flag.is_none() && (n.starts_with("v.") || n.contains("vision")) {
                 caps.vision = true;
             }
-            if n.starts_with("a.") || n.starts_with("audio.") || n.contains("audio") {
+            if audio_flag.is_none()
+                && (n.starts_with("a.") || n.starts_with("audio.") || n.contains("audio"))
+            {
                 caps.audio = true;
             }
         }
-        // A projector with no readable flags/tensors still proves
-        // vision: that is what an mmproj file is for.
-        if !caps.vision && !caps.audio {
+        if vision_flag.is_none() && audio_flag.is_none() && !caps.vision && !caps.audio {
             caps.vision = true;
         }
     }
     let omni = model.is_some_and(|m| {
-        let hay = format!("{} {} {}", m.architecture, m.name, m.path).to_lowercase();
-        hay.contains("omni")
+        format!("{} {}", m.architecture, m.name)
+            .to_lowercase()
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|t| t == "omni")
     });
     if omni && caps.vision {
         caps.video = true;

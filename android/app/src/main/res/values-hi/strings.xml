@@ -159,7 +159,7 @@
     <string name="vb_autotune_sustained_failed">निरंतर रन पूरा नहीं हुआ; विजेता प्रोब दिखाया जा रहा है</string>
     <string name="vb_autotune_point_threads">%1$d%% GPU · %2$d थ्रेड · prefill %3$.1f tok/s · decode %4$.1f tok/s</string>
     <string name="vb_autotune_fastest">सबसे तेज़</string>
-    <string name="vb_autotune_fastest_explanation">प्रोबों में सबसे कम अनुमानित कार्यभार (512-token prefill + 128-token decode) के आधार पर क्रमबद्ध। सर्वोत्तम से 5% के भीतर वाले सेटअप बराबर माने जाते हैं: पहले कम CPU थ्रेड जीतते हैं (वही गति, इंटरफ़ेस के लिए फ़ोन का अधिक हिस्सा बचा रहता है), फिर ठंडे thermal/निरंतर डेटा। ऊपर के आँकड़े thermal कूलडाउन के बाद उस विजेता के 60 s निरंतर फिर-रन के हैं, इसलिए उसके प्रोब से अलग हो सकते हैं।</string>
+    <string name="vb_autotune_fastest_explanation">प्रोबों में सबसे कम अनुमानित कार्यभार (512-token prefill + 128-token decode) के आधार पर क्रमबद्ध। सर्वोत्तम से 5%% के भीतर वाले सेटअप बराबर माने जाते हैं: पहले कम CPU थ्रेड जीतते हैं (वही गति, इंटरफ़ेस के लिए फ़ोन का अधिक हिस्सा बचा रहता है), फिर ठंडे thermal/निरंतर डेटा। ऊपर के आँकड़े thermal कूलडाउन के बाद उस विजेता के 60 s निरंतर फिर-रन के हैं, इसलिए उसके प्रोब से अलग हो सकते हैं।</string>
     <string name="vb_autotune_point_invalid">अमान्य माप (कोई मापा decode विंडो नहीं)</string>
     <string name="vb_autotune_point_invalid_detail">फिर प्रोब के बाद अमान्य माप: prefill %1$d token, decode %2$d token (prefill %3$.1f tok/s, decode %4$.1f tok/s)</string>
     <string name="vb_autotune_coolest">सबसे ठंडा</string>
@@ -308,7 +308,7 @@
     <string name="grid_connected">कनेक्ट हुआ</string>
     <string name="grid_disconnected">समन्वयक तक नहीं पहुँच सकते</string>
     <string name="grid_worker">यह फ़ोन Worker नोड के रूप में (Vibe Local)</string>
-    <string name="grid_worker_help">Master से जुड़ता है और Wi-Fi पर बाहर की ओर कार्य खींचता है। बैटरी &lt;30% और thermal गार्ड काम स्वतः रोकते हैं; लीज़ हर 5s में नवीनीकृत होती हैं ताकि थ्रॉटल हुए फ़ोन गलती से हटाए न जाएँ।</string>
+    <string name="grid_worker_help">Master से जुड़ता है और Wi-Fi पर बाहर की ओर कार्य खींचता है। बैटरी &lt;30%% और thermal गार्ड काम स्वतः रोकते हैं; लीज़ हर 5s में नवीनीकृत होती हैं ताकि थ्रॉटल हुए फ़ोन गलती से हटाए न जाएँ।</string>
     <string name="grid_workers_label">एक साथ Worker कार्य: %1$d</string>
     <string name="grid_start_worker">Worker नोड शुरू करें</string>
     <string name="grid_stop_worker">Worker नोड रोकें</string>
@@ -526,7 +526,7 @@
     <string name="chat_more_context_compressed">पहले के संदेश सारांश में संकुचित किए गए।</string>
     <string name="chat_more_context_compressing">पहले के संदेश संकुचित हो रहे हैं…</string>
     <string name="chat_more_auto_compress">स्वतः संकुचन</string>
-    <string name="chat_more_auto_compress_sub">80% से अधिक भरने पर पुराने संदेशों का सारांश बनाएँ</string>
+    <string name="chat_more_auto_compress_sub">80%% से अधिक भरने पर पुराने संदेशों का सारांश बनाएँ</string>
     <string name="chat_export_saved">चैट निर्यात हुई</string>
     <string name="chat_export_failed">निर्यात विफल</string>
     <string name="chat_code_copy">कोड कॉपी करें</string>
@@ -1637,7 +1637,7 @@
     <string name="download_reason_device_not_found">स्टोरेज नहीं मिला (USB निकाला गया?)</string>
     <string name="download_reason_cannot_resume">जारी नहीं रख सकते</string>
     <string name="download_reason_code">कोड %1$d</string>
-    <string name="phone_action_in_app"> %1$s में</string>
+    <string name="phone_action_in_app">" %1$s में"</string>
     <string name="phone_action_read_screen">वर्तमान स्क्रीन पढ़ें%1$s</string>
     <string name="phone_action_tap">\"%1$s\" पर टैप करें%2$s</string>
     <string name="phone_action_tap_at">(%1$s, %2$s) पर टैप करें%3$s</string>
