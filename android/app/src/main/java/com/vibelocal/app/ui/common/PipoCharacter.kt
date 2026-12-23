@@ -15,6 +15,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -687,8 +689,10 @@ private fun DrawScope.drawStar(center: Offset, r: Float, color: Color) {
  * PIPO inside its circle: the disc the character lives in at
  * the top of the chat (like the Muse / dots avatar circle).
  * [diameter] is the circle size the user picks in Settings ->
- * Customization; the character scales inside it, inset so the
- * leaf and wings stay within the ring. The Customization
+ * Customization; the character is larger than the circle and
+ * top-aligned, so the upper body fills the disc and the legs
+ * are cropped by the ring (user 2026-12-23). Geometry itself
+ * is the exact original, only scaled. The Customization
  * preview wears this exact circle at the exact diameter but
  * empty ([showCharacter] = false, user 2026-12-21); the chat
  * top bar keeps PIPO inside it.
@@ -715,6 +719,7 @@ fun PipoCircle(
         modifier = modifier
             .size(shownDiameter)
             .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.2f))
+            .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surface, CircleShape)
             .border(2.dp, ring, CircleShape),
         contentAlignment = Alignment.Center,
@@ -726,7 +731,10 @@ fun PipoCircle(
                 animationKey = animationKey,
                 onTap = onTap,
                 contentDescription = contentDescription,
-                modifier = Modifier.size(shownDiameter * 0.8f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = shownDiameter * 0.03f)
+                    .size(shownDiameter * 1.3f),
             )
         }
     }
