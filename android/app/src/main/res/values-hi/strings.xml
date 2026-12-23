@@ -532,6 +532,7 @@
     <string name="chat_error_send_failed">जवाब नहीं मिल सका। फिर भेजने का प्रयास करें।</string>
     <string name="chat_error_image_unsupported">यह model छवियाँ नहीं देख सकता। फ़ोटो भेजने के लिए विज़न model (उसकी mmproj फ़ाइल के साथ) लोड करें, या छवि हटाकर केवल पाठ भेजें।</string>
     <string name="chat_error_image_unsupported_named">%1$s छवियाँ नहीं देख सकता, इसलिए फ़ोटो नहीं भेजी गई। %2$s लोड करें — उसकी mmproj फ़ाइल पहले से आपके models फ़ोल्डर में है — या छवि हटाकर केवल पाठ भेजें।</string>
+    <string name="chat_error_image_mmproj_missing">%1$s छवियाँ देख सकता है, लेकिन उसकी mmproj प्रोजेक्टर फ़ाइल मॉडल फ़ोल्डर में नहीं है, इसलिए फ़ोटो नहीं भेजी गई। इस मॉडल की mmproj फ़ाइल उसके पास डाउनलोड करके मॉडल फिर से लोड करें।</string>
     <string name="chat_error_image_no_vision_model">%1$s छवियाँ नहीं देख सकता, इसलिए फ़ोटो नहीं भेजी गई। आपके models फ़ोल्डर में अभी कोई विज़न model नहीं है: Models से एक डाउनलोड करें (उदाहरण के लिए LFM2.5-VL-1.6B, उसकी mmproj फ़ाइल के साथ), या छवि हटाकर केवल पाठ भेजें।</string>
     <string name="chat_error_length">जवाब पूरा होने से पहले लंबाई सीमा तक पहुँच गया। सोच स्तर कम करें या max tokens बढ़ाएँ।</string>
     <string name="chat_error_context_full">यह वार्तालाप इस model की संदर्भ विंडो के लिए बहुत लंबा है। नई चैट शुरू करें, या बड़े संदर्भ वाला model लोड करें।</string>

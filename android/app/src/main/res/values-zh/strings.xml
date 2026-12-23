@@ -532,6 +532,7 @@
     <string name="chat_error_send_failed">无法获得回复。请重新发送。</string>
     <string name="chat_error_image_unsupported">此模型看不到图片。加载视觉模型（连同其 mmproj 文件）以发送照片，或移除图片仅发送文本。</string>
     <string name="chat_error_image_unsupported_named">%1$s 看不到图片，因此照片未发送。加载 %2$s — 其 mmproj 文件已在您的模型文件夹中 — 或移除图片仅发送文本。</string>
+    <string name="chat_error_image_mmproj_missing">%1$s 可以看图片，但其 mmproj 投影文件不在模型文件夹中，照片未发送。请将该模型的 mmproj 文件下载到它旁边，然后重新加载模型。</string>
     <string name="chat_error_image_no_vision_model">%1$s 看不到图片，因此照片未发送。您的模型文件夹中尚无视觉模型：从“模型”下载一个（例如 LFM2.5-VL-1.6B，连同其 mmproj 文件），或移除图片仅发送文本。</string>
     <string name="chat_error_length">回复在完成前达到了长度上限。请尝试降低思考等级或提高最大 token 数。</string>
     <string name="chat_error_context_full">此对话对该模型的上下文窗口来说太长。请开始新聊天，或加载上下文更大的模型。</string>

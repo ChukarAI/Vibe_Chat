@@ -532,6 +532,7 @@
     <string name="chat_error_send_failed">No se pudo obtener una respuesta. Intenta enviar de nuevo.</string>
     <string name="chat_error_image_unsupported">Este modelo no puede ver imágenes. Carga un modelo de visión (con su archivo mmproj) para enviar fotos, o elimina la imagen y envía solo texto.</string>
     <string name="chat_error_image_unsupported_named">%1$s no puede ver imágenes, así que la foto no se envió. Carga %2$s — su archivo mmproj ya está en tu carpeta de modelos — o elimina la imagen y envía solo texto.</string>
+    <string name="chat_error_image_mmproj_missing">%1$s puede ver imágenes, pero su archivo proyector mmproj no está en la carpeta de modelos; la foto no se envió. Descarga el archivo mmproj de este modelo junto a él y vuelve a cargar el modelo.</string>
     <string name="chat_error_image_no_vision_model">%1$s no puede ver imágenes, así que la foto no se envió. Aún no hay ningún modelo de visión en tu carpeta de modelos: descarga uno (por ejemplo LFM2.5-VL-1.6B, con su archivo mmproj) desde Modelos, o elimina la imagen y envía solo texto.</string>
     <string name="chat_error_length">La respuesta alcanzó el límite de longitud antes de terminar. Prueba un nivel de pensamiento más bajo o sube los tokens máximos.</string>
     <string name="chat_error_context_full">Esta conversación es demasiado larga para la ventana de contexto de este modelo. Inicia un chat nuevo o carga un modelo con un contexto mayor.</string>

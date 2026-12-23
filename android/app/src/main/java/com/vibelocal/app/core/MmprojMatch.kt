@@ -41,6 +41,11 @@ object MmprojMatch {
         "moondream", "minicpm-v", "minicpmv", "gemma-3", "gemma-4",
         "qwen3.5", "glm-4v", "kimi-vl", "ovis", "paligemma",
         "fastvlm", "mllama", "janus",
+        // Omni/multimodal models see images through their
+        // projector (LFM3-Omni-2B, user 2026-12-23): without
+        // these hints a generic mmproj never paired and the
+        // app told the user the model can't see.
+        "omni", "multimodal", "mllm", "vlm",
     )
 
     /** The filename itself says this is a multimodal model. */

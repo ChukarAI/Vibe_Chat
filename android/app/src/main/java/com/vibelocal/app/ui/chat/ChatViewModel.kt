@@ -1004,6 +1004,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             ?: container.appContext.getString(R.string.chat_error_image_unsupported)
         if (loaded == null) return loadedName
         val names = _state.value.models.map { it.name }
+        // A multimodal model without its projector is not a
+        // text-only model: say the mmproj file is missing
+        // (LFM3-Omni-2B, user 2026-12-23), not "can't see".
+        if (MmprojMatch.isVisionModelName(loaded) &&
+            MmprojMatch.findFor(loaded, names) == null
+        ) {
+            return container.appContext.getString(
+                R.string.chat_error_image_mmproj_missing,
+                loadedName,
+            )
+        }
         val visionCandidate = _state.value.models.firstOrNull { model ->
             model.name != loaded &&
                 MmprojMatch.findFor(model.name, names) != null

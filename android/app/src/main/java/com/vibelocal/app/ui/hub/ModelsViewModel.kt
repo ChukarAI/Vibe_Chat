@@ -14,6 +14,7 @@ import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.GridApiProvider
 import com.vibelocal.app.core.ModelCandidate
+import com.vibelocal.app.core.MmprojMatch
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.formatGridApiProviders
 import com.vibelocal.app.core.normalizeGridCapability
@@ -158,8 +159,10 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                             },
                             descriptionRes = R.string.models_benchmarked_desc,
                             sizeBytes = size,
-                            mmprojId = null,
-                            mmprojSizeBytes = null,
+                            mmprojId = o.optString("mmprojId")
+                                .takeIf { it.isNotBlank() },
+                            mmprojSizeBytes = o.optLong("mmprojSizeBytes")
+                                .takeIf { it > 0 },
                             forceCpu = false,
                             supportsThinking = o.optBoolean("supportsThinking"),
                             badges = o.optJSONArray("badges")?.let { badges ->
@@ -193,7 +196,12 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                             .put("badges", JSONArray(entry.badges))
                             .put("sha256", entry.sha256 ?: "")
                             .put("paramsLabel", entry.paramsLabel ?: "")
-                            .put("quantLabel", entry.quantLabel ?: ""),
+                            .put("quantLabel", entry.quantLabel ?: "")
+                            .put("mmprojId", entry.mmprojId ?: "")
+                            .put(
+                                "mmprojSizeBytes",
+                                entry.mmprojSizeBytes ?: 0L,
+                            ),
                     )
                 }
                 catalogCacheFile().writeText(arr.toString())
@@ -241,17 +249,31 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
             val name = config.modelId.substringAfterLast("/")
                 .removeSuffix("-GGUF").removeSuffix("_GGUF")
                 .removeSuffix("-gguf").removeSuffix("_gguf")
+            // Multimodal configs (LFM3-Omni, VL families) need
+            // their mmproj projector from the same repo, or the
+            // downloaded model can never see images. Pair with
+            // the same conservative matcher the loader uses.
+            val repoFiles = filesByRepo[config.modelId].orEmpty()
+            val mmprojName = MmprojMatch.findFor(
+                config.filename,
+                repoFiles.keys.toList(),
+            )
+            val mmprojFile = mmprojName?.let { repoFiles[it] }
             MobileCatalogEntry(
                 id = "${config.modelId}/${config.filename}",
                 name = name,
                 descriptionRes = R.string.models_benchmarked_desc,
                 sizeBytes = size,
-                mmprojId = null,
-                mmprojSizeBytes = null,
+                mmprojId = mmprojName?.let {
+                    "${config.modelId}/$it"
+                },
+                mmprojSizeBytes = mmprojFile?.sizeBytes
+                    ?.takeIf { it > 0 },
                 forceCpu = false,
                 supportsThinking = config.supportsThinking,
                 badges = listOfNotNull(
                     config.quant,
+                    "vision".takeIf { mmprojName != null },
                     "thinking".takeIf { config.supportsThinking },
                 ),
                 isOnboarding = false,

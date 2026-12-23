@@ -177,6 +177,38 @@ fun main() {
         ) == null,
     )
 
+    check(
+        "LFM3 Omni pairs with its named projector",
+        MmprojMatch.findFor(
+            "LFM3-Omni-2B-Q4_K_M.gguf",
+            listOf(
+                "LFM3-Omni-2B-Q4_K_M.gguf",
+                "mmproj-LFM3-Omni-2B-Q4_0.gguf",
+            ),
+        ) == "mmproj-LFM3-Omni-2B-Q4_0.gguf",
+    )
+    check(
+        "LFM3 Omni is a vision model name",
+        MmprojMatch.isVisionModelName("LFM3-Omni-2B-Q4_K_M.gguf"),
+    )
+    check(
+        "LFM3 Omni pairs with a generic projector",
+        MmprojMatch.findFor(
+            "LFM3-Omni-2B-Q4_K_M.gguf",
+            listOf("LFM3-Omni-2B-Q4_K_M.gguf", "mmproj-F16.gguf"),
+        ) == "mmproj-F16.gguf",
+    )
+    check(
+        "dot-quant Omni pairs with suffix projector",
+        MmprojMatch.findFor(
+            "LFM3-Omni-2B.Q4_K_M.gguf",
+            listOf(
+                "LFM3-Omni-2B.Q4_K_M.gguf",
+                "LFM3-Omni-2B.mmproj-bf16.gguf",
+            ),
+        ) == "LFM3-Omni-2B.mmproj-bf16.gguf",
+    )
+
     println("mmproj-match: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }
