@@ -354,6 +354,13 @@ owner; no endorsement is implied. Fetched 2026-12-12:
   branding CDN (gstatic.com, googleg_standard_color_128dp),
   resized to 96 px PNG.
 
+## SDT llama-bench
+
+The SDT speed-test engine (`libllama_bench_sdt.so`) is llama-bench
+from the SDT-patched llama.cpp tree, sha256
+`ed7c4d81598e2f01b0e8cbc255bacea73ef7d5d535ae5677f909f0f626fb449c`.
+llama.cpp is distributed under the MIT License.
+
 ## bitnet.cpp (microsoft/BitNet)
 
 The bitnet.cpp sidecar server (`libbitnet_server.so`, built by the

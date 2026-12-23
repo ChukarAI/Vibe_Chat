@@ -120,6 +120,15 @@
     <string name="vb_pick_model">Modelos descargados</string>
     <string name="vb_no_models">No se encontraron archivos .gguf en la carpeta de modelos. Descarga uno desde Escanear y emparejar.</string>
     <string name="vb_run">Ejecutar Vibe Bench</string>
+    <string name="vb_sdt_title">Prueba de velocidad SDT</string>
+    <string name="vb_sdt_detail">Solo velocidad. Los archivos SDT PTQ tienen la forma y el tamaño del checkpoint, pero no su calidad. Pon SDT PTQ y Q4_K_M del mismo tamaño en la carpeta de modelos. pp128, tg64, 3 repeticiones, 4 y 6 hilos.</string>
+    <string name="vb_sdt_run">Ejecutar prueba SDT</string>
+    <string name="vb_sdt_running">Ejecutando prueba SDT…</string>
+    <string name="vb_sdt_missing">No se encontró un par SDT PTQ y Q4_K_M del mismo tamaño.</string>
+    <string name="vb_sdt_no_engine">El motor SDT no está en esta compilación.</string>
+    <string name="vb_sdt_stage">%1$s %2$s · %3$s hilos</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d hilos · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_compare">%1$s · %2$d hilos · decodificación SDT frente a Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Duración de la ejecución</string>
     <string name="vb_backend_title">Backend</string>
     <string name="vb_backend_cpu">CPU</string>

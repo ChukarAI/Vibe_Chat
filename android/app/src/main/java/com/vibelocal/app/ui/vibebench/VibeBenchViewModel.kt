@@ -65,6 +65,11 @@ import java.io.File
 import java.util.UUID
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.VibeBenchResult
+import com.vibelocal.app.core.SdtSpeedResult
+import com.vibelocal.app.core.parseSdtBenchJson
+import com.vibelocal.app.core.sdtModelPairs
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.vibelocal.app.data.VibeBenchRecord
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -206,6 +211,10 @@ data class VibeBenchUiState(
      *  a submission and returns one. Never estimated offline. */
     val deviceScore: DeviceScore? = null,
     val deviceStats: List<DeviceSpeedStat> = emptyList(),
+    val sdtRunning: Boolean = false,
+    val sdtStage: String? = null,
+    val sdtResults: List<SdtSpeedResult> = emptyList(),
+    val sdtError: String? = null,
 )
 
 class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
@@ -263,6 +272,85 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             R.string.vb_hardware_summary,
                             hw.cpuModel, hw.cpuCores, hw.ramTotalMb,
                             hw.preferredBackend,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * SDT phone speed test, inside the app with the packaged
+     * SDT llama-bench engine. Same binary and settings for the
+     * shape-identical SDT PTQ file and Q4_K_M of the same size:
+     * pp128, tg64, three repeats, 4 then 6 threads. Speed only;
+     * PTQ quality is not checkpoint quality.
+     */
+    fun runSdtSpeedTest() {
+        if (_state.value.running || _state.value.sdtRunning) return
+        val pairs = sdtModelPairs(_state.value.models)
+        if (pairs.isEmpty()) {
+            _state.update {
+                it.copy(sdtError = container.appContext.getString(R.string.vb_sdt_missing))
+            }
+            return
+        }
+        val binary = File(
+            container.appContext.applicationInfo.nativeLibraryDir ?: "",
+            "libllama_bench_sdt.so",
+        )
+        if (!binary.exists()) {
+            _state.update {
+                it.copy(sdtError = container.appContext.getString(R.string.vb_sdt_no_engine))
+            }
+            return
+        }
+        _state.update {
+            it.copy(sdtRunning = true, sdtResults = emptyList(), sdtError = null)
+        }
+        viewModelScope.launch {
+            container.repository.unloadModel()
+            try {
+                val results = mutableListOf<SdtSpeedResult>()
+                for (pair in pairs) {
+                    for ((kind, model) in listOf("SDT" to pair.sdt, "Q4_K_M" to pair.q4)) {
+                            _state.update {
+                                it.copy(
+                                    sdtStage = container.appContext.getString(
+                                        R.string.vb_sdt_stage,
+                                        pair.sizeLabel, kind, "4/6",
+                                    ),
+                                )
+                            }
+                            val output = withContext(Dispatchers.IO) {
+                                val process = ProcessBuilder(
+                                    binary.absolutePath,
+                                    "-m", model.path,
+                                    "-p", "128",
+                                    "-n", "64",
+                                    "-r", "3",
+                                    "-t", "4,6",
+                                    "-o", "json",
+                                ).redirectErrorStream(true).start()
+                                val text = process.inputStream.bufferedReader().readText()
+                                val code = process.waitFor()
+                                check(code == 0) { text.takeLast(800) }
+                                text
+                            }
+                            results += parseSdtBenchJson(
+                                output, pair.sizeLabel, kind,
+                            )
+                            _state.update { it.copy(sdtResults = results.toList()) }
+                    }
+                }
+                _state.update { it.copy(sdtRunning = false, sdtStage = null) }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        sdtRunning = false,
+                        sdtStage = null,
+                        sdtError = e.message ?: container.appContext.getString(
+                            R.string.common_unknown_error,
                         ),
                     )
                 }

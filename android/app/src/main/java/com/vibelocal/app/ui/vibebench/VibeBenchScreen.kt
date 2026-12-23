@@ -229,6 +229,84 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
             }
         }
 
+        item {
+            SectionCard(title = stringResource(R.string.vb_sdt_title)) {
+                Text(
+                    text = stringResource(R.string.vb_sdt_detail),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                VibePrimaryButton(
+                    onClick = vm::runSdtSpeedTest,
+                    enabled = !state.running && !state.sdtRunning,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        stringResource(
+                            if (state.sdtRunning) R.string.vb_sdt_running
+                            else R.string.vb_sdt_run,
+                        ),
+                    )
+                }
+                state.sdtStage?.let { stage ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(stage, style = MaterialTheme.typography.bodyMedium)
+                }
+                state.sdtError?.let { error ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        error,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (state.sdtResults.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    state.sdtResults.forEach { result ->
+                        Text(
+                            text = stringResource(
+                                R.string.vb_sdt_result,
+                                result.sizeLabel,
+                                result.kind,
+                                result.threads,
+                                result.prefillTokS,
+                                result.prefillStdDev,
+                                result.decodeTokS,
+                                result.decodeStdDev,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    val comparisons = state.sdtResults
+                        .groupBy { it.sizeLabel to it.threads }
+                        .mapNotNull { (key, rows) ->
+                            val sdt = rows.firstOrNull { it.kind == "SDT" }
+                            val q4 = rows.firstOrNull { it.kind == "Q4_K_M" }
+                            if (sdt != null && q4 != null && q4.decodeTokS > 0) {
+                                Triple(
+                                    key.first,
+                                    key.second,
+                                    (sdt.decodeTokS / q4.decodeTokS - 1.0) * 100.0,
+                                )
+                            } else {
+                                null
+                            }
+                        }
+                    comparisons.forEach { (size, threads, percent) ->
+                        Text(
+                            text = stringResource(
+                                R.string.vb_sdt_compare,
+                                size, threads, percent,
+                            ),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+
         if (state.running) {
             item { BenchmarkProgressCard(vm) }
         }

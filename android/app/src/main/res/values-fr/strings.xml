@@ -120,6 +120,15 @@
     <string name="vb_pick_model">Modèles téléchargés</string>
     <string name="vb_no_models">Aucun fichier .gguf trouvé dans le dossier de modèles. Télécharges-en un depuis Analyser et associer.</string>
     <string name="vb_run">Lancer Vibe Bench</string>
+    <string name="vb_sdt_title">Test de vitesse SDT</string>
+    <string name="vb_sdt_detail">Vitesse uniquement. Les fichiers SDT PTQ ont la forme et la taille du checkpoint, pas sa qualité. Placez SDT PTQ et Q4_K_M de même taille dans le dossier des modèles. pp128, tg64, 3 répétitions, 4 et 6 threads.</string>
+    <string name="vb_sdt_run">Lancer le test SDT</string>
+    <string name="vb_sdt_running">Test SDT en cours…</string>
+    <string name="vb_sdt_missing">Aucune paire SDT PTQ et Q4_K_M de même taille trouvée.</string>
+    <string name="vb_sdt_no_engine">Le moteur SDT n’est pas dans cette version.</string>
+    <string name="vb_sdt_stage">%1$s %2$s · %3$s threads</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_compare">%1$s · %2$d threads · décodage SDT par rapport à Q4_K_M : %3$+.1f%%</string>
     <string name="vb_budget_title">Durée du test</string>
     <string name="vb_backend_title">Backend</string>
     <string name="vb_backend_cpu">CPU</string>

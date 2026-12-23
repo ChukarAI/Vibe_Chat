@@ -120,6 +120,15 @@
     <string name="vb_pick_model">Скачанные модели</string>
     <string name="vb_no_models">В папке моделей нет файлов .gguf. Скачайте модель в разделе сканирования и подбора.</string>
     <string name="vb_run">Запустить Vibe Bench</string>
+    <string name="vb_sdt_title">Тест скорости SDT</string>
+    <string name="vb_sdt_detail">Только скорость. Файлы SDT PTQ имеют форму и размер чекпоинта, но не его качество. Поместите SDT PTQ и Q4_K_M одного размера в папку моделей. pp128, tg64, 3 повтора, 4 и 6 потоков.</string>
+    <string name="vb_sdt_run">Запустить тест SDT</string>
+    <string name="vb_sdt_running">Тест SDT выполняется…</string>
+    <string name="vb_sdt_missing">Пара SDT PTQ и Q4_K_M одного размера не найдена.</string>
+    <string name="vb_sdt_no_engine">Движок SDT отсутствует в этой сборке.</string>
+    <string name="vb_sdt_stage">%1$s %2$s · %3$s потоков</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d потоков · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_compare">%1$s · %2$d потоков · декодирование SDT относительно Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Длительность запуска</string>
     <string name="vb_backend_title">Бэкенд</string>
     <string name="vb_backend_cpu">CPU</string>

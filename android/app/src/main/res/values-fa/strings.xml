@@ -126,6 +126,15 @@
     <string name="vb_pick_model">مدل‌های دانلودشده</string>
     <string name="vb_no_models">هیچ فایل .gguf در پوشه مدل‌ها پیدا نشد. از Scan &amp; Match یکی دانلود کن.</string>
     <string name="vb_run">اجرای Vibe Bench</string>
+    <string name="vb_sdt_title">تست سرعت SDT</string>
+    <string name="vb_sdt_detail">فقط سرعت. فایل‌های SDT PTQ شکل و اندازه چک‌پوینت را دارند، ولی کیفیتشان کیفیت چک‌پوینت نیست. فایل SDT PTQ و Q4_K_M هم‌اندازه را در پوشه مدل‌ها بگذار. pp128، tg64، سه تکرار، 4 و 6 نخ.</string>
+    <string name="vb_sdt_run">اجرای تست سرعت SDT</string>
+    <string name="vb_sdt_running">تست سرعت SDT در حال اجراست…</string>
+    <string name="vb_sdt_missing">جفت هم‌اندازه SDT PTQ و Q4_K_M در پوشه مدل‌ها پیدا نشد.</string>
+    <string name="vb_sdt_no_engine">موتور SDT در این بیلد نیست.</string>
+    <string name="vb_sdt_stage">%1$s %2$s · %3$s نخ</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d نخ · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_compare">%1$s · %2$d نخ · تولید SDT نسبت به Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">طول اجرا</string>
     <string name="vb_backend_title">بک‌اند</string>
     <string name="vb_backend_cpu">CPU</string>
