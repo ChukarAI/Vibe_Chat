@@ -55,14 +55,14 @@ val LocalVibeBubbleGradient = staticCompositionLocalOf { true }
 
 /**
  * The bubble gradient over [color] (the theme pastel for the
- * user bubble, the assistant surface for its bubble): a lighter
- * top-left melting through the exact colour to a slightly
- * deeper bottom-right, diagonal like the prism references.
- * The middle stop IS the flat colour, so text contrast stays
- * the measured flat-bubble contrast over most of the bubble;
- * the deepened tail stays within 10-16% toward black, which
- * keeps near-black text on pastels (and white on the charcoal
- * bubble) readable at every point.
+ * user bubble, the assistant surface for its bubble): vertical
+ * only (user, 2026-12-23), light at the top melting through the
+ * exact colour to a slightly deeper bottom. Softer than the
+ * first diagonal version: the lightening and deepening are
+ * both smaller, so the bubble reads as one colour with light
+ * falling on it, not two colours. The middle stop IS the flat
+ * colour, so text contrast stays the measured flat-bubble
+ * contrast over most of the bubble.
  */
 fun bubbleGradientBrush(color: Color, dark: Boolean): Brush {
     // A dark fill (BLACK accent, dark assistant surface) carries
@@ -71,18 +71,18 @@ fun bubbleGradientBrush(color: Color, dark: Boolean): Brush {
     // on the charcoal bubble, measured). Pastels carry near-black
     // text and can lighten freely.
     val lighten = when {
-        color.luminance() < 0.2f -> 0.25f
-        dark -> 0.18f
-        else -> 0.45f
+        color.luminance() < 0.2f -> 0.16f
+        dark -> 0.12f
+        else -> 0.28f
     }
     return Brush.linearGradient(
         colors = listOf(
             lerp(color, Color.White, lighten),
             color,
-            lerp(color, Color.Black, if (dark) 0.16f else 0.10f),
+            lerp(color, Color.Black, if (dark) 0.10f else 0.06f),
         ),
-        start = Offset.Zero,
-        end = Offset.Infinite,
+        start = Offset(0f, 0f),
+        end = Offset(0f, Float.POSITIVE_INFINITY),
     )
 }
 
