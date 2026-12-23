@@ -140,6 +140,7 @@ fun isBitNetModel(architecture: String?, filename: String): Boolean {
         "q6_k", "q8_0", "q4_0", "q4_1", "q5_0", "q5_1", "iq1", "iq2",
         "iq3", "iq4", "bf16", "f16", "f32", "mxfp4",
     )
+    if (name.contains("sdt-ptq") || name.contains("sdt_ptq")) return true
     if (llamaQuants.any { name.contains(it) }) return false
     if (architecture?.trim().equals("bitnet", ignoreCase = true)) return true
     return name.contains("i2_s") ||

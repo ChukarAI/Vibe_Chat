@@ -274,6 +274,7 @@ fun VibeBenchScreen(vm: VibeBenchViewModel, onBack: () -> Unit, onShareText: (St
                                 result.prefillStdDev,
                                 result.decodeTokS,
                                 result.decodeStdDev,
+                                result.loadSecs,
                             ),
                             style = MaterialTheme.typography.bodyMedium,
                         )

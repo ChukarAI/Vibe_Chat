@@ -11,6 +11,8 @@ data class SdtSpeedResult(
     val prefillStdDev: Double,
     val decodeTokS: Double,
     val decodeStdDev: Double,
+    /** Load plus overhead seconds, apart from tok/s. */
+    val loadSecs: Double = 0.0,
 )
 
 /** A same-size SDT PTQ file and its Q4_K_M comparison file. */
@@ -46,8 +48,14 @@ fun parseSdtBenchJson(
     json: String,
     sizeLabel: String,
     kind: String,
+    wallSecs: Double = 0.0,
 ): List<SdtSpeedResult> {
     val rows = JSONArray(json.substring(json.indexOf('[')))
+    var measuredSecs = 0.0
+    for (i in 0 until rows.length()) {
+        measuredSecs += rows.getJSONObject(i).optDouble("avg_ns") * 3.0 / 1e9
+    }
+    val loadSecs = (wallSecs - measuredSecs).coerceAtLeast(0.0)
     return listOf(4, 6).map { threads ->
         var prefill: Pair<Double, Double>? = null
         var decode: Pair<Double, Double>? = null
@@ -71,6 +79,7 @@ fun parseSdtBenchJson(
             prefillStdDev = pp.second,
             decodeTokS = tg.first,
             decodeStdDev = tg.second,
+            loadSecs = loadSecs,
         )
     }
 }

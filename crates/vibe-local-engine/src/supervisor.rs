@@ -1532,6 +1532,11 @@ pub struct EngineStatus {
     /// Actual nice value of the inference child, when readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_nice: Option<i32>,
+    /// Seconds from sidecar spawn to healthy, reported apart
+    /// from generation speed. SDT load validates every code and
+    /// can take minutes; it is never inside tok/s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub load_secs: Option<f64>,
 }
 
 /// Result of an embeddings request: one vector per input, in input order.
@@ -1941,6 +1946,7 @@ struct LoadedModel {
     /// metadata at load (vision/audio/video). Default = none,
     /// filled in before the model becomes the loaded one.
     capabilities: ModalCapabilities,
+    load_secs: Option<f64>,
     last_activity: Instant,
 }
 
@@ -2035,7 +2041,7 @@ impl Engine {
     ) -> anyhow::Result<()> {
         self.call(
             |tx| EngineCommand::Load(req, on_stage, tx),
-            Duration::from_secs(180),
+            Duration::from_secs(660),
         )
     }
 
@@ -2634,6 +2640,7 @@ fn status_of(
             .map(|m| masked_perf_cores(&m.req))
             .unwrap_or_default(),
         inference_nice: loaded.as_ref().and_then(child_nice),
+        load_secs: loaded.as_ref().and_then(|m| m.load_secs),
     }
 }
 
@@ -3762,7 +3769,13 @@ fn load_model_inner(
             req.backend != "hybrid",
             "Hybrid (CPU+GPU) is unavailable for BitNet models: bitnet.cpp is CPU only"
         );
-        let model = load_bitnet_model(req, config, info.context_length, on_stage)?;
+        let model = load_bitnet_model(
+            req,
+            config,
+            info.context_length,
+            crate::bitnet::is_sdt(&info),
+            on_stage,
+        )?;
         emit_stage(on_stage, "ready");
         return Ok(model);
     }
@@ -3861,6 +3874,8 @@ fn load_model_inner(
                     gpu_layers_total: engagement.as_ref().and_then(|e| e.total_layers),
                     engine: "llama-server".into(),
                     capabilities: ModalCapabilities::default(),
+                    load_secs: None,
+
                     last_activity: Instant::now(),
                 });
             }
@@ -3911,6 +3926,8 @@ fn load_model_inner(
             gpu_layers_total: None,
             engine: "builtin-microeval".into(),
             capabilities: ModalCapabilities::default(),
+            load_secs: None,
+
             last_activity: Instant::now(),
         });
     };
@@ -4033,6 +4050,8 @@ fn load_model_inner(
         gpu_layers_total,
         engine: "llama-server".into(),
         capabilities: ModalCapabilities::default(),
+        load_secs: None,
+
         last_activity: Instant::now(),
     })
 }
@@ -4066,6 +4085,8 @@ fn load_cpu_fallback(
                 gpu_layers_total: None,
                 engine: "llama-server".into(),
                 capabilities: ModalCapabilities::default(),
+                load_secs: None,
+
                 last_activity: Instant::now(),
             })
         }
@@ -4084,6 +4105,8 @@ fn load_cpu_fallback(
                 gpu_layers_total: None,
                 engine: "builtin-microeval".into(),
                 capabilities: ModalCapabilities::default(),
+                load_secs: None,
+
                 last_activity: Instant::now(),
             })
         }
@@ -4271,18 +4294,26 @@ fn load_bitnet_model(
     mut req: LoadRequest,
     config: &EngineConfig,
     trained_context: Option<u64>,
+    is_sdt: bool,
     on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<LoadedModel> {
+    let load_started = Instant::now();
     emit_stage(on_stage, "starting");
     // Cap the context at what the model was trained for: BitNet
     // b1.58 2B4T has max_position_embeddings=2048, whatever the
     // GGUF header or the app-wide ctx setting (4096) claims.
     // Running -c past the trained range degenerates generation
     // (empty/garbage replies) even when load itself succeeds.
-    let cap = trained_context
-        .filter(|c| *c > 0)
-        .map(|c| c.min(u64::from(crate::bitnet::BITNET_MAX_CTX)))
-        .unwrap_or(u64::from(crate::bitnet::BITNET_MAX_CTX));
+    let cap = if is_sdt {
+        // SDT qwen3 keeps its trained context; the 2048 cap is
+        // BitNet b1.58 only.
+        trained_context.filter(|c| *c > 0).unwrap_or(4096)
+    } else {
+        trained_context
+            .filter(|c| *c > 0)
+            .map(|c| c.min(u64::from(crate::bitnet::BITNET_MAX_CTX)))
+            .unwrap_or(u64::from(crate::bitnet::BITNET_MAX_CTX))
+    };
     if u64::from(req.ctx) > cap {
         req.ctx = cap as u32;
     }
@@ -4297,7 +4328,8 @@ fn load_bitnet_model(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
         );
     }
-    if let Some(api) = crate::bitnet::android_api_level()
+    if !is_sdt
+        && let Some(api) = crate::bitnet::android_api_level()
         && api < crate::bitnet::BITNET_MIN_ANDROID_API
     {
         anyhow::bail!(
@@ -4368,7 +4400,8 @@ fn load_bitnet_model(
     let stderr_tail = capture_stderr(&mut child);
     emit_stage(on_stage, "loading");
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
-    let deadline = Instant::now() + Duration::from_secs(150);
+    let health_secs = if is_sdt { 600 } else { 150 };
+    let deadline = Instant::now() + Duration::from_secs(health_secs);
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(3))
         .build();
@@ -4395,7 +4428,7 @@ fn load_bitnet_model(
     if !healthy {
         kill_child_bounded(child);
         anyhow::bail!(
-            "bitnet.cpp server did not become healthy within 150s{}",
+            "sidecar server did not become healthy within {health_secs}s{}",
             stderr_tail_text(&stderr_tail)
         );
     }
@@ -4410,13 +4443,18 @@ fn load_bitnet_model(
     ) || req.ngl > 0
     {
         Some(format!(
-            "BitNet runs on CPU (bitnet.cpp is CPU-only); requested backend '{}' was not used",
+            "{} runs on CPU only; requested backend '{}' was not used",
+            if is_sdt { "SDT" } else { "BitNet" },
             req.backend
         ))
     } else {
         None
     };
-    req.backend = "bitnet".into();
+    req.backend = if is_sdt {
+        "cpu".into()
+    } else {
+        "bitnet".into()
+    };
     req.backend_kind = Some(BackendKind::Bitnet);
     Ok(LoadedModel {
         req,
@@ -4427,8 +4465,14 @@ fn load_bitnet_model(
         gpu_offload_fraction: None,
         gpu_layers_offloaded: None,
         gpu_layers_total: None,
-        engine: "bitnet-server".into(),
+        engine: if is_sdt {
+            "sdt-server".into()
+        } else {
+            "bitnet-server".into()
+        },
         capabilities: ModalCapabilities::default(),
+        load_secs: Some(load_started.elapsed().as_secs_f64()),
+
         last_activity: Instant::now(),
     })
 }
@@ -5154,7 +5198,7 @@ fn probe(
 }
 
 fn embed_with(model: &LoadedModel, inputs: &[String], port: u16) -> anyhow::Result<EmbeddingReply> {
-    if model.engine == "bitnet-server" {
+    if model.engine == "bitnet-server" || model.engine == "sdt-server" {
         anyhow::bail!("embeddings are not served by bitnet.cpp; load the model on llama.cpp");
     }
     let prompt_tokens: usize = inputs.iter().map(|t| tokenize(t).len()).sum();

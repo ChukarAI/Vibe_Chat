@@ -127,7 +127,7 @@
     <string name="vb_sdt_missing">समान आकार की SDT PTQ और Q4_K_M जोड़ी नहीं मिली।</string>
     <string name="vb_sdt_no_engine">इस बिल्ड में SDT इंजन नहीं है।</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s थ्रेड</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d थ्रेड · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d थ्रेड · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d थ्रेड · Q4_K_M की तुलना में SDT डिकोड: %3$+.1f%%</string>
     <string name="vb_budget_title">रन की अवधि</string>
     <string name="vb_backend_title">बैकएंड</string>

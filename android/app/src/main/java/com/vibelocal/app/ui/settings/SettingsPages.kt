@@ -2081,13 +2081,13 @@ private fun AppearancePreview(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(modifier = Modifier.width(246.dp).height(228.dp)) {
+        Box(modifier = Modifier.width(310.dp).height(260.dp)) {
         Box(
             modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = 18.dp)
+                .align(Alignment.TopStart)
+                .offset(x = 28.dp, y = 18.dp)
                 .width(190.dp)
-                .height(210.dp)
+                .height(242.dp)
                 .onGloballyPositioned { previewOrigin.value = it.positionInWindow() }
                 .previewBottomFade(60.dp)
                 .background(frameSurface, frameShape)
@@ -2238,6 +2238,7 @@ private fun AppearancePreview(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .offset(x = (-32).dp)
                 .padding(bottom = 38.dp)
                 .width(150.dp)
                 .height(36.dp)
@@ -2298,8 +2299,9 @@ private fun AppearancePreview(
                 // Inside the frame, at the top of the chat
                 // preview area (frame top is y=18 in this box),
                 // never sitting on the frame's top line (user,
-                // 2026-12-23).
-                .offset(y = 28.dp)
+                // 2026-12-23). Frame centre is 32 dp left of
+                // box centre in the widened layout.
+                .offset(x = (-32).dp, y = 28.dp)
                 .zIndex(1f),
         )
         SurfaceEffectToggle(
@@ -2310,17 +2312,18 @@ private fun AppearancePreview(
                 .align(Alignment.TopStart)
                 .zIndex(1f),
         )
+        // Moon back in its original place: the right top
+        // frame circle. Chat-bubbles immediately to its right,
+        // outside the frame (user, 2026-12-23).
         ModeCycleToggle(
             mode = state.themeMode,
             ring = ring,
             onModeChange = onModeChange,
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .offset(x = (-64).dp)
+                .align(Alignment.TopStart)
+                .offset(x = 190.dp)
                 .zIndex(1f),
         )
-        // Chat-bubbles toggle at the top-right, outside/above
-        // the preview frame (user, 2026-12-23).
         BubbleGradientToggle(
             gradient = state.bubbleGradient,
             ring = ring,

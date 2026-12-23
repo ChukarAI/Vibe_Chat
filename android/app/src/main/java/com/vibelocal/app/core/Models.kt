@@ -314,6 +314,8 @@ data class ServerStatus(
     /** Omni model with vision: video attachments are sent as
      * ordered frames instead of blocked. */
     val hasVideo: Boolean = false,
+    /** Sidecar spawn to healthy seconds, apart from tok/s. */
+    val loadSecs: Double? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject): ServerStatus = ServerStatus(
@@ -332,6 +334,11 @@ data class ServerStatus(
             },
             device = o.strOrNull("device"),
             deviceNote = o.strOrNull("device_note"),
+            loadSecs = if (o.has("load_secs") && !o.isNull("load_secs")) {
+                o.optDouble("load_secs").takeIf { it > 0.0 }
+            } else {
+                null
+            },
             speculative = o.optBoolean("speculative", false),
             draftModel = o.strOrNull("draft_model"),
             draftMax = if (o.has("draft_max") && !o.isNull("draft_max")) {

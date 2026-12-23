@@ -2349,7 +2349,9 @@ fun ChatScreen(
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .padding(top = 12.dp, start = 16.dp, end = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            // Top-aligned: the agent circle starts on the same
+            // line as the 46 dp top buttons (user, 2026-12-23).
+            verticalAlignment = Alignment.Top,
         ) {
             CircleIconButton(
                 iconRes = R.drawable.ic_keyline_menu,

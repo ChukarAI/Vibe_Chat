@@ -322,6 +322,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                                     ),
                                 )
                             }
+                            val started = System.nanoTime()
                             val output = withContext(Dispatchers.IO) {
                                 val process = ProcessBuilder(
                                     binary.absolutePath,
@@ -339,6 +340,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             }
                             results += parseSdtBenchJson(
                                 output, pair.sizeLabel, kind,
+                                (System.nanoTime() - started) / 1e9,
                             )
                             _state.update { it.copy(sdtResults = results.toList()) }
                     }

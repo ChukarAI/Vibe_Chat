@@ -85,7 +85,12 @@ fun parseModelDisplayName(filename: String): ModelDisplayName {
     } else {
         stem.substring(0, cut).trimEnd('-', '_', '.', ' ').takeIf { it.isNotEmpty() } ?: stem
     }
-    return ModelDisplayName(short = displayShort(short), size = size?.token, quant = quant?.token)
+    val sdtPtq = stem.contains("sdt-ptq", ignoreCase = true)
+    return ModelDisplayName(
+        short = displayShort(short),
+        size = size?.token,
+        quant = if (sdtPtq) "SDT PTQ" else quant?.token,
+    )
 }
 
 /** The short name of a model file or full path, e.g. `LFM3`. */

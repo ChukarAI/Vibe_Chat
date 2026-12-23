@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -249,6 +250,52 @@ private fun idleTilt(t: Float): Float = when {
 private fun nod(t: Float): Float =
     if (t in 0.55f..0.85f) sin((t - 0.55f) / 0.30f * PI.toFloat()) else 0f
 
+// Exact original PIPO geometry from
+// workspace/projects/vibe-character/pipo-animated.svg.
+// Do not redraw or alter these paths: animation is transform
+// only, exactly as the source art contract requires.
+private fun svgPath(data: String): Path =
+    PathParser().parsePathString(data).toPath()
+
+private val PIPO_FOOT_L = svgPath(
+    "M -38,118 C -58,120 -82,126 -85,137 C -87,144 -74,146 -64,142 C -69,149 -67,156 -58,156 C -47,156 -32,144 -23,131 Z",
+)
+private val PIPO_FOOT_R = svgPath(
+    "M 38,118 C 58,120 82,126 85,137 C 87,144 74,146 64,142 C 69,149 67,156 58,156 C 47,156 32,144 23,131 Z",
+)
+private val PIPO_WING_L = svgPath(
+    "M -68,-14 C -102,6 -124,46 -120,70 C -117,82 -101,82 -88,68 C -79,59 -69,36 -62,16",
+)
+private val PIPO_WING_R = svgPath(
+    "M 68,-14 C 102,6 124,46 120,70 C 117,82 101,82 88,68 C 79,59 69,36 62,16",
+)
+private val PIPO_WING_R_TOP = svgPath(
+    "M 78,6 C 108,-4 128,-40 126,-84 C 124,-112 112,-134 99,-129 C 87,-124 83,-90 83,-52 C 83,-28 84,-6 78,6 Z",
+)
+private val PIPO_BODY = svgPath(
+    "M 0,-174 C 58,-174 96,-134 98,-86 C 108,-74 109,-50 97,-33 C 90,-23 80,-18 68,-14 C 89,11 98,47 92,82 C 85,120 50,138 0,138 C -50,138 -85,120 -92,82 C -98,47 -89,11 -68,-14 C -80,-18 -90,-23 -97,-33 C -109,-50 -108,-74 -98,-86 C -96,-134 -58,-174 0,-174 Z",
+)
+private val PIPO_LEAF_L = svgPath(
+    "M -2,-4 C -16,-26 -38,-32 -52,-27 C -49,-10 -32,3 -4,0 Z",
+)
+private val PIPO_LEAF_L_VEIN = svgPath("M -7,-4 Q -25,-16 -41,-21")
+private val PIPO_LEAF_R = svgPath(
+    "M 2,-6 C 14,-35 40,-43 56,-38 C 53,-15 32,2 4,1 Z",
+)
+private val PIPO_LEAF_R_VEIN = svgPath("M 7,-4 Q 27,-20 45,-29")
+private val PIPO_STEM = svgPath(
+    "M -4.5,14 L -4.5,-5 Q 0,-10 4.5,-5 L 4.5,14 Z",
+)
+private val PIPO_BEAK_BOT = svgPath("M -20,20 C -12,34 12,34 20,20 Z")
+private val PIPO_BEAK_TOP = svgPath(
+    "M -24,19 C -12,5 12,5 24,19 C 11,26 -11,26 -24,19 Z",
+)
+private val PIPO_EYES_HAPPY = svgPath("M -48,3 Q -36,-11 -24,3 M 24,3 Q 36,-11 48,3")
+private val PIPO_EYES_SLEEP = svgPath("M -48,-3 Q -36,8 -24,-3 M 24,-3 Q 36,8 48,-3")
+private val PIPO_EYES_DIZZY = svgPath(
+    "M -46,-9 L -26,9 M -26,-9 L -46,9 M 26,-9 L 46,9 M 46,-9 L 26,9",
+)
+
 private fun DrawScope.drawPipoBody(
     state: PipoState,
     t: Float,
@@ -260,221 +307,160 @@ private fun DrawScope.drawPipoBody(
 ) {
     val w = size.width
     val h = size.height
-    val brush = Brush.verticalGradient(listOf(bodyTop, bodyBottom))
-    val stroke = Stroke(width = w * 0.020f)
-
-    // Sprout: stem with two leaves, exactly the supplied art
-    // (owner, 2026-12-23: restore the original character).
-    val sway = if (reducedMotion) 0f else wave * w * 0.006f
-    drawLine(
-        Color(0xFF7A4A21),
-        Offset(w * 0.50f, h * 0.17f),
-        Offset(w * 0.50f + sway, h * 0.09f),
-        strokeWidth = w * 0.022f,
+    // Original viewBox bounds for the character itself.
+    val scale = minOf(w / 258f, h / 382f)
+    val outlineStroke = Stroke(
+        width = 4.5f,
         cap = StrokeCap.Round,
     )
-    val leafBrush = Brush.linearGradient(
-        listOf(Color(0xFFBCE36B), Color(0xFF76A83A)),
+    val thinStroke = Stroke(width = 2.6f, cap = StrokeCap.Round)
+    val bodyBrush = Brush.verticalGradient(
+        colors = listOf(bodyTop, Color(0xFFFDDB77), Color(0xFFF7C252), bodyBottom),
+        startY = -174f,
+        endY = 138f,
     )
-    listOf(-1f, 1f).forEach { dir ->
-        val leaf = Path().apply {
-            moveTo(w * 0.50f + sway, h * 0.10f)
-            cubicTo(
-                w * (0.50f + dir * 0.10f) + sway, h * 0.015f,
-                w * (0.50f + dir * 0.20f) + sway, h * 0.02f,
-                w * (0.50f + dir * 0.21f) + sway, h * 0.075f,
-            )
-            cubicTo(
-                w * (0.50f + dir * 0.15f) + sway, h * 0.13f,
-                w * (0.50f + dir * 0.05f) + sway, h * 0.13f,
-                w * 0.50f + sway, h * 0.10f,
-            )
-            close()
-        }
-        drawPath(leaf, brush = leafBrush)
-        drawPath(leaf, color = outline, style = Stroke(width = w * 0.016f))
-    }
+    val wingBrush = Brush.verticalGradient(
+        colors = listOf(Color(0xFFFFE68C), Color(0xFFF7C455), Color(0xFFEA9B3B)),
+        startY = -14f,
+        endY = 82f,
+    )
+    val bellyBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFFFFDF0), Color(0xFFFFF2BE), Color(0xFFFCE38A)),
+        center = Offset(0f, 33f),
+        radius = 74f,
+    )
+    val leafBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFFBCE36B), Color(0xFF76A83A)),
+        start = Offset(-52f, -43f),
+        end = Offset(56f, 3f),
+    )
+    val footBrush = Brush.verticalGradient(
+        colors = listOf(Color(0xFFFBA44F), Color(0xFFDC7424)),
+        startY = 118f,
+        endY = 156f,
+    )
 
-    // Feet: small orange three-toe feet under the body.
-    val footLift = when (state) {
-        PipoState.IDLE_DANCE -> abs(wave) * h * 0.016f
-        PipoState.LAUGH -> abs(sin(t * 4f * PI.toFloat())) * h * 0.014f
-        else -> 0f
-    }
-    listOf(0.38f to footLift, 0.62f to (h * 0.016f - footLift).coerceAtLeast(0f))
-        .forEach { (fx, lift) ->
-            listOf(-0.055f, 0f, 0.055f).forEach { dx ->
-                drawLine(
-                    color = Color(0xFFF2913B),
-                    start = Offset(w * fx, h * 0.945f - lift),
-                    end = Offset(w * (fx + dx), h * 0.985f - lift),
-                    strokeWidth = w * 0.026f,
-                    cap = StrokeCap.Round,
+    translate(left = w / 2f, top = h / 2f + 32f * scale) {
+        scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero) {
+            drawPath(PIPO_FOOT_L, brush = footBrush)
+            drawPath(PIPO_FOOT_L, color = outline, style = outlineStroke)
+            drawPath(PIPO_FOOT_R, brush = footBrush)
+            drawPath(PIPO_FOOT_R, color = outline, style = outlineStroke)
+
+            val flap = when {
+                reducedMotion -> 0f
+                state == PipoState.HAPPY || state == PipoState.LAUGH ||
+                    state == PipoState.IDLE_DANCE -> wave * 18f
+                else -> 0f
+            }
+            rotate(degrees = flap, pivot = Offset(-68f, -14f)) {
+                drawPath(PIPO_WING_L, brush = wingBrush)
+                drawPath(PIPO_WING_L, color = outline, style = outlineStroke)
+            }
+            val raisedWing = state == PipoState.WAVE ||
+                state == PipoState.THINKING ||
+                (state == PipoState.IDLE && t in 0.62f..0.80f)
+            if (!raisedWing) {
+                rotate(degrees = -flap, pivot = Offset(68f, -14f)) {
+                    drawPath(PIPO_WING_R, brush = wingBrush)
+                    drawPath(PIPO_WING_R, color = outline, style = outlineStroke)
+                }
+            }
+
+            drawPath(PIPO_BODY, brush = bodyBrush)
+            drawPath(PIPO_BODY, color = outline, style = outlineStroke)
+            drawOval(
+                brush = bellyBrush,
+                topLeft = Offset(-66f, -4f),
+                size = Size(132f, 120f),
+            )
+            rotate(degrees = -32f, pivot = Offset(-46f, -136f)) {
+                drawOval(
+                    color = Color(0xFFFFFDF0).copy(alpha = 0.85f),
+                    topLeft = Offset(-62f, -145f),
+                    size = Size(32f, 18f),
                 )
             }
-        }
 
-    // Body: the smaller round body under the head, cream belly.
-    drawOval(
-        brush = brush,
-        topLeft = Offset(w * 0.21f, h * 0.50f),
-        size = Size(w * 0.58f, h * 0.47f),
-    )
-    drawOval(
-        color = outline,
-        topLeft = Offset(w * 0.21f, h * 0.50f),
-        size = Size(w * 0.58f, h * 0.47f),
-        style = stroke,
-    )
-    val belly = 1f + if (reducedMotion) 0f else breathing(t) * 0.006f
-    drawOval(
-        color = Color(0xFFFFF6D8),
-        topLeft = Offset(w * (0.5f - 0.185f * belly), h * 0.60f),
-        size = Size(w * 0.37f * belly, h * 0.33f),
-    )
-
-    // Wings: small horizontal ovals at the body sides; the
-    // raised wing stays a closed shape beside the head, drawn
-    // after the head so it never falls behind it.
-    val wingFlap = when (state) {
-        PipoState.HAPPY, PipoState.LAUGH ->
-            sin(t * 6f * PI.toFloat()) * h * 0.018f
-        PipoState.IDLE_DANCE -> wave * h * 0.020f
-        else -> 0f
-    }
-    drawOval(
-        brush = brush,
-        topLeft = Offset(w * 0.045f, h * 0.56f - wingFlap),
-        size = Size(w * 0.21f, h * 0.13f),
-    )
-    drawOval(
-        color = outline,
-        topLeft = Offset(w * 0.045f, h * 0.56f - wingFlap),
-        size = Size(w * 0.21f, h * 0.13f),
-        style = Stroke(width = w * 0.016f),
-    )
-    val raisedWing = state == PipoState.WAVE || state == PipoState.THINKING ||
-        (state == PipoState.IDLE && t in 0.62f..0.80f)
-    if (!raisedWing) {
-        drawOval(
-            brush = brush,
-            topLeft = Offset(w * 0.745f, h * 0.56f + wingFlap),
-            size = Size(w * 0.21f, h * 0.13f),
-        )
-        drawOval(
-            color = outline,
-            topLeft = Offset(w * 0.745f, h * 0.56f + wingFlap),
-            size = Size(w * 0.21f, h * 0.13f),
-            style = Stroke(width = w * 0.016f),
-        )
-    }
-
-    // Head: the big round head of the original art, highlight
-    // upper left.
-    drawOval(
-        brush = brush,
-        topLeft = Offset(w * 0.13f, h * 0.13f),
-        size = Size(w * 0.74f, h * 0.46f),
-    )
-    drawOval(
-        color = outline,
-        topLeft = Offset(w * 0.13f, h * 0.13f),
-        size = Size(w * 0.74f, h * 0.46f),
-        style = stroke,
-    )
-    drawOval(
-        color = Color.White.copy(alpha = 0.55f),
-        topLeft = Offset(w * 0.24f, h * 0.19f),
-        size = Size(w * 0.10f, h * 0.07f),
-    )
-
-    if (raisedWing) {
-        val waveSwing = if (state == PipoState.WAVE && !reducedMotion) {
-            sin(t * 6f * PI.toFloat()) * w * 0.025f
-        } else {
-            0f
-        }
-        val wing = Path().apply {
-            moveTo(w * 0.80f, h * 0.60f)
-            cubicTo(
-                w * 0.97f + waveSwing, h * 0.46f,
-                w * 0.99f + waveSwing, h * 0.26f,
-                w * 0.89f + waveSwing, h * 0.20f,
-            )
-            cubicTo(
-                w * 0.79f + waveSwing, h * 0.16f,
-                w * 0.74f, h * 0.34f,
-                w * 0.72f, h * 0.48f,
-            )
-            cubicTo(w * 0.72f, h * 0.58f, w * 0.76f, h * 0.62f, w * 0.80f, h * 0.60f)
-            close()
-        }
-        drawPath(wing, brush = brush)
-        drawPath(wing, color = outline, style = Stroke(width = w * 0.018f))
-    }
-
-    // Pink cheeks at beak level, gentle pulse when happy.
-    val cheekPulse = when (state) {
-        PipoState.HAPPY, PipoState.LAUGH, PipoState.IDLE_SING ->
-            1f + abs(wave) * 0.12f
-        else -> 1f
-    }
-    drawOval(
-        Color(0xFFF6A08C).copy(alpha = 0.85f),
-        topLeft = Offset(w * (0.255f - 0.045f * cheekPulse), h * 0.425f),
-        size = Size(w * 0.09f * cheekPulse, h * 0.055f),
-    )
-    drawOval(
-        Color(0xFFF6A08C).copy(alpha = 0.85f),
-        topLeft = Offset(w * (0.745f - 0.045f * cheekPulse), h * 0.425f),
-        size = Size(w * 0.09f * cheekPulse, h * 0.055f),
-    )
-
-    drawPipoEyes(state, t, outline, reducedMotion)
-
-    // Sad tear: grows at the eye, slides down the cheek.
-    if (state == PipoState.SAD && !reducedMotion) {
-        val tearT = ((t - 0.25f) / 0.55f).coerceIn(0f, 1f)
-        if (tearT > 0f) {
-            val tear = Path().apply {
-                val cx = w * 0.66f
-                val cy = h * (0.42f + tearT * 0.18f)
-                val r = w * 0.032f * (0.6f + tearT * 0.4f)
-                moveTo(cx, cy - r * 1.7f)
-                cubicTo(cx + r, cy - r * 0.4f, cx + r, cy + r * 0.7f, cx, cy + r)
-                cubicTo(cx - r, cy + r * 0.7f, cx - r, cy - r * 0.4f, cx, cy - r * 1.7f)
-                close()
+            // Leaf group: translate(0,-182) scale(0.88) in source.
+            val leafSway = if (reducedMotion) 0f else wave * 3f
+            translate(left = 0f, top = -182f) {
+                scale(scaleX = 0.88f, scaleY = 0.88f, pivot = Offset.Zero) {
+                    rotate(degrees = leafSway, pivot = Offset(0f, 0f)) {
+                        drawPath(PIPO_LEAF_L, brush = leafBrush)
+                        drawPath(PIPO_LEAF_L, color = outline, style = outlineStroke)
+                        drawPath(PIPO_LEAF_L_VEIN, color = outline, style = thinStroke)
+                        drawPath(PIPO_LEAF_R, brush = leafBrush)
+                        drawPath(PIPO_LEAF_R, color = outline, style = outlineStroke)
+                        drawPath(PIPO_LEAF_R_VEIN, color = outline, style = thinStroke)
+                        drawPath(PIPO_STEM, color = Color(0xFF8BBF47))
+                        drawPath(PIPO_STEM, color = outline, style = outlineStroke)
+                    }
+                }
             }
-            drawPath(tear, color = Color(0xFF7FC4E8).copy(alpha = 0.9f))
-        }
-    }
 
-    // Small orange beak: speaking rhythm with pauses,
-    // laugh/sing/yawn openings.
-    val open = when {
-        reducedMotion -> 0.25f
-        state == PipoState.SPEAKING -> {
-            val beat = (t * 3f) % 1f
-            if (beat < 0.55f) 0.25f + sin(beat / 0.55f * PI.toFloat()) * 0.65f
-            else 0.25f
+            // Face group: translate(0,-76) scale(0.95) in source.
+            translate(left = 0f, top = -76f) {
+                scale(scaleX = 0.95f, scaleY = 0.95f, pivot = Offset.Zero) {
+                    drawOval(
+                        color = Color(0xFFF68C7D).copy(alpha = 0.82f),
+                        topLeft = Offset(-72f, 13f),
+                        size = Size(32f, 22f),
+                    )
+                    drawOval(
+                        color = Color(0xFFF68C7D).copy(alpha = 0.82f),
+                        topLeft = Offset(40f, 13f),
+                        size = Size(32f, 22f),
+                    )
+                    drawPipoEyes(state, t, outline, reducedMotion)
+                    val beakScale = when {
+                        reducedMotion -> 1f
+                        state == PipoState.SPEAKING -> 0.85f + abs(wave) * 0.6f
+                        state == PipoState.LAUGH -> 1.45f
+                        state == PipoState.SURPRISED -> 1.35f
+                        state == PipoState.IDLE && t in 0.62f..0.80f -> 1.7f
+                        else -> 1f
+                    }
+                    scale(
+                        scaleX = 1f,
+                        scaleY = beakScale,
+                        pivot = Offset(0f, 19f),
+                    ) {
+                        drawPath(
+                            PIPO_BEAK_BOT,
+                            brush = Brush.verticalGradient(
+                                listOf(Color(0xFFE67F2C), Color(0xFFBD5B1A)),
+                                startY = 20f,
+                                endY = 34f,
+                            ),
+                        )
+                        drawPath(PIPO_BEAK_BOT, color = outline, style = outlineStroke)
+                        drawPath(
+                            PIPO_BEAK_TOP,
+                            brush = Brush.verticalGradient(
+                                listOf(Color(0xFFFFCD7D), Color(0xFFF2913B)),
+                                startY = 5f,
+                                endY = 26f,
+                            ),
+                        )
+                        drawPath(PIPO_BEAK_TOP, color = outline, style = outlineStroke)
+                    }
+                }
+            }
+
+            if (raisedWing) {
+                val swing = if (state == PipoState.WAVE && !reducedMotion) {
+                    wave * 12f
+                } else {
+                    0f
+                }
+                rotate(degrees = swing, pivot = Offset(78f, 6f)) {
+                    drawPath(PIPO_WING_R_TOP, brush = wingBrush)
+                    drawPath(PIPO_WING_R_TOP, color = outline, style = outlineStroke)
+                }
+            }
         }
-        state == PipoState.LAUGH -> 0.55f + abs(sin(t * 6f * PI.toFloat())) * 0.45f
-        state == PipoState.IDLE_SING -> 0.35f + abs(wave) * 0.45f
-        state == PipoState.SURPRISED -> 0.85f
-        state == PipoState.SAD -> 0.12f
-        state == PipoState.IDLE && t in 0.62f..0.80f ->
-            sin((t - 0.62f) / 0.18f * PI.toFloat()) * 0.85f + 0.15f
-        state == PipoState.IDLE_SLEEPY -> 0.2f + nod(t) * 0.4f
-        else -> 0.25f
     }
-    val beak = Path().apply {
-        moveTo(w * 0.435f, h * 0.425f)
-        quadraticTo(w * 0.50f, h * 0.405f, w * 0.565f, h * 0.425f)
-        lineTo(w * 0.50f, h * (0.425f + 0.075f * open + 0.025f))
-        close()
-    }
-    drawPath(beak, color = Color(0xFFF2913B))
-    drawPath(beak, color = outline, style = Stroke(width = w * 0.018f))
 }
 
 private fun DrawScope.drawPipoEyes(
@@ -483,109 +469,40 @@ private fun DrawScope.drawPipoEyes(
     outline: Color,
     reducedMotion: Boolean,
 ) {
-    val w = size.width
-    val h = size.height
     val blink = !reducedMotion && when (state) {
-        PipoState.IDLE -> t in 0.30f..0.335f || t in 0.62f..0.72f
+        PipoState.IDLE -> t in 0.30f..0.335f
         PipoState.IDLE_LOOK, PipoState.IDLE_CURIOUS -> t in 0.88f..0.94f
         PipoState.LISTENING -> t in 0.90f..0.95f
         else -> false
     }
-    val closed = blink || state == PipoState.SLEEP ||
+    val stroke = Stroke(width = 5f, cap = StrokeCap.Round)
+    when {
+        state == PipoState.WAKE && t in 0.25f..0.75f ->
+            drawPath(PIPO_EYES_DIZZY, color = outline, style = stroke)
         state == PipoState.HAPPY || state == PipoState.LAUGH ||
-        (state == PipoState.IDLE_SLEEPY && nod(t) > 0.45f)
-    val dizzy = state == PipoState.WAKE && t in 0.25f..0.75f
-    val eyeDx = when (state) {
-        PipoState.THINKING -> sin(t * 4f * PI.toFloat()) * w * 0.022f
-        PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * w * 0.030f
-        PipoState.IDLE_CURIOUS -> w * 0.018f
-        PipoState.LISTENING -> -w * 0.012f
-        else -> 0f
-    }
-    val eyeDy = when (state) {
-        PipoState.THINKING -> -h * 0.022f
-        PipoState.SAD -> h * 0.014f
-        PipoState.IDLE_SLEEPY -> nod(t) * h * 0.012f
-        else -> 0f
-    }
-    listOf(w * 0.36f, w * 0.64f).forEach { ex ->
-        when {
-            dizzy -> {
-                val r = w * 0.045f
-                drawLine(
-                    outline,
-                    Offset(ex - r, h * 0.355f - r),
-                    Offset(ex + r, h * 0.355f + r),
-                    strokeWidth = w * 0.026f,
-                    cap = StrokeCap.Round,
-                )
-                drawLine(
-                    outline,
-                    Offset(ex - r, h * 0.355f + r),
-                    Offset(ex + r, h * 0.355f - r),
-                    strokeWidth = w * 0.026f,
-                    cap = StrokeCap.Round,
-                )
+            state == PipoState.IDLE_DANCE ->
+            drawPath(PIPO_EYES_HAPPY, color = outline, style = stroke)
+        blink || state == PipoState.SLEEP || state == PipoState.IDLE_SLEEPY ->
+            drawPath(PIPO_EYES_SLEEP, color = outline, style = stroke)
+        else -> {
+            val dx = when (state) {
+                PipoState.THINKING -> sin(t * 4f * PI.toFloat()) * 5f
+                PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * 4f
+                PipoState.IDLE_CURIOUS -> 4f
+                else -> 0f
             }
-            closed -> {
-                // Happy/laugh eyes arc up; sleep/blink stay flat.
-                val arc = if (state == PipoState.HAPPY ||
-                    state == PipoState.LAUGH
-                ) {
-                    h * 0.035f
-                } else {
-                    0f
-                }
-                val eye = Path().apply {
-                    moveTo(ex - w * 0.055f, h * 0.355f + eyeDy)
-                    quadraticTo(
-                        ex, h * 0.355f + eyeDy - arc,
-                        ex + w * 0.055f, h * 0.355f + eyeDy,
+            val dy = if (state == PipoState.THINKING) -4f else 0f
+            translate(left = dx, top = dy) {
+                listOf(-36f, 36f).forEach { cx ->
+                    drawOval(
+                        color = outline,
+                        topLeft = Offset(cx - 11f, -13.5f),
+                        size = Size(22f, 27f),
                     )
+                    drawCircle(Color.White, 4f, Offset(cx - 3.5f, -4.5f))
                 }
-                drawPath(
-                    eye,
-                    color = outline,
-                    style = Stroke(width = w * 0.028f, cap = StrokeCap.Round),
-                )
-            }
-            else -> {
-                val eyeH = if (state == PipoState.SURPRISED ||
-                    (state == PipoState.WAKE && t < 0.25f)
-                ) {
-                    h * 0.17f
-                } else {
-                    h * 0.13f
-                }
-                drawOval(
-                    color = outline,
-                    topLeft = Offset(ex - w * 0.045f + eyeDx, h * 0.355f - eyeH / 2f + eyeDy),
-                    size = Size(w * 0.09f, eyeH),
-                )
-                drawCircle(
-                    Color.White,
-                    w * 0.018f,
-                    Offset(ex + w * 0.015f + eyeDx, h * 0.33f + eyeDy),
-                )
             }
         }
-    }
-    // Sad brows.
-    if (state == PipoState.SAD) {
-        drawLine(
-            outline,
-            Offset(w * 0.29f, h * 0.25f),
-            Offset(w * 0.42f, h * 0.285f),
-            strokeWidth = w * 0.022f,
-            cap = StrokeCap.Round,
-        )
-        drawLine(
-            outline,
-            Offset(w * 0.71f, h * 0.25f),
-            Offset(w * 0.58f, h * 0.285f),
-            strokeWidth = w * 0.022f,
-            cap = StrokeCap.Round,
-        )
     }
 }
 

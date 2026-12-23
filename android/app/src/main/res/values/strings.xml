@@ -141,7 +141,7 @@
     <string name="vb_sdt_missing">No same-size SDT PTQ and Q4_K_M pair found in the models folder.</string>
     <string name="vb_sdt_no_engine">SDT engine is not packaged in this build.</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s threads</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d threads · SDT decode vs Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Run length</string>
     <string name="vb_backend_title">Backend</string>

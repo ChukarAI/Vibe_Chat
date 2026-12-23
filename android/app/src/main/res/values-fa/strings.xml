@@ -133,7 +133,7 @@
     <string name="vb_sdt_missing">جفت هم‌اندازه SDT PTQ و Q4_K_M در پوشه مدل‌ها پیدا نشد.</string>
     <string name="vb_sdt_no_engine">موتور SDT در این بیلد نیست.</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s نخ</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d نخ · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d نخ · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d نخ · تولید SDT نسبت به Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">طول اجرا</string>
     <string name="vb_backend_title">بک‌اند</string>

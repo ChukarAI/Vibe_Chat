@@ -127,7 +127,7 @@
     <string name="vb_sdt_missing">同じサイズのSDT PTQとQ4_K_Mが見つかりません。</string>
     <string name="vb_sdt_no_engine">このビルドにSDTエンジンはありません。</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$sスレッド</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$dスレッド · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$dスレッド · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$dスレッド · Q4_K_Mに対するSDTデコード: %3$+.1f%%</string>
     <string name="vb_budget_title">実行時間</string>
     <string name="vb_backend_title">バックエンド</string>

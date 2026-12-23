@@ -296,7 +296,17 @@ pub fn resolve_server_path(
 /// Which engine serves this model. BitNet only for models bitnet.cpp
 /// can load (see module docs); llama.cpp for everything else,
 /// including ternary TQ1_0/TQ2_0 and Bonsai Q1_0/Q2_0 files.
+/// SDT model: qwen3 architecture plus `sdt.format_version`
+/// GGUF metadata. Served by the SDT-patched libbitnet_server.so
+/// (CPU-only), never llama-server or Vulkan.
+pub fn is_sdt(info: &GgufInfo) -> bool {
+    info.kv.contains_key("sdt.format_version")
+}
+
 pub fn route_backend(info: &GgufInfo, path: &Path) -> BackendKind {
+    if is_sdt(info) {
+        return BackendKind::Bitnet;
+    }
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
@@ -499,6 +509,20 @@ mod tests {
         );
         assert_eq!(
             route_backend(&info("llama"), Path::new("bitnet_b1_58-3B-tl1.gguf")),
+            BackendKind::Bitnet
+        );
+    }
+
+    #[test]
+    fn routing_sdt_qwen3_to_patched_sidecar() {
+        let mut model = info("qwen3");
+        model.kv.insert(
+            "sdt.format_version".into(),
+            vibe_local_core::gguf::GgufValue::U32(3),
+        );
+        assert!(is_sdt(&model));
+        assert_eq!(
+            route_backend(&model, Path::new("qwen3-1.7b-sdt-ptq.gguf")),
             BackendKind::Bitnet
         );
     }

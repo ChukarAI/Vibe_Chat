@@ -127,7 +127,7 @@
     <string name="vb_sdt_missing">No se encontró un par SDT PTQ y Q4_K_M del mismo tamaño.</string>
     <string name="vb_sdt_no_engine">El motor SDT no está en esta compilación.</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s hilos</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d hilos · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d hilos · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d hilos · decodificación SDT frente a Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Duración de la ejecución</string>
     <string name="vb_backend_title">Backend</string>

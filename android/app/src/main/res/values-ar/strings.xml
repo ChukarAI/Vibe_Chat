@@ -127,7 +127,7 @@
     <string name="vb_sdt_missing">لم يتم العثور على زوج SDT PTQ وQ4_K_M بالحجم نفسه.</string>
     <string name="vb_sdt_no_engine">محرك SDT غير موجود في هذا الإصدار.</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s خيوط</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d خيوط · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d خيوط · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d خيوط · فك ترميز SDT مقابل Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">مدة التشغيل</string>
     <string name="vb_backend_title">الخلفية</string>

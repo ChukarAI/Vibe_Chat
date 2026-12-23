@@ -127,7 +127,7 @@
     <string name="vb_sdt_missing">Aucune paire SDT PTQ et Q4_K_M de même taille trouvée.</string>
     <string name="vb_sdt_no_engine">Le moteur SDT n’est pas dans cette version.</string>
     <string name="vb_sdt_stage">%1$s %2$s · %3$s threads</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s</string>
+    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
     <string name="vb_sdt_compare">%1$s · %2$d threads · décodage SDT par rapport à Q4_K_M : %3$+.1f%%</string>
     <string name="vb_budget_title">Durée du test</string>
     <string name="vb_backend_title">Backend</string>
