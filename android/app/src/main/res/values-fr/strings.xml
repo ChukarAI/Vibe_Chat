@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">Hybride — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">Prêt</string>
+    <string name="agent_status_thinking">Réflexion…</string>
+    <string name="agent_status_speaking">Parle…</string>
+    <string name="agent_status_listening">Écoute…</string>
+    <string name="agent_status_sleep">Endormi</string>
+    <string name="agent_status_error">Erreur</string>
     <string name="settings_draft_backend_hint">Les couches de brouillon GPU/Hybride ne s\'engagent que lorsque le modèle principal tourne aussi sur GPU ; sinon le brouillon tourne sur CPU.</string>
     <string name="vb_speculative_title">Décodage spéculatif (Pro)</string>
     <string name="vb_speculative_detail">Le modèle de brouillon propose, le modèle principal vérifie. Score du test uniquement — jamais le score de l\'appareil.</string>

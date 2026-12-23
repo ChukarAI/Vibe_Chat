@@ -135,11 +135,15 @@ fun aiReactionInvite(expressiveness: String): String {
 /** Idle variants rotate so the resting character does not repeat. */
 val PIPO_IDLE_VARIANTS: List<PipoAnimation> = listOf(
     PipoAnimation.IDLE,
+    PipoAnimation.IDLE,
     PipoAnimation.IDLE_LOOK,
     PipoAnimation.IDLE,
+    PipoAnimation.IDLE_SLEEPY,
+    PipoAnimation.IDLE,
     PipoAnimation.IDLE_CURIOUS,
+    PipoAnimation.IDLE,
+    PipoAnimation.IDLE,
     PipoAnimation.IDLE_DANCE,
     PipoAnimation.IDLE,
     PipoAnimation.IDLE_SING,
-    PipoAnimation.IDLE_SLEEPY,
 )

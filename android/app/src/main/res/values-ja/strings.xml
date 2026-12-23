@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">ハイブリッド — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">準備完了</string>
+    <string name="agent_status_thinking">考え中…</string>
+    <string name="agent_status_speaking">話し中…</string>
+    <string name="agent_status_listening">聞き取り中…</string>
+    <string name="agent_status_sleep">スリープ中</string>
+    <string name="agent_status_error">エラー</string>
     <string name="settings_draft_backend_hint">GPU/ハイブリッドのドラフトレイヤーは、メインモデルも GPU で動作する場合にのみ有効になります。そうでない場合、ドラフトは CPU で動作します。</string>
     <string name="vb_speculative_title">Speculative デコード（Pro）</string>
     <string name="vb_speculative_detail">ドラフトモデルが提案し、メインモデルが検証します。Run Score のみで、Device Score には決してなりません。</string>

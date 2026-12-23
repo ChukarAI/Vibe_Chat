@@ -1333,6 +1333,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">Hybrid — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">Ready</string>
+    <string name="agent_status_thinking">Thinking…</string>
+    <string name="agent_status_speaking">Speaking…</string>
+    <string name="agent_status_listening">Listening…</string>
+    <string name="agent_status_sleep">Sleeping</string>
+    <string name="agent_status_error">Error</string>
     <string name="settings_draft_backend_hint">GPU/Hybrid draft layers engage only when the main model also runs on GPU; otherwise the draft runs on CPU.</string>
     <string name="vb_speculative_title">Speculative decoding (Pro)</string>
     <string name="vb_speculative_detail">Draft model proposes, main model verifies. Run Score only — never Device Score.</string>

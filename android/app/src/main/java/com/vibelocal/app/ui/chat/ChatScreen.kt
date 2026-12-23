@@ -594,12 +594,13 @@ fun ChatScreen(
             pipoMarkerExpiredKey = state.pipoAnimationKey
         }
     }
-    // Idle variants rotate every 12 s so resting PIPO does not
+    // Idle variants rotate every 20 s, mostly calm idle, so
+    // resting PIPO does not
     // repeat the same loop forever.
     var pipoIdleTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.agentMode) {
         while (state.agentMode) {
-            delay(12_000)
+            delay(20_000)
             pipoIdleTick++
         }
     }
@@ -2215,6 +2216,9 @@ fun ChatScreen(
                     ?.takeIf { it.isNotEmpty() }
                     ?.let(::parseModelDisplayName)
             val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
+            // Top bar is either the model pill or the agent
+            // presentation, never both (user, 2026-12-23).
+            if (!state.agentMode) {
             ModelPill(
                 // Maker mark before the name, like the
                 // reference: GGUF organization when known,
@@ -2253,6 +2257,7 @@ fun ChatScreen(
                     .widthIn(max = (220 - maxOf(0, (if (state.showMemoryUsage) 54 else 0) + (if (showTempWarning) 54 else 0) - 34)).dp)
                     .onGloballyPositioned { pillCenterWindow = it.boundsInWindow().center },
             )
+            }
             Spacer(Modifier.weight(1f))
             // Agent mode: the active agent's PIPO lives at the
             // top of the chat (like Muse / dots), showing the
@@ -2267,49 +2272,99 @@ fun ChatScreen(
                     state.pipoAnimationKey > 0L &&
                         pipoMarkerExpiredKey != state.pipoAnimationKey
                 }
-                com.vibelocal.app.ui.common.PipoCircle(
-                    state = when {
-                        // Shake/tap wake: startle + dizzy while the
-                        // Zzz fall, ahead of the loading thinking.
-                        pipoWakePlaying ->
-                            com.vibelocal.app.ui.common.PipoState.WAKE
-                        // Model asleep after inactivity: PIPO
-                        // sleeps with it, Zzz and all.
+                val agentStatus = stringResource(
+                    when {
                         wakeActive && !state.loadingModel ->
-                            com.vibelocal.app.ui.common.PipoState.SLEEP
+                            R.string.agent_status_sleep
                         state.loadError != null ->
-                            com.vibelocal.app.ui.common.PipoState.ERROR
+                            R.string.agent_status_error
                         voiceListening ->
-                            com.vibelocal.app.ui.common.PipoState.LISTENING
+                            R.string.agent_status_listening
                         state.sending && streamingNow.text.isNotEmpty() ->
-                            com.vibelocal.app.ui.common.PipoState.SPEAKING
+                            R.string.agent_status_speaking
                         state.sending || state.loadingModel ->
-                            com.vibelocal.app.ui.common.PipoState.THINKING
-                        // Model marker expression (laugh, sad,
-                        // surprised, wave, happy) once the reply
-                        // has landed.
-                        pipoMarker != null -> pipoMarker
-                        else -> com.vibelocal.app.core.PIPO_IDLE_VARIANTS[
-                            (pipoIdleTick %
-                                com.vibelocal.app.core.PIPO_IDLE_VARIANTS.size)
-                                .toInt()
-                        ]
+                            R.string.agent_status_thinking
+                        else -> R.string.agent_status_ready
                     },
-                    character = state.activePal?.character ?: "pipo",
-                    diameter = state.pipoSize.sizeDp,
-                    ring = state.accentColor.ring,
-                    animationKey = when {
-                        pipoWakePlaying -> pipoWakeKey
-                        pipoMarker != null -> state.pipoAnimationKey
-                        else -> 0L
-                    },
-                    onTap = if (wakeActive && !state.loadingModel) {
-                        wakeWithPipo
-                    } else {
-                        null
-                    },
-                    contentDescription = state.activePal?.name,
                 )
+                // Muse-style presentation: character with a
+                // small name/status pill under it. Tapping the
+                // pill opens the model picker, so model choice
+                // stays one tap away without a second pill.
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    com.vibelocal.app.ui.common.PipoCircle(
+                        state = when {
+                            // Shake/tap wake: startle + dizzy while the
+                            // Zzz fall, ahead of the loading thinking.
+                            pipoWakePlaying ->
+                                com.vibelocal.app.ui.common.PipoState.WAKE
+                            // Model asleep after inactivity: PIPO
+                            // sleeps with it, Zzz and all.
+                            wakeActive && !state.loadingModel ->
+                                com.vibelocal.app.ui.common.PipoState.SLEEP
+                            state.loadError != null ->
+                                com.vibelocal.app.ui.common.PipoState.ERROR
+                            voiceListening ->
+                                com.vibelocal.app.ui.common.PipoState.LISTENING
+                            state.sending && streamingNow.text.isNotEmpty() ->
+                                com.vibelocal.app.ui.common.PipoState.SPEAKING
+                            state.sending || state.loadingModel ->
+                                com.vibelocal.app.ui.common.PipoState.THINKING
+                            // Model marker expression (laugh, sad,
+                            // surprised, wave, happy) once the reply
+                            // has landed.
+                            pipoMarker != null -> pipoMarker
+                            else -> com.vibelocal.app.core.PIPO_IDLE_VARIANTS[
+                                (pipoIdleTick %
+                                    com.vibelocal.app.core.PIPO_IDLE_VARIANTS.size)
+                                    .toInt()
+                            ]
+                        },
+                        character = state.activePal?.character ?: "pipo",
+                        diameter = state.pipoSize.sizeDp,
+                        ring = state.accentColor.ring,
+                        animationKey = when {
+                            pipoWakePlaying -> pipoWakeKey
+                            pipoMarker != null -> state.pipoAnimationKey
+                            else -> 0L
+                        },
+                        onTap = if (wakeActive && !state.loadingModel) {
+                            wakeWithPipo
+                        } else {
+                            null
+                        },
+                        contentDescription = state.activePal?.name,
+                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surface
+                                    .copy(alpha = 0.92f),
+                            )
+                            .clickable {
+                                viewModel.refreshProMode()
+                                pickerSheet = true
+                            }
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = listOfNotNull(
+                                state.activePal?.name,
+                                agentStatus,
+                                pillParsed?.short,
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
             }
             // Status discs beside the right ⋯ menu button

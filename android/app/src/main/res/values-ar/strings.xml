@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU - Vulkan</string>
     <string name="settings_draft_backend_hybrid">هجين - CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">جاهز</string>
+    <string name="agent_status_thinking">يفكر…</string>
+    <string name="agent_status_speaking">يتحدث…</string>
+    <string name="agent_status_listening">يستمع…</string>
+    <string name="agent_status_sleep">نائم</string>
+    <string name="agent_status_error">خطأ</string>
     <string name="settings_draft_backend_hint">طبقات مسودة GPU/الهجين تعمل فقط عندما يعمل النموذج الرئيسي أيضًا على GPU؛ وإلا تعمل المسودة على CPU.</string>
     <string name="vb_speculative_title">فك الترميز التخميني (Pro)</string>
     <string name="vb_speculative_detail">نموذج المسودة يقترح، النموذج الرئيسي يتحقق. درجة التشغيل فقط، أبدًا درجة الجهاز.</string>

@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">Гибрид — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">Готов</string>
+    <string name="agent_status_thinking">Думает…</string>
+    <string name="agent_status_speaking">Говорит…</string>
+    <string name="agent_status_listening">Слушает…</string>
+    <string name="agent_status_sleep">Спит</string>
+    <string name="agent_status_error">Ошибка</string>
     <string name="settings_draft_backend_hint">Слои черновика GPU/гибрид включаются только когда основная модель тоже работает на GPU; иначе черновик работает на CPU.</string>
     <string name="vb_speculative_title">Спекулятивное декодирование (Pro)</string>
     <string name="vb_speculative_detail">Черновая модель предлагает, основная проверяет. Только Run Score — никогда Device Score.</string>

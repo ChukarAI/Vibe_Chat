@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">हाइब्रिड — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">तैयार</string>
+    <string name="agent_status_thinking">सोच रहा है…</string>
+    <string name="agent_status_speaking">बोल रहा है…</string>
+    <string name="agent_status_listening">सुन रहा है…</string>
+    <string name="agent_status_sleep">सो रहा है</string>
+    <string name="agent_status_error">त्रुटि</string>
     <string name="settings_draft_backend_hint">GPU/हाइब्रिड draft लेयर केवल तभी सक्रिय होती हैं जब मुख्य model भी GPU पर चले; अन्यथा draft CPU पर चलता है।</string>
     <string name="vb_speculative_title">स्पेकुलेटिव डिकोडिंग (Pro)</string>
     <string name="vb_speculative_detail">Draft model प्रस्तावित करता है, मुख्य model सत्यापित करता है। केवल रन स्कोर — कभी डिवाइस स्कोर नहीं।</string>

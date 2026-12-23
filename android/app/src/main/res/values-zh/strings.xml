@@ -1260,6 +1260,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">混合 — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">就绪</string>
+    <string name="agent_status_thinking">思考中…</string>
+    <string name="agent_status_speaking">说话中…</string>
+    <string name="agent_status_listening">聆听中…</string>
+    <string name="agent_status_sleep">休眠中</string>
+    <string name="agent_status_error">错误</string>
     <string name="settings_draft_backend_hint">GPU/混合草稿层仅在主模型也在 GPU 上运行时启用；否则草稿在 CPU 上运行。</string>
     <string name="vb_speculative_title">推测解码（Pro）</string>
     <string name="vb_speculative_detail">草稿模型提出，主模型验证。仅运行分数 — 绝非设备分数。</string>

@@ -1266,6 +1266,12 @@
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">ترکیبی — CPU + GPU</string>
     <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
+    <string name="agent_status_ready">آماده</string>
+    <string name="agent_status_thinking">در حال فکر کردن…</string>
+    <string name="agent_status_speaking">در حال صحبت…</string>
+    <string name="agent_status_listening">در حال گوش دادن…</string>
+    <string name="agent_status_sleep">خوابیده</string>
+    <string name="agent_status_error">خطا</string>
     <string name="settings_draft_backend_hint">لایه‌های پیش‌نویس GPU/ترکیبی فقط وقتی فعال می‌شوند که مدل اصلی هم روی GPU اجرا شود؛ وگرنه پیش‌نویس روی CPU اجرا می‌شود.</string>
     <string name="vb_speculative_title">رمزگشایی حدسی (Pro)</string>
     <string name="vb_speculative_detail">مدل پیش‌نویس پیشنهاد می‌دهد، مدل اصلی بررسی می‌کند. فقط Run Score — هرگز Device Score.</string>
