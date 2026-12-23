@@ -722,6 +722,114 @@ fun ChatScreen(
         recognizer = null
     }
 
+    fun beginListening() {
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            Toast.makeText(
+                context,
+                R.string.chat_voice_input_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        val rec = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
+            .getOrNull()
+        if (rec == null) {
+            Toast.makeText(
+                context,
+                R.string.chat_voice_input_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+        recognizer = rec
+        // Full-width flat row from the first frame; the steady
+        // clock then shifts real levels in from the right.
+        voiceLevels = List(36) { 0f }
+        voicePartial = ""
+        voiceLevelHolder.level = 0f
+        voiceLevelHolder.lastRmsMs = 0L
+        rec.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {}
+            override fun onBeginningOfSpeech() {}
+            override fun onRmsChanged(rmsdB: Float) {
+                // Real level, honestly mapped (rmsToLevel clamps
+                // the platform's unguaranteed dB range) with
+                // attack/release smoothing only. Stored, not
+                // appended: the steady sampling clock above
+                // decides when a bar advances.
+                val level = rmsToLevel(rmsdB)
+                voiceLevelHolder.level =
+                    maxOf(level, voiceLevelHolder.level * 0.82f)
+                voiceLevelHolder.lastRmsMs = SystemClock.uptimeMillis()
+            }
+            override fun onBufferReceived(buffer: ByteArray?) {}
+            override fun onEndOfSpeech() {}
+            override fun onError(error: Int) {
+                finishVoiceInput()
+                when (error) {
+                    // Heard nothing / timed out / user cancelled:
+                    // close quietly, like the system activity did.
+                    SpeechRecognizer.ERROR_NO_MATCH,
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
+                    SpeechRecognizer.ERROR_CLIENT -> Unit
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                        Toast.makeText(
+                            context,
+                            R.string.chat_voice_permission,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    else -> Toast.makeText(
+                        context,
+                        R.string.chat_voice_input_unavailable,
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+            override fun onResults(results: Bundle?) {
+                val heard = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                finishVoiceInput()
+                if (heard.isNotEmpty()) {
+                    // Into the same chat box, appended to any
+                    // existing draft, cursor at the end (the
+                    // composer syncs external text that way) —
+                    // NOT auto-sent: the user reviews/edits and
+                    // taps send themselves.
+                    viewModel.onComposerDraftChange(
+                        if (state.composerDraft.isBlank()) heard
+                        else "${state.composerDraft} $heard",
+                    )
+                    runCatching { composerFocus.requestFocus() }
+                }
+            }
+            override fun onPartialResults(partialResults: Bundle?) {
+                voicePartial = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+            }
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+        }
+        voiceListening = true
+        runCatching { rec.startListening(intent) }.onFailure {
+            finishVoiceInput()
+            Toast.makeText(
+                context,
+                R.string.chat_voice_input_unavailable,
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     fun beginModelRecording() {
         val sampleRate = 16000
         val minBuffer = AudioRecord.getMinBufferSize(
@@ -832,114 +940,6 @@ fun ChatScreen(
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-        }
-    }
-
-    fun beginListening() {
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            Toast.makeText(
-                context,
-                R.string.chat_voice_input_unavailable,
-                Toast.LENGTH_SHORT,
-            ).show()
-            return
-        }
-        val rec = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }
-            .getOrNull()
-        if (rec == null) {
-            Toast.makeText(
-                context,
-                R.string.chat_voice_input_unavailable,
-                Toast.LENGTH_SHORT,
-            ).show()
-            return
-        }
-        recognizer = rec
-        // Full-width flat row from the first frame; the steady
-        // clock then shifts real levels in from the right.
-        voiceLevels = List(36) { 0f }
-        voicePartial = ""
-        voiceLevelHolder.level = 0f
-        voiceLevelHolder.lastRmsMs = 0L
-        rec.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {}
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {
-                // Real level, honestly mapped (rmsToLevel clamps
-                // the platform's unguaranteed dB range) with
-                // attack/release smoothing only. Stored, not
-                // appended: the steady sampling clock above
-                // decides when a bar advances.
-                val level = rmsToLevel(rmsdB)
-                voiceLevelHolder.level =
-                    maxOf(level, voiceLevelHolder.level * 0.82f)
-                voiceLevelHolder.lastRmsMs = SystemClock.uptimeMillis()
-            }
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-            override fun onError(error: Int) {
-                finishVoiceInput()
-                when (error) {
-                    // Heard nothing / timed out / user cancelled:
-                    // close quietly, like the system activity did.
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT,
-                    SpeechRecognizer.ERROR_CLIENT -> Unit
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        Toast.makeText(
-                            context,
-                            R.string.chat_voice_permission,
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    else -> Toast.makeText(
-                        context,
-                        R.string.chat_voice_input_unavailable,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-            override fun onResults(results: Bundle?) {
-                val heard = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()?.trim().orEmpty()
-                finishVoiceInput()
-                if (heard.isNotEmpty()) {
-                    // Into the same chat box, appended to any
-                    // existing draft, cursor at the end (the
-                    // composer syncs external text that way) —
-                    // NOT auto-sent: the user reviews/edits and
-                    // taps send themselves.
-                    viewModel.onComposerDraftChange(
-                        if (state.composerDraft.isBlank()) heard
-                        else "${state.composerDraft} $heard",
-                    )
-                    runCatching { composerFocus.requestFocus() }
-                }
-            }
-            override fun onPartialResults(partialResults: Bundle?) {
-                voicePartial = partialResults
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()?.trim().orEmpty()
-            }
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
-        }
-        voiceListening = true
-        runCatching { rec.startListening(intent) }.onFailure {
-            finishVoiceInput()
-            Toast.makeText(
-                context,
-                R.string.chat_voice_input_unavailable,
-                Toast.LENGTH_SHORT,
-            ).show()
         }
     }
 
