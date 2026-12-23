@@ -9,18 +9,20 @@ package com.vibelocal.app.core
  * (SPECULATIVE_DRAFT_LENGTHS / draft_backend in
  * crates/vibe-local-engine).
  */
-val SPECULATIVE_DRAFT_LENGTHS = listOf(2, 4, 6, 8)
+val SPECULATIVE_DRAFT_LENGTHS = listOf(2, 4, 6, 8, 15)
 
 const val SPECULATIVE_DEFAULT_LENGTH = 4
 
 /** Draft compute backend. GPU/Hybrid draft layers only engage
- *  when the main model runs on a GPU backend; the engine
+ *  when the main model runs on a GPU backend, Hexagon only
+ *  with the Hexagon NPU; the engine
  *  honestly downgrades to CPU otherwise and status reports
  *  what ran. */
 enum class DraftBackend(val wire: String) {
     CPU("cpu"),
     GPU("vulkan"),
     HYBRID("hybrid"),
+    HEXAGON("hexagon"),
     ;
 
     companion object {

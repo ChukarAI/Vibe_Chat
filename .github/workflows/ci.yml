@@ -292,7 +292,7 @@ jobs:
           if-no-files-found: error
 
   # Snapdragon Hexagon NPU build of llama-server: same llama.cpp pin
-  # as the packaged CPU build (v1.1.1, 1579b025) plus GGML_HEXAGON.
+  # as the packaged CPU build (v1.2.0) plus GGML_HEXAGON.
   # The Hexagon SDK only exists inside Qualcomm's Snapdragon
   # toolchain container, so this job runs there. Output: the server
   # binary (replaces libllama_server.so in jniLibs — CPU path inside
@@ -309,11 +309,11 @@ jobs:
       - name: Check out Vibe Chat
         uses: actions/checkout@v4
 
-      - name: Check out llama.cpp (pinned v1.1.1)
+      - name: Check out llama.cpp (pinned v1.2.0)
         uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
-          ref: 1579b02545274244eb159d204218d8dfab37baf0
+          ref: v1.2.0
           path: llama-upstream
 
       - name: Build llama-server with Hexagon backend (arm64-v8a)
@@ -379,11 +379,11 @@ jobs:
       - name: Check out Vibe Chat
         uses: actions/checkout@v4
 
-      - name: Check out llama.cpp (pinned v1.1.1)
+      - name: Check out llama.cpp (pinned v1.2.0)
         uses: actions/checkout@v4
         with:
           repository: ggml-org/llama.cpp
-          ref: 1579b02545274244eb159d204218d8dfab37baf0
+          ref: v1.2.0
           path: llama-upstream
 
       - name: Install Android NDK r27

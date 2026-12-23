@@ -374,8 +374,17 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
 
     fun setDraftPath(path: String?) {
         if (_state.value.proMode) {
-            _state.update { it.copy(draftPath = path) }
-            path?.let { container.prefs.draftModelPath = it }
+            // DFlash2 drafts a 15-token block.
+            val length = if (path?.contains("dflash2", ignoreCase = true) == true) {
+                15
+            } else {
+                _state.value.draftLength
+            }
+            _state.update { it.copy(draftPath = path, draftLength = length) }
+            path?.let {
+                container.prefs.draftModelPath = it
+                container.prefs.draftLength = length
+            }
         }
     }
 

@@ -1057,6 +1057,7 @@ fn benchmark_load_request(
         draft_ngl: None,
         draft_max: speculative.map(|(_, n, _)| n),
         draft_backend: speculative.and_then(|(_, _, b)| b.map(|b| b.to_string())),
+        spec_type: None,
         draft_required: speculative.is_some(),
         mmproj_path: None,
         embedding: false,

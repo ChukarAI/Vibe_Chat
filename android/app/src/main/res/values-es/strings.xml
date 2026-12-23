@@ -1259,6 +1259,7 @@
     <string name="settings_draft_backend_cpu">CPU</string>
     <string name="settings_draft_backend_gpu">GPU — Vulkan</string>
     <string name="settings_draft_backend_hybrid">Híbrido — CPU + GPU</string>
+    <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
     <string name="settings_draft_backend_hint">Las capas borrador GPU/Híbrido solo se activan cuando el modelo principal también se ejecuta en GPU; en caso contrario el borrador se ejecuta en CPU.</string>
     <string name="vb_speculative_title">Decodificación especulativa (Pro)</string>
     <string name="vb_speculative_detail">El modelo borrador propone, el principal verifica. Solo puntuación de ejecución, nunca puntuación del dispositivo.</string>

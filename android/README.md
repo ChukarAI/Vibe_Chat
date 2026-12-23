@@ -85,7 +85,11 @@ symbols). It is committed at
 `nativeLibraryDir` at runtime.
 
 - **Built from:** llama.cpp **v1.1.1** (commit
-  `1579b02545274244eb159d204218d8dfab37baf0`, release 2026-12-04),
+  `1579b02545274244eb159d204218d8dfab37baf0`, release 2026-12-04).
+  The CI pin moved to **v1.2.0** for DFlash2
+  (`--spec-type draft-dflash2`); the packaged jniLibs binaries
+  stay v1.1.1 until the next authorised CI run rebuilds them
+  and they are committed back (two-step, like BitNet),
   shallow-cloned at the tag. That version has the ternary
   `TQ1_0`/`TQ2_0` types the engine needs, so ternary models load on
   the same server.
@@ -144,8 +148,8 @@ curl -sL -o android-ndk-r27c-linux.zip \
   https://dl.google.com/android/repository/android-ndk-r27c-linux.zip
 unzip -q android-ndk-r27c-linux.zip   # -> android-ndk-r27c (27.2.12479018)
 
-# llama.cpp v1.1.1 (pinned tag; record the commit you used)
-git clone --depth 1 --branch v1.1.1 https://github.com/ggml-org/llama.cpp.git
+# llama.cpp v1.2.0 (pinned tag; DFlash2 --spec-type needs it)
+git clone --depth 1 --branch v1.2.0 https://github.com/ggml-org/llama.cpp.git
 
 cmake -S llama.cpp -B build-android \
   -DCMAKE_TOOLCHAIN_FILE="$PWD/android-ndk-r27c/build/cmake/android.toolchain.cmake" \
@@ -249,7 +253,7 @@ it exactly like llama-server and reports `engine: "bitnet-server"`.
 GGUF-on-NPU runs through llama.cpp's experimental `ggml-hexagon`
 backend (Snapdragon 8 Gen 2+; MediaTek has no GGUF NPU path and
 stays CPU with no behaviour change). The `llama-server-hexagon` CI
-job builds the same llama.cpp pin (v1.1.1) with `-DGGML_HEXAGON=ON`
+job builds the same llama.cpp pin (v1.2.0) with `-DGGML_HEXAGON=ON`
 inside Qualcomm's Snapdragon toolchain container (the Hexagon SDK
 exists only there) and uploads `libllama_server.so` (replaces the
 CPU-only packaged server; its CPU path is unchanged) plus the HTP

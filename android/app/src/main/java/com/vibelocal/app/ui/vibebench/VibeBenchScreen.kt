@@ -509,6 +509,9 @@ internal fun SpeculativeToolCard(
                     stringResource(
                         R.string.settings_draft_backend_hybrid,
                     ),
+                    stringResource(
+                        R.string.settings_draft_backend_hexagon,
+                    ),
                 ),
                 selectedIndex = DraftBackend.entries
                     .indexOf(state.draftBackend)

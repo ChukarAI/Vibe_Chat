@@ -216,6 +216,7 @@ pub fn bench(
         draft_ngl: None,
         draft_max: speculative.as_ref().map(|(_, n, _)| *n),
         draft_backend: speculative.as_ref().and_then(|(_, _, b)| b.clone()),
+        spec_type: None,
         draft_required: speculative.is_some(),
         mmproj_path: None,
         embedding: false,

@@ -1259,6 +1259,7 @@
     <string name="settings_draft_backend_cpu">CPU</string>
     <string name="settings_draft_backend_gpu">GPU – Vulkan</string>
     <string name="settings_draft_backend_hybrid">Hybrid – CPU + GPU</string>
+    <string name="settings_draft_backend_hexagon">NPU — Hexagon</string>
     <string name="settings_draft_backend_hint">GPU-/Hybrid-Draft-Schichten greifen nur, wenn das Hauptmodell auch auf der GPU läuft; sonst läuft der Draft auf der CPU.</string>
     <string name="vb_speculative_title">Spekulative Dekodierung (Pro)</string>
     <string name="vb_speculative_detail">Draft-Modell schlägt vor, Hauptmodell verifiziert. Nur Laufpunktzahl – nie Gerätepunktzahl.</string>

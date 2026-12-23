@@ -122,13 +122,22 @@ pub struct LoadRequest {
     pub draft_max: Option<u32>,
     /// Draft compute backend (Pro speculative decoding):
     /// "cpu" | "vulkan" (GPU) | "hybrid" (half the draft layers
-    /// on GPU). None = CPU draft, the historical behaviour.
-    /// A GPU/hybrid draft only engages when the main model runs
-    /// on a GPU backend — the CPU binary has no GPU device to
-    /// put draft layers on, so normalization honestly rewrites
-    /// it to "cpu" there instead of labelling a CPU draft GPU.
+    /// on GPU) | "hexagon"/"npu" (Snapdragon Hexagon NPU).
+    /// None = CPU draft, the historical behaviour. A GPU/hybrid
+    /// draft only engages with a GPU main backend and a Hexagon
+    /// draft only when Hexagon routing actually engages;
+    /// otherwise normalization/routing honestly rewrites it to
+    /// "cpu" instead of labelling a CPU draft GPU/NPU.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draft_backend: Option<String>,
+    /// llama.cpp speculative type (`--spec-type`), e.g.
+    /// "draft-dflash2" for Liquid DFlash2 drafters. None = let
+    /// llama.cpp detect it; load_model_inner also detects a
+    /// DFlash2 draft GGUF (architecture "dflash" + selector
+    /// tensors / DFlash2 name) and fills this in, because older
+    /// detection cannot be relied on for the selector head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spec_type: Option<String>,
     /// Benchmark speculative runs set this: a draft that cannot
     /// load is an error, never a silent non-speculative run
     /// under a speculative label. Chat loads leave it false and
@@ -258,9 +267,23 @@ impl LoadRequest {
             anyhow::ensure!(
                 matches!(
                     b.trim().to_ascii_lowercase().as_str(),
-                    "cpu" | "vulkan" | "gpu" | "hybrid"
+                    "cpu" | "vulkan" | "gpu" | "hybrid" | "hexagon" | "npu"
                 ),
-                "draft_backend must be one of cpu|vulkan|hybrid, got {b}"
+                "draft_backend must be one of cpu|vulkan|hybrid|hexagon, got {b}"
+            );
+        }
+        if let Some(t) = &self.spec_type {
+            anyhow::ensure!(
+                matches!(
+                    t.trim().to_ascii_lowercase().as_str(),
+                    "draft-simple"
+                        | "draft-eagle3"
+                        | "draft-dflash"
+                        | "draft-dflash2"
+                        | "draft-dspark"
+                        | "draft-lilicorr"
+                ),
+                "spec_type must be a llama.cpp draft type, got {t}"
             );
         }
         if let Some(fraction) = self.gpu_offload_fraction {
@@ -359,7 +382,11 @@ impl LoadRequest {
                 .draft_backend
                 .as_deref()
                 .map(|b| b.trim().to_ascii_lowercase())
-                .map(|b| if b == "gpu" { "vulkan".to_string() } else { b });
+                .map(|b| match b.as_str() {
+                    "gpu" => "vulkan".to_string(),
+                    "npu" => "hexagon".to_string(),
+                    _ => b,
+                });
             let gpu_main = matches!(req.backend.as_str(), "vulkan" | "hybrid" | "cuda" | "metal");
             match wanted.as_deref() {
                 Some("vulkan") if gpu_main => {
@@ -369,6 +396,14 @@ impl LoadRequest {
                 Some("hybrid") if gpu_main => {
                     req.draft_backend = Some("hybrid".into());
                     req.draft_ngl = None;
+                }
+                // Hexagon draft: explicit NPU main, or auto main
+                // (use_npu not forced off) where routing may still
+                // engage HTP0. If routing lands on CPU the draft
+                // is downgraded there (see UseCpu branch).
+                Some("hexagon") if req.backend == "hexagon" || req.use_npu != Some(false) => {
+                    req.draft_backend = Some("hexagon".into());
+                    req.draft_ngl = Some(99);
                 }
                 _ => {
                     req.draft_backend = Some("cpu".into());
@@ -412,6 +447,7 @@ impl LoadRequest {
             draft_ngl: value["draft_ngl"].as_i64().map(|v| v as i32),
             draft_max: value["draft_max"].as_u64().map(|v| v as u32),
             draft_backend: value["draft_backend"].as_str().map(String::from),
+            spec_type: value["spec_type"].as_str().map(String::from),
             draft_required: value["draft_required"].as_bool().unwrap_or(false),
             mmproj_path: value["mmproj_path"].as_str().map(String::from),
             embedding: value["embedding"].as_bool().unwrap_or(false),
@@ -3512,6 +3548,10 @@ fn server_args_topology(
         args.push(req.draft_ngl.unwrap_or(0).to_string());
         args.push("--spec-draft-n-max".into());
         args.push(req.draft_max.unwrap_or(DEFAULT_DRAFT_MAX).to_string());
+        if let Some(t) = &req.spec_type {
+            args.push("--spec-type".into());
+            args.push(t.clone());
+        }
     }
     if let Some(mmproj) = &req.mmproj_path {
         args.push("--mmproj".into());
@@ -3566,6 +3606,7 @@ fn load_model(
             retry.draft_ngl = None;
             retry.draft_max = None;
             retry.draft_backend = None;
+            retry.spec_type = None;
             let mut model = load_model_inner(&retry, config, micro, on_stage, generation)?;
             let note =
                 format!("Speculative decoding unavailable ({e}); loaded without the draft model");
@@ -3635,6 +3676,20 @@ fn load_model_inner(
             "draft model must be a different, smaller model than the main model"
         );
         let draft_info = vibe_local_core::gguf::parse_file(&draft_path)?;
+        // DFlash2 detection: Liquid's GGUF carries architecture
+        // "dflash" plus selector lookup tensors; the filename
+        // also names DFlash2. Either signal fills --spec-type
+        // draft-dflash2 unless the caller chose a type itself.
+        if req.spec_type.is_none()
+            && draft_info.architecture.eq_ignore_ascii_case("dflash")
+            && (draft_info
+                .tensors
+                .iter()
+                .any(|t| t.name.starts_with("selector_"))
+                || draft.to_ascii_lowercase().contains("dflash2"))
+        {
+            req.spec_type = Some("draft-dflash2".into());
+        }
         // Tokenizer compatibility: speculative decoding needs a
         // shared vocabulary. When both GGUFs state a vocab size
         // and they differ, fail here with a clear reason (chat
@@ -3813,6 +3868,7 @@ fn load_model_inner(
         builtin_req.draft_ngl = None;
         builtin_req.draft_max = None;
         builtin_req.draft_backend = None;
+        builtin_req.spec_type = None;
         return Ok(LoadedModel {
             req: builtin_req,
             child: None,
@@ -3874,8 +3930,15 @@ fn load_model_inner(
             }
         }
         crate::hexagon::NpuDecision::UseCpu { note } => {
+            // Hexagon did not engage: a Hexagon draft would run
+            // on CPU here, so relabel it before spawning.
+            let mut cpu_req = req.clone();
+            if cpu_req.draft_backend.as_deref() == Some("hexagon") {
+                cpu_req.draft_backend = Some("cpu".into());
+                cpu_req.draft_ngl = Some(0);
+            }
             let (child, tail, effective, engagement) =
-                spawn_llama_server(&req, config, &binary, SpawnDevice::Cpu, on_stage)?;
+                spawn_llama_server(&cpu_req, config, &binary, SpawnDevice::Cpu, on_stage)?;
             (
                 child,
                 tail,
@@ -7012,6 +7075,7 @@ mod tests {
             draft_ngl: None,
             draft_max: None,
             draft_backend: None,
+            spec_type: None,
             draft_required: false,
             mmproj_path: None,
             embedding: false,
@@ -7490,6 +7554,28 @@ mod tests {
             .position(|a| a == "--spec-draft-n-max")
             .map(|i| args[i + 1].as_str());
         assert_eq!(n_max, Some("6"));
+        // DFlash2: spec-type forwarded, length 15 accepted,
+        // Hexagon draft engages only with NPU main/auto.
+        let mut req = req_for(8192, 99, "hexagon");
+        req.draft_model_path = Some("LFM3-1.7B-DFlash2-Q4_0.gguf".into());
+        req.draft_backend = Some("npu".into());
+        req.draft_max = Some(15);
+        req.spec_type = Some("draft-dflash2".into());
+        let n = req.normalized().unwrap();
+        assert_eq!(n.draft_backend.as_deref(), Some("hexagon"));
+        assert_eq!(n.draft_ngl, Some(99));
+        let args = server_args(&n, 20130, 8);
+        let pos = args.iter().position(|a| a == "--spec-type").unwrap();
+        assert_eq!(args[pos + 1], "draft-dflash2");
+        let pos = args.iter().position(|a| a == "--spec-draft-n-max").unwrap();
+        assert_eq!(args[pos + 1], "15");
+        // Explicit CPU main: Hexagon draft honestly downgrades.
+        let mut req = req_for(8192, 0, "cpu");
+        req.draft_model_path = Some("d.gguf".into());
+        req.draft_backend = Some("hexagon".into());
+        let n = req.normalized().unwrap();
+        assert_eq!(n.draft_backend.as_deref(), Some("cpu"));
+        assert_eq!(n.draft_ngl, Some(0));
     }
 
     #[test]

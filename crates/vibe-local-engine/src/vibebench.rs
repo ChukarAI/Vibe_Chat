@@ -20,12 +20,12 @@ pub const BENCHMARK_CTX_SIZE: u32 = 8192;
 pub const BENCHMARK_HYBRID_FRACTIONS: [f64; 3] = [0.25, 0.5, 0.75];
 
 /// Draft lengths the Pro speculative selector/sweep offers.
-pub const SPECULATIVE_DRAFT_LENGTHS: [u32; 4] = [2, 4, 6, 8];
+pub const SPECULATIVE_DRAFT_LENGTHS: [u32; 5] = [2, 4, 6, 8, 15];
 
 pub fn validate_speculative_draft_length(n: u32) -> anyhow::Result<u32> {
     anyhow::ensure!(
         SPECULATIVE_DRAFT_LENGTHS.contains(&n),
-        "speculative draft length must be 2, 4, 6 or 8, got {n}"
+        "speculative draft length must be 2, 4, 6, 8 or 15, got {n}"
     );
     Ok(n)
 }

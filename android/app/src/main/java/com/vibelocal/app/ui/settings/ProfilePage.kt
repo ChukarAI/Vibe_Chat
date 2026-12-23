@@ -377,6 +377,17 @@ fun ProfilePage() {
                                         onClick = {
                                             draftExpanded = false
                                             draftPath = model.path
+                                            // DFlash2 drafts a
+                                            // 15-token block.
+                                            if (model.path.contains(
+                                                    "dflash2",
+                                                    ignoreCase = true,
+                                                )
+                                            ) {
+                                                draftLength = 15
+                                                container.prefs
+                                                    .draftLength = 15
+                                            }
                                             container.prefs
                                                 .draftModelPath =
                                                 model.path
@@ -415,6 +426,9 @@ fun ProfilePage() {
                             ),
                             "hybrid" to stringResource(
                                 R.string.settings_draft_backend_hybrid,
+                            ),
+                            "hexagon" to stringResource(
+                                R.string.settings_draft_backend_hexagon,
                             ),
                         ),
                         onSelect = { selected ->

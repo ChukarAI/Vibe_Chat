@@ -183,7 +183,7 @@ object DeviceBenchmarkPayload {
         require(!config.speculative || (
             !config.draftModel.isNullOrBlank() &&
                 config.draftMax in SPECULATIVE_DRAFT_LENGTHS &&
-                config.draftBackend in listOf("cpu", "vulkan", "hybrid")
+                config.draftBackend in listOf("cpu", "vulkan", "hybrid", "hexagon")
             )) {
             "speculative run without complete draft identity stays local-only"
         }
