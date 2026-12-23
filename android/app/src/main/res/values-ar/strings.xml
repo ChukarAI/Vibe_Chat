@@ -1663,9 +1663,9 @@
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">لا ترتيب في Vibe Bench بعد</string>
     <string name="settings_agent_mode">وضع الوكيل</string>
-    <string name="settings_agent_mode_sub">وكلائي في أعلى المحادثة</string>
+    <string name="settings_agent_mode_sub">وكيلي في أعلى المحادثة</string>
     <string name="settings_pipo_size">حجم PIPO</string>
-    <string name="settings_my_agents">وكلائي</string>
+    <string name="settings_my_agent">وكيلي</string>
     <string name="pals_field_character">الشخصية</string>
     <string name="pals_field_expressiveness">التعبير</string>
     <string name="pals_expressiveness_off">إيقاف</string>

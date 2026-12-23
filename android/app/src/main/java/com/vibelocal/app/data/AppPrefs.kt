@@ -709,7 +709,7 @@ class AppPrefs(context: Context) {
      * assistant they were started with.
      */
     /** Agent mode (Settings, default off): off = today's chat,
-     * model pill only. On = My Agents (merged with My Assistant):
+     * model pill only. On = My Agent (merged with My Assistant):
      * several agents with personalities and characters, the
      * active agent's PIPO lives at the top of the chat. The model
      * pill stays the model selector either way. */

@@ -376,6 +376,7 @@ fun SettingsScreen(
         var topAssistant by remember { mutableStateOf<Pal?>(null) }
         var agentMode by remember { mutableStateOf(container.prefs.agentModeEnabled) }
         LaunchedEffect(Unit) {
+            agentMode = container.prefs.agentModeEnabled
             topProfile = container.profile.load()
             val pals = container.pals.list()
             topAssistant = pals.firstOrNull {
@@ -431,39 +432,6 @@ fun SettingsScreen(
                             onAssistant = { openPage(SettingsPage.ASSISTANT) },
                             onDevice = { openPage(SettingsPage.HARDWARE) },
                         )
-                    }
-                }
-                if (topThreeMatches) {
-                    item {
-                        Box(modifier = Modifier.padding(top = 12.dp)) {
-                            SettingsGroupCard {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = stringResource(R.string.settings_agent_mode),
-                                            style = MaterialTheme.typography.bodyLarge,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.settings_agent_mode_sub),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    VibeSwitch(
-                                        checked = agentMode,
-                                        onCheckedChange = {
-                                            agentMode = it
-                                            container.prefs.agentModeEnabled = it
-                                        },
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
                 if (filteredSections.isEmpty() && !topThreeMatches && !voiceMatches) {
@@ -866,6 +834,15 @@ private fun SettingsSubPage(
     performanceVm: VibeBenchViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
+    // My Assistant becomes My Agent while agent mode is on
+    // (user, 2026-12-23); the toggle lives inside that page.
+    val subContext = LocalContext.current
+    val subContainer = remember(subContext) {
+        (subContext.applicationContext as VibeLocalApp).container
+    }
+    var agentMode by remember(page) {
+        mutableStateOf(subContainer.prefs.agentModeEnabled)
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -887,8 +864,12 @@ private fun SettingsSubPage(
             )
             Text(
                 text = stringResource(
-                    if (providerDetail) R.string.settings_provider_title
-                    else pageTitleRes(page),
+                    when {
+                        providerDetail -> R.string.settings_provider_title
+                        page == SettingsPage.ASSISTANT && agentMode ->
+                            R.string.settings_my_agent
+                        else -> pageTitleRes(page)
+                    },
                 ),
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
@@ -911,6 +892,7 @@ private fun SettingsSubPage(
                 SettingsPage.PROFILE -> ProfilePage()
                 SettingsPage.ASSISTANT -> AssistantListContent(
                     onStartChat = onStartAssistantChat,
+                    onAgentModeChange = { agentMode = it },
                     // The Settings fade above covers this list;
                     // its own fade would double up and melt to
                     // the wrong (app background) colour.
@@ -998,7 +980,7 @@ private fun SettingsTopThree(
             SettingsRow(
                 R.drawable.ic_keyline_bot,
                 stringResource(
-                    if (agentMode) R.string.settings_my_agents
+                    if (agentMode) R.string.settings_my_agent
                     else R.string.settings_page_assistant,
                 ),
                 assistant?.let {

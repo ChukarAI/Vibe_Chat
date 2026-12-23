@@ -1665,7 +1665,7 @@
     <string name="settings_agent_mode">智能体模式</string>
     <string name="settings_agent_mode_sub">聊天顶部显示我的智能体</string>
     <string name="settings_pipo_size">PIPO 大小</string>
-    <string name="settings_my_agents">我的智能体</string>
+    <string name="settings_my_agent">我的智能体</string>
     <string name="pals_field_character">角色</string>
     <string name="pals_field_expressiveness">表现程度</string>
     <string name="pals_expressiveness_off">关闭</string>

@@ -44,11 +44,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.PalStore
 import com.vibelocal.app.ui.common.BackTopBar
 import com.vibelocal.app.ui.common.SectionCard
@@ -73,15 +75,26 @@ fun PalsScreen(
     modifier: Modifier = Modifier,
     viewModel: PalsViewModel = viewModel(factory = PalsViewModel.Factory),
 ) {
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as VibeLocalApp).container
+    }
+    var agentMode by remember {
+        mutableStateOf(container.prefs.agentModeEnabled)
+    }
     AssistantListContent(
         onStartChat = onStartChat,
         modifier = modifier.padding(12.dp),
         header = {
             BackTopBar(
-                title = stringResource(R.string.settings_page_assistant),
+                title = stringResource(
+                    if (agentMode) R.string.settings_my_agent
+                    else R.string.settings_page_assistant,
+                ),
                 onBack = onBack,
             )
         },
+        onAgentModeChange = { agentMode = it },
         viewModel = viewModel,
     )
 }
@@ -96,9 +109,17 @@ fun AssistantListContent(
     // never a fade to the app background over the Settings
     // page colour.
     showTopFade: Boolean = true,
+    onAgentModeChange: (Boolean) -> Unit = {},
     viewModel: PalsViewModel = viewModel(factory = PalsViewModel.Factory),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val container = remember(context) {
+        (context.applicationContext as VibeLocalApp).container
+    }
+    var agentMode by remember {
+        mutableStateOf(container.prefs.agentModeEnabled)
+    }
     var deletePal by remember { mutableStateOf<Pal?>(null) }
     val copySuffix = stringResource(R.string.pals_copy_name, "%s")
     val listState = rememberLazyListState()
@@ -118,6 +139,44 @@ fun AssistantListContent(
     ) {
         if (header != null) {
             item { header() }
+        }
+        // Agent mode toggle lives inside My Assistant (user,
+        // 2026-12-23), not on the Settings landing. On, this
+        // page and its Settings row read My Agent.
+        item {
+            SectionCard(shape = RoundedCornerShape(24.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(
+                                R.string.settings_agent_mode,
+                            ),
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                        Text(
+                            text = stringResource(
+                                R.string.settings_agent_mode_sub,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme
+                                .onSurfaceVariant,
+                        )
+                    }
+                    VibeSwitch(
+                        checked = agentMode,
+                        onCheckedChange = {
+                            agentMode = it
+                            container.prefs.agentModeEnabled = it
+                            onAgentModeChange(it)
+                        },
+                    )
+                }
+            }
         }
         items(state.pals, key = { it.id }) { pal ->
             AssistantCard(

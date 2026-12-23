@@ -1669,9 +1669,9 @@
     <string name="models_bench_rank">#%1$d · %2$d</string>
     <string name="models_no_bench_rank">هنوز رتبه Vibe Bench ندارد</string>
     <string name="settings_agent_mode">حالت ایجنت</string>
-    <string name="settings_agent_mode_sub">ایجنت‌های من بالای صفحه چت</string>
+    <string name="settings_agent_mode_sub">ایجنت من بالای صفحه چت</string>
     <string name="settings_pipo_size">اندازه PIPO</string>
-    <string name="settings_my_agents">ایجنت‌های من</string>
+    <string name="settings_my_agent">ایجنت من</string>
     <string name="pals_field_character">کاراکتر</string>
     <string name="pals_field_expressiveness">بیانگری</string>
     <string name="pals_expressiveness_off">خاموش</string>
