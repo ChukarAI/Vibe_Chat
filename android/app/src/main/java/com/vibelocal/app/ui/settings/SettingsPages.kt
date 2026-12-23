@@ -2182,7 +2182,7 @@ private fun AppearancePreview(
                             }
                         }
                     }
-                    .padding(start = 8.dp, end = 8.dp, top = 12.dp),
+                    .padding(start = 8.dp, end = 8.dp, top = state.pipoSize.sizeDp + 20.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 PreviewBubble(
@@ -2295,6 +2295,11 @@ private fun AppearancePreview(
             showCharacter = false,
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                // Inside the frame, at the top of the chat
+                // preview area (frame top is y=18 in this box),
+                // never sitting on the frame's top line (user,
+                // 2026-12-23).
+                .offset(y = 28.dp)
                 .zIndex(1f),
         )
         SurfaceEffectToggle(
@@ -2309,6 +2314,17 @@ private fun AppearancePreview(
             mode = state.themeMode,
             ring = ring,
             onModeChange = onModeChange,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = (-64).dp)
+                .zIndex(1f),
+        )
+        // Chat-bubbles toggle at the top-right, outside/above
+        // the preview frame (user, 2026-12-23).
+        BubbleGradientToggle(
+            gradient = state.bubbleGradient,
+            ring = ring,
+            onGradientChange = onBubbleGradientChange,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .zIndex(1f),
@@ -2328,38 +2344,23 @@ private fun AppearancePreview(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
-    // Bubble fill toggle, centred under the preview (user,
-    // 2026-12-21): gradient theme bubbles (the default) or the
-    // flat pastel. The sample bubbles above show it live.
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
-    ) {
-        BubbleGradientToggle(
-            gradient = state.bubbleGradient,
-            ring = ring,
-            onGradientChange = onBubbleGradientChange,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column {
-            Text(
-                text = stringResource(R.string.settings_bubble_gradient_title),
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Text(
-                text = stringResource(
-                    if (state.bubbleGradient) {
-                        R.string.settings_bubble_gradient_gradient
-                    } else {
-                        R.string.settings_bubble_gradient_flat
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    // Chat-bubbles label directly under the Surface effect
+    // label, same size (user, 2026-12-23); the toggle itself
+    // sits top-right outside the preview.
+    Text(
+        text = stringResource(R.string.settings_bubble_gradient_title) + " · " +
+            stringResource(
+                if (state.bubbleGradient) {
+                    R.string.settings_bubble_gradient_gradient
+                } else {
+                    R.string.settings_bubble_gradient_flat
+                },
+            ),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
     }
 }
 
