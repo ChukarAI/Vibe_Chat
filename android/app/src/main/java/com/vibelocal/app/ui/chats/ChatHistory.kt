@@ -36,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.R
 import com.vibelocal.app.data.ChatSessionMeta
-import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.rememberReducedMotion
 import java.text.SimpleDateFormat
@@ -61,10 +60,12 @@ import com.vibelocal.app.ui.common.VibeCheckbox
 @Composable
 internal fun ChatHistoryThreadRow(
     session: ChatSessionMeta,
-    // This chat's reply is generating right now: its history
-    // dot slow-blinks. Answered chats (assistant last) keep
-    // the same small theme dot solid (user, 2026-12-21).
+    // This chat's reply is generating right now: the right-
+    // side dot slow-fades. A reply the user has not read yet
+    // keeps the same dot solid. No dot otherwise, and never
+    // before the title (user, 2026-12-23).
     generating: Boolean = false,
+    unread: Boolean = false,
     selectionMode: Boolean,
     selected: Boolean,
     onOpenSession: (String) -> Unit,
@@ -101,16 +102,6 @@ internal fun ChatHistoryThreadRow(
                     onCheckedChange = { onToggleSelectSession(session.id) },
                 )
             }
-            // Status dot slot, always reserved so titles stay
-            // aligned whether a chat has a dot or not.
-            Box(
-                modifier = Modifier.width(14.dp),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (generating || session.lastRole == ChatRoles.ASSISTANT) {
-                    ChatHistoryStatusDot(generating = generating)
-                }
-            }
             Text(
                 text = session.title,
                 // Drawer history item: Light 14.5 sp on the drawer's
@@ -129,6 +120,10 @@ internal fun ChatHistoryThreadRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (generating || unread) {
+                Spacer(Modifier.width(8.dp))
+                ChatHistoryStatusDot(generating = generating)
+            }
             // A branched chat shows the branch icon next to its name.
             if (session.branchedFrom != null) {
                 Icon(
@@ -255,9 +250,9 @@ internal fun ChatHistoryThreadRow(
 }
 
 /**
- * The small theme dot beside a history title (user,
- * 2026-12-21): solid when the chat is answered, slow-blinking
- * while its reply is generating. The blink is a lazy alpha
+ * The small theme dot at the right of a history row (user,
+ * 2026-12-23): solid for an unread reply, slow-fading while
+ * its reply is generating. The fade is a lazy alpha
  * fade (1.6 s each way, read in the layer phase so only the
  * dot redraws), never a hard on/off flash; reduced motion
  * keeps it still at a mid alpha.
@@ -286,7 +281,7 @@ private fun ChatHistoryStatusDot(generating: Boolean) {
         if (generating) {
             R.string.drawer_chat_generating
         } else {
-            R.string.drawer_chat_answered
+            R.string.drawer_chat_unread
         },
     )
     Box(

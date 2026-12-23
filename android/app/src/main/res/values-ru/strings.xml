@@ -1372,7 +1372,7 @@
     <string name="drawer_new_workspace">Новое рабочее пространство</string>
     <string name="drawer_chat_history">История чатов</string>
     <string name="drawer_chat_generating">Создание ответа</string>
-    <string name="drawer_chat_answered">Отвечено</string>
+    <string name="drawer_chat_unread">Непрочитанный ответ</string>
     <string name="drawer_done">Готово</string>
     <string name="drawer_select">Выбрать</string>
     <string name="drawer_select_all">Выбрать всё</string>

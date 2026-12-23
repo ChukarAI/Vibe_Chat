@@ -1372,7 +1372,7 @@
     <string name="drawer_new_workspace">Neuer Arbeitsbereich</string>
     <string name="drawer_chat_history">Chatverlauf</string>
     <string name="drawer_chat_generating">Antwort wird erstellt</string>
-    <string name="drawer_chat_answered">Beantwortet</string>
+    <string name="drawer_chat_unread">Ungelesene Antwort</string>
     <string name="drawer_done">Fertig</string>
     <string name="drawer_select">Auswählen</string>
     <string name="drawer_select_all">Alle auswählen</string>

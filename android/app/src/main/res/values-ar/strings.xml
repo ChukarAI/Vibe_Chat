@@ -1372,7 +1372,7 @@
     <string name="drawer_new_workspace">مساحة عمل جديدة</string>
     <string name="drawer_chat_history">سجل الدردشات</string>
     <string name="drawer_chat_generating">جارٍ إنشاء الرد</string>
-    <string name="drawer_chat_answered">تم الرد</string>
+    <string name="drawer_chat_unread">رد غير مقروء</string>
     <string name="drawer_done">تم</string>
     <string name="drawer_select">تحديد</string>
     <string name="drawer_select_all">تحديد الكل</string>

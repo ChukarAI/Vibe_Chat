@@ -1188,6 +1188,46 @@ private fun DrawerContent(
             null
         },
     )
+    val currentSessionId by remember(chatVm) {
+        chatVm.state.map { it.currentSessionId }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = chatVm.state.value.currentSessionId,
+    )
+    // Unread replies (user, 2026-12-23): a chat gets the right-
+    // side dot only when the AI replied while the user was not
+    // viewing that chat (drawer open, another chat, or app in
+    // background). Opening the chat clears it. Generating chats
+    // show the same dot slow-fading instead.
+    var unreadSessionIds by rememberSaveable {
+        mutableStateOf<List<String>>(emptyList())
+    }
+    val resumed = rememberLifecycleResumed()
+    var prevGeneratingId by remember { mutableStateOf<String?>(null) }
+    var finishedInBackground by remember { mutableStateOf(false) }
+    LaunchedEffect(resumed, generatingSessionId) {
+        if (!resumed && generatingSessionId != null) {
+            finishedInBackground = true
+        }
+        if (resumed && generatingSessionId == null &&
+            finishedInBackground && prevGeneratingId != null
+        ) {
+            unreadSessionIds = (unreadSessionIds + prevGeneratingId!!).distinct()
+            finishedInBackground = false
+            prevGeneratingId = null
+        }
+    }
+    LaunchedEffect(generatingSessionId) {
+        val prev = prevGeneratingId
+        if (prev != null && generatingSessionId == null && resumed) {
+            val viewing = !visible && currentSessionId == prev
+            if (!viewing) {
+                unreadSessionIds = (unreadSessionIds + prev).distinct()
+            }
+            prevGeneratingId = null
+        } else if (generatingSessionId != null) {
+            prevGeneratingId = generatingSessionId
+        }
+    }
     val selectionMode by remember(chatVm) {
         chatVm.state.map { it.selectionMode }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.selectionMode)
@@ -1273,9 +1313,8 @@ private fun DrawerContent(
     // 2026-12-21): the card is the local profile only; no
     // website login or live stats exist yet, so no numbers are
     // shown or invented. Reloaded each time the drawer opens so
-    // edits in Settings -> My Profile show here. Tapping the
-    // card slides it down and reveals the search pill; tapping
-    // again (or closing the drawer) covers it back up.
+    // edits in Settings -> My Profile show here. Only the
+    // Search row slides it down to reveal the search pill.
     val context = LocalContext.current
     val container = remember {
         (context.applicationContext as VibeLocalApp).container
@@ -1303,18 +1342,21 @@ private fun DrawerContent(
             searchRevealed = false
         }
     }
-    LaunchedEffect(searchRevealed) {
+    // Only the Search row toggles search (user, 2026-12-23).
+    // Revealing does not focus the capsule: the keyboard comes
+    // only when the user taps the capsule itself. Tapping
+    // Search again slides the profile card back and restores
+    // the unfiltered list.
+    val toggleSearch = {
         if (searchRevealed) {
-            // Let the card slide down before the keyboard rises
-            // over it.
-            if (!reducedMotion) delay(280)
-            runCatching { searchFocus.requestFocus() }
+            searchRevealed = false
+            focusManager.clearFocus()
+            onChatSearchQueryChange("")
+        } else {
+            searchRevealed = true
+            chatHistoryExpanded = true
+            searchScrollPending = true
         }
-    }
-    val revealSearch = {
-        searchRevealed = true
-        chatHistoryExpanded = true
-        searchScrollPending = true
     }
 
     // Stable lambdas: fresh inline ones made every thread row
@@ -1334,9 +1376,13 @@ private fun DrawerContent(
         ChatHistoryThreadRow(
             session = session,
             generating = session.id == generatingSessionId,
+            unread = session.id in unreadSessionIds,
             selectionMode = selectionMode,
             selected = session.id in selectedSessionIds,
-            onOpenSession = onOpenSession,
+            onOpenSession = { id ->
+                unreadSessionIds = unreadSessionIds - id
+                onOpenSession(id)
+            },
             onToggleSelectSession = onToggleSelectSession,
             onPinSession = onPinSession,
             onRequestRename = onRequestRename,
@@ -1420,7 +1466,7 @@ private fun DrawerContent(
                     iconRes = R.drawable.ic_keyline_search,
                     label = stringResource(R.string.drawer_search),
                     selected = searchRevealed,
-                    onClick = revealSearch,
+                    onClick = toggleSearch,
                 )
             }
             // Kimi-style plain rows: icon + label, no card, no
@@ -1625,9 +1671,9 @@ private fun DrawerContent(
         // card in place of the old search pill, like his
         // reference (rounded-square photo, name, muted line
         // under it, gear at the right edge). The search pill
-        // lives underneath the card: tapping the card slides it
-        // down and the pill is revealed above it; tapping again
-        // slides it back up and covers the pill. The gear is
+        // lives underneath the card: the Search row slides it
+        // down and the pill is revealed above it; tapping
+        // Search again slides it back up. The gear is
         // Settings, replacing the old bottom disc. No website
         // account or live stats exist yet, so the muted line
         // says the profile is local instead of inventing a role
@@ -1728,24 +1774,18 @@ private fun DrawerContent(
                     },
                 )
             }
-            // The profile card, covering the pill until tapped.
+            // The profile card, covering the pill until the
+            // Search row reveals it.
             val profileName = profile?.displayName.orEmpty()
             val cardDescription = stringResource(
-                if (searchRevealed) {
-                    R.string.drawer_profile_hide_search
-                } else {
-                    R.string.drawer_search_chats
-                },
+                R.string.settings_my_profile,
             )
             Surface(
-                onClick = {
-                    if (searchRevealed) {
-                        searchRevealed = false
-                        focusManager.clearFocus()
-                    } else {
-                        revealSearch()
-                    }
-                },
+                // Tapping the profile card must not reveal
+                // search (user, 2026-12-23); only the Search
+                // row above Models toggles it. The gear opens
+                // Settings.
+                onClick = {},
                 shape = RoundedCornerShape(20.dp),
                 color = kimiDrawerBottomSurfaceColor(),
                 border = BorderStroke(0.5.dp, hairlineColor()),

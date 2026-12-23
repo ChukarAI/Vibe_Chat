@@ -1372,7 +1372,7 @@
     <string name="drawer_new_workspace">新しいワークスペース</string>
     <string name="drawer_chat_history">チャット履歴</string>
     <string name="drawer_chat_generating">回答を生成中</string>
-    <string name="drawer_chat_answered">回答済み</string>
+    <string name="drawer_chat_unread">未読の返信</string>
     <string name="drawer_done">完了</string>
     <string name="drawer_select">選択</string>
     <string name="drawer_select_all">すべて選択</string>

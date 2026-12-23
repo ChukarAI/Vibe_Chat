@@ -1372,7 +1372,7 @@
     <string name="drawer_new_workspace">नया कार्यक्षेत्र</string>
     <string name="drawer_chat_history">चैट इतिहास</string>
     <string name="drawer_chat_generating">उत्तर बनाया जा रहा है</string>
-    <string name="drawer_chat_answered">उत्तर दिया गया</string>
+    <string name="drawer_chat_unread">अपठित उत्तर</string>
     <string name="drawer_done">हो गया</string>
     <string name="drawer_select">चुनें</string>
     <string name="drawer_select_all">सभी चुनें</string>
