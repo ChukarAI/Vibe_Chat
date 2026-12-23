@@ -1,6 +1,9 @@
 package com.vibelocal.app.ui.chat
 
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.util.Base64
 import android.os.Build
 import android.provider.OpenableColumns
 import android.util.Log
@@ -91,9 +94,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 data class AttachedImage(val name: String, val dataUrl: String)
 
 /**
- * One video attached to the composer. The model cannot see videos
- * yet, so a video blocks sending until it is removed — it is never
- * silently dropped.
+ * One video attached to the composer. When the loaded model
+ * supports video (Omni, GGUF-probed), its ordered frames ride
+ * along as images and sending proceeds; otherwise a video blocks
+ * sending until removed — never silently dropped.
  */
 data class AttachedVideo(val name: String, val uri: String)
 
@@ -2762,10 +2766,114 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (remaining <= 0) return
         val added = uris.take(remaining).mapNotNull { uri ->
             val name = displayName(uri) ?: return@mapNotNull null
-            AttachedVideo(name, uri.toString())
+            AttachedVideo(name, uri.toString()) to uri
         }
-        if (added.isNotEmpty()) {
-            _state.update { it.copy(attachedVideos = it.attachedVideos + added) }
+        if (added.isEmpty()) return
+        _state.update {
+            it.copy(attachedVideos = it.attachedVideos + added.map { pair -> pair.first })
+        }
+        // Capability probe first (user, 2026-12-23): an Omni
+        // model watches video, so extract ordered frames and
+        // attach them as images with a note; the send gate then
+        // lets the turn through. A text/vision-only model keeps
+        // the honest block.
+        if (_state.value.status?.hasVideo == true) {
+            viewModelScope.launch {
+                for ((video, uri) in added) {
+                    val frames = extractVideoFrames(uri)
+                    if (frames.isNotEmpty()) {
+                        _state.update {
+                            it.copy(
+                                attachedImages = it.attachedImages + frames,
+                                attachedTextFiles = it.attachedTextFiles +
+                                    AttachedTextFile(
+                                        video.name,
+                                        "[Video attached: ${video.name}. " +
+                                            "${frames.size} frames from it follow " +
+                                            "in order.]",
+                                    ),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun extractVideoFrames(uri: Uri): List<AttachedImage> {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(container.appContext, uri)
+            val durationMs = retriever
+                .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ?.toLongOrNull() ?: 0L
+            val count = 4
+            (0 until count).mapNotNull { i ->
+                val atUs = if (durationMs > 0) {
+                    durationMs * 1000L * (2L * i + 1L) / (2L * count)
+                } else {
+                    0L
+                }
+                val frame = retriever.getFrameAtTime(
+                    atUs,
+                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                ) ?: return@mapNotNull null
+                val out = java.io.ByteArrayOutputStream()
+                val ok = frame.compress(Bitmap.CompressFormat.JPEG, 85, out)
+                frame.recycle()
+                if (!ok) return@mapNotNull null
+                AttachedImage(
+                    "video-frame-$i",
+                    "data:image/jpeg;base64," +
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP),
+                )
+            }
+        } catch (e: Exception) {
+            emptyList()
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /**
+     * Voice through the loaded Omni model itself (user,
+     * 2026-12-23): the recording goes to the model as an
+     * input_audio part and only the transcript comes back.
+     * Null on any failure so the caller can fall back to the
+     * system recogniser honestly.
+     */
+    fun transcribeWithModel(wavBase64: String, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val messages = JSONArray().put(
+                JSONObject()
+                    .put("role", "user")
+                    .put(
+                        "content",
+                        JSONArray()
+                            .put(
+                                JSONObject()
+                                    .put("type", "text")
+                                    .put(
+                                        "text",
+                                        "Transcribe this audio exactly, " +
+                                            "in its own language. Reply with " +
+                                            "the transcript only.",
+                                    ),
+                            )
+                            .put(
+                                JSONObject()
+                                    .put("type", "input_audio")
+                                    .put(
+                                        "input_audio",
+                                        JSONObject()
+                                            .put("data", wavBase64)
+                                            .put("format", "wav"),
+                                    ),
+                            ),
+                    ),
+            )
+            val result = container.repository.chatJson(messages, stripThink = true)
+            onResult(result.getOrNull()?.trim()?.takeIf { it.isNotEmpty() })
         }
     }
 

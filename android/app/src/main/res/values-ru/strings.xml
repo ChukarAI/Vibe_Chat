@@ -1665,7 +1665,7 @@
     <string name="models_no_bench_rank">Пока нет места в Vibe Bench</string>
     <string name="settings_agent_mode">Режим агента</string>
     <string name="settings_agent_mode_sub">Мой агент вверху чата</string>
-    <string name="settings_pipo_size">Размер PIPO</string>
+    <string name="settings_pipo_size">Размер агента</string>
     <string name="settings_my_agent">Мой агент</string>
     <string name="pals_field_character">Персонаж</string>
     <string name="pals_field_expressiveness">Выразительность</string>
@@ -1673,4 +1673,5 @@
     <string name="pals_expressiveness_rare">Редко</string>
     <string name="pals_expressiveness_balanced">Сбалансированно</string>
     <string name="pals_expressiveness_expressive">Выразительно</string>
+    <string name="chat_voice_model_listening">Модель слушает…</string>
 </resources>

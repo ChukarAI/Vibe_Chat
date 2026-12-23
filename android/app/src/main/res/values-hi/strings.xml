@@ -1665,7 +1665,7 @@
     <string name="models_no_bench_rank">अभी Vibe Bench रैंक नहीं है</string>
     <string name="settings_agent_mode">एजेंट मोड</string>
     <string name="settings_agent_mode_sub">चैट के ऊपर मेरा एजेंट</string>
-    <string name="settings_pipo_size">PIPO का आकार</string>
+    <string name="settings_pipo_size">एजेंट का आकार</string>
     <string name="settings_my_agent">मेरा एजेंट</string>
     <string name="pals_field_character">चरित्र</string>
     <string name="pals_field_expressiveness">अभिव्यक्ति</string>
@@ -1673,4 +1673,5 @@
     <string name="pals_expressiveness_rare">दुर्लभ</string>
     <string name="pals_expressiveness_balanced">संतुलित</string>
     <string name="pals_expressiveness_expressive">अभिव्यंजक</string>
+    <string name="chat_voice_model_listening">मॉडल सुन रहा है…</string>
 </resources>

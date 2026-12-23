@@ -1665,7 +1665,7 @@
     <string name="models_no_bench_rank">لا ترتيب في Vibe Bench بعد</string>
     <string name="settings_agent_mode">وضع الوكيل</string>
     <string name="settings_agent_mode_sub">وكيلي في أعلى المحادثة</string>
-    <string name="settings_pipo_size">حجم PIPO</string>
+    <string name="settings_pipo_size">حجم الوكيل</string>
     <string name="settings_my_agent">وكيلي</string>
     <string name="pals_field_character">الشخصية</string>
     <string name="pals_field_expressiveness">التعبير</string>
@@ -1673,4 +1673,5 @@
     <string name="pals_expressiveness_rare">نادر</string>
     <string name="pals_expressiveness_balanced">متوازن</string>
     <string name="pals_expressiveness_expressive">معبّر</string>
+    <string name="chat_voice_model_listening">النموذج يستمع…</string>
 </resources>

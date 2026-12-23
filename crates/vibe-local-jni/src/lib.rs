@@ -245,6 +245,8 @@ fn api_status() -> Value {
             "backend": status.backend,
             "engine": status.engine,
             "has_vision": status.has_vision,
+            "has_audio": status.has_audio,
+            "has_video": status.has_video,
             "idle_timeout_secs": status.idle_timeout_secs,
             "thermal": {"celsius": status.thermal_celsius, "state": status.thermal_state},
             "server_pid": status.server_pid,

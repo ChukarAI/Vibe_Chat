@@ -41,6 +41,12 @@ impl GgufValue {
             _ => None,
         }
     }
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            GgufValue::Bool(v) => Some(*v),
+            _ => None,
+        }
+    }
     pub fn as_str(&self) -> Option<&str> {
         match self {
             GgufValue::String(s) => Some(s),
@@ -106,6 +112,55 @@ pub struct GgufInfo {
     /// Absolute file offset where tensor data begins (infos + padding).
     pub data_offset: u64,
     pub ram: Vec<ContextRam>,
+}
+
+/// Modalities a loaded model can actually take, probed from GGUF
+/// metadata before the app ever declares a modality unsupported
+/// (user, 2026-12-23: LFM3 Omni 2B sees images, hears voice and
+/// watches video, but the app said it could not). Evidence, in
+/// order: the projector's own `clip.has_vision_encoder` /
+/// `clip.has_audio_encoder` flags, projector tensor prefixes
+/// (`v.` vision, `a.`/`audio.` audio), then the model
+/// architecture/name (`omni` models take video frames too).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModalCapabilities {
+    pub vision: bool,
+    pub audio: bool,
+    pub video: bool,
+}
+
+pub fn probe_capabilities(
+    model: Option<&GgufInfo>,
+    projector: Option<&GgufInfo>,
+) -> ModalCapabilities {
+    let mut caps = ModalCapabilities::default();
+    if let Some(mm) = projector {
+        let flag = |key: &str| mm.kv.get(key).and_then(GgufValue::as_bool);
+        caps.vision = flag("clip.has_vision_encoder").unwrap_or(false);
+        caps.audio = flag("clip.has_audio_encoder").unwrap_or(false);
+        for t in &mm.tensors {
+            let n = t.name.as_str();
+            if n.starts_with("v.") || n.starts_with("mm.") || n.contains("vision") {
+                caps.vision = true;
+            }
+            if n.starts_with("a.") || n.starts_with("audio.") || n.contains("audio") {
+                caps.audio = true;
+            }
+        }
+        // A projector with no readable flags/tensors still proves
+        // vision: that is what an mmproj file is for.
+        if !caps.vision && !caps.audio {
+            caps.vision = true;
+        }
+    }
+    let omni = model.is_some_and(|m| {
+        let hay = format!("{} {} {}", m.architecture, m.name, m.path).to_lowercase();
+        hay.contains("omni")
+    });
+    if omni && caps.vision {
+        caps.video = true;
+    }
+    caps
 }
 
 /// Map llama.cpp `general.file_type` enum to a quant label.
@@ -633,5 +688,23 @@ mod tests {
         assert_eq!(info.expert_count, Some(60));
         info.is_moe = info.expert_count.unwrap_or(0) > 0;
         assert!(info.is_moe);
+    }
+
+    #[test]
+    fn omni_capability_probe() {
+        // LFM3-Omni style: model name carries omni, projector
+        // carries both encoder flags.
+        let mut model = parse_reader(std::io::Cursor::new(synthetic_gguf())).unwrap();
+        model.name = "LFM3-Omni-2B".into();
+        let mut mm = parse_reader(std::io::Cursor::new(synthetic_gguf())).unwrap();
+        mm.kv
+            .insert("clip.has_vision_encoder".into(), GgufValue::Bool(true));
+        mm.kv
+            .insert("clip.has_audio_encoder".into(), GgufValue::Bool(true));
+        let caps = probe_capabilities(Some(&model), Some(&mm));
+        assert!(caps.vision && caps.audio && caps.video);
+        // Text-only: no projector, no modalities claimed.
+        let caps = probe_capabilities(Some(&model), None);
+        assert!(!caps.vision && !caps.audio && !caps.video);
     }
 }

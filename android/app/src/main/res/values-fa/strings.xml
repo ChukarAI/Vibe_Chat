@@ -1671,7 +1671,7 @@
     <string name="models_no_bench_rank">هنوز رتبه Vibe Bench ندارد</string>
     <string name="settings_agent_mode">حالت ایجنت</string>
     <string name="settings_agent_mode_sub">ایجنت من بالای صفحه چت</string>
-    <string name="settings_pipo_size">اندازه PIPO</string>
+    <string name="settings_pipo_size">اندازه ایجنت</string>
     <string name="settings_my_agent">ایجنت من</string>
     <string name="pals_field_character">کاراکتر</string>
     <string name="pals_field_expressiveness">بیانگری</string>
@@ -1679,4 +1679,5 @@
     <string name="pals_expressiveness_rare">کم</string>
     <string name="pals_expressiveness_balanced">متعادل</string>
     <string name="pals_expressiveness_expressive">پربیان</string>
+    <string name="chat_voice_model_listening">مدل دارد گوش می‌دهد…</string>
 </resources>

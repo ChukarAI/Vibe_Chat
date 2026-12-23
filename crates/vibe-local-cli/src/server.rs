@@ -605,6 +605,8 @@ fn route(
                 "idle_timeout_secs": status.idle_timeout_secs,
                 "thermal": {"celsius": status.thermal_celsius, "state": status.thermal_state},
                 "has_vision": status.has_vision,
+            "has_audio": status.has_audio,
+            "has_video": status.has_video,
                 "has_embeddings": status.has_embeddings,
                 "mmproj_loaded": status.has_vision,
                 "embedding": status.has_embeddings,

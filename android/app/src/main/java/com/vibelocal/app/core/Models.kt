@@ -308,6 +308,12 @@ data class ServerStatus(
      * not send image parts then — llama-server rejects the whole
      * turn with a raw mmproj error. */
     val hasVision: Boolean = false,
+    /** Projector has an audio encoder (GGUF-probed): voice goes
+     * to the model itself, no external recogniser. */
+    val hasAudio: Boolean = false,
+    /** Omni model with vision: video attachments are sent as
+     * ordered frames instead of blocked. */
+    val hasVideo: Boolean = false,
 ) {
     companion object {
         fun fromJson(o: JSONObject): ServerStatus = ServerStatus(
@@ -353,6 +359,8 @@ data class ServerStatus(
                 null
             },
             hasVision = o.bool("has_vision", false),
+            hasAudio = o.bool("has_audio", false),
+            hasVideo = o.bool("has_video", false),
             contextTokens = if (o.has("context_tokens") && !o.isNull("context_tokens")) {
                 o.optInt("context_tokens").takeIf { it > 0 }
             } else {

@@ -1665,7 +1665,7 @@
     <string name="models_no_bench_rank">Noch kein Vibe-Bench-Rang</string>
     <string name="settings_agent_mode">Agentenmodus</string>
     <string name="settings_agent_mode_sub">Mein Agent oben im Chat</string>
-    <string name="settings_pipo_size">PIPO-Größe</string>
+    <string name="settings_pipo_size">Agent-Größe</string>
     <string name="settings_my_agent">Mein Agent</string>
     <string name="pals_field_character">Figur</string>
     <string name="pals_field_expressiveness">Ausdrucksstärke</string>
@@ -1673,4 +1673,5 @@
     <string name="pals_expressiveness_rare">Selten</string>
     <string name="pals_expressiveness_balanced">Ausgewogen</string>
     <string name="pals_expressiveness_expressive">Ausdrucksstark</string>
+    <string name="chat_voice_model_listening">Das Modell hört zu…</string>
 </resources>

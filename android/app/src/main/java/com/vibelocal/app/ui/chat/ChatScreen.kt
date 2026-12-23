@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.content.pm.PackageManager
@@ -670,6 +673,20 @@ fun ChatScreen(
     var voiceLevels by remember { mutableStateOf<List<Float>>(emptyList()) }
     var voicePartial by remember { mutableStateOf("") }
     var recognizer by remember { mutableStateOf<SpeechRecognizer?>(null) }
+    // Omni voice route (user, 2026-12-23): when the loaded
+    // model hears audio itself (GGUF-probed), the mic records
+    // raw PCM and the model transcribes it — no external
+    // recogniser. Fallback to the system recogniser only when
+    // the model route fails and online recognition is allowed.
+    var modelVoiceActive by remember { mutableStateOf(false) }
+    val modelRecorder = remember {
+        object {
+            var record: AudioRecord? = null
+            var thread: Thread? = null
+            @Volatile var recording = false
+            val pcm = java.io.ByteArrayOutputStream()
+        }
+    }
     // Latest real microphone level, written by onRmsChanged
     // whenever the recogniser happens to report. The waveform
     // samples it on a steady clock (below) instead of
@@ -703,6 +720,119 @@ fun ChatScreen(
         voicePartial = ""
         recognizer?.destroy()
         recognizer = null
+    }
+
+    fun beginModelRecording() {
+        val sampleRate = 16000
+        val minBuffer = AudioRecord.getMinBufferSize(
+            sampleRate,
+            AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT,
+        )
+        val record = runCatching {
+            AudioRecord(
+                MediaRecorder.AudioSource.MIC,
+                sampleRate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBuffer, sampleRate * 2),
+            )
+        }.getOrNull()
+        if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+            record?.release()
+            if (state.onlineSpeechRecognition) {
+                beginListening()
+            } else {
+                Toast.makeText(
+                    context,
+                    R.string.chat_voice_input_unavailable,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            return
+        }
+        modelRecorder.record = record
+        modelRecorder.pcm.reset()
+        modelRecorder.recording = true
+        modelVoiceActive = true
+        voiceListening = true
+        voiceLevels = List(36) { 0f }
+        voicePartial = context.getString(R.string.chat_voice_model_listening)
+        voiceLevelHolder.level = 0f
+        voiceLevelHolder.lastRmsMs = 0L
+        record.startRecording()
+        modelRecorder.thread = Thread {
+            val buffer = ShortArray(1024)
+            while (modelRecorder.recording) {
+                val read = record.read(buffer, 0, buffer.size)
+                if (read <= 0) continue
+                var peak = 0
+                synchronized(modelRecorder.pcm) {
+                    for (i in 0 until read) {
+                        val v = buffer[i].toInt()
+                        if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
+                        modelRecorder.pcm.write(v and 0xff)
+                        modelRecorder.pcm.write((v shr 8) and 0xff)
+                    }
+                }
+                // Real level from the recorded samples.
+                voiceLevelHolder.level = (peak / 32768f).coerceIn(0f, 1f)
+                voiceLevelHolder.lastRmsMs = SystemClock.uptimeMillis()
+            }
+        }.apply { start() }
+    }
+
+    fun stopModelRecording(sendToModel: Boolean) {
+        modelRecorder.recording = false
+        runCatching { modelRecorder.record?.stop() }
+        modelRecorder.thread?.join(500)
+        modelRecorder.record?.release()
+        modelRecorder.record = null
+        modelRecorder.thread = null
+        modelVoiceActive = false
+        val pcmBytes = synchronized(modelRecorder.pcm) { modelRecorder.pcm.toByteArray() }
+        finishVoiceInput()
+        if (!sendToModel || pcmBytes.isEmpty()) return
+        // WAV wrapper around the PCM16 mono 16 kHz samples.
+        val wav = java.io.ByteArrayOutputStream()
+        fun writeIntLE(v: Int) {
+            wav.write(v and 0xff); wav.write((v shr 8) and 0xff)
+            wav.write((v shr 16) and 0xff); wav.write((v shr 24) and 0xff)
+        }
+        fun writeShortLE(v: Int) {
+            wav.write(v and 0xff); wav.write((v shr 8) and 0xff)
+        }
+        wav.write("RIFF".toByteArray()); writeIntLE(36 + pcmBytes.size)
+        wav.write("WAVE".toByteArray()); wav.write("fmt ".toByteArray())
+        writeIntLE(16); writeShortLE(1); writeShortLE(1)
+        writeIntLE(16000); writeIntLE(32000); writeShortLE(2); writeShortLE(16)
+        wav.write("data".toByteArray()); writeIntLE(pcmBytes.size)
+        wav.write(pcmBytes)
+        val base64 = Base64.encodeToString(wav.toByteArray(), Base64.NO_WRAP)
+        viewModel.transcribeWithModel(base64) { heard ->
+            if (!heard.isNullOrBlank()) {
+                viewModel.onComposerDraftChange(
+                    if (state.composerDraft.isBlank()) heard
+                    else "${state.composerDraft} $heard",
+                )
+                runCatching { composerFocus.requestFocus() }
+            } else if (state.onlineSpeechRecognition) {
+                // Honest fallback: the model could not transcribe,
+                // so the system recogniser takes this one.
+                Toast.makeText(
+                    context,
+                    R.string.chat_voice_input_unavailable,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                beginListening()
+            } else {
+                Toast.makeText(
+                    context,
+                    R.string.chat_voice_input_unavailable,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     fun beginListening() {
@@ -817,7 +947,11 @@ fun ChatScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted) {
-            beginListening()
+            if (state.status?.hasAudio == true) {
+                beginModelRecording()
+            } else {
+                beginListening()
+            }
         } else {
             Toast.makeText(
                 context,
@@ -846,6 +980,21 @@ fun ChatScreen(
         // waiting for its engine) and nothing starts, not even
         // the permission ask. The waveform-in-capsule flow is
         // identical when recognition does run.
+        // The loaded model hears audio itself: record for it
+        // directly, even with online recognition off — nothing
+        // leaves the phone.
+        if (state.status?.hasAudio == true) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                beginModelRecording()
+            } else {
+                voicePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+            }
+            return
+        }
         if (!state.onlineSpeechRecognition) {
             Toast.makeText(
                 context,
@@ -873,11 +1022,19 @@ fun ChatScreen(
     // delivers final results, then the section closes). Cancel =
     // discard everything and close now.
     fun stopVoiceInput() {
-        runCatching { recognizer?.stopListening() }
+        if (modelVoiceActive) {
+            stopModelRecording(sendToModel = true)
+        } else {
+            runCatching { recognizer?.stopListening() }
+        }
     }
     fun cancelVoiceInput() {
-        runCatching { recognizer?.cancel() }
-        finishVoiceInput()
+        if (modelVoiceActive) {
+            stopModelRecording(sendToModel = false)
+        } else {
+            runCatching { recognizer?.cancel() }
+            finishVoiceInput()
+        }
     }
 
     DisposableEffect(Unit) {
@@ -2077,7 +2234,9 @@ fun ChatScreen(
                 onSend = {
                     // Videos are shown, never sent: sending stays blocked
                     // while one is attached, with the reason on screen.
-                    if (state.attachedVideos.isNotEmpty()) {
+                    if (state.attachedVideos.isNotEmpty() &&
+                        state.status?.hasVideo != true
+                    ) {
                         Toast.makeText(
                             context,
                             R.string.chat_video_not_sent,
@@ -3236,7 +3395,25 @@ private fun StreamingBubble(
                         bottomEnd = 16.dp,
                     ),
                 )
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                // Same soft vertical gradient as the finished
+                // assistant bubble (and the greeting), in every
+                // state: Reading skeleton, streaming and final
+                // must not pop from flat to gradient (user,
+                // 2026-12-23).
+                .then(
+                    if (LocalVibeBubbleGradient.current) {
+                        Modifier.background(
+                            bubbleGradientBrush(
+                                MaterialTheme.colorScheme.surfaceContainerHigh,
+                                LocalVibeDark.current,
+                            ),
+                        )
+                    } else {
+                        Modifier.background(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                        )
+                    },
+                )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Column {

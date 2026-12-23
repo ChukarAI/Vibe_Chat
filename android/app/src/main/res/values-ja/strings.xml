@@ -1665,7 +1665,7 @@
     <string name="models_no_bench_rank">まだ Vibe Bench の順位はありません</string>
     <string name="settings_agent_mode">エージェントモード</string>
     <string name="settings_agent_mode_sub">チャットの上部にマイエージェント</string>
-    <string name="settings_pipo_size">PIPOのサイズ</string>
+    <string name="settings_pipo_size">エージェントのサイズ</string>
     <string name="settings_my_agent">マイエージェント</string>
     <string name="pals_field_character">キャラクター</string>
     <string name="pals_field_expressiveness">表現の多さ</string>
@@ -1673,4 +1673,5 @@
     <string name="pals_expressiveness_rare">まれ</string>
     <string name="pals_expressiveness_balanced">バランス</string>
     <string name="pals_expressiveness_expressive">豊か</string>
+    <string name="chat_voice_model_listening">モデルが聞いています…</string>
 </resources>

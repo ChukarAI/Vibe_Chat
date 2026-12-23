@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use vibe_local_core::gguf::{ModalCapabilities, probe_capabilities};
 use vibe_local_core::util;
 use vibe_local_sampling::{default_parameters, with_recommended_sampling};
 use vibe_local_types::{
@@ -1457,6 +1458,15 @@ pub struct EngineStatus {
     /// A multimodal projector (`mmproj_path`) is loaded with the model.
     #[serde(default, alias = "mmproj_loaded")]
     pub has_vision: bool,
+    /// The loaded model's projector has an audio encoder
+    /// (probed from GGUF metadata): voice input can go to the
+    /// model itself instead of an external recogniser.
+    #[serde(default)]
+    pub has_audio: bool,
+    /// Omni-style model with vision: video attachments can be
+    /// sent (as ordered frames) instead of blocked.
+    #[serde(default)]
+    pub has_video: bool,
     /// The model was loaded with the `embedding` flag (`--embedding`).
     #[serde(default, alias = "embedding")]
     pub has_embeddings: bool,
@@ -1927,6 +1937,10 @@ struct LoadedModel {
     gpu_layers_total: Option<u32>,
     /// "llama-server", "bitnet-server" or "builtin-microeval"
     engine: String,
+    /// Modalities probed from the model + projector GGUF
+    /// metadata at load (vision/audio/video). Default = none,
+    /// filled in before the model becomes the loaded one.
+    capabilities: ModalCapabilities,
     last_activity: Instant,
 }
 
@@ -2413,6 +2427,18 @@ fn worker_loop(
                             let pid = model.child.as_ref().map(|c| c.id()).unwrap_or(0);
                             server_pid.store(pid, Ordering::SeqCst);
                             SERVER_PID.store(pid, Ordering::SeqCst);
+                            let mut model = model;
+                            if model.engine == "llama-server" {
+                                let model_info = vibe_local_core::gguf::parse_file(
+                                    std::path::Path::new(&model.req.path),
+                                )
+                                .ok();
+                                let mm_info = model.req.mmproj_path.as_ref().and_then(|p| {
+                                    vibe_local_core::gguf::parse_file(std::path::Path::new(p)).ok()
+                                });
+                                model.capabilities =
+                                    probe_capabilities(model_info.as_ref(), mm_info.as_ref());
+                            }
                             loaded = Some(model);
                             let _ = tx.send(Ok(()));
                         }
@@ -2558,7 +2584,11 @@ fn status_of(
         server_pid: loaded
             .as_ref()
             .and_then(|m| m.child.as_ref().map(|c| c.id())),
-        has_vision: loaded.as_ref().is_some_and(|m| m.req.mmproj_path.is_some()),
+        has_vision: loaded
+            .as_ref()
+            .is_some_and(|m| m.capabilities.vision || m.req.mmproj_path.is_some()),
+        has_audio: loaded.as_ref().is_some_and(|m| m.capabilities.audio),
+        has_video: loaded.as_ref().is_some_and(|m| m.capabilities.video),
         has_embeddings: loaded.as_ref().is_some_and(|m| m.req.embedding),
         context_tokens: loaded.as_ref().map(|m| m.req.ctx),
         device: loaded.as_ref().and_then(|m| m.device.clone()),
@@ -3830,6 +3860,7 @@ fn load_model_inner(
                     gpu_layers_offloaded: engagement.as_ref().map(|e| e.offloaded_layers),
                     gpu_layers_total: engagement.as_ref().and_then(|e| e.total_layers),
                     engine: "llama-server".into(),
+                    capabilities: ModalCapabilities::default(),
                     last_activity: Instant::now(),
                 });
             }
@@ -3879,6 +3910,7 @@ fn load_model_inner(
             gpu_layers_offloaded: None,
             gpu_layers_total: None,
             engine: "builtin-microeval".into(),
+            capabilities: ModalCapabilities::default(),
             last_activity: Instant::now(),
         });
     };
@@ -4000,6 +4032,7 @@ fn load_model_inner(
         gpu_layers_offloaded,
         gpu_layers_total,
         engine: "llama-server".into(),
+        capabilities: ModalCapabilities::default(),
         last_activity: Instant::now(),
     })
 }
@@ -4032,6 +4065,7 @@ fn load_cpu_fallback(
                 gpu_layers_offloaded: None,
                 gpu_layers_total: None,
                 engine: "llama-server".into(),
+                capabilities: ModalCapabilities::default(),
                 last_activity: Instant::now(),
             })
         }
@@ -4049,6 +4083,7 @@ fn load_cpu_fallback(
                 gpu_layers_offloaded: None,
                 gpu_layers_total: None,
                 engine: "builtin-microeval".into(),
+                capabilities: ModalCapabilities::default(),
                 last_activity: Instant::now(),
             })
         }
@@ -4393,6 +4428,7 @@ fn load_bitnet_model(
         gpu_layers_offloaded: None,
         gpu_layers_total: None,
         engine: "bitnet-server".into(),
+        capabilities: ModalCapabilities::default(),
         last_activity: Instant::now(),
     })
 }
