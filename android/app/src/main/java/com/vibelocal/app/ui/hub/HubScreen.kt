@@ -97,6 +97,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
+import com.vibelocal.app.core.MmprojMatch
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
@@ -469,6 +470,8 @@ fun HubScreen(
                             val download = state.downloads.firstOrNull {
                                 it.filename == entry.filename
                             }
+                            val mmprojMissing = entry.mmprojFilename != null &&
+                                state.models.none { it.name == entry.mmprojFilename }
                             CatalogCard(
                                 rank = state.vibeBenchRanks
                                     .filter {
@@ -477,6 +480,7 @@ fun HubScreen(
                                     .minByOrNull { it.rank },
                                 entry = entry,
                                 downloaded = downloaded,
+                                mmprojMissing = mmprojMissing,
                                 download = download,
                                 revealed = revealedCatalogId == entry.id,
                                 onTap = {
@@ -493,6 +497,9 @@ fun HubScreen(
                                         withVision = entry.mmprojId != null,
                                         useMagnet = useMagnet,
                                     )
+                                },
+                                onDownloadMmproj = {
+                                    viewModel.downloadCatalogMmproj(entry)
                                 },
                                 onLoad = {
                                     val path = state.models
@@ -1134,9 +1141,15 @@ private fun ModelDetailCard(
                         VibePrimaryButton(onClick = { onDownload(file) }) {
                             Text(stringResource(R.string.models_dl_text_only))
                         }
-                        if (mmproj.isNotEmpty()) {
+                        val matchedMmproj = MmprojMatch.findFor(
+                            file.filename,
+                            files.map { it.filename },
+                        )?.let { name ->
+                            mmproj.firstOrNull { it.filename == name }
+                        }
+                        if (matchedMmproj != null) {
                             FilledTonalButton(onClick = {
-                                onDownloadWithVision(file, mmproj.first())
+                                onDownloadWithVision(file, matchedMmproj)
                             }) {
                                 Text(stringResource(R.string.models_dl_with_vision))
                             }
@@ -1500,10 +1513,12 @@ private fun CatalogCard(
     rank: com.vibelocal.app.core.VibeBenchRank?,
     entry: MobileCatalogEntry,
     downloaded: Boolean,
+    mmprojMissing: Boolean,
     download: DownloadController.DownloadState?,
     revealed: Boolean,
     onTap: () -> Unit,
     onDownload: (useMagnet: Boolean) -> Unit,
+    onDownloadMmproj: () -> Unit,
     onLoad: () -> Unit,
     onCancelDownload: () -> Unit,
     onPauseDownload: () -> Unit,
@@ -1560,7 +1575,8 @@ private fun CatalogCard(
             },
         ),
         tallAction = active ||
-            (entry.magnetUri != null && !downloaded),
+            (entry.magnetUri != null && !downloaded) ||
+            (downloaded && mmprojMissing),
         logo = {
             if (maker != null) {
                 MakerDisc(
@@ -1645,13 +1661,30 @@ private fun CatalogCard(
                 )
             }
             downloaded -> {
-                ModelsPillButton(
-                    label = stringResource(R.string.models_load),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    fill = MaterialTheme.colorScheme.primaryContainer,
-                    onClick = onLoad,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (mmprojMissing) {
+                        // Model downloaded before its projector was
+                        // paired (or that download failed): offer the
+                        // missing mmproj alone instead of a dead end
+                        // at image-send time (LFM3-Omni, 2026-12-24).
+                        ModelsPillButton(
+                            label = stringResource(
+                                R.string.models_dl_with_vision,
+                            ),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            fill = MaterialTheme.colorScheme.primaryContainer,
+                            onClick = onDownloadMmproj,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    ModelsPillButton(
+                        label = stringResource(R.string.models_load),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        fill = MaterialTheme.colorScheme.primaryContainer,
+                        onClick = onLoad,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
             else -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

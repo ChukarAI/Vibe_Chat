@@ -361,6 +361,17 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Downloads only the missing mmproj for an already-downloaded
+     * catalog model, so a vision model fetched before pairing (or
+     * whose projector download failed) is not a dead end. */
+    fun downloadCatalogMmproj(entry: MobileCatalogEntry) {
+        val mmproj = entry.toMmprojCandidate() ?: return
+        val error = container.downloads.start(mmproj)
+        if (error != null) {
+            _state.update { it.copy(message = error) }
+        }
+    }
+
     /**
      * Downloads a model from a user-pasted magnet link, saved as
      * [filename]. [sha256] may be empty (piece hashes still
