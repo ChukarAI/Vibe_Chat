@@ -202,7 +202,7 @@ mod tests {
 
             let waker = std::task::Waker::noop();
             let mut cx = Context::from_waker(waker);
-            let mut f = Box::pin(f);
+            let mut f = std::pin::pin!(f);
             loop {
                 match f.as_mut().poll(&mut cx) {
                     Poll::Ready(v) => return v,
