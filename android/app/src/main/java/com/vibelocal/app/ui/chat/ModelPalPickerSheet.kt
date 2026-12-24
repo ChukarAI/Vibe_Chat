@@ -347,6 +347,7 @@ fun ModelPalPickerSheet(
             shadowElevation = 0.dp,
         ) {
             val pickerScrollState = rememberScrollState()
+            var pickerViewportHeightPx by remember { mutableStateOf(0) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -396,6 +397,9 @@ fun ModelPalPickerSheet(
                             pickerScrollState,
                             background = MaterialTheme.colorScheme.surface,
                         )
+                        .onGloballyPositioned {
+                            pickerViewportHeightPx = it.size.height
+                        }
                         .verticalScroll(pickerScrollState),
                 ) {
                 val loadedPath = state.status?.loadedModel
@@ -481,6 +485,37 @@ fun ModelPalPickerSheet(
                     }
                     LaunchedEffect(actionPath) {
                         gliderBounds = actionPath?.let { rowBounds[it] }
+                    }
+                    // On open, bring the loaded model into view
+                    // (user, 2026-12-24): centred in the list
+                    // viewport when the scroll range allows it.
+                    // For the first or last model the centred
+                    // target falls outside the scroll range and
+                    // scrollTo clamps it, leaving that row fully
+                    // visible at the top or bottom instead of
+                    // half-cut. Runs once per opening, for the
+                    // model loaded at open; later taps and load
+                    // completions never yank the list.
+                    val openLoadedPath = remember { loadedPath }
+                    var centeredOnOpen by remember { mutableStateOf(false) }
+                    LaunchedEffect(
+                        gliderBounds,
+                        pickerViewportHeightPx,
+                    ) {
+                        val bounds = gliderBounds
+                        if (!centeredOnOpen &&
+                            openLoadedPath != null &&
+                            actionPath == openLoadedPath &&
+                            bounds != null &&
+                            pickerViewportHeightPx > 0
+                        ) {
+                            val target = bounds.first -
+                                (pickerViewportHeightPx - bounds.second) / 2f
+                            pickerScrollState.scrollTo(
+                                target.roundToInt().coerceAtLeast(0),
+                            )
+                            centeredOnOpen = true
+                        }
                     }
                     val gliderTarget = gliderBounds
                     val gliderYState = animateFloatAsState(
