@@ -463,6 +463,7 @@
     <string name="picker_unloading">در حال تخلیه…</string>
     <string name="chat_thinking">در حال فکر کردن...</string>
     <string name="chat_reading">در حال خواندن...</string>
+    <string name="chat_sdt_waiting_first_token">در انتظار اولین توکن...</string>
     <string name="chat_table_see_more">دیدن بیشتر</string>
     <string name="chat_table_title">جدول</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

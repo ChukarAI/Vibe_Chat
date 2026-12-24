@@ -783,7 +783,7 @@ struct StreamedChat {
 /// that ends without `[DONE]` or a finish reason is an honest
 /// error (the server died mid-reply), never a silent partial.
 fn read_chat_sse(
-    reader: impl BufRead,
+    mut reader: impl BufRead,
     strip: bool,
     on_delta: &ChatDeltaCallback,
 ) -> anyhow::Result<StreamedChat> {
@@ -798,8 +798,35 @@ fn read_chat_sse(
     let mut router = ThinkRouter::new(strip);
     let mut saw_done = false;
     let mut saw_finish = false;
-    for line in reader.lines() {
-        let line = line?;
+    // Manual read loop, not `reader.lines()`: on the SDT path the
+    // socket carries a 1 s read timeout (mirroring BitNet), so a
+    // long prefill surfaces as TimedOut/WouldBlock here. That is
+    // the cancel poll: probe the sink with an empty delta, and a
+    // false answer (Stop) drops the reader, closing the
+    // connection so the server stops generating. Without this,
+    // Stop was dead until the first token arrived. A partial
+    // line already read stays in `raw_line` across the timeout,
+    // so a chunk split by the timeout is not lost.
+    let mut raw_line = String::new();
+    loop {
+        match reader.read_line(&mut raw_line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) =>
+            {
+                if !on_delta("", false) {
+                    out.cancelled = true;
+                    return Ok(out);
+                }
+                continue;
+            }
+            Err(e) => return Err(e.into()),
+        }
+        let line = std::mem::take(&mut raw_line);
         let Some(data) = line.trim().strip_prefix("data:") else {
             continue;
         };
@@ -1152,6 +1179,86 @@ impl ChatMessage {
         serde_json::to_value(self)
             .unwrap_or_else(|_| serde_json::json!({"role": self.role, "content": self.content}))
     }
+}
+
+/// The minimal SDT chat payload: user and assistant turns only
+/// (system, tool and agent machinery never rides), at most the
+/// most recent `SDT_MAX_TURNS`, hard-capped in total and per
+/// turn. Mirrors `sdtChatTurns` in the app (core/SdtChat.kt);
+/// enforced here too so no client can re-inflate the prompt
+/// that once held the phone in empty Thinking for 300 s. The
+/// newest turn is budgeted first so the question always
+/// survives; a truncated user turn keeps its tail, a truncated
+/// assistant turn its head, and stored thinking is stripped.
+/// Consecutive same-role turns merge for the chat template.
+fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    let recent: Vec<ChatMessage> = messages
+        .iter()
+        .filter(|m| m.role == "user" || m.role == "assistant")
+        .map(|m| {
+            let text = if m.role == "assistant" {
+                strip_think(&m.content)
+            } else {
+                m.content.trim().to_string()
+            };
+            ChatMessage::text(&m.role, text.trim())
+        })
+        .filter(|m| !m.content.is_empty())
+        .collect();
+    let recent = &recent[recent.len().saturating_sub(crate::bitnet::SDT_MAX_TURNS)..];
+    if recent.is_empty() {
+        return Vec::new();
+    }
+    // Reserve room for merge separators so the hard cap holds
+    // for the merged payload too.
+    let mut remaining =
+        crate::bitnet::SDT_MAX_PROMPT_CHARS - 2 * (crate::bitnet::SDT_MAX_TURNS - 1);
+    let mut kept: VecDeque<ChatMessage> = VecDeque::new();
+    for (index, turn) in recent.iter().enumerate().rev() {
+        if remaining == 0 {
+            break;
+        }
+        let allowance = crate::bitnet::SDT_MAX_TURN_CHARS.min(remaining);
+        let chars = turn.content.chars().count();
+        // An older turn that would arrive as a tiny fragment is
+        // dropped whole; the newest always rides.
+        if index != recent.len() - 1 && allowance < 80 && chars > allowance {
+            continue;
+        }
+        let content: String = if chars <= allowance {
+            turn.content.clone()
+        } else if turn.role == "user" {
+            turn.content
+                .chars()
+                .skip(chars - allowance)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        } else {
+            turn.content
+                .chars()
+                .take(allowance)
+                .collect::<String>()
+                .trim()
+                .to_string()
+        };
+        if content.is_empty() {
+            continue;
+        }
+        remaining -= content.chars().count();
+        kept.push_front(ChatMessage::text(&turn.role, &content));
+    }
+    let mut merged: Vec<ChatMessage> = Vec::new();
+    for turn in kept {
+        match merged.last_mut() {
+            Some(last) if last.role == turn.role => {
+                last.content.push_str("\n\n");
+                last.content.push_str(&turn.content);
+            }
+            _ => merged.push(turn),
+        }
+    }
+    merged
 }
 
 /// Concatenate the text of OpenAI content parts: every
@@ -2633,14 +2740,9 @@ fn status_of(
                 .as_ref()
                 .map(|_| m.req.draft_ngl.unwrap_or(0))
         }),
-        n_threads: loaded
-            .as_ref()
-            .map(|m| resolve_threads_for_host(m.req.n_threads)),
+        n_threads: loaded.as_ref().map(decode_threads_for),
         n_threads_batch: loaded.as_ref().map(batch_threads_for),
-        perf_cores: loaded
-            .as_ref()
-            .map(|m| masked_perf_cores(&m.req))
-            .unwrap_or_default(),
+        perf_cores: loaded.as_ref().map(masked_perf_cores).unwrap_or_default(),
         inference_nice: loaded.as_ref().and_then(child_nice),
         load_secs: loaded.as_ref().and_then(|m| m.load_secs),
     }
@@ -2952,10 +3054,36 @@ fn resolve_bitnet_batch_threads_for_host(requested: Option<u32>) -> u32 {
 /// — status and chat metadata read it from here so the number
 /// shown is the number spawned.
 fn batch_threads_for(model: &LoadedModel) -> u32 {
-    if model.engine == "bitnet-server" {
+    if model.engine == "sdt-server" {
+        sdt_threads(host_topology().cores).1
+    } else if model.engine == "bitnet-server" {
         resolve_bitnet_batch_threads_for_host(model.req.n_threads)
     } else {
         resolve_batch_threads_for_host(model.req.n_threads)
+    }
+}
+
+/// SDT thread shape: 4 decode / 6 prefill, clamped to the cores
+/// that exist. An explicit user thread setting does not override
+/// it: the generic topology default starved the SDT kernel on
+/// the two performance cores, and an Auto-tune value measured on
+/// a llama.cpp model says nothing about SDT.
+fn sdt_threads(cores: u32) -> (u32, u32) {
+    let cores = cores.max(1);
+    (
+        crate::bitnet::SDT_DECODE_THREADS.min(cores),
+        crate::bitnet::SDT_PREFILL_THREADS.min(cores),
+    )
+}
+
+/// Decode threads a loaded model actually spawned with, by
+/// engine: status and chat metadata read it from here so the
+/// number shown is the number spawned.
+fn decode_threads_for(model: &LoadedModel) -> u32 {
+    if model.engine == "sdt-server" {
+        sdt_threads(host_topology().cores).0
+    } else {
+        resolve_threads_for_host(model.req.n_threads)
     }
 }
 
@@ -3492,11 +3620,11 @@ fn parse_proc_stat_nice(stat: &str) -> Option<i32> {
     (-20..=19).contains(&nice).then_some(nice)
 }
 
-/// Performance cores a request's decode pool is actually masked
-/// to (empty when topology is unknown/homogeneous or the pool is
-/// wider than the performance cluster).
-fn masked_perf_cores(req: &LoadRequest) -> Vec<u32> {
-    let threads = resolve_threads_for_host(req.n_threads);
+/// Performance cores a loaded model's decode pool is actually
+/// masked to (empty when topology is unknown/homogeneous or the
+/// pool is wider than the performance cluster).
+fn masked_perf_cores(model: &LoadedModel) -> Vec<u32> {
+    let threads = decode_threads_for(model);
     if perf_cpu_mask(host_topology(), threads).is_some() {
         perf_cores_for_host()
     } else {
@@ -3767,8 +3895,11 @@ fn load_model_inner(
     check_load_cancelled()?;
 
     if kind == BackendKind::Bitnet {
+        // SDT is CPU only whatever backend was requested: the
+        // load downgrades honestly in device_note instead of
+        // failing. BitNet hybrid stays an error, as before.
         anyhow::ensure!(
-            req.backend != "hybrid",
+            req.backend != "hybrid" || crate::bitnet::is_sdt(&info),
             "Hybrid (CPU+GPU) is unavailable for BitNet models: bitnet.cpp is CPU only"
         );
         let model = load_bitnet_model(
@@ -4325,7 +4456,21 @@ fn load_bitnet_model(
     if req.ctx < 1024 {
         req.ctx = cap.min(4096) as u32;
     }
-    if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
+    if is_sdt {
+        // SDT chat is text on CPU only. A renamed SDT file is
+        // not recognised by filename in the app, so an
+        // auto-paired mmproj or a global draft/embedding
+        // default can still ride the load request; drop them
+        // here instead of failing the load. The stored request
+        // then honestly shows none of them ran.
+        req.mmproj_path = None;
+        req.draft_model_path = None;
+        req.draft_ngl = None;
+        req.draft_max = None;
+        req.draft_backend = None;
+        req.spec_type = None;
+        req.embedding = false;
+    } else if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
         anyhow::bail!(
             "bitnet.cpp does not serve vision/draft/embedding loads;              load this model on llama.cpp instead"
         );
@@ -4373,12 +4518,20 @@ fn load_bitnet_model(
     #[cfg(unix)]
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
-    let threads = resolve_threads_for_host(req.n_threads);
-    // Prefill spreads wider than decode for BitNet (see
+    let topology = host_topology();
+    // SDT runs its fixed 4 decode / 6 prefill shape (see
+    // sdt_threads). BitNet keeps the topology defaults: prefill
+    // spreads wider than decode (see
     // resolve_bitnet_batch_threads_topology); the batch mask then
     // only applies when that count still fits the perf cores.
-    let threads_batch = resolve_bitnet_batch_threads_for_host(req.n_threads);
-    let topology = host_topology();
+    let (threads, threads_batch) = if is_sdt {
+        sdt_threads(topology.cores)
+    } else {
+        (
+            resolve_threads_for_host(req.n_threads),
+            resolve_bitnet_batch_threads_for_host(req.n_threads),
+        )
+    };
     for arg in crate::bitnet::server_args(
         &req.path,
         config.internal_port,
@@ -4808,6 +4961,57 @@ fn chat_with(
 ) -> anyhow::Result<ChatReply> {
     let (strip, max_tokens, sampling, on_delta) =
         (turn.strip, turn.max_tokens, turn.sampling, turn.on_delta);
+    // SDT chat shape, enforced in the engine so every client
+    // gets it: minimal recent-conversation prompt (no system,
+    // tool or agent machinery), thinking off, short reply cap,
+    // think blocks stripped. The app builds the same minimal
+    // payload; this is the backstop, not a second opinion.
+    let sdt = model.engine == "sdt-server";
+    if sdt
+        && messages.iter().any(|m| {
+            m.content_parts.as_ref().is_some_and(|parts| {
+                parts.as_array().is_some_and(|arr| {
+                    arr.iter()
+                        .any(|part| part["type"].as_str().is_some_and(|t| t != "text"))
+                })
+            })
+        })
+    {
+        anyhow::bail!("this SDT model cannot see images or hear audio; send text only");
+    }
+    let sdt_messages;
+    let messages = if sdt {
+        sdt_messages = sdt_chat_messages(messages);
+        eprintln!(
+            "[vibe-engine] sdt chat: turns={} prompt_chars={} max_tokens={} thinking=off",
+            sdt_messages.len(),
+            sdt_messages
+                .iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>(),
+            max_tokens.min(crate::bitnet::SDT_MAX_TOKENS),
+        );
+        &sdt_messages
+    } else {
+        messages
+    };
+    let strip = strip || sdt;
+    let max_tokens = if sdt {
+        max_tokens.min(crate::bitnet::SDT_MAX_TOKENS)
+    } else {
+        max_tokens
+    };
+    let sdt_sampling;
+    let sampling = if sdt {
+        sdt_sampling = SamplingParams {
+            reasoning_effort: Some("off".to_string()),
+            reasoning_budget_tokens: None,
+            ..sampling.clone()
+        };
+        &sdt_sampling
+    } else {
+        sampling
+    };
     let start = Instant::now();
     // (reply text, completion tokens, prompt tokens, prompt tok/s,
     // decode tok/s, prefill tokens, prefill seconds, finish reason,
@@ -4876,11 +5080,17 @@ fn chat_with(
         }
         // No total/read cap: generation on a phone can take many
         // minutes. Connect still fails fast if the server is dead.
-        let resp = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(10))
-            .build()
-            .post(&url)
-            .send_json(body);
+        // SDT streaming mirrors the BitNet path: a 1 s read
+        // timeout turns the blocking SSE read into a cancel poll
+        // during the long prefill, so Stop works before the
+        // first token (see read_chat_sse). Non-streaming keeps
+        // no read timeout: the single reply legitimately arrives
+        // after the whole generation.
+        let mut agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(10));
+        if sdt && on_delta.is_some() {
+            agent = agent.timeout_read(Duration::from_secs(1));
+        }
+        let resp = agent.build().post(&url).send_json(body);
         let resp = match resp {
             Ok(resp) => resp,
             // The server's own error (e.g. an unsupported chat
@@ -5081,9 +5291,9 @@ fn chat_with(
         cancelled,
         draft_tokens,
         draft_accepted,
-        n_threads: Some(resolve_threads_for_host(model.req.n_threads)),
+        n_threads: Some(decode_threads_for(model)),
         n_threads_batch: Some(batch_threads_for(model)),
-        perf_cores: masked_perf_cores(&model.req),
+        perf_cores: masked_perf_cores(model),
         inference_nice: child_nice(model),
         ui_cores: Vec::new(),
     })
@@ -6805,6 +7015,169 @@ mod tests {
         // The chunk that triggered the cancel is kept; nothing
         // after it was read.
         assert_eq!(out.content, "first ");
+    }
+
+    /// A reader whose first reads time out, like the SDT socket
+    /// during a long prefill, then yields its lines.
+    struct TimeoutThenLines {
+        timeouts_left: usize,
+        lines: VecDeque<String>,
+    }
+
+    impl std::io::Read for TimeoutThenLines {
+        fn read(&mut self, _buf: &mut [u8]) -> std::io::Result<usize> {
+            Ok(0)
+        }
+    }
+
+    impl BufRead for TimeoutThenLines {
+        fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
+            Ok(&[])
+        }
+
+        fn consume(&mut self, _amt: usize) {}
+
+        fn read_line(&mut self, buf: &mut String) -> std::io::Result<usize> {
+            if self.timeouts_left > 0 {
+                self.timeouts_left -= 1;
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "read timed out",
+                ));
+            }
+            match self.lines.pop_front() {
+                Some(line) => {
+                    let n = line.len();
+                    buf.push_str(&line);
+                    Ok(n)
+                }
+                None => Ok(0),
+            }
+        }
+    }
+
+    #[test]
+    fn read_chat_sse_timeout_probe_cancels_during_prefill() {
+        // Stop during prefill: the sink answers the empty-delta
+        // probe with false and the read ends cancelled, with no
+        // content and no error. This is the SDT Stop path.
+        let reader = TimeoutThenLines {
+            timeouts_left: 3,
+            lines: VecDeque::from([
+                "data: {\"choices\":[{\"delta\":{\"content\":\"late\"}}]}\n".to_string(),
+                "data: [DONE]\n".to_string(),
+            ]),
+        };
+        let probes = Arc::new(Mutex::new(0usize));
+        let probe_count = Arc::clone(&probes);
+        let cb: ChatDeltaCallback = Arc::new(move |text: &str, _| {
+            if text.is_empty() {
+                *probe_count.lock().unwrap() += 1;
+                false
+            } else {
+                true
+            }
+        });
+        let out = read_chat_sse(reader, true, &cb).unwrap();
+        assert!(out.cancelled);
+        assert_eq!(out.content, "");
+        assert_eq!(*probes.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn read_chat_sse_timeout_then_data_still_streams() {
+        // No Stop: timeouts during prefill are probed and the
+        // stream continues to the first token.
+        let reader = TimeoutThenLines {
+            timeouts_left: 2,
+            lines: VecDeque::from([
+                "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n"
+                    .to_string(),
+                "data: [DONE]\n".to_string(),
+            ]),
+        };
+        let (cb, seen) = collecting_deltas();
+        let out = read_chat_sse(reader, true, &cb).unwrap();
+        assert!(!out.cancelled);
+        assert_eq!(out.content, "hello");
+        let deltas = seen.lock().unwrap();
+        assert_eq!(
+            deltas.iter().filter(|(t, _)| t.is_empty()).count(),
+            2,
+            "each read timeout probes the sink once"
+        );
+    }
+
+    #[test]
+    fn sdt_chat_messages_are_minimal_and_capped() {
+        let mut messages = vec![
+            ChatMessage::text("system", "pal prompt, profile, tools"),
+            ChatMessage::text("tool", "[Tool result: calendar] busy"),
+        ];
+        for i in 1..=10 {
+            messages.push(ChatMessage::text("user", &format!("question {i}")));
+            messages.push(ChatMessage::text(
+                "assistant",
+                &format!("<think>reasoning {i}</think>answer {i}"),
+            ));
+        }
+        messages.push(ChatMessage::text("user", "latest question"));
+        let out = sdt_chat_messages(&messages);
+        assert!(out.len() <= crate::bitnet::SDT_MAX_TURNS);
+        assert!(
+            out.iter()
+                .all(|m| m.role == "user" || m.role == "assistant")
+        );
+        assert_eq!(out.last().unwrap().content, "latest question");
+        assert!(out.iter().all(|m| !m.content.contains("pal prompt")));
+        assert!(out.iter().all(|m| !m.content.contains("<think>")));
+
+        // Hard caps: total and per turn, newest tail kept.
+        let huge = sdt_chat_messages(&[
+            ChatMessage::text("user", &"a".repeat(5000)),
+            ChatMessage::text("assistant", &"b".repeat(5000)),
+            ChatMessage::text("user", &format!("{} THE ASK", "c".repeat(5000))),
+        ]);
+        assert!(
+            huge.iter()
+                .map(|m| m.content.chars().count())
+                .sum::<usize>()
+                <= crate::bitnet::SDT_MAX_PROMPT_CHARS
+        );
+        assert!(
+            huge.iter()
+                .all(|m| m.content.chars().count() <= crate::bitnet::SDT_MAX_TURN_CHARS)
+        );
+        assert!(huge.last().unwrap().content.ends_with("THE ASK"));
+    }
+
+    #[test]
+    fn sdt_threads_are_four_decode_six_prefill() {
+        assert_eq!(sdt_threads(8), (4, 6));
+        assert_eq!(sdt_threads(16), (4, 6));
+        assert_eq!(sdt_threads(2), (2, 2), "clamped to cores that exist");
+        assert_eq!(sdt_threads(0), (1, 1));
+    }
+
+    #[test]
+    fn sdt_body_has_thinking_off_and_short_cap() {
+        let sampling = SamplingParams {
+            reasoning_effort: Some("off".to_string()),
+            ..SamplingParams::default()
+        };
+        let body = chat_completions_body(
+            &sdt_chat_messages(&[
+                ChatMessage::text("system", "machinery"),
+                ChatMessage::text("user", "hi"),
+            ]),
+            crate::bitnet::SDT_MAX_TOKENS,
+            &sampling,
+            "qwen3-sdt",
+        );
+        assert_eq!(body["max_tokens"], 256);
+        assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
+        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(body["messages"][0]["role"], "user");
     }
 
     #[test]

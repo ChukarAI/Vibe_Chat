@@ -457,6 +457,7 @@
     <string name="picker_unloading">جارٍ التفريغ…</string>
     <string name="chat_thinking">جارٍ التفكير...</string>
     <string name="chat_reading">جارٍ القراءة...</string>
+    <string name="chat_sdt_waiting_first_token">بانتظار أول رمز...</string>
     <string name="chat_table_see_more">عرض المزيد</string>
     <string name="chat_table_title">جدول</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

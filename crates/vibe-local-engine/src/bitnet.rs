@@ -54,6 +54,23 @@ pub const BITNET_SERVER_ANDROID_LIB: &str = "libbitnet_server.so";
 pub const BITNET_MAX_CTX: u32 = 2048;
 /// Reply cap for BitNet: the 2048 window must hold prompt + reply.
 pub const BITNET_MAX_TOKENS: u32 = 512;
+/// Reply cap for SDT chat. Decode on the SDT CPU path is slow, so
+/// a reply is kept short: 256 tokens is a complete short answer,
+/// not minutes of generation after a long prefill.
+pub const SDT_MAX_TOKENS: u32 = 256;
+/// SDT decode threads. Four workers is the shape chosen for SDT
+/// chat; the generic topology default (the two
+/// performance cores on a heterogeneous phone) starves it.
+pub const SDT_DECODE_THREADS: u32 = 4;
+/// SDT prefill (batch) threads: prefill is the long phase, so it
+/// spreads wider than decode, like BitNet batch threads.
+pub const SDT_PREFILL_THREADS: u32 = 6;
+/// Most recent turns an SDT chat payload may carry.
+pub const SDT_MAX_TURNS: usize = 6;
+/// Hard cap on total SDT payload content, in characters.
+pub const SDT_MAX_PROMPT_CHARS: usize = 2400;
+/// Hard cap on one SDT payload turn, in characters.
+pub const SDT_MAX_TURN_CHARS: usize = 1200;
 /// The packaged sidecar is built for android-28 (the fork's mtmd
 /// subprocess code needs `posix_spawn`, API 28+), so on API 26/27
 /// it cannot exec even though the app itself is minSdk 26.

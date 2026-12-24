@@ -620,6 +620,7 @@ fun main() {
     check("pipo invite badges only", shouldInvitePipoMarker(false, true, "llama-server"), true)
     check("pipo invite off", shouldInvitePipoMarker(false, false, "llama-server"), false)
     check("pipo invite never bitnet", shouldInvitePipoMarker(true, true, "bitnet-server"), false)
+    check("pipo invite never sdt", shouldInvitePipoMarker(true, true, "sdt-server"), false)
     check("pipo invite expressiveness off", shouldInvitePipoMarker(true, true, "llama-server", "off"), false)
     check("pipo invite rare wording", aiReactionInvite("rare").contains("only rarely"), true)
     check("pipo invite balanced wording", aiReactionInvite("balanced").contains("when it fits"), true)

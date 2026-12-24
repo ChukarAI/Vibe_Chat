@@ -457,6 +457,7 @@
     <string name="picker_unloading">Выгрузка…</string>
     <string name="chat_thinking">Думает...</string>
     <string name="chat_reading">Читает...</string>
+    <string name="chat_sdt_waiting_first_token">Ожидание первого токена...</string>
     <string name="chat_table_see_more">Показать ещё</string>
     <string name="chat_table_title">Таблица</string>
     <string name="chat_streaming_elapsed">%1$dс</string>

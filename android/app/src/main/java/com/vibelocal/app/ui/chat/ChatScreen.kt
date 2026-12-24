@@ -2087,6 +2087,7 @@ fun ChatScreen(
                             startedAtMs = reply.startedAtMs,
                             firstChunkAtMs = reply.firstChunkAtMs,
                             chunks = reply.chunks,
+                            sdt = reply.sdt,
                             proMode = state.proMode,
                             thinkingExpanded = thinkingExpanded,
                             onThinkingExpandedChange = { thinkingExpanded = it },
@@ -2458,6 +2459,8 @@ fun ChatScreen(
                             R.string.agent_status_listening
                         state.sending && streamingNow.text.isNotEmpty() ->
                             R.string.agent_status_speaking
+                        state.sending && streamingNow.sdt ->
+                            R.string.chat_reading
                         state.sending || state.loadingModel ->
                             R.string.agent_status_thinking
                         else -> R.string.agent_status_ready
@@ -3312,6 +3315,7 @@ private fun StreamingBubble(
     startedAtMs: Long,
     firstChunkAtMs: Long,
     chunks: Int,
+    sdt: Boolean,
     proMode: Boolean,
     // Hoisted to the chat screen: expanding the steps grows
     // the bubble, and the list follow loop up there pins the
@@ -3384,6 +3388,12 @@ private fun StreamingBubble(
     // the tap. Non-streaming engines deliver one delta at
     // the end, so they read Reading... until the answer.
     val prefill = text.isEmpty() && thinking.isEmpty() && chunks == 0
+    // SDT thinking is off and its prefill is long: until the
+    // first visible token the honest label is that the prompt
+    // is being read and the first token is still coming, even
+    // if a stray thinking delta arrived. An empty Thinking
+    // header for minutes is what this replaces.
+    val sdtWaitingFirstToken = sdt && text.isEmpty()
     // Speed/elapsed is Pro-mode information; beginners just
     // see the label and the skeleton lines.
     val speedLine = if (proMode && elapsedSecs >= 1L) {
@@ -3448,10 +3458,11 @@ private fun StreamingBubble(
                     ) {
                         DecodeText(
                             label = stringResource(
-                                if (prefill) {
-                                    R.string.chat_reading
-                                } else {
-                                    R.string.chat_thinking
+                                when {
+                                    sdtWaitingFirstToken ->
+                                        R.string.chat_sdt_waiting_first_token
+                                    prefill -> R.string.chat_reading
+                                    else -> R.string.chat_thinking
                                 },
                             ),
                             style = MaterialTheme.typography.bodyLarge,

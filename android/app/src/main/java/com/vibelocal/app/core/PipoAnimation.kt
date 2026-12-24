@@ -72,7 +72,8 @@ fun pipoAnimationForReaction(emoji: String?): PipoAnimation? = when (emoji) {
 /**
  * Whether the reaction-marker invite rides the payload. Agent mode
  * turns it on for the character even when message badges are off;
- * BitNet never carries reaction machinery (it looped on device).
+ * BitNet and SDT never carry reaction machinery (BitNet looped
+ * on device; SDT gets a minimal prompt only).
  */
 fun shouldInvitePipoMarker(
     agentMode: Boolean,
@@ -81,7 +82,8 @@ fun shouldInvitePipoMarker(
     expressiveness: String = EXPRESSIVENESS_BALANCED,
 ): Boolean =
     expressiveness != EXPRESSIVENESS_OFF &&
-        (agentMode || aiReactionsEnabled) && engine != "bitnet-server"
+        (agentMode || aiReactionsEnabled) &&
+        engine != "bitnet-server" && engine != "sdt-server"
 
 /**
  * Per-agent expressiveness: how often the model may end a reply

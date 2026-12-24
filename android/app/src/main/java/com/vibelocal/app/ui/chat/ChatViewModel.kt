@@ -42,6 +42,10 @@ import com.vibelocal.app.core.parseAiReactionMarker
 import com.vibelocal.app.core.PipoAnimation
 import com.vibelocal.app.core.pipoAnimationForReaction
 import com.vibelocal.app.core.shouldInvitePipoMarker
+import com.vibelocal.app.core.isSdtEngine
+import com.vibelocal.app.core.sdtChatTurns
+import com.vibelocal.app.core.SdtChatTurn
+import com.vibelocal.app.core.SDT_MAX_TOKENS
 import com.vibelocal.app.core.aiReactionInvite
 import com.vibelocal.app.core.EXPRESSIVENESS_OFF
 import com.vibelocal.app.core.EXPRESSIVENESS_RARE
@@ -144,6 +148,11 @@ data class StreamingReplyState(
     val topP: Double? = null,
     val topK: Int? = null,
     val repeatPenalty: Double? = null,
+    /** The loaded model is SDT: before the first visible token
+     * the bubble says it is waiting for that token, never an
+     * empty Thinking (SDT thinking is off, and its prefill is
+     * the long part). */
+    val sdt: Boolean = false,
 )
 
 data class ChatUiState(
@@ -1170,6 +1179,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         activeStreamCancel = cancel
         _streaming.value = StreamingReplyState(
             startedAtMs = System.currentTimeMillis(),
+            sdt = isSdtEngine(_state.value.status?.engine),
         )
         _state.update {
             it.copy(
@@ -1207,6 +1217,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // capping the prompt at 80% alone still let a
                 // long table + thinking spend the whole window
                 // and hit the length limit before answering.
+                // SDT is decided from a fresh status, not the
+                // polled one: the whole send shape changes with
+                // it (minimal payload, thinking off, short cap,
+                // no tools), and a stale engine name would send
+                // the full machinery prompt that held the phone
+                // in empty Thinking for 300 s.
+                val freshStatus = container.repository.status().getOrNull()
+                if (freshStatus != null) {
+                    _state.update { it.copy(status = freshStatus) }
+                }
+                val sdt = isSdtEngine(
+                    (freshStatus ?: _state.value.status)?.engine,
+                )
+                if (generation == activeGeneration) {
+                    _streaming.update { it.copy(sdt = sdt) }
+                }
                 val generationAtSend = _state.value.generation
                 val proModeAtSend = _state.value.proMode
                 val reserveTokens = (generationAtSend.forSend(
@@ -1215,21 +1241,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 ).maxTokens ?: 2048).let { reserve ->
                     // BitNet replies cap at 512 in the engine;
                     // reserving the fitted 1536 over-compressed
-                    // history at ~512 prompt tokens.
-                    if (_state.value.status?.engine == "bitnet-server") {
-                        minOf(reserve, 512)
-                    } else {
-                        reserve
+                    // history at ~512 prompt tokens. SDT caps
+                    // shorter still (SDT_MAX_TOKENS).
+                    when {
+                        sdt -> minOf(reserve, SDT_MAX_TOKENS)
+                        _state.value.status?.engine == "bitnet-server" ->
+                            minOf(reserve, 512)
+                        else -> reserve
                     }
                 }
-                maybeAutoCompress(cleanedHistory, reserveTokens)
-                val payload = buildPayload(cleanedHistory, images)
+                // No auto-compress for SDT: summarising would run
+                // the slow model over the whole history before
+                // the reply even starts. The minimal payload
+                // caps the prompt instead.
+                if (!sdt) maybeAutoCompress(cleanedHistory, reserveTokens)
+                val payload = buildPayload(cleanedHistory, images, sdt)
                 // The sheet's "keep thinking in context" is a per-session
                 // opt-out of the global strip-think switch: thinking stays
                 // in context only when the session asked for it; otherwise
-                // the global switch decides.
-                val stripThink = _state.value.stripThink &&
-                    !_state.value.generation.includeThinkingInContext
+                // the global switch decides. SDT thinking is off,
+                // so any think block it still emits is stripped.
+                val stripThink = sdt || (_state.value.stripThink &&
+                    !_state.value.generation.includeThinkingInContext)
                 // Live reply: deltas accumulate on the native worker
                 // thread and publish into state at most every
                 // ~100 ms (~10 fps bubble re-render; menus keep
@@ -1257,7 +1290,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // no tool is taught or run, or gallery/calendar/
                 // contacts results would be POSTed to that host.
                 val promptNeeds = promptNeeds(cleanedHistory)
-                val toolNames = if (container.repository.nativeAvailable) {
+                // No connector tools for SDT: the minimal payload
+                // teaches none, so no tool round can start.
+                val toolNames = if (!sdt &&
+                    container.repository.nativeAvailable
+                ) {
                     container.deviceTools.relevantTools(promptNeeds)
                         .flatMap { it.specs }.map { it.name }.toSet()
                 } else {
@@ -1364,8 +1401,31 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     proMode = proModeAtSend,
                     promptTokensEstimate =
                         estimatePayloadTokens(payload).toInt(),
-                )
-                val sentThinkingLevel =
+                ).let { sent ->
+                    // SDT: thinking off and a short reply cap,
+                    // whatever the wheel or switch stands at.
+                    // Qwen3 thinks by default, and on the SDT
+                    // CPU path that thinking is minutes of
+                    // empty bubble before any answer.
+                    if (sdt) {
+                        sent.copy(
+                            maxTokens = minOf(
+                                sent.maxTokens ?: SDT_MAX_TOKENS,
+                                SDT_MAX_TOKENS,
+                            ),
+                            reasoningEffort = "off",
+                            reasoningBudgetTokens = null,
+                            thinkHarder = false,
+                            thinkingLevel = 0,
+                        )
+                    } else {
+                        sent
+                    }
+                }
+                val sentThinkingLevel = if (sdt) {
+                    container.appContext
+                        .getString(R.string.thinking_level_off)
+                } else {
                     sentGeneration.reasoningEffort
                         ?.let { ThinkingLevels.label(it) }
                         ?: if (proModeAtSend) {
@@ -1382,6 +1442,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             container.appContext
                                 .getString(R.string.picker_thinking_standard)
                         }
+                }
                 if (generation == activeGeneration) {
                     _streaming.update {
                         it.copy(
@@ -2435,8 +2496,33 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      *    The marker is parsed off on arrival (see [parseAiReactionMarker])
      *    and is never sent back as content.
      */
-    private suspend fun buildPayload(history: List<ChatMessage>, images: List<AttachedImage>): JSONArray {
+    private suspend fun buildPayload(
+        history: List<ChatMessage>,
+        images: List<AttachedImage>,
+        sdt: Boolean = false,
+    ): JSONArray {
         val arr = JSONArray()
+        if (sdt) {
+            // Minimal SDT prompt: short recent conversation
+            // only. No system or pal prompt, no profile, no
+            // connector or agent machinery, no reaction invite
+            // or notes, no compressed summary, no profile
+            // photo. Attached images never reach here: the
+            // image gate in send() already refused them for a
+            // text-only model, so [images] is empty on this
+            // path and nothing is silently dropped.
+            for (turn in sdtChatTurns(
+                history.filter { !it.isError }
+                    .map { SdtChatTurn(it.role, it.content) },
+            )) {
+                arr.put(
+                    JSONObject()
+                        .put("role", turn.role)
+                        .put("content", turn.content),
+                )
+            }
+            return arr
+        }
         // Need-to-know context (2026-12-17): profile details,
         // the profile photo and connector capabilities enter
         // only when this turn calls for them. Injecting all
@@ -2595,7 +2681,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             liveHistory.filter { !it.isError }.map {
                 ReactionTurn(it.role, it.content, it.reaction)
             },
-            includeReactionNotes = status?.engine != "bitnet-server",
+            includeReactionNotes = status?.engine != "bitnet-server" &&
+                !isSdtEngine(status?.engine),
         )
         // When this turn asks about it, the profile photo
         // rides on the LATEST user turn, not the first:
