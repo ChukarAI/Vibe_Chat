@@ -773,7 +773,16 @@ fun MainScreen() {
                     setDrawerOpen(false)
                 }
             },
-            onNavigateSettings = { navigateTo(VibeDestination.SETTINGS, fromDrawer = true) },
+            onNavigateSettings = {
+                settingsStartPage = null
+                navigateTo(VibeDestination.SETTINGS, fromDrawer = true)
+            },
+            onNavigateProfile = {
+                // Card tap lands directly on My Profile (user,
+                // 2026-12-24); the gear keeps plain Settings.
+                settingsStartPage = SettingsPage.PROFILE
+                navigateTo(VibeDestination.SETTINGS, fromDrawer = true)
+            },
         )
             }
         }
@@ -1129,6 +1138,7 @@ private fun DrawerContent(
     onExportSelected: () -> Unit,
     onOpenProject: (String) -> Unit,
     onNavigateSettings: () -> Unit,
+    onNavigateProfile: () -> Unit,
 ) {
     // The Hub destination is labelled "Models" here (the Hub screen
     // itself keeps its name); the rest use their tab labels.
@@ -1780,10 +1790,12 @@ private fun DrawerContent(
             // Search row reveals it.
             val profileName = profile?.displayName.orEmpty()
             Surface(
-                // Tapping the profile card must not reveal
-                // search (user, 2026-12-23); only the Search
-                // row above Models toggles it. The gear opens
-                // Settings.
+                // Tapping the profile card opens My Profile
+                // directly (user, 2026-12-24) and must not
+                // reveal search (2026-12-23); only the Search
+                // row above Models toggles that. The gear
+                // opens plain Settings.
+                onClick = onNavigateProfile,
                 shape = RoundedCornerShape(20.dp),
                 color = kimiDrawerBottomSurfaceColor(),
                 border = BorderStroke(0.5.dp, hairlineColor()),
