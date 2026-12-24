@@ -155,7 +155,7 @@ fun VibeSlider(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(56.dp)
             .semantics {
                 if (contentDescription != null) {
                     this.contentDescription = contentDescription
@@ -190,19 +190,48 @@ fun VibeSlider(
                         var dragging = false
                         var cancelled = false
                         var upX = down.position.x
+                        // Mistouch guard (user, 2026-12-24): a scroll
+                        // that starts on a slider must scroll the page,
+                        // not change the value. Dragging therefore
+                        // needs a deliberate, clearly horizontal move
+                        // (well past touch slop and dominant over the
+                        // vertical component); a vertical-dominant move
+                        // cancels this gesture without consuming it, so
+                        // the parent list takes over. Taps only count
+                        // near the track centre, not on the tall touch
+                        // target's edges where a scrolling finger lands.
+                        val dragThreshold = maxOf(
+                            viewConfiguration.touchSlop * 2f,
+                            20.dp.toPx(),
+                        )
+                        val centreY = size.height / 2f
+                        val tapBand = 14.dp.toPx()
+                        val dragBand = 20.dp.toPx()
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes
                                 .firstOrNull { it.id == down.id } ?: break
                             upX = change.position.x
                             if (!change.pressed) {
-                                cancelled = event.type != PointerEventType.Release
-                                change.consume()
+                                cancelled = event.type != PointerEventType.Release ||
+                                    (!dragging &&
+                                        (abs(change.position.x - down.position.x) >
+                                            viewConfiguration.touchSlop ||
+                                            abs(down.position.y - centreY) > tapBand))
+                                if (!cancelled) change.consume()
+                                break
+                            }
+                            val dx = abs(change.position.x - down.position.x)
+                            val dy = abs(change.position.y - down.position.y)
+                            if (!dragging && dy > viewConfiguration.touchSlop && dy > dx) {
+                                // Vertical scroll intent: hand the
+                                // gesture back unconsumed.
+                                cancelled = true
                                 break
                             }
                             if (dragging ||
-                                abs(change.position.x - down.position.x) >
-                                viewConfiguration.touchSlop
+                                (dx > dragThreshold && dx > dy * 1.5f &&
+                                    abs(down.position.y - centreY) <= dragBand)
                             ) {
                                 dragging = true
                                 change.consume()

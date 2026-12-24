@@ -1113,43 +1113,37 @@ fun InterfacePage(
         // preview above wears the same circle at the same size.
         item(key = "customization-pipoSize") {
             SectionCard(shape = RoundedCornerShape(24.dp), title = stringResource(R.string.settings_pipo_size)) {
+                val options = PipoSize.entries
+                val index = options.indexOf(state.pipoSize).coerceAtLeast(0)
+                Text(
+                    text = stringResource(state.pipoSize.labelRes),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                VibeSlider(
+                    value = index.toFloat(),
+                    onValueChange = { value ->
+                        viewModel.setPipoSize(options[value.roundToInt().coerceIn(options.indices)])
+                    },
+                    valueRange = 0f..(options.size - 1).toFloat(),
+                    steps = options.size - 2,
+                    contentDescription = stringResource(R.string.settings_pipo_size),
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth().selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    PipoSize.entries.forEach { option ->
-                        val selected = option == state.pipoSize
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(CircleShape)
-                                .background(
-                                    if (selected) {
-                                        MaterialTheme.colorScheme.primaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.surfaceContainerHigh
-                                    },
-                                )
-                                .selectable(
-                                    selected = selected,
-                                    role = Role.RadioButton,
-                                    indication = null,
-                                    interactionSource = remember { MutableInteractionSource() },
-                                ) { viewModel.setPipoSize(option) }
-                                .padding(horizontal = 4.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = stringResource(option.labelRes),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                            )
-                        }
+                    options.forEach { option ->
+                        Text(
+                            text = stringResource(option.labelRes),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (option == state.pipoSize) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            maxLines = 1,
+                        )
                     }
                 }
             }
@@ -2958,14 +2952,28 @@ private fun AccentColorRow(
                     .size(29.dp)
                     .clip(CircleShape)
                     .then(
-                        if (isSelected) {
-                            Modifier.border(
+                        when {
+                            isSelected -> Modifier.border(
                                 width = 2.dp,
-                                color = color.ring,
+                                // Black's own ring sinks into the dark card;
+                                // a neutral light ring keeps the selection
+                                // readable without changing the swatch fill.
+                                color = if (color == AccentColor.BLACK && LocalVibeDark.current) {
+                                    Color(0xFFAEAEB2)
+                                } else {
+                                    color.ring
+                                },
                                 shape = CircleShape,
                             )
-                        } else {
-                            Modifier
+                            // Unselected black also needs an outline in
+                            // dark mode, or the dot is invisible on the card.
+                            color == AccentColor.BLACK && LocalVibeDark.current ->
+                                Modifier.border(
+                                    width = 1.5.dp,
+                                    color = Color(0xFF8E8E93),
+                                    shape = CircleShape,
+                                )
+                            else -> Modifier
                         },
                     )
                     .selectable(
