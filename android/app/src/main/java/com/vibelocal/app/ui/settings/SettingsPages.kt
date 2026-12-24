@@ -2093,11 +2093,21 @@ private fun AppearancePreview(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(modifier = Modifier.width(310.dp).height(260.dp)) {
+        // The preview phone is always centred on the page
+        // (user, 2026-12-24). The two outside circles flank it
+        // symmetrically: the chat-bubbles toggle on the right
+        // and a matching, still-inactive circle on the left.
+        // They shrink a little (56 -> at most 48 dp, less on
+        // narrow screens) so nothing touches or clips at the
+        // page edge; the frame itself never moves off centre.
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().height(260.dp)) {
+        val outsideDiameter = ((maxWidth - 190.dp) / 2 - 34.dp)
+            .coerceIn(36.dp, 48.dp)
+        val outsideCenter = 127.dp + outsideDiameter / 2
         Box(
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(x = 28.dp, y = 18.dp)
+                .align(Alignment.TopCenter)
+                .offset(y = 18.dp)
                 .width(190.dp)
                 .height(242.dp)
                 .onGloballyPositioned { previewOrigin.value = it.positionInWindow() }
@@ -2252,7 +2262,6 @@ private fun AppearancePreview(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .offset(x = (-32).dp)
                 .padding(bottom = 38.dp)
                 .width(150.dp)
                 .height(36.dp)
@@ -2313,37 +2322,52 @@ private fun AppearancePreview(
                 // Inside the frame, at the top of the chat
                 // preview area (frame top is y=18 in this box),
                 // never sitting on the frame's top line (user,
-                // 2026-12-23). Frame centre is 32 dp left of
-                // box centre in the widened layout.
-                .offset(x = (-32).dp, y = 28.dp)
+                // 2026-12-23). The frame is centred, so the
+                // circle needs no sideways offset.
+                .offset(y = 28.dp)
                 .zIndex(1f),
         )
+        // Corner circles sit centred on the frame's top
+        // corners: surface effect left, moon right in its
+        // original place (user, 2026-12-23).
         SurfaceEffectToggle(
             effect = state.surfaceEffect,
             ring = ring,
             onEffectChange = onSurfaceEffectChange,
             modifier = Modifier
-                .align(Alignment.TopStart)
+                .align(Alignment.TopCenter)
+                .offset(x = (-95).dp)
                 .zIndex(1f),
         )
-        // Moon back in its original place: the right top
-        // frame circle. Chat-bubbles immediately to its right,
-        // outside the frame (user, 2026-12-23).
         ModeCycleToggle(
             mode = state.themeMode,
             ring = ring,
             onModeChange = onModeChange,
             modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset(x = 190.dp)
+                .align(Alignment.TopCenter)
+                .offset(x = 95.dp)
+                .zIndex(1f),
+        )
+        // Matching outside circles for symmetry (user,
+        // 2026-12-24): chat-bubbles on the right, and an
+        // identical empty circle on the left with no function
+        // yet. Same diameter, same distance from centre.
+        PreviewPlaceholderCircle(
+            diameter = outsideDiameter,
+            ring = ring,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(x = -outsideCenter)
                 .zIndex(1f),
         )
         BubbleGradientToggle(
             gradient = state.bubbleGradient,
             ring = ring,
+            diameter = outsideDiameter,
             onGradientChange = onBubbleGradientChange,
             modifier = Modifier
-                .align(Alignment.TopEnd)
+                .align(Alignment.TopCenter)
+                .offset(x = outsideCenter)
                 .zIndex(1f),
         )
         }
@@ -2382,17 +2406,40 @@ private fun AppearancePreview(
 }
 
 /**
- * Circular bubble-fill toggle centred under the preview, same
- * design language as the corner toggles: surface circle,
- * accent ring, soft shadow, no ripple. Inside sits a miniature
- * chat bubble filled exactly as the real bubbles are — theme
- * gradient or flat pastel — so the icon IS the state. Tap
- * flips it; the preview bubbles and the chat follow live.
+ * Empty twin of the chat-bubbles circle, on the left of the
+ * preview for symmetry (user, 2026-12-24). No function yet:
+ * not clickable, no semantics, just the same surface, ring
+ * and soft shadow so the pair reads as one design.
+ */
+@Composable
+private fun PreviewPlaceholderCircle(
+    diameter: Dp,
+    ring: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(diameter)
+            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
+            .background(MaterialTheme.colorScheme.surface, CircleShape)
+            .border(PreviewFrameStroke, ring, CircleShape),
+    )
+}
+
+/**
+ * Circular bubble-fill toggle outside the preview's right
+ * corner, same design language as the corner toggles:
+ * surface circle, accent ring, soft shadow, no ripple.
+ * Inside sits a miniature chat bubble filled exactly as the
+ * real bubbles are, theme gradient or flat pastel, so the
+ * icon IS the state. Tap flips it; the preview bubbles and
+ * the chat follow live.
  */
 @Composable
 private fun BubbleGradientToggle(
     gradient: Boolean,
     ring: Color,
+    diameter: Dp,
     onGradientChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2413,7 +2460,7 @@ private fun BubbleGradientToggle(
         )
     Box(
         modifier = modifier
-            .size(56.dp)
+            .size(diameter)
             .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
             .background(MaterialTheme.colorScheme.surface, CircleShape)
             .border(PreviewFrameStroke, ring, CircleShape)
@@ -2439,8 +2486,8 @@ private fun BubbleGradientToggle(
             val bubble = MaterialTheme.colorScheme.primaryContainer
             Box(
                 modifier = Modifier
-                    .width(30.dp)
-                    .height(24.dp)
+                    .width(diameter * 0.55f)
+                    .height(diameter * 0.44f)
                     .clip(
                         RoundedCornerShape(
                             topStart = 9.dp,
