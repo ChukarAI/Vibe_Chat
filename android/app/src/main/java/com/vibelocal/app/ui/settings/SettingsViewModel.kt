@@ -30,11 +30,15 @@ import com.vibelocal.app.data.SttModel
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.data.ThemeMode
 import com.vibelocal.app.data.VoiceModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class SettingsUiState(
     val defaultNgl: Int = 0,
@@ -171,8 +175,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             defaultCacheTypeK = container.prefs.defaultCacheTypeK,
             defaultCacheTypeV = container.prefs.defaultCacheTypeV,
             dataDirPath = container.dataDirs.dataDirPath,
-            modelsDirPath = modelsDirDisplay(container),
-            modelsFolder = container.dataDirs.modelsFolderInfo(),
+            // Folder-derived fields start empty and land with
+            // the async refresh() below — no disk scan here.
             themeMode = container.prefs.themeMode,
             accentColor = container.prefs.accentColor,
             temperatureUnit = container.prefs.temperatureUnit,
@@ -188,14 +192,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             proxyUrl = container.prefs.proxyUrl,
             preloadLastModel = container.prefs.preloadLastModel,
             nativeAvailable = container.repository.nativeAvailable,
-            voiceModels = container.dataDirs.listVoiceModels(),
             activeVoiceModelPath = container.prefs.activeVoiceModelPath,
             voiceAutoRead = container.prefs.voiceAutoRead,
-            voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.TEXT_TO_SPEECH),
-            sttModels = container.dataDirs.listSttModels(),
             activeSttModelPath = container.prefs.activeSttModelPath,
             onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
-            sttFolderDisplay = container.dataDirs.sttDisplayPath(),
             tempWarningEnabled = container.prefs.tempWarningEnabled,
             avatarSize = container.prefs.avatarSize,
             chatFontSizeSp = container.prefs.chatFontSizeSp,
@@ -211,13 +211,24 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     )
     val state: StateFlow<SettingsUiState> = _state.asStateFlow()
 
+    // One IO lane for every folder scan this VM does, so a
+    // refresh never races itself and never touches the main
+    // thread. Settings opening used to run the GGUF, voice
+    // and STT folder scans synchronously on main, twice
+    // (constructor + refresh), during the drawer animation.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val scanIo = Dispatchers.IO.limitedParallelism(1)
+    private var refreshJob: Job? = null
+    private var refreshPending = false
+    private var refreshPendingClearError = true
+
     init {
         viewModelScope.launch {
             container.lanWorker.state.collect { lan ->
                 _state.update { it.copy(lanState = lan) }
             }
         }
-        refreshModels()
+        refresh()
     }
 
     /** PIPO circle size (Settings -> Customization): persists;
@@ -228,7 +239,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refreshModels() {
-        _state.update { it.copy(models = container.repository.listModels()) }
+        viewModelScope.launch {
+            val models = withContext(scanIo) {
+                container.repository.listModels()
+            }
+            _state.update { it.copy(models = models) }
+        }
     }
 
     /**
@@ -236,21 +252,30 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * false (and shows an error under the Models row) when the folder
      * could not be used — nothing is persisted then.
      */
-    fun useModelsFolder(uri: Uri): Boolean {
-        val ok = container.dataDirs.useModelsFolder(uri)
-        refresh()
-        if (!ok) {
-            _state.update {
-                it.copy(folderError = container.appContext.getString(R.string.models_folder_pick_failed))
+    fun useModelsFolder(uri: Uri) {
+        viewModelScope.launch {
+            val ok = withContext(scanIo) {
+                container.dataDirs.useModelsFolder(uri)
+            }
+            refresh(clearFolderError = false)
+            if (!ok) {
+                // After refresh() is queued, so its folderError
+                // reset cannot swallow this. The pending rerun
+                // keeps the error: refresh preserves a set error
+                // unless the folder actually changed hands.
+                _state.update {
+                    it.copy(folderError = container.appContext.getString(R.string.models_folder_pick_failed))
+                }
             }
         }
-        return ok
     }
 
     /** Drops the custom models folder; the default precedence applies. */
     fun clearModelsFolder() {
-        container.dataDirs.clearModelsFolder()
-        refresh()
+        viewModelScope.launch {
+            withContext(scanIo) { container.dataDirs.clearModelsFolder() }
+            refresh()
+        }
     }
 
     fun clearFolderError() {
@@ -262,72 +287,117 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
      * strip-think switch, the draft model — or in the Models screen's
      * remote-server dialog). Called when the Settings screen is shown.
      */
-    fun refresh() {
-        _state.update {
-            it.copy(
-                defaultNgl = container.prefs.defaultNgl,
-                defaultCtx = container.prefs.defaultCtx,
-                draftModelPath = container.prefs.draftModelPath,
-                proMode = container.prefs.proMode,
-                speculativeEnabled = container.prefs.speculativeEnabled,
-                draftLength = container.prefs.draftLength,
-                draftBackend = container.prefs.draftBackend,
-                defaultBackendOverride = container.prefs.defaultBackendOverride,
-                defaultMmprojPath = container.prefs.defaultMmprojPath,
-                defaultEmbedding = container.prefs.defaultEmbedding,
-                generationPreset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson),
-                stripThink = container.prefs.stripThink,
-                hfToken = container.prefs.hfToken,
-                idleTimeoutSecs = container.prefs.idleTimeoutSecs,
-                remoteHost = container.prefs.remoteHost,
-                remoteToken = container.prefs.remoteToken,
-                showMemoryUsage = container.prefs.showMemoryUsage,
+    fun refresh(clearFolderError: Boolean = true) {
+        // Coalesce bursts (constructor + destination effect on
+        // first open): one scan runs, one rerun is queued if a
+        // caller arrived mid-scan, so a folder change made
+        // during the scan is never lost.
+        if (refreshJob?.isActive == true) {
+            refreshPending = true
+            // A caller preserving the folder error wins over
+            // one clearing it.
+            refreshPendingClearError =
+                refreshPendingClearError && clearFolderError
+            return
+        }
+        refreshJob = viewModelScope.launch {
+            var clearError = clearFolderError
+            do {
+                refreshPending = false
+                refreshPendingClearError = true
+                val snapshot = withContext(scanIo) { readSnapshot() }
+                _state.update { current ->
+                    snapshot.copy(
+                        folderError = if (clearError) {
+                            null
+                        } else {
+                            current.folderError
+                        },
+                        lanState = current.lanState,
+                    )
+                }
+                clearError = refreshPendingClearError
+            } while (refreshPending)
+        }
+    }
+
+    /** Every preference + folder scan, on [scanIo]. The folder
+     * info is resolved once and the display paths derived from
+     * it; the old code resolved it three times per refresh. */
+    private fun readSnapshot(): SettingsUiState {
+        val folder = container.dataDirs.modelsFolderInfo()
+        val folderBase = when (folder.state) {
+            DataDirManager.ModelsFolderState.PERMISSION_NEEDED ->
+                folder.fallbackPath ?: folder.displayPath
+            else -> folder.displayPath
+        }
+        return _state.value.copy(
+            defaultNgl = container.prefs.defaultNgl,
+            defaultCtx = container.prefs.defaultCtx,
+            draftModelPath = container.prefs.draftModelPath,
+            proMode = container.prefs.proMode,
+            speculativeEnabled = container.prefs.speculativeEnabled,
+            draftLength = container.prefs.draftLength,
+            draftBackend = container.prefs.draftBackend,
+            defaultBackendOverride = container.prefs.defaultBackendOverride,
+            defaultMmprojPath = container.prefs.defaultMmprojPath,
+            defaultEmbedding = container.prefs.defaultEmbedding,
+            models = container.repository.listModels(),
+            generationPreset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson),
+            stripThink = container.prefs.stripThink,
+            hfToken = container.prefs.hfToken,
+            idleTimeoutSecs = container.prefs.idleTimeoutSecs,
+            remoteHost = container.prefs.remoteHost,
+            remoteToken = container.prefs.remoteToken,
+            showMemoryUsage = container.prefs.showMemoryUsage,
             npuEnabled = container.prefs.npuEnabled,
-                defaultNBatch = container.prefs.defaultNBatch,
-                defaultNUbatch = container.prefs.defaultNUbatch,
-                defaultNThreads = container.prefs.defaultNThreads,
-                defaultMlock = container.prefs.defaultMlock,
-                defaultMmap = container.prefs.defaultMmap,
-                defaultFlashAttn = container.prefs.defaultFlashAttn,
-                defaultCacheTypeK = container.prefs.defaultCacheTypeK,
-                defaultCacheTypeV = container.prefs.defaultCacheTypeV,
-                dataDirPath = container.dataDirs.dataDirPath,
-                modelsDirPath = modelsDirDisplay(container),
-                modelsFolder = container.dataDirs.modelsFolderInfo(),
-                folderError = null,
-                themeMode = container.prefs.themeMode,
-                accentColor = container.prefs.accentColor,
-                temperatureUnit = container.prefs.temperatureUnit,
-                surfaceEffect = container.prefs.surfaceEffect,
-                bubbleGradient = container.prefs.bubbleGradient,
-                pipoSize = container.prefs.pipoSize,
-                chatBackground = container.prefs.chatBackground,
-                tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
-                attachmentsEnabled = container.prefs.attachmentsEnabled,
+            defaultNBatch = container.prefs.defaultNBatch,
+            defaultNUbatch = container.prefs.defaultNUbatch,
+            defaultNThreads = container.prefs.defaultNThreads,
+            defaultMlock = container.prefs.defaultMlock,
+            defaultMmap = container.prefs.defaultMmap,
+            defaultFlashAttn = container.prefs.defaultFlashAttn,
+            defaultCacheTypeK = container.prefs.defaultCacheTypeK,
+            defaultCacheTypeV = container.prefs.defaultCacheTypeV,
+            dataDirPath = container.dataDirs.dataDirPath,
+            modelsDirPath = folderBase,
+            modelsFolder = folder,
+            themeMode = container.prefs.themeMode,
+            accentColor = container.prefs.accentColor,
+            temperatureUnit = container.prefs.temperatureUnit,
+            surfaceEffect = container.prefs.surfaceEffect,
+            bubbleGradient = container.prefs.bubbleGradient,
+            pipoSize = container.prefs.pipoSize,
+            chatBackground = container.prefs.chatBackground,
+            tempRingCeilingCelsius = container.prefs.tempRingCeilingCelsius,
+            attachmentsEnabled = container.prefs.attachmentsEnabled,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
             attachmentResizeMaxDim = container.prefs.attachmentResizeMaxDim,
-                proxyUrl = container.prefs.proxyUrl,
-                preloadLastModel = container.prefs.preloadLastModel,
-                nativeAvailable = container.repository.nativeAvailable,
-                voiceModels = container.dataDirs.listVoiceModels(),
-                activeVoiceModelPath = container.prefs.activeVoiceModelPath,
-                voiceAutoRead = container.prefs.voiceAutoRead,
-                onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
-                activeSttModelPath = container.prefs.activeSttModelPath,
-                voiceFolderDisplay = container.dataDirs.categoryDisplayPath(DataDirManager.ModelCategory.TEXT_TO_SPEECH),
-                avatarSize = container.prefs.avatarSize,
-                chatFontSizeSp = container.prefs.chatFontSizeSp,
-                doubleTapLikeEnabled = container.prefs.doubleTapLikeEnabled,
-                doubleTapEmoji = container.prefs.doubleTapEmoji,
-                reactionSkinTone = container.prefs.reactionSkinTone,
-                reactionHeartColour = container.prefs.reactionHeartColour,
-                reactionOrderManual = container.prefs.reactionOrderManual,
-                reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
-                aiReactionsEnabled = container.prefs.aiReactionsEnabled,
+            proxyUrl = container.prefs.proxyUrl,
+            preloadLastModel = container.prefs.preloadLastModel,
+            nativeAvailable = container.repository.nativeAvailable,
+            voiceModels = container.dataDirs.listVoiceModels(),
+            activeVoiceModelPath = container.prefs.activeVoiceModelPath,
+            voiceAutoRead = container.prefs.voiceAutoRead,
+            onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
+            activeSttModelPath = container.prefs.activeSttModelPath,
+            voiceFolderDisplay = "$folderBase/" +
+                DataDirManager.ModelCategory.TEXT_TO_SPEECH.folderName,
+            sttModels = container.dataDirs.listSttModels(),
+            sttFolderDisplay = "$folderBase/" +
+                DataDirManager.ModelCategory.SPEECH_TO_TEXT.folderName,
+            tempWarningEnabled = container.prefs.tempWarningEnabled,
+            avatarSize = container.prefs.avatarSize,
+            chatFontSizeSp = container.prefs.chatFontSizeSp,
+            doubleTapLikeEnabled = container.prefs.doubleTapLikeEnabled,
+            doubleTapEmoji = container.prefs.doubleTapEmoji,
+            reactionSkinTone = container.prefs.reactionSkinTone,
+            reactionHeartColour = container.prefs.reactionHeartColour,
+            reactionOrderManual = container.prefs.reactionOrderManual,
+            reactionManualOrder = decodeManualOrder(container.prefs.reactionManualOrder),
+            aiReactionsEnabled = container.prefs.aiReactionsEnabled,
             apiProviders = com.vibelocal.app.core.parseGridApiProviders(container.prefs.gridApiProviders),
-            )
-        }
-        refreshModels()
+        )
     }
 
     // ------------------------------------------------------------ reactions
@@ -428,7 +498,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Re-reads the voice models (a .onnx dropped into Text to speech/ appears). */
     fun refreshVoiceModels() {
-        _state.update { it.copy(voiceModels = container.dataDirs.listVoiceModels()) }
+        viewModelScope.launch {
+            val models = withContext(scanIo) {
+                container.dataDirs.listVoiceModels()
+            }
+            _state.update { it.copy(voiceModels = models) }
+        }
     }
 
     /** Selects the voice model the local engine will use when it lands. */
@@ -439,7 +514,12 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Re-reads the STT models (a .bin dropped into Speech to text/ appears). */
     fun refreshSttModels() {
-        _state.update { it.copy(sttModels = container.dataDirs.listSttModels()) }
+        viewModelScope.launch {
+            val models = withContext(scanIo) {
+                container.dataDirs.listSttModels()
+            }
+            _state.update { it.copy(sttModels = models) }
+        }
     }
 
     /** Selects the speech-to-text model the local engine will use when it lands. */
@@ -760,14 +840,6 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
          * actually in use — the app-private fallback while file access
          * is missing, the saved folder when it is unavailable.
          */
-        private fun modelsDirDisplay(container: AppContainer): String {
-            val folder = container.dataDirs.modelsFolderInfo()
-            return when (folder.state) {
-                DataDirManager.ModelsFolderState.PERMISSION_NEEDED ->
-                    folder.fallbackPath ?: folder.displayPath
-                else -> folder.displayPath
-            }
-        }
 
         /** Same version read as App Info (name + build number). */
         private fun readAppVersion(container: AppContainer): String {
