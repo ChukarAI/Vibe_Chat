@@ -104,6 +104,8 @@ import com.vibelocal.app.ui.theme.kimiSoftShadow
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.ui.theme.statusWarningColor
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
@@ -1684,14 +1686,26 @@ private fun ThinkingLevelWheel(
                     .size(6.dp)
                     .background(MaterialTheme.colorScheme.primary, CircleShape),
             )
-            labels.forEachIndexed { index, label ->
-                // Nearest virtual copy of this label to the
-                // ever-advancing wheel position: after the last
-                // level, the first label waits one step below
-                // the slot and rolls into it.
-                val cycle = ((animated - index) / labels.size).roundToInt()
-                val distance = index + cycle * labels.size - animated
-                val closeness = (1f - kotlin.math.abs(distance)).coerceIn(0f, 1f)
+            // Render every virtual slot near the centre, not
+            // one nearest copy per label. The wheel is a loop:
+            // with Off/On the centred label's pair sits both
+            // above and below it, and after Deep the next slot
+            // below is Off again. Drawing only each label's
+            // nearest copy made that copy teleport from above
+            // the slot to below it mid-turn (the visible snap,
+            // user 2026-12-24). Virtual slots enter and leave
+            // at |distance| = 1.5 with alpha tapered to zero,
+            // so copies appear and vanish invisibly at the
+            // faded edges instead of jumping.
+            val firstVirtual = ceil(animated - 1.5f).toInt()
+            val lastVirtual = floor(animated + 1.5f).toInt()
+            for (virtual in firstVirtual..lastVirtual) {
+                val index =
+                    ((virtual % labels.size) + labels.size) % labels.size
+                val label = labels[index]
+                val distance = virtual - animated
+                val absDistance = kotlin.math.abs(distance)
+                val closeness = (1f - absDistance).coerceIn(0f, 1f)
                 Column(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -1704,7 +1718,15 @@ private fun ThinkingLevelWheel(
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(-1.6f, 0.5f)
                             rotationZ = -distance * 13f
                             translationY = distance * 38.dp.toPx()
-                            alpha = 0.14f + 0.86f * closeness
+                            alpha = if (absDistance <= 1f) {
+                                0.14f + 0.86f * closeness
+                            } else {
+                                // Taper the neighbour ghost to
+                                // nothing by the 1.5-slot edge
+                                // where its copy is dropped.
+                                0.14f * (1f - (absDistance - 1f) * 2f)
+                                    .coerceIn(0f, 1f)
+                            }
                             val s = 0.78f + 0.22f * closeness
                             scaleX = s
                             scaleY = s
