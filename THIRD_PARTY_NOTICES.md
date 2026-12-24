@@ -363,12 +363,17 @@ llama.cpp is distributed under the MIT License.
 
 ## bitnet.cpp (microsoft/BitNet)
 
-The bitnet.cpp sidecar server (`libbitnet_server.so`, built by the
-`bitnet-server-android` CI job) is built from microsoft/BitNet at
-commit `0b341e582afbf9e1011f24744b554c96a3477eb5`, including its
-`3rdparty/llama.cpp` submodule (isHuangXin/llama.cpp fork at
-`390c307752ab78fd8189f359d6954c9ba1be74af`). BitNet is distributed
-under the MIT License:
+The bitnet.cpp sidecar server (`libbitnet_server.so`, sha256
+`7f8ef0b6c73061fcb50465d2ded300a8b90da15cd629e614285f783c9c3a63d4`)
+is the SDT-patched build from ChukarAI/BitNet branch `sdt/stage-6`
+(kernel commit `c02803f`, builder `52e69ec`): llama-server for
+Android arm64 from the patched `3rdparty/llama.cpp` tree
+(isHuangXin/llama.cpp fork at
+`390c307752ab78fd8189f359d6954c9ba1be74af` plus
+`src/sdt/llama-patch/0001-sdt-ggml-registration-and-loader.patch`),
+serving both SDT qwen3 models and BitNet I2_S. Upstream
+microsoft/BitNet commit `0b341e582afbf9e1011f24744b554c96a3477eb5`.
+BitNet is distributed under the MIT License:
 
 ```
 MIT License

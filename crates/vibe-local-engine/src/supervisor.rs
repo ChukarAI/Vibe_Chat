@@ -4358,11 +4358,9 @@ fn load_bitnet_model(
         .android_lib_dir
         .as_deref()
         .is_some_and(|dir| binary.starts_with(dir));
-    if is_sdt && packaged {
-        anyhow::bail!(
-            "SDT chat needs the SDT-patched server binary, which is not packaged yet; the in-app SDT speed test still works"
-        );
-    }
+    // The packaged sidecar is the SDT-patched build (ChukarAI/BitNet
+    // sdt/stage-6): it serves SDT qwen3 models and BitNet I2_S from
+    // the same binary, so SDT chat loads here directly.
     let file_name = std::path::Path::new(&req.path)
         .file_name()
         .map(|n| n.to_string_lossy().to_ascii_lowercase())
