@@ -1165,6 +1165,7 @@
     <string name="settings_background_particles_always">شکل‌های بالا‌رونده همیشه روشن</string>
     <string name="settings_background_particles_always_body">شکل‌های بالا‌رونده را پشت کل چت نگه دار، نه فقط صفحهٔ خالی خانه. وقتی مدل می‌خوابد، به z تبدیل می‌شوند.</string>
     <string name="settings_background_shape">شکل</string>
+    <string name="settings_background_shape_none">خاموش</string>
     <string name="settings_background_shape_circle">دایره</string>
     <string name="settings_background_shape_heart">قلب</string>
     <string name="settings_background_shape_star">ستاره</string>

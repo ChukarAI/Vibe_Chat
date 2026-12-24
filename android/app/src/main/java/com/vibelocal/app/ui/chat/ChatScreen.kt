@@ -268,6 +268,7 @@ import kotlin.math.roundToInt
 import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
+import com.vibelocal.app.data.ParticleShape
 import com.vibelocal.app.data.SurfaceEffect
 import com.vibelocal.app.data.ToolConfirmationGate
 import com.vibelocal.app.data.format
@@ -1692,20 +1693,30 @@ fun ChatScreen(
             modifier = Modifier.fillMaxSize(),
         )
         val zFieldVisible = (wakeActive || zzzFallLinger) &&
-            (state.messages.isNotEmpty() || chatBackground.particlesAlwaysOn)
+            (state.messages.isNotEmpty() ||
+                (chatBackground.particlesAlwaysOn &&
+                    chatBackground.particleShape !=
+                    ParticleShape.NONE))
         // Shapes rise back as soon as the z field leaves: the
         // fall already ran during loading (1 s hang + 1.4 s
         // fall) and zzzFallLinger held the field for it, so an
         // extra return delay only left the background bare for
         // seconds after the model was awake.
-        RisingParticles(
-            active = !zFieldVisible &&
-                (chatBackground.particlesAlwaysOn ||
-                    (state.messages.isEmpty() && !state.sending)),
-            paused = false,
-            modifier = Modifier.fillMaxSize(),
-            shape = chatBackground.particleShape,
-        )
+        // Shape = Off removes the field entirely, empty home
+        // included (user, 2026-12-24): not composed at all, so
+        // no clock, no Canvas, no CPU wakeups behind the chat.
+        if (chatBackground.particleShape !=
+            ParticleShape.NONE
+        ) {
+            RisingParticles(
+                active = !zFieldVisible &&
+                    (chatBackground.particlesAlwaysOn ||
+                        (state.messages.isEmpty() && !state.sending)),
+                paused = false,
+                modifier = Modifier.fillMaxSize(),
+                shape = chatBackground.particleShape,
+            )
+        }
         if (zFieldVisible) {
             WakeZParticles(
                 loading = state.loadingModel || zzzFallLinger,

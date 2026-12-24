@@ -1340,15 +1340,23 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
             BackgroundSwipeCard(
                 title = stringResource(R.string.settings_background_shape),
                 labels = listOf(
+                    stringResource(R.string.settings_background_shape_none),
                     stringResource(R.string.settings_background_shape_circle),
                     stringResource(R.string.settings_background_shape_heart),
                     stringResource(R.string.settings_background_shape_star),
                 ),
                 selectedIndex = background.particleShape.ordinal,
                 onSelect = { index ->
+                    val shape = ParticleShape.entries[index]
                     viewModel.setChatBackground(
                         background.copy(
-                            particleShape = ParticleShape.entries[index],
+                            particleShape = shape,
+                            // Off silences the field everywhere,
+                            // empty home included; always-on
+                            // must not resurrect it later.
+                            particlesAlwaysOn =
+                                background.particlesAlwaysOn &&
+                                    shape != ParticleShape.NONE,
                         ),
                     )
                 },
@@ -1386,7 +1394,11 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
             }
             Spacer(Modifier.width(16.dp))
             VibeSwitch(
-                checked = background.particlesAlwaysOn,
+                checked = background.particlesAlwaysOn &&
+                    background.particleShape != ParticleShape.NONE,
+                // Nothing to keep always-on while the shape is
+                // Off; picking a shape re-enables the toggle.
+                enabled = background.particleShape != ParticleShape.NONE,
                 onCheckedChange = {
                     viewModel.setChatBackground(background.copy(particlesAlwaysOn = it))
                 },
@@ -2152,6 +2164,7 @@ private fun AppearancePreview(
                     // dissolves the pattern with the bubbles.
                     fadeBottomEdge = false,
                 )
+                if (state.chatBackground.particleShape != ParticleShape.NONE) {
                 RisingParticles(
                     // The preview always shows the chosen shape
                     // so swiping the Shape card is visible here
@@ -2164,6 +2177,7 @@ private fun AppearancePreview(
                     modifier = Modifier.fillMaxSize(),
                     shape = state.chatBackground.particleShape,
                 )
+                }
             }
             Column(
                 modifier = Modifier

@@ -1159,6 +1159,7 @@
     <string name="settings_background_particles_always">Aufsteigende Formen immer ein</string>
     <string name="settings_background_particles_always_body">Behalte die aufsteigenden Formen hinter dem ganzen Chat, nicht nur dem leeren Start. Sie werden zu z, während das Modell schläft.</string>
     <string name="settings_background_shape">Form</string>
+    <string name="settings_background_shape_none">Aus</string>
     <string name="settings_background_shape_circle">Kreise</string>
     <string name="settings_background_shape_heart">Herzen</string>
     <string name="settings_background_shape_star">Sterne</string>

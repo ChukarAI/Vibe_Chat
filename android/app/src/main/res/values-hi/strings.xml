@@ -1159,6 +1159,7 @@
     <string name="settings_background_particles_always">उठती आकृतियाँ हमेशा चालू</string>
     <string name="settings_background_particles_always_body">उठती आकृतियाँ केवल खाली होम के पीछे नहीं, पूरी चैट के पीछे रखें। model सोते समय वे z बन जाती हैं।</string>
     <string name="settings_background_shape">आकृति</string>
+    <string name="settings_background_shape_none">बंद</string>
     <string name="settings_background_shape_circle">वृत्त</string>
     <string name="settings_background_shape_heart">दिल</string>
     <string name="settings_background_shape_star">तारे</string>

@@ -9,8 +9,10 @@ package com.vibelocal.app.data
  *
  * - [particlesAlwaysOn]: the rising shapes that normally live
  *   on the empty home stay up behind the whole chat.
- * - [particleShape]: what rises — the original dots, hearts,
- *   or the four-point star from the middle of the VL logo.
+ * - [particleShape]: what rises — nothing at all ([ParticleShape.NONE],
+ *   the only way to silence the empty-home field too), the
+ *   original dots, hearts, or the four-point star from the
+ *   middle of the VL logo.
  *   When the model falls asleep the shapes become the rising
  *   "z" field; on wake the z's fall and, a beat later, the
  *   shapes rise back in from the bottom.
@@ -20,6 +22,7 @@ package com.vibelocal.app.data
  *   opacity so bubbles never fight it.
  */
 enum class ParticleShape {
+    NONE,
     CIRCLE,
     HEART,
     STAR,

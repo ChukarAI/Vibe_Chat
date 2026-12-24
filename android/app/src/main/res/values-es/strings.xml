@@ -1159,6 +1159,7 @@
     <string name="settings_background_particles_always">Formas ascendentes siempre activadas</string>
     <string name="settings_background_particles_always_body">Mantener las formas ascendentes tras todo el chat, no solo en el inicio vacío. Se convierten en z cuando el modelo duerme.</string>
     <string name="settings_background_shape">Forma</string>
+    <string name="settings_background_shape_none">Desactivado</string>
     <string name="settings_background_shape_circle">Círculos</string>
     <string name="settings_background_shape_heart">Corazones</string>
     <string name="settings_background_shape_star">Estrellas</string>

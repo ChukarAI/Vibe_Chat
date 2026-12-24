@@ -1228,6 +1228,7 @@
     <string name="settings_background_particles_always">Rising shapes always on</string>
     <string name="settings_background_particles_always_body">Keep the rising shapes behind the whole chat, not just the empty home. They become z\'s while the model sleeps.</string>
     <string name="settings_background_shape">Shape</string>
+    <string name="settings_background_shape_none">Off</string>
     <string name="settings_background_shape_circle">Circles</string>
     <string name="settings_background_shape_heart">Hearts</string>
     <string name="settings_background_shape_star">Stars</string>

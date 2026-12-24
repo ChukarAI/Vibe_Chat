@@ -985,7 +985,8 @@ fun RisingParticles(
     )
     val timeState = remember { mutableFloatStateOf(0f) }
     val visible = LocalVibeAnimationsVisible.current
-    val running = active && !paused && !reduced && resumed && visible
+    val running = active && shape != ParticleShape.NONE &&
+        !paused && !reduced && resumed && visible
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         val startMs = System.currentTimeMillis()
@@ -1012,6 +1013,12 @@ fun RisingParticles(
     // One reused path for hearts/stars: a fresh Path per particle
     // per frame was ~880 allocations a second while always-on.
     val shapePath = remember { Path() }
+    // Shape = Off (user, 2026-12-24: the background was always
+    // alive with no way to disable it): no Canvas at all, and
+    // the clock above never runs, so nothing renders and no
+    // CPU wakes for the field. Call sites also skip composing
+    // this entirely when off; this is the belt to that brace.
+    if (shape == ParticleShape.NONE) return
     Canvas(
         modifier = modifier
             .fillMaxSize()
@@ -1049,6 +1056,7 @@ fun RisingParticles(
             val colour = (if (index % 3 == 0) bubble else tint)
                 .copy(alpha = seed.alpha * edgeFade * fade)
             when (shape) {
+                ParticleShape.NONE -> Unit
                 ParticleShape.CIRCLE -> drawCircle(
                     color = colour,
                     radius = seed.radiusDp.dp.toPx(),
