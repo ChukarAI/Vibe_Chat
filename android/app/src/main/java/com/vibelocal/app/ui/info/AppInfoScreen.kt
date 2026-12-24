@@ -17,8 +17,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,8 +28,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,6 +55,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.vibelocal.app.R
@@ -69,7 +72,6 @@ import com.vibelocal.app.ui.common.EaseOutQuint
 import com.vibelocal.app.ui.common.RisingParticles
 import com.vibelocal.app.ui.common.rememberLifecycleResumed
 import com.vibelocal.app.ui.common.rememberReducedMotion
-import com.vibelocal.app.ui.common.topScrollFade
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 import kotlin.math.PI
@@ -140,7 +142,7 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
@@ -154,116 +156,161 @@ fun AppInfoScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
                 .height(420.dp)
                 .align(Alignment.TopCenter),
         )
-        val listState = rememberLazyListState()
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().topScrollFade(listState),
-            contentPadding = PaddingValues(
-                start = 24.dp,
-                end = 24.dp,
-                top = 24.dp,
-                bottom = 40.dp,
-            ),
-        ) {
-            item {
-                CascadeItem(index = 0) {
-                    BackTopBar(
-                        title = stringResource(R.string.info_title),
-                        onBack = onBack,
-                    )
-                }
+        // Fixed one-screen page (user, 2026-12-24: it scrolled
+        // slightly, make it fixed). The logo shrinks with the
+        // available height and the gaps between sections are
+        // flexible, so on a normal phone everything fits with
+        // no scroll at all. Only a genuinely short viewport
+        // (small height or a large system font) falls back to
+        // scrolling, so the licence line is never clipped.
+        val fontScale = LocalDensity.current.fontScale
+        val effectiveHeight = maxHeight - 240.dp * (fontScale - 1f)
+        val logoSize = (effectiveHeight - 590.dp).coerceIn(140.dp, 230.dp)
+        val onCopyVersion = {
+            clipboard.setText(
+                AnnotatedString(
+                    context.getString(R.string.info_version, version),
+                ),
+            )
+            versionCopied = true
+        }
+        if (effectiveHeight >= 690.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+            ) {
+                AboutContent(
+                    onBack = onBack,
+                    versionCopied = versionCopied,
+                    onCopyVersion = onCopyVersion,
+                    openUrl = ::openUrl,
+                    logoSize = logoSize,
+                    flexible = true,
+                )
             }
-            item {
-                CascadeItem(index = 1) {
-                    LogoHero(
-                        versionCopied = versionCopied,
-                        onCopyVersion = {
-                            clipboard.setText(
-                                AnnotatedString(
-                                    context.getString(R.string.info_version, version),
-                                ),
-                            )
-                            versionCopied = true
-                        },
-                    )
-                }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 20.dp),
+            ) {
+                AboutContent(
+                    onBack = onBack,
+                    versionCopied = versionCopied,
+                    onCopyVersion = onCopyVersion,
+                    openUrl = ::openUrl,
+                    logoSize = logoSize,
+                    flexible = false,
+                )
             }
-            item {
-                CascadeItem(index = 2) {
-                    Column {
-                        Spacer(Modifier.height(36.dp))
-                        SectionLabel(stringResource(R.string.info_about_title))
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = stringResource(R.string.info_about),
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                lineHeight = 24.sp,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.AboutContent(
+    onBack: () -> Unit,
+    versionCopied: Boolean,
+    onCopyVersion: () -> Unit,
+    openUrl: (String) -> Unit,
+    logoSize: Dp,
+    flexible: Boolean,
+) {
+    CascadeItem(index = 0) {
+        BackTopBar(
+            title = stringResource(R.string.info_title),
+            onBack = onBack,
+        )
+    }
+    CascadeItem(index = 1) {
+        LogoHero(
+            versionCopied = versionCopied,
+            onCopyVersion = onCopyVersion,
+            logoSize = logoSize,
+        )
+    }
+    if (flexible) {
+        Spacer(Modifier.weight(1f))
+    } else {
+        Spacer(Modifier.height(10.dp))
+    }
+    CascadeItem(index = 2) {
+        Column {
+            SectionLabel(stringResource(R.string.info_about_title))
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.info_about),
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    lineHeight = 24.sp,
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+    if (flexible) {
+        Spacer(Modifier.weight(1f))
+    } else {
+        Spacer(Modifier.height(12.dp))
+    }
+    CascadeItem(index = 3) {
+        Column {
+            Hairline()
+            Spacer(Modifier.height(12.dp))
+            SectionLabel(stringResource(R.string.info_links_title))
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                AboutLinkTile(
+                    iconRes = R.drawable.ic_keyline_code,
+                    label = stringResource(R.string.info_link_repo_short),
+                    onClick = { openUrl(REPO_URL) },
+                    modifier = Modifier.weight(1f),
+                )
+                AboutLinkTile(
+                    iconRes = R.drawable.ic_keyline_globe,
+                    label = stringResource(R.string.info_link_hf),
+                    onClick = { openUrl(HF_URL) },
+                    modifier = Modifier.weight(1f),
+                )
+                AboutLinkTile(
+                    iconRes = R.drawable.ic_keyline_cpu,
+                    label = stringResource(R.string.info_link_llama_short),
+                    onClick = { openUrl(LLAMA_URL) },
+                    modifier = Modifier.weight(1f),
+                )
             }
-            item {
-                CascadeItem(index = 3) {
-                    Column {
-                        Spacer(Modifier.height(30.dp))
-                        Hairline()
-                        Spacer(Modifier.height(26.dp))
-                        SectionLabel(stringResource(R.string.info_links_title))
-                        Spacer(Modifier.height(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            AboutLinkTile(
-                                iconRes = R.drawable.ic_keyline_code,
-                                label = stringResource(R.string.info_link_repo_short),
-                                onClick = { openUrl(REPO_URL) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            AboutLinkTile(
-                                iconRes = R.drawable.ic_keyline_globe,
-                                label = stringResource(R.string.info_link_hf),
-                                onClick = { openUrl(HF_URL) },
-                                modifier = Modifier.weight(1f),
-                            )
-                            AboutLinkTile(
-                                iconRes = R.drawable.ic_keyline_cpu,
-                                label = stringResource(R.string.info_link_llama_short),
-                                onClick = { openUrl(LLAMA_URL) },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
-            }
-            item {
-                CascadeItem(index = 4) {
-                    Column {
-                        Spacer(Modifier.height(30.dp))
-                        Hairline()
-                        Spacer(Modifier.height(26.dp))
-                        SectionLabel(stringResource(R.string.info_license_title))
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_keyline_shield_check),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(Modifier.size(10.dp))
-                            Text(
-                                text = stringResource(R.string.info_license),
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    lineHeight = 20.sp,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
-                }
+        }
+    }
+    if (flexible) {
+        Spacer(Modifier.weight(1f))
+    } else {
+        Spacer(Modifier.height(12.dp))
+    }
+    CascadeItem(index = 4) {
+        Column {
+            Hairline()
+            Spacer(Modifier.height(12.dp))
+            SectionLabel(stringResource(R.string.info_license_title))
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_shield_check),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.size(10.dp))
+                Text(
+                    text = stringResource(R.string.info_license),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        lineHeight = 20.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -340,7 +387,7 @@ private fun WanderingHalo(dark: Boolean, modifier: Modifier = Modifier) {
  * a transient caption confirms it.
  */
 @Composable
-private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
+private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit, logoSize: Dp) {
     val reduced = rememberReducedMotion()
     val scheme = MaterialTheme.colorScheme
     val copyDesc = stringResource(R.string.info_version_copy)
@@ -356,13 +403,13 @@ private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(6.dp))
         Image(
             painter = painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = stringResource(R.string.info_logo_desc),
             colorFilter = ColorFilter.tint(scheme.primary),
             modifier = Modifier
-                .size(230.dp)
+                .size(logoSize)
                 .scale(markScale)
                 .semantics { contentDescription = copyDesc }
                 .clickable(
@@ -378,7 +425,7 @@ private fun LogoHero(versionCopied: Boolean, onCopyVersion: () -> Unit) {
             animationSpec = if (reduced) snap() else tween(240, easing = EaseOutQuint),
             label = "aboutCopiedCaption",
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Row(
             modifier = Modifier.alpha(captionAlpha),
             verticalAlignment = Alignment.CenterVertically,
@@ -455,7 +502,7 @@ private fun AboutLinkTile(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(72.dp)
+                .height(64.dp)
                 .offset(y = lift.dp)
                 .scale(tileScale)
                 .then(kimiSoftShadow(shape, 6.dp))
