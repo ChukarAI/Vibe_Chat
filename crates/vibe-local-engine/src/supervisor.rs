@@ -8086,7 +8086,7 @@ mod tests {
         // Expensive KV (Qwen3-4B class, ~147 KiB/token): pool
         // capped by the 768 MiB budget, never below ctx.
         let pool = kv_pool_ctx(4096, 8, Some(147 * 1024));
-        assert!(pool >= 4096 && pool < 8192, "{pool}");
+        assert!((4096..8192).contains(&pool), "{pool}");
         assert!(pool as u64 * 147 * 1024 <= KV_POOL_BUDGET_BYTES + 147 * 1024);
         // Single slot never grows.
         assert_eq!(kv_pool_ctx(4096, 1, Some(1024)), 4096);

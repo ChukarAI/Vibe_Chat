@@ -3681,7 +3681,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val loaded = container.chatHistory.load(id)
             val active = activeGenerations[id]
             val origin = active?.origin
-            val session = loaded ?: origin?.let {
+            val loadedSession = loaded ?: origin?.let {
                 // First reply still generating: nothing stored
                 // yet, so the origin snapshot is the session.
                 ChatSession(
@@ -3703,9 +3703,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             val session = if (origin != null &&
                 id !in _state.value.generatingSessionIds
             ) {
-                container.chatHistory.load(id) ?: session
+                container.chatHistory.load(id) ?: loadedSession
             } else {
-                session
+                loadedSession
             }
             val pal = session.palId?.let { palId ->
                 container.pals.list().firstOrNull { it.id == palId }
