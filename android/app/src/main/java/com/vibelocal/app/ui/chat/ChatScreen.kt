@@ -3389,11 +3389,11 @@ private fun StreamingBubble(
     // the end, so they read Reading... until the answer.
     val prefill = text.isEmpty() && thinking.isEmpty() && chunks == 0
     // SDT thinking is off and its prefill is long: until the
-    // first visible token the honest label is that the prompt
-    // is being read and the first token is still coming, even
-    // if a stray thinking delta arrived. An empty Thinking
-    // header for minutes is what this replaces.
-    val sdtWaitingFirstToken = sdt && text.isEmpty()
+    // first visible token it shows the same Reading label as
+    // every other model (user, 2026-12-25), even if a stray
+    // thinking delta arrived. An empty Thinking header for
+    // minutes is what this avoids.
+    val sdtReading = sdt && text.isEmpty()
     // Speed/elapsed is Pro-mode information; beginners just
     // see the label and the skeleton lines.
     val speedLine = if (proMode && elapsedSecs >= 1L) {
@@ -3459,9 +3459,8 @@ private fun StreamingBubble(
                         DecodeText(
                             label = stringResource(
                                 when {
-                                    sdtWaitingFirstToken ->
-                                        R.string.chat_sdt_waiting_first_token
-                                    prefill -> R.string.chat_reading
+                                    sdtReading || prefill ->
+                                        R.string.chat_reading
                                     else -> R.string.chat_thinking
                                 },
                             ),
@@ -3579,7 +3578,8 @@ private fun StreamingBubble(
                                         // in as they stream.
                                         enabled = proMode &&
                                             !thinkingExpanded &&
-                                            !prefill,
+                                            !prefill &&
+                                            !sdtReading,
                                     ) { onThinkingExpandedChange(true) },
                                 slideOut = { thinkingReveal.value },
                             )

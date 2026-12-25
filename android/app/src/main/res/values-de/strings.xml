@@ -457,7 +457,6 @@
     <string name="picker_unloading">Wird entladen…</string>
     <string name="chat_thinking">Denkt nach...</string>
     <string name="chat_reading">Liest...</string>
-    <string name="chat_sdt_waiting_first_token">Wartet auf das erste Token...</string>
     <string name="chat_table_see_more">Mehr sehen</string>
     <string name="chat_table_title">Tabelle</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

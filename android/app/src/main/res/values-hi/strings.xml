@@ -457,7 +457,6 @@
     <string name="picker_unloading">अनलोड हो रहा है…</string>
     <string name="chat_thinking">सोच रहा है...</string>
     <string name="chat_reading">पढ़ रहा है...</string>
-    <string name="chat_sdt_waiting_first_token">पहले टोकन का इंतज़ार है...</string>
     <string name="chat_table_see_more">और देखें</string>
     <string name="chat_table_title">तालिका</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

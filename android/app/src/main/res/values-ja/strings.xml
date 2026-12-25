@@ -457,7 +457,6 @@
     <string name="picker_unloading">アンロード中…</string>
     <string name="chat_thinking">考え中...</string>
     <string name="chat_reading">読み取り中...</string>
-    <string name="chat_sdt_waiting_first_token">最初のトークンを待っています...</string>
     <string name="chat_table_see_more">もっと見る</string>
     <string name="chat_table_title">表</string>
     <string name="chat_streaming_elapsed">%1$ds</string>

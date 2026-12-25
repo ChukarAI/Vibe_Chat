@@ -457,7 +457,6 @@
     <string name="picker_unloading">卸载中…</string>
     <string name="chat_thinking">思考中...</string>
     <string name="chat_reading">阅读中...</string>
-    <string name="chat_sdt_waiting_first_token">正在等待首个 token...</string>
     <string name="chat_table_see_more">查看更多</string>
     <string name="chat_table_title">表格</string>
     <string name="chat_streaming_elapsed">%1$ds</string>
