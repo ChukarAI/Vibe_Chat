@@ -387,9 +387,19 @@ fun ModelPalPickerSheet(
                     modifier = Modifier
                         .weight(1f, fill = false)
                         .heightIn(max = listMaxHeight)
+                        // horizontalBleed = the card's 24 dp side
+                        // padding, so the fade spans the full card
+                        // width. The selected row's glider paints
+                        // 12 dp into that padding on each side
+                        // (and the action disc's shadow spreads
+                        // past the list too); a fade only as wide
+                        // as the list left those corners unfaded
+                        // and square-cut at the edge (user,
+                        // 2026-12-25).
                         .topScrollFade(
                             pickerScrollState,
                             background = MaterialTheme.colorScheme.surface,
+                            horizontalBleed = 24.dp,
                         )
                         // Same fade at the bottom (user,
                         // 2026-12-18): the last visible row
@@ -398,6 +408,7 @@ fun ModelPalPickerSheet(
                         .bottomScrollFade(
                             pickerScrollState,
                             background = MaterialTheme.colorScheme.surface,
+                            horizontalBleed = 24.dp,
                         )
                         .onGloballyPositioned {
                             pickerViewportHeightPx = it.size.height

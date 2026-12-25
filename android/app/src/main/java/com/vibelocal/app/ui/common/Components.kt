@@ -462,13 +462,24 @@ fun PalColorDot(colorHex: String, modifier: Modifier = Modifier) {
  * [background] must be the colour actually behind the list:
  * the page background by default, the sheet/dialog/card
  * container colour for a list nested inside one.
+ *
+ * [horizontalBleed] extends the fade rect past both sides of
+ * the list. Needed when list content paints outside the
+ * list's own width — the model picker's selected-row glider
+ * extends 12 dp into the card padding on each side, and a
+ * fade only as wide as the list left those corners unfaded,
+ * hard-cut square at the viewport edge (user, 2026-12-25).
+ * Drawing past the layout bounds is fine here: no ancestor
+ * between the list and the card clips horizontally, and the
+ * card's own rounded clip still bounds the result.
  */
 @Composable
 fun Modifier.topScrollFade(
     lazyListState: LazyListState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier = topScrollFadePx(background, height) { heightPx ->
+    horizontalBleed: Dp = 0.dp,
+): Modifier = topScrollFadePx(background, height, horizontalBleed) { heightPx ->
     if (lazyListState.firstVisibleItemIndex > 0) {
         heightPx
     } else {
@@ -483,13 +494,15 @@ fun Modifier.topScrollFade(
     scrollState: ScrollState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier = topScrollFadePx(background, height) { heightPx ->
+    horizontalBleed: Dp = 0.dp,
+): Modifier = topScrollFadePx(background, height, horizontalBleed) { heightPx ->
     scrollState.value.toFloat().coerceIn(0f, heightPx)
 }
 
 private fun Modifier.topScrollFadePx(
     background: Color,
     height: Dp,
+    horizontalBleed: Dp,
     // Scroll offset in px, bounded by the fade height passed in.
     // Read inside drawWithContent so scrolling invalidates only
     // the draw, never recomposition.
@@ -500,6 +513,7 @@ private fun Modifier.topScrollFadePx(
     if (heightPx <= 0f) return@drawWithContent
     val alpha = (offsetPx(heightPx) / heightPx).coerceIn(0f, 1f)
     if (alpha > 0.003f) {
+        val bleedPx = horizontalBleed.toPx()
         drawRect(
             brush = Brush.verticalGradient(
                 0f to background.copy(alpha = alpha),
@@ -508,7 +522,11 @@ private fun Modifier.topScrollFadePx(
                 startY = 0f,
                 endY = heightPx,
             ),
-            size = androidx.compose.ui.geometry.Size(size.width, heightPx),
+            topLeft = Offset(-bleedPx, 0f),
+            size = androidx.compose.ui.geometry.Size(
+                size.width + bleedPx * 2f,
+                heightPx,
+            ),
         )
     }
 }
@@ -528,7 +546,8 @@ fun Modifier.bottomScrollFade(
     lazyListState: LazyListState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier = bottomScrollFadePx(background, height) { heightPx ->
+    horizontalBleed: Dp = 0.dp,
+): Modifier = bottomScrollFadePx(background, height, horizontalBleed) { heightPx ->
     val info = lazyListState.layoutInfo
     val last = info.visibleItemsInfo.lastOrNull()
         ?: return@bottomScrollFadePx 0f
@@ -549,7 +568,8 @@ fun Modifier.bottomScrollFade(
     scrollState: ScrollState,
     background: Color = MaterialTheme.colorScheme.background,
     height: Dp = 40.dp,
-): Modifier = bottomScrollFadePx(background, height) { heightPx ->
+    horizontalBleed: Dp = 0.dp,
+): Modifier = bottomScrollFadePx(background, height, horizontalBleed) { heightPx ->
     // maxValue is Int.MAX_VALUE until the scrollable first
     // measures; no fade before that, so a short list never
     // flashes one. After measuring it is the exact remaining
@@ -566,6 +586,7 @@ fun Modifier.bottomScrollFade(
 private fun Modifier.bottomScrollFadePx(
     background: Color,
     height: Dp,
+    horizontalBleed: Dp,
     // Remaining scroll in px, bounded by the fade height
     // passed in. Read inside drawWithContent so scrolling
     // invalidates only the draw, never recomposition.
@@ -584,11 +605,14 @@ private fun Modifier.bottomScrollFadePx(
                 startY = size.height - heightPx,
                 endY = size.height,
             ),
-            topLeft = androidx.compose.ui.geometry.Offset(
-                0f,
+            topLeft = Offset(
+                -horizontalBleed.toPx(),
                 size.height - heightPx,
             ),
-            size = androidx.compose.ui.geometry.Size(size.width, heightPx),
+            size = androidx.compose.ui.geometry.Size(
+                size.width + horizontalBleed.toPx() * 2f,
+                heightPx,
+            ),
         )
     }
 }
