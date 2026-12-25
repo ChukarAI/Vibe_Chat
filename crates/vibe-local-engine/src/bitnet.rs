@@ -380,6 +380,17 @@ pub fn server_args(
     cpu_mask: Option<&str>,
     cpu_mask_batch: Option<&str>,
 ) -> Vec<String> {
+    // Same parallel-chat shape as llama-server: the packaged
+    // fork is a modern llama.cpp with --kv-unified (verified in
+    // the shipped binary's strings), so BitNet/SDT chats also
+    // decode in parallel slots over a shared, budget-capped KV
+    // pool instead of queueing behind one sequence.
+    let slots = crate::supervisor::PARALLEL_SLOTS;
+    let pool_ctx = crate::supervisor::kv_pool_ctx(
+        ctx,
+        slots,
+        crate::supervisor::kv_bytes_per_token(model_path),
+    );
     let mut args = vec![
         "-m".to_string(),
         model_path.to_string(),
@@ -388,9 +399,10 @@ pub fn server_args(
         "--port".to_string(),
         internal_port.to_string(),
         "-c".to_string(),
-        ctx.to_string(),
+        pool_ctx.to_string(),
         "-np".to_string(),
-        "1".to_string(),
+        slots.to_string(),
+        "--kv-unified".to_string(),
         "--threads".to_string(),
         threads.to_string(),
         "--threads-batch".to_string(),
@@ -698,7 +710,8 @@ mod tests {
                 "-c",
                 "2048",
                 "-np",
-                "1",
+                "8",
+                "--kv-unified",
                 "--threads",
                 "2",
                 "--threads-batch",

@@ -162,6 +162,16 @@ data class GridJob(
     val replicate: Boolean,
 )
 
+/** One Grid chat prompt and its job's state. */
+data class GridChatEntry(
+    val id: Long,
+    val prompt: String,
+    val phase: GridChatPhase = GridChatPhase.SUBMITTING,
+    val jobId: String? = null,
+    val answer: String? = null,
+    val error: String? = null,
+)
+
 data class GridUiState(
     val coordinator: String = "",
     val key: String = "",
@@ -210,11 +220,10 @@ data class GridUiState(
     val bleSelectedAddress: String? = null,
     val blePairingCode: String? = null,
     val blePairedAddresses: Set<String> = emptySet(),
-    // Chat on the grid (non-streaming llm_batch round trip).
-    val chatPhase: GridChatPhase = GridChatPhase.IDLE,
-    val chatJobId: String? = null,
-    val chatAnswer: String? = null,
-    val chatError: String? = null,
+    // Chat on the grid (non-streaming llm_batch round trips).
+    // Any number run at once: the remote device shares its
+    // speed between them, the phone imposes no slot cap.
+    val chatEntries: List<GridChatEntry> = emptyList(),
     /** User-added API providers (external fallback for the
      * chat model's grid_run; local devices always run first).
      * Keys ride in these objects but are never displayed. */
@@ -669,7 +678,20 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
 
     // ---------------------------------------------------- chat on grid
 
-    private var chatJob: Job? = null
+    private var chatEntrySeq = 0L
+
+    private fun updateChatEntry(
+        id: Long,
+        transform: (GridChatEntry) -> GridChatEntry,
+    ) {
+        _state.update { state ->
+            state.copy(
+                chatEntries = state.chatEntries.map {
+                    if (it.id == id) transform(it) else it
+                },
+            )
+        }
+    }
 
     /**
      * One prompt to the grid as a single llm_batch job
@@ -677,18 +699,23 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
      * when the user picked a first-choice device), then poll
      * the job until done/failed (bounded ~4 minutes) and show
      * the artifact's answer. Non-streaming by design — the UI
-     * labels it as such.
+     * labels it as such. Any number of these run at once: ten
+     * chats against a fast PC model all progress together on
+     * the remote device, each reply landing whole when its
+     * job finishes; the local phone slot limit never applies
+     * here.
      */
     fun sendGridChat(prompt: String) {
         val text = prompt.trim()
-        if (text.isEmpty() || _state.value.chatPhase == GridChatPhase.SUBMITTING ||
-            _state.value.chatPhase == GridChatPhase.WAITING
-        ) return
-        chatJob?.cancel()
-        chatJob = viewModelScope.launch {
-            _state.update {
-                it.copy(chatPhase = GridChatPhase.SUBMITTING, chatAnswer = null, chatError = null, chatJobId = null)
-            }
+        if (text.isEmpty()) return
+        val entryId = ++chatEntrySeq
+        _state.update {
+            it.copy(
+                chatEntries = it.chatEntries +
+                    GridChatEntry(id = entryId, prompt = text),
+            )
+        }
+        viewModelScope.launch {
             val meta = JSONObject()
             // Stored preference is the stable UUID; the
             // coordinator matches priority_nodes against its
@@ -712,17 +739,19 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             val submitted = container.repository.gridSubmitJob(body)
             val jobId = submitted.getOrNull()?.optJSONObject("job")?.optString("id").orEmpty()
             if (submitted.isFailure || jobId.isEmpty()) {
-                _state.update {
+                updateChatEntry(entryId) {
                     it.copy(
-                        chatPhase = GridChatPhase.FAILED,
-                        chatError = submitted.exceptionOrNull()?.message
+                        phase = GridChatPhase.FAILED,
+                        error = submitted.exceptionOrNull()?.message
                             ?: container.appContext
                                 .getString(R.string.grid_coordinator_no_job_id),
                     )
                 }
                 return@launch
             }
-            _state.update { it.copy(chatPhase = GridChatPhase.WAITING, chatJobId = jobId) }
+            updateChatEntry(entryId) {
+                it.copy(phase = GridChatPhase.WAITING, jobId = jobId)
+            }
             refresh(silent = true)
             // Bounded poll: 120 × 2 s. The regular fleet poll keeps
             // the Jobs card honest meanwhile.
@@ -742,21 +771,26 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                 when (jobState) {
                     "done" -> {
                         val artifact = container.repository.gridJobArtifact(jobId)
-                        _state.update {
+                        updateChatEntry(entryId) {
                             it.copy(
-                                chatPhase = if (artifact.isSuccess) GridChatPhase.DONE else GridChatPhase.FAILED,
-                                chatAnswer = artifact.getOrNull()?.let { raw -> stripLlmReport(raw) },
-                                chatError = artifact.exceptionOrNull()?.message,
+                                phase = if (artifact.isSuccess) {
+                                    GridChatPhase.DONE
+                                } else {
+                                    GridChatPhase.FAILED
+                                },
+                                answer = artifact.getOrNull()
+                                    ?.let { raw -> stripLlmReport(raw) },
+                                error = artifact.exceptionOrNull()?.message,
                             )
                         }
                         refresh(silent = true)
                         return@launch
                     }
                     "failed", "cancelled" -> {
-                        _state.update {
+                        updateChatEntry(entryId) {
                             it.copy(
-                                chatPhase = GridChatPhase.FAILED,
-                                chatError = jobError.ifEmpty { "job $jobState" },
+                                phase = GridChatPhase.FAILED,
+                                error = jobError.ifEmpty { "job $jobState" },
                             )
                         }
                         refresh(silent = true)
@@ -764,7 +798,9 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
             }
-            _state.update { it.copy(chatPhase = GridChatPhase.TIMED_OUT) }
+            updateChatEntry(entryId) {
+                it.copy(phase = GridChatPhase.TIMED_OUT)
+            }
         }
     }
 

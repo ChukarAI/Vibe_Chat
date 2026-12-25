@@ -159,19 +159,17 @@ data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
     /** The CURRENT chat's reply is generating (streaming bubble +
      * Stop in the composer). Generation itself is not tied to
-     * the current chat — see [generatingSessionId]. */
+     * the current chat — see [generatingSessionIds]. */
     val sending: Boolean = false,
-    /** The chat whose reply is generating right now, wherever
-     * the user has navigated since sending. Leaving that chat
-     * (another chat, Settings, Models, the drawer) does not
-     * cancel it: the reply is saved to this chat when it lands.
-     * The drawer dot slow-fades for exactly this id. */
-    val generatingSessionId: String? = null,
-    /** Chats whose send is queued behind the running generation
-     * (the engine runs one reply at a time). Their dot also
-     * slow-fades; the generation starts on its own when the
-     * running one finishes. */
-    val queuedSessionIds: Set<String> = emptySet(),
+    /** Chats whose replies are generating right now, wherever
+     * the user has navigated since sending. Any number at
+     * once: they share the one loaded model (parallel slots on
+     * device, the remote server on Grid/API), so each slows as
+     * more join — never a queue in the app, never a cancel.
+     * Leaving a chat does not cancel it; the reply is saved to
+     * its own chat when it lands. Drawer dots slow-fade for
+     * exactly these ids. */
+    val generatingSessionIds: Set<String> = emptySet(),
     /** Chats whose reply finished while the user was in another
      * chat. Solid drawer dot until the chat is opened. Only a
      * reply that actually landed adds an id here — never a
@@ -435,8 +433,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     )
     val state: StateFlow<ChatUiState> = _state.asStateFlow()
 
-    private val _streaming = MutableStateFlow(StreamingReplyState())
-    val streaming: StateFlow<StreamingReplyState> = _streaming.asStateFlow()
+    /** Live stream state per generating chat, keyed by session
+     * id: concurrent chats each keep their own bubble state. */
+    private val _streamingBySession =
+        MutableStateFlow<Map<String, StreamingReplyState>>(emptyMap())
+    val streamingBySession: StateFlow<Map<String, StreamingReplyState>> =
+        _streamingBySession.asStateFlow()
+
+    private fun updateStreaming(
+        key: String,
+        transform: (StreamingReplyState) -> StreamingReplyState,
+    ) {
+        _streamingBySession.update { map ->
+            map + (key to transform(map[key] ?: StreamingReplyState()))
+        }
+    }
+
+    private fun clearStreaming(key: String) {
+        _streamingBySession.update { it - key }
+    }
 
     /** The user is scrolling the chat right now (set by the
      * screen's scroll collector). While true, streaming publishes
@@ -460,34 +475,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /** Live thermal state (5 s poll): the temperature warning reads it. */
     val thermalState: StateFlow<ThermalGovernor.ThermalState> = container.thermalGovernor.state
-
-    private var sendJob: Job? = null
-
-    /**
-     * Multi-message: a follow-up sent while a reply is generating.
-     * The in-flight reply no longer covers everything, so it is
-     * aborted natively (the delta sink starts returning false, the
-     * engine closes the server connection), discarded (never
-     * shown, never spoken), and one fresh generation runs with the
-     * full history — the model then answers taking all messages
-     * into account. The flag is set by [send] and consumed in
-     * [sendInternal]'s finally block; [stop] clears it.
-     */
-    private var followUpPending: Boolean = false
-
-    /**
-     * Generation counter + its cancel switch. Every [sendInternal]
-     * takes the next number; a stale generation's finally block
-     * (stopped, then a new send started before the native call
-     * unwound) must not clear the new generation's state. The
-     * switch is read by the delta sink on the native worker
-     * thread: [stop] and a follow-up set it, and generation stops
-     * at the next delta instead of running to completion.
-     */
-    private var activeGeneration: Int = 0
-
-    @Volatile
-    private var activeStreamCancel: AtomicBoolean? = null
 
     /**
      * Everything a generation needs from the chat it was sent
@@ -513,29 +500,43 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         var compressedCount: Int,
     )
 
-    /** A send queued behind the running generation. */
-    private data class QueuedGeneration(
-        val history: List<ChatMessage>,
-        val images: List<AttachedImage>,
+    /**
+     * One chat's running generation. Any number run at once —
+     * the model is app-level, loaded once, and its parallel
+     * slots (or the Grid/API server) share the compute, so
+     * each chat slows as more join instead of queueing or
+     * cancelling (user, 2026-12-25: unlimited concurrent
+     * chats). Multi-message follow-up state lives here too:
+     * a follow-up aborts this chat's in-flight reply, discards
+     * it, and one fresh generation answers the full history.
+     */
+    private class ActiveGeneration(
+        val key: String,
         val origin: GenerationOrigin,
-    )
+        var history: List<ChatMessage>,
+    ) {
+        val cancel = AtomicBoolean(false)
+        var job: Job? = null
+        var earlyAiReaction: String? = null
+        var followUpPending: Boolean = false
+        var followUpHistory: List<ChatMessage>? = null
+        var followUpImages: List<AttachedImage> = emptyList()
+        /** Chat deleted while generating: the reply must not
+         * resurrect the session when it lands. */
+        var deleted: Boolean = false
+    }
 
-    /** Origin + history of the running generation, if any. */
-    private var activeOrigin: GenerationOrigin? = null
-    private var activeHistory: List<ChatMessage> = emptyList()
+    /** Running generations by session id. */
+    private val activeGenerations = mutableMapOf<String, ActiveGeneration>()
 
-    /** The running generation's chat was deleted: its reply
-     * must not resurrect the session when it lands. */
-    private var activeOriginDeleted: Boolean = false
-
-    /** Sends waiting for the engine, oldest first. */
-    private val generationQueue = ArrayDeque<QueuedGeneration>()
-
-    /** Follow-up history captured when it was sent, so the
-     * restart answers the right chat even if the user has
-     * navigated away since. */
-    private var followUpHistory: List<ChatMessage>? = null
-    private var followUpImages: List<AttachedImage> = emptyList()
+    private fun syncGeneratingState() {
+        _state.update {
+            it.copy(
+                generatingSessionIds = activeGenerations.keys.toSet(),
+                sending = it.currentSessionId in activeGenerations,
+            )
+        }
+    }
 
     private fun captureOrigin(): GenerationOrigin {
         val s = _state.value
@@ -1259,20 +1260,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             hasAttachments = hasAttachments,
             replyTo = replyTo,
         )
-        // Multi-message: a follow-up while a reply is generating does
-        // NOT start a second generation (the engine runs one at a
-        // time). The message is appended, the flag marks the
+        // Multi-message: a follow-up while THIS chat's reply is
+        // generating does not start a second generation for the
+        // same chat. The message is appended, the flag marks the
         // in-flight reply stale, and the cancel switch aborts it
         // natively at the next delta; its partial text is discarded
-        // and one fresh generation runs with the full history. The
-        // reply gate cannot trigger here — a generation is running,
-        // so a model is loaded.
-        if (_state.value.sending) {
-            followUpPending = true
-            followUpHistory = history
-            followUpImages = _state.value.attachedImages
-            activeHistory = history
-            activeStreamCancel?.set(true)
+        // and one fresh generation runs with the full history.
+        // Other chats generating at the same time are untouched.
+        // The reply gate cannot trigger here — a generation is
+        // running, so a model is loaded.
+        val activeHere = _state.value.currentSessionId
+            ?.let { activeGenerations[it] }
+        if (activeHere != null) {
+            activeHere.followUpPending = true
+            activeHere.followUpHistory = history
+            activeHere.followUpImages = _state.value.attachedImages
+            activeHere.history = history
+            activeHere.cancel.set(true)
             _state.update { it.copy(messages = history) }
             persistCurrent()
             return
@@ -1287,7 +1291,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // polled every 5 s; while it is still null we do not know, so
         // the send goes through and the engine answers honestly.
         val status = _state.value.status
-        if (status != null && status.loadedModel == null) {
+        if (status != null && status.loadedModel == null &&
+            activeGenerations.isEmpty()
+        ) {
             _state.update { it.copy(messages = history, replyGate = true) }
             persistCurrent()
             if (_state.value.selectedPath != null) loadSelected()
@@ -1306,43 +1312,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         history: List<ChatMessage>,
         images: List<AttachedImage>,
         origin: GenerationOrigin = captureOrigin(),
-        fromQueue: Boolean = false,
     ) {
         container.idleTimer.touch()
-        // One generation at a time (the engine runs one reply).
-        // A send in another chat while one is running QUEUES —
-        // it never cancels or mixes into the running reply, and
-        // it starts on its own when the engine frees up. A
-        // second send in the same queued chat replaces the
-        // queued history, so one reply answers all of it.
-        if (activeOrigin != null && !fromQueue) {
-            val queued = QueuedGeneration(history, images, origin)
-            val existing = generationQueue.indexOfFirst {
-                it.origin.sessionId == origin.sessionId
-            }
-            if (existing >= 0) {
-                generationQueue[existing] = queued
-            } else {
-                generationQueue.addLast(queued)
-            }
-            if (isCurrentOrigin(origin)) {
-                _state.update {
-                    it.copy(
-                        messages = history,
-                        attachedImages = emptyList(),
-                        attachedVideos = emptyList(),
-                        attachedTextFiles = emptyList(),
-                    )
-                }
-            }
-            origin.sessionId?.let { id ->
-                _state.update {
-                    it.copy(queuedSessionIds = it.queuedSessionIds + id)
-                }
-            }
-            persistOrigin(origin, history)
-            return
-        }
         // A regenerated reply replaces the old one, so a reaction the
         // AI gave to the last user turn with that old reply is stale:
         // clear it before generating, so the new reply's marker (or
@@ -1361,16 +1332,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             origin.compressedSummary = null
             origin.compressedCount = 0
         }
-        activeOrigin = origin
-        activeHistory = cleanedHistory
-        activeOriginDeleted = false
-        val generation = ++activeGeneration
-        val cancel = AtomicBoolean(false)
-        activeStreamCancel = cancel
-        _streaming.value = StreamingReplyState(
-            startedAtMs = System.currentTimeMillis(),
-            sdt = isSdtEngine(_state.value.status?.engine),
-        )
+        // Unlimited concurrent chats: this generation starts
+        // now, alongside any others. They share the one loaded
+        // model — parallel slots on device, the remote server
+        // on Grid/API — so each slows as more join. Only a
+        // second generation for the SAME chat replaces the
+        // first (regenerate/edit while it was still running).
+        val key = origin.sessionId ?: "local-${System.nanoTime()}"
+        activeGenerations.remove(key)?.let { stale ->
+            stale.cancel.set(true)
+            stale.job?.cancel()
+            clearStreaming(key)
+        }
+        val active = ActiveGeneration(key, origin, cleanedHistory)
+        val cancel = active.cancel
+        activeGenerations[key] = active
+        _streamingBySession.update {
+            it + (key to StreamingReplyState(
+                startedAtMs = System.currentTimeMillis(),
+                sdt = isSdtEngine(_state.value.status?.engine),
+            ))
+        }
         _state.update {
             val current = isCurrentOrigin(origin)
             it.copy(
@@ -1385,10 +1367,6 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 } else {
                     it.compressedCount
                 },
-                sending = current,
-                generatingSessionId = origin.sessionId,
-                queuedSessionIds = it.queuedSessionIds -
-                    setOfNotNull(origin.sessionId),
                 attachedImages = if (current) emptyList() else it.attachedImages,
                 attachedVideos = if (current) emptyList() else it.attachedVideos,
                 attachedTextFiles = if (current) {
@@ -1398,7 +1376,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 },
             )
         }
-        sendJob = viewModelScope.launch {
+        syncGeneratingState()
+        active.job = viewModelScope.launch {
             // Hold generationActive for the WHOLE reply —
             // compression, every tool round and the Allow
             // wait between them — so the idle auto-unload
@@ -1425,8 +1404,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 val sdt = isSdtEngine(
                     (freshStatus ?: _state.value.status)?.engine,
                 )
-                if (generation == activeGeneration) {
-                    _streaming.update { it.copy(sdt = sdt) }
+                if (activeGenerations[key] === active) {
+                    updateStreaming(key) { it.copy(sdt = sdt) }
                 }
                 val generationAtSend = origin.generation
                 val proModeAtSend = _state.value.proMode
@@ -1486,8 +1465,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // so it can be revoked if later text turns the
                 // marker into mid-text; the finished-reply parse
                 // below stays the authority.
-                var earlyAiReaction: String? = null
-                // Connector results go to the LOCAL model only
+                                // Connector results go to the LOCAL model only
                 // (the Connectors copy promises nothing leaves
                 // the device): on the HTTP remote-host fallback
                 // no tool is taught or run, or gallery/calendar/
@@ -1574,9 +1552,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 null
                             }
                         }
-                        if (snapshot != null && generation == activeGeneration) {
+                        if (snapshot != null && activeGenerations[key] === active) {
                             val (bubble, streamedReaction) = snapshot
-                            _streaming.update {
+                            updateStreaming(key) {
                                 it.copy(
                                     text = bubble.first,
                                     thinking = bubble.second,
@@ -1602,10 +1580,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                     origin.expressiveness != EXPRESSIVENESS_OFF
                             }
                             if (isCurrentOrigin(origin) &&
-                                badge != earlyAiReaction
+                                badge != active.earlyAiReaction
                             ) {
-                                val previous = earlyAiReaction
-                                earlyAiReaction = badge
+                                val previous = active.earlyAiReaction
+                                active.earlyAiReaction = badge
                                 _state.update { current ->
                                     val lastUser =
                                         current.messages.indexOfLast {
@@ -1703,8 +1681,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 .getString(R.string.picker_thinking_standard)
                         }
                 }
-                if (generation == activeGeneration) {
-                    _streaming.update {
+                if (activeGenerations[key] === active) {
+                    updateStreaming(key) {
                         it.copy(
                             thinkingLevel = sentThinkingLevel,
                             temperature = generationAtSend.temperature?.toDouble(),
@@ -1728,7 +1706,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 var maxToolRounds = MAX_TOOL_ROUNDS
                 while (toolNames.isNotEmpty() &&
                     toolRounds < maxToolRounds &&
-                    !cancel.get() && !followUpPending
+                    !cancel.get() && !active.followUpPending
                 ) {
                     val stats = result.getOrNull() ?: break
                     if (stats.cancelled) break
@@ -1743,7 +1721,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // stop, send a follow-up, or turn the
                     // connector off: re-check before the result
                     // is handed to another generation.
-                    if (cancel.get() || followUpPending ||
+                    if (cancel.get() || active.followUpPending ||
                         call.tool !in container.deviceTools
                             .relevantTools(promptNeeds)
                             .flatMap { it.specs }.map { it.name }
@@ -1791,8 +1769,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // A badge applied early in a tool round is
                     // not the final answer's reaction: revoke it
                     // and let the next round decide.
-                    earlyAiReaction?.let { previous ->
-                        earlyAiReaction = null
+                    active.earlyAiReaction?.let { previous ->
+                        active.earlyAiReaction = null
                         if (isCurrentOrigin(origin)) _state.update { current ->
                             val lastUser = current.messages.indexOfLast {
                                 it.role == ChatRoles.USER && !it.isError
@@ -1814,11 +1792,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             }
                         }
                     }
-                    if (generation == activeGeneration) {
+                    if (activeGenerations[key] === active) {
                         // Second prefill is a fresh "Reading"
                         // phase, not thinking; the elapsed clock
                         // keeps the generation's start.
-                        _streaming.update {
+                        updateStreaming(key) {
                             it.copy(
                                 text = "",
                                 thinking = "",
@@ -1916,18 +1894,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 container.idleTimer.touch()
                 result.fold(
                     onSuccess = { stats ->
-                        if (generation != activeGeneration) {
+                        if (activeGenerations[key] !== active) {
                             // A newer generation owns the state now
                             // (stop, then send again before this
                             // native call unwound): drop the result.
                             return@fold
                         }
-                        if (cancel.get() && !followUpPending) {
+                        if (cancel.get() && !active.followUpPending) {
                             // stop() already kept the partial reply
                             // and appended the Interrupted note.
                             return@fold
                         }
-                        if (followUpPending) {
+                        if (active.followUpPending) {
                             // Multi-message: a follow-up arrived while
                             // this reply was generating, so the reply
                             // does not cover everything — discard it
@@ -2010,14 +1988,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             ?.substringAfterLast('/')
                             ?.takeIf { name -> name.isNotBlank() }
                             ?: currentModelName()
-                        _streaming.value = StreamingReplyState()
+                        clearStreaming(key)
                         // Base transcript: the live one when viewing
                         // the origin chat (it carries the early
                         // badge), the captured history elsewhere.
                         val baseMessages = if (viewingOrigin) {
                             _state.value.messages
                         } else {
-                            activeHistory
+                            active.history
                         }
                         val withReply = baseMessages + ChatMessage(
                                 role = ChatRoles.ASSISTANT,
@@ -2052,9 +2030,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             // marker turned into mid-text, or the
                             // setting was switched off mid-stream).
                             // A badge from an earlier reply, which
-                            // earlyAiReaction never held, is kept.
+                            // active.earlyAiReaction never held, is kept.
                             val withAiReaction = if (
-                                aiReaction != null || earlyAiReaction != null
+                                aiReaction != null || active.earlyAiReaction != null
                             ) {
                                 val lastUser = withReply.indexOfLast {
                                     it.role == ChatRoles.USER && !it.isError
@@ -2065,7 +2043,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                             i != lastUser -> m
                                             aiReaction != null ->
                                                 m.copy(aiReaction = aiReaction)
-                                            m.aiReaction == earlyAiReaction ->
+                                            m.aiReaction == active.earlyAiReaction ->
                                                 m.copy(aiReaction = null)
                                             else -> m
                                         }
@@ -2076,7 +2054,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 withReply
                             }
-                        if (!activeOriginDeleted && !stats.cancelled) {
+                        if (!active.deleted && !stats.cancelled) {
                             _state.update {
                                 it.copy(
                                     lastLandedSessionId = origin.sessionId,
@@ -2084,7 +2062,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 )
                             }
                         }
-                        if (activeOriginDeleted) {
+                        if (active.deleted) {
                             // The origin chat was deleted while
                             // generating: do not resurrect it.
                         } else if (viewingOrigin) {
@@ -2150,7 +2128,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         // retry: hold the model until they
                         // return to the app.
                         container.idleTimer.noteGenerationFailed()
-                        if (generation != activeGeneration || cancel.get()) {
+                        if (activeGenerations[key] !== active || cancel.get()) {
                             // Stale generation, or stop() already
                             // handled the UI: no error bubble.
                             return@fold
@@ -2167,13 +2145,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             if (isCurrentOrigin(origin)) {
                                 _state.update { it.copy(replyGate = true) }
                                 persistCurrent()
-                            } else if (!activeOriginDeleted) {
-                                persistOrigin(origin, activeHistory)
+                            } else if (!active.deleted) {
+                                persistOrigin(origin, active.history)
                             }
                             if (_state.value.selectedPath != null) loadSelected()
                         } else {
                             Log.w("ChatViewModel", "chat failed: $raw", e)
-                            if (!activeOriginDeleted) {
+                            if (!active.deleted) {
                                 _state.update {
                                     it.copy(
                                         lastLandedSessionId = origin.sessionId,
@@ -2184,13 +2162,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             if (isCurrentOrigin(origin)) {
                                 appendError(friendlyChatError(e))
                                 persistCurrent()
-                            } else if (!activeOriginDeleted) {
+                            } else if (!active.deleted) {
                                 // The error belongs to the origin
                                 // chat, with a solid dot so the
                                 // user finds it there.
                                 persistOrigin(
                                     origin,
-                                    activeHistory + ChatMessage(
+                                    active.history + ChatMessage(
                                         ChatRoles.ASSISTANT,
                                         friendlyChatError(e),
                                         isError = true,
@@ -2212,16 +2190,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // this native call unwound) owns nothing here: the
                 // new generation's state and follow-up flag are not
                 // this one's to clear or consume.
-                if (generation == activeGeneration) {
-                    _streaming.value = StreamingReplyState()
-                    activeOrigin = null
-                    activeHistory = emptyList()
-                    _state.update {
-                        it.copy(
-                            sending = false,
-                            generatingSessionId = null,
-                        )
-                    }
+                if (activeGenerations[key] === active) {
+                    clearStreaming(key)
+                    activeGenerations.remove(key)
+                    syncGeneratingState()
                     // Multi-message restart: a follow-up arrived while
                     // this reply was generating. The stale reply was
                     // aborted and discarded above; generate once with
@@ -2235,33 +2207,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // a user turn — the follow-up may have been
                     // deleted while generating, and answering an
                     // assistant turn is noise.
-                    if (followUpPending) {
-                        followUpPending = false
+                    if (active.followUpPending) {
+                        active.followUpPending = false
                         // Captured at follow-up time: the user may
                         // have navigated away since, and the
                         // restart must answer the origin chat,
                         // not whichever chat is open now.
-                        val current = followUpHistory ?: _state.value.messages
-                        val restartImages = followUpImages
-                        followUpHistory = null
-                        followUpImages = emptyList()
+                        val current = active.followUpHistory
+                            ?: _state.value.messages
+                        val restartImages = active.followUpImages
+                        active.followUpHistory = null
+                        active.followUpImages = emptyList()
                         val lastTurn = current.lastOrNull { !it.isError }
                         if (lastTurn?.role == ChatRoles.USER &&
-                            !activeOriginDeleted
+                            !active.deleted
                         ) {
                             sendInternal(current, restartImages, origin)
                         }
-                    } else if (generationQueue.isNotEmpty()) {
-                        // The engine is free: start the oldest
-                        // queued send, in its own chat, wherever
-                        // the user is now.
-                        val next = generationQueue.removeFirst()
-                        sendInternal(
-                            next.history,
-                            next.images,
-                            next.origin,
-                            fromQueue = true,
-                        )
                     } else {
                         try {
                             refreshStatus()
@@ -2295,20 +2257,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stop() {
-        if (!_state.value.sending) {
-            // Not this chat's generation: Stop here only takes
-            // this chat out of the queue. A reply generating in
-            // another chat keeps running untouched.
-            val currentId = _state.value.currentSessionId
-            generationQueue.removeAll { it.origin.sessionId == currentId }
-            _state.update {
-                it.copy(
-                    queuedSessionIds = it.queuedSessionIds -
-                        setOfNotNull(currentId),
-                )
-            }
-            return
-        }
+        // Stop belongs to the current chat only: replies
+        // generating in other chats keep running untouched.
+        val active = _state.value.currentSessionId
+            ?.let { activeGenerations[it] } ?: return
         // A parked tool action must not outlive the stop:
         // denying releases the tool loop immediately.
         ToolConfirmationGate.resolve(false)
@@ -2317,15 +2269,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // choose. Its presence also means the partial text answers
         // only the earlier message, so it is not kept as a reply
         // sitting after the follow-up.
-        val hadFollowUp = followUpPending
-        followUpPending = false
-        followUpHistory = null
-        followUpImages = emptyList()
-        activeStreamCancel?.set(true)
-        sendJob?.cancel()
-        sendJob = null
-        if (_state.value.sending) {
-            val stream = _streaming.value
+        val hadFollowUp = active.followUpPending
+        active.followUpPending = false
+        active.followUpHistory = null
+        active.followUpImages = emptyList()
+        active.cancel.set(true)
+        active.job?.cancel()
+        active.job = null
+        run {
+            val stream = _streamingBySession.value[active.key]
+                ?: StreamingReplyState()
             val partial = stream.text.trim()
             val streamedLive = stream.chunks > 1
             // Honest stopped-reply metadata from what the UI
@@ -2347,12 +2300,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             } else {
                 null
             }
-            _streaming.value = StreamingReplyState()
+            clearStreaming(active.key)
+            activeGenerations.remove(active.key)
+            syncGeneratingState()
             _state.update {
-                it.copy(
-                    sending = false,
-                    lastReplyStreamed = streamedLive,
-                )
+                it.copy(lastReplyStreamed = streamedLive)
             }
             if (partial.isNotEmpty() && !hadFollowUp) {
                 val note = container.appContext.getString(R.string.chat_interrupted)
@@ -2781,7 +2733,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }
             if (isCurrentOrigin(origin)) {
                 persistCurrent()
-            } else if (!activeOriginDeleted) {
+            } else if (activeGenerations[origin.sessionId]?.deleted != true) {
                 persistOrigin(origin, history)
             }
         } finally {
@@ -3468,10 +3420,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun loadSelected() {
         val s = _state.value
         if (s.loadingModel) return
-        // Switching models mid-generation would kill the reply
-        // generating in its origin chat (and any queued behind
-        // it). Browsing Models is fine; loading waits.
-        if (s.generatingSessionId != null || s.queuedSessionIds.isNotEmpty()) {
+        // Switching models mid-generation would kill the
+        // replies generating in their chats. Browsing Models
+        // is fine; loading waits.
+        if (s.generatingSessionIds.isNotEmpty()) {
             _state.update {
                 it.copy(
                     loadError = container.appContext
@@ -3597,9 +3549,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // Same guard as loadSelected, except unloading from the
         // generating chat itself keeps its stop-then-unload
         // behaviour below.
-        if (!s.sending &&
-            (s.generatingSessionId != null || s.queuedSessionIds.isNotEmpty())
-        ) {
+        if (activeGenerations.keys.any { it != s.currentSessionId }) {
             _state.update {
                 it.copy(
                     loadError = container.appContext
@@ -3729,7 +3679,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // generating chat itself shows the live stream again.
         viewModelScope.launch {
             val loaded = container.chatHistory.load(id)
-            val origin = activeOrigin?.takeIf { it.sessionId == id }
+            val active = activeGenerations[id]
+            val origin = active?.origin
             val session = loaded ?: origin?.let {
                 // First reply still generating: nothing stored
                 // yet, so the origin snapshot is the session.
@@ -3742,7 +3693,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     palId = it.palId,
                     systemPrompt = it.systemPrompt,
                     generation = it.generation,
-                    messages = activeHistory,
+                    messages = active?.history ?: emptyList(),
                     compressedSummary = it.compressedSummary,
                     compressedCount = it.compressedCount,
                 )
@@ -3750,7 +3701,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             // Finished while loading: the reply was saved to
             // this chat after the first load read it.
             val session = if (origin != null &&
-                _state.value.generatingSessionId != id
+                id !in _state.value.generatingSessionIds
             ) {
                 container.chatHistory.load(id) ?: session
             } else {
@@ -3760,14 +3711,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 container.pals.list().firstOrNull { it.id == palId }
             }
             // Recomputed at update time: the generation may
-            // have finished (or a queued one started) while the
-            // session was loading.
+            // have finished while the session was loading.
             _state.update {
-                val generatingHere = it.generatingSessionId == id &&
-                    activeOrigin?.sessionId == id
+                val generatingHere = id in it.generatingSessionIds &&
+                    activeGenerations.containsKey(id)
                 it.copy(
                     messages = if (generatingHere) {
-                        activeHistory
+                        activeGenerations[id]?.history ?: session.messages
                     } else {
                         session.messages
                     },
@@ -3819,16 +3769,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteSession(id: String) {
         container.prefs.setComposerDraft(id, "")
-        // Deleting the generating/queued chat: the queued send
-        // is dropped and the running reply must not resurrect
-        // the session when it lands.
-        generationQueue.removeAll { it.origin.sessionId == id }
-        if (activeOrigin?.sessionId == id) activeOriginDeleted = true
+        // Deleting a generating chat: the running reply must
+        // not resurrect the session when it lands. Other chats
+        // generating at the same time are untouched.
+        activeGenerations[id]?.deleted = true
         _state.update {
-            it.copy(
-                queuedSessionIds = it.queuedSessionIds - id,
-                unreadSessionIds = it.unreadSessionIds - id,
-            )
+            it.copy(unreadSessionIds = it.unreadSessionIds - id)
         }
         viewModelScope.launch {
             container.chatHistory.delete(id)

@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -2061,6 +2061,31 @@ struct LoadedModel {
     last_activity: Instant,
 }
 
+impl LoadedModel {
+    /// Snapshot for a chat thread: everything chat reads, minus
+    /// the child process handle (the worker owns the server;
+    /// chat threads only talk HTTP to it). Any number of chats
+    /// run concurrently against the same loaded model — the
+    /// server's parallel slots share the compute, so each chat
+    /// slows as more join instead of queueing in the app.
+    fn chat_snapshot(&self) -> LoadedModel {
+        LoadedModel {
+            req: self.req.clone(),
+            child: None,
+            stderr_tail: self.stderr_tail.clone(),
+            device: self.device.clone(),
+            device_note: self.device_note.clone(),
+            gpu_offload_fraction: self.gpu_offload_fraction,
+            gpu_layers_offloaded: self.gpu_layers_offloaded,
+            gpu_layers_total: self.gpu_layers_total,
+            engine: self.engine.clone(),
+            capabilities: self.capabilities,
+            load_secs: self.load_secs,
+            last_activity: self.last_activity,
+        }
+    }
+}
+
 impl Engine {
     pub fn start(config: EngineConfig) -> Arc<Engine> {
         let (tx, rx) = sync_channel::<EngineCommand>(COMMAND_CHANNEL_CAPACITY);
@@ -2498,6 +2523,10 @@ fn worker_loop(
     server_pid: Arc<AtomicU32>,
 ) {
     let mut loaded: Option<LoadedModel> = None;
+    // Chats generating right now, each on its own thread
+    // against the same loaded model. The worker stays free for
+    // status/load commands; idle unload waits for zero.
+    let active_chats = Arc::new(AtomicUsize::new(0));
     let mut idle_secs = config.idle_secs;
     let mut last_thermal_poll = Instant::now();
     let micro = MicroEval::default();
@@ -2535,6 +2564,12 @@ fn worker_loop(
                     let _ = tx.send(());
                 }
                 EngineCommand::Load(req, on_stage, tx) => {
+                    if active_chats.load(Ordering::SeqCst) > 0 {
+                        let _ = tx.send(Err(anyhow::anyhow!(
+                            "generation in progress in another chat;                              model switch waits until it finishes"
+                        )));
+                        continue;
+                    }
                     unload_model(&mut loaded, &server_pid);
                     let generation = LOAD_ACTIVE_GEN.fetch_add(1, Ordering::SeqCst) + 1;
                     load_generation.store(generation, Ordering::SeqCst);
@@ -2573,47 +2608,58 @@ fn worker_loop(
                     resp,
                 } => {
                     thermal.poll();
-                    let result = match loaded.as_mut() {
-                        None => Err(anyhow::anyhow!("no model loaded; POST /api/load first")),
+                    match loaded.as_mut() {
+                        None => {
+                            let _ = resp.send(Err(anyhow::anyhow!(
+                                "no model loaded; POST /api/load first"
+                            )));
+                        }
                         // Heat never blocks (user, 2026-12-14):
                         // no thermal gate, delay or token cut.
+                        // Each chat runs on its own thread against
+                        // the same loaded model: unlimited chats
+                        // from the user's side, the server's
+                        // parallel slots share the compute and
+                        // queue the overflow FIFO.
                         Some(model) => {
                             model.last_activity = Instant::now();
-                            // Balance display-priority UI/render
-                            // work against the masked inference
-                            // cores for the whole generation (see
-                            // UiAffinityGuard); restored on drop,
-                            // including on error/cancel.
-                            let ui_guard = UiAffinityGuard::engage();
-                            let mut result = chat_with(
-                                model,
-                                &messages,
-                                &ChatTurn {
-                                    strip,
-                                    max_tokens: max_tokens.max(16),
-                                    sampling: &sampling,
-                                    on_delta: on_delta.as_ref(),
-                                },
-                                &micro,
-                                config.internal_port,
-                            );
-                            if let Ok(reply) = &mut result {
-                                reply.ui_cores = ui_guard.applied_cores.clone();
-                            }
-                            drop(ui_guard);
-                            result
+                            let snapshot = model.chat_snapshot();
+                            let micro = micro.clone();
+                            let port = config.internal_port;
+                            let active = Arc::clone(&active_chats);
+                            active.fetch_add(1, Ordering::SeqCst);
+                            std::thread::Builder::new()
+                                .name("vibe-chat".into())
+                                .spawn(move || {
+                                    // Balance display-priority
+                                    // UI/render work against the
+                                    // masked inference cores for
+                                    // the whole generation (see
+                                    // UiAffinityLease); restored
+                                    // when the last chat ends.
+                                    let ui_guard = UiAffinityLease::engage();
+                                    let mut result = chat_with(
+                                        &snapshot,
+                                        &messages,
+                                        &ChatTurn {
+                                            strip,
+                                            max_tokens: max_tokens.max(16),
+                                            sampling: &sampling,
+                                            on_delta: on_delta.as_ref(),
+                                        },
+                                        &micro,
+                                        port,
+                                    );
+                                    if let Ok(reply) = &mut result {
+                                        reply.ui_cores = ui_guard.applied_cores.clone();
+                                    }
+                                    drop(ui_guard);
+                                    active.fetch_sub(1, Ordering::SeqCst);
+                                    let _ = resp.send(result);
+                                })
+                                .expect("spawn chat thread");
                         }
-                    };
-                    // Idle counts from when generation ENDS,
-                    // not from when it started: a reply that
-                    // thought longer than the idle timeout
-                    // (app backgrounded meanwhile, e.g. to
-                    // crop a screenshot) must not be
-                    // auto-unloaded the moment it lands.
-                    if let Some(model) = loaded.as_mut() {
-                        model.last_activity = Instant::now();
                     }
-                    let _ = resp.send(result);
                 }
                 EngineCommand::VibeBench {
                     budget_secs,
@@ -2661,9 +2707,17 @@ fn worker_loop(
                     thermal.poll();
                     last_thermal_poll = Instant::now();
                 }
-                let idle_expired = loaded.as_ref().is_some_and(|model| {
-                    model.last_activity.elapsed() >= Duration::from_secs(idle_secs)
-                });
+                if active_chats.load(Ordering::SeqCst) > 0 {
+                    // Generating: idle counts from when the last
+                    // reply ends, never mid-generation.
+                    if let Some(model) = loaded.as_mut() {
+                        model.last_activity = Instant::now();
+                    }
+                }
+                let idle_expired = active_chats.load(Ordering::SeqCst) == 0
+                    && loaded.as_ref().is_some_and(|model| {
+                        model.last_activity.elapsed() >= Duration::from_secs(idle_secs)
+                    });
                 if idle_expired {
                     eprintln!(
                         "[vibe-engine] idle {}s reached, auto-unloading model",
@@ -3208,8 +3262,42 @@ struct UiAffinityGuard {
     applied_cores: Vec<u32>,
 }
 
-impl UiAffinityGuard {
+/// Refcounted lease on the shared UI-affinity guard: parallel
+/// chats engage it together and only the last one out restores
+/// the UI threads (a second engage must not record the already
+/// masked affinity as the "original" to restore).
+struct UiAffinityLease {
+    applied_cores: Vec<u32>,
+}
+
+static UI_AFFINITY: Mutex<(usize, Option<UiAffinityGuard>)> = Mutex::new((0, None));
+
+impl UiAffinityLease {
     fn engage() -> Self {
+        let mut state = UI_AFFINITY.lock().unwrap();
+        if state.1.is_none() {
+            state.1 = Some(UiAffinityGuard::engage_once());
+        }
+        state.0 += 1;
+        Self {
+            applied_cores: state.1.as_ref().unwrap().applied_cores.clone(),
+        }
+    }
+}
+
+impl Drop for UiAffinityLease {
+    fn drop(&mut self) {
+        let mut state = UI_AFFINITY.lock().unwrap();
+        state.0 = state.0.saturating_sub(1);
+        if state.0 == 0 {
+            // Dropping the guard restores the UI threads.
+            state.1 = None;
+        }
+    }
+}
+
+impl UiAffinityGuard {
+    fn engage_once() -> Self {
         let topology = host_topology();
         let mask = efficiency_cores(topology);
         let mut guard = Self {
@@ -3639,11 +3727,71 @@ fn server_args(req: &LoadRequest, internal_port: u16, cores: u32) -> Vec<String>
     server_args_topology(req, internal_port, &CpuTopology::homogeneous(cores))
 }
 
+/// Physical parallel decode slots on the loaded model. The app
+/// lets any number of chats generate at once (user, 2026-12-25:
+/// unlimited chats, each slower as more share); the server
+/// decodes this many sequences truly simultaneously with
+/// continuous batching and queues the rest FIFO inside
+/// llama-server, so every chat progresses in turns instead of
+/// being rejected. 8 slots at phone thread counts is already
+/// far past the point where per-chat speed is a trickle.
+pub(crate) const PARALLEL_SLOTS: u32 = 8;
+
+/// KV pool budget across all slots. With `--kv-unified` the
+/// pool is shared: each sequence uses only its actual tokens,
+/// so the pool — not slots × ctx — is the RAM cost. The pool
+/// grows from the requested per-chat ctx toward slots × ctx
+/// only while the estimated KV bytes stay inside this budget,
+/// so a large model at large ctx keeps today's KV footprint
+/// instead of multiplying it into an OOM on a 12 GB phone.
+pub(crate) const KV_POOL_BUDGET_BYTES: u64 = 768 * 1024 * 1024;
+
+/// KV bytes per token from GGUF metadata (f16 K+V), or None
+/// when the metadata does not say — never guessed.
+pub(crate) fn kv_bytes_per_token(path: &str) -> Option<u64> {
+    let info = vibe_local_core::gguf::parse_file(Path::new(path)).ok()?;
+    let layers = info.block_count.filter(|v| *v > 0)?;
+    let heads = info.head_count.filter(|v| *v > 0)?;
+    let kv_heads = info.head_count_kv.filter(|v| *v > 0)?;
+    let emb = info.embedding_length.filter(|v| *v > 0)?;
+    let head_dim = emb / heads;
+    if head_dim == 0 {
+        return None;
+    }
+    Some(2 * layers * kv_heads * head_dim * 2)
+}
+
+/// Total KV pool tokens for `slots` parallel sequences at
+/// per-chat `ctx`: at least ctx (today's footprint, shared),
+/// at most slots × ctx, and never past the byte budget when
+/// the per-token cost is known.
+pub(crate) fn kv_pool_ctx(ctx: u32, slots: u32, kv_bytes: Option<u64>) -> u32 {
+    if slots <= 1 {
+        return ctx;
+    }
+    let wanted = ctx.saturating_mul(slots);
+    let Some(per_token) = kv_bytes.filter(|v| *v > 0) else {
+        return ctx;
+    };
+    let affordable = (KV_POOL_BUDGET_BYTES / per_token) as u32;
+    wanted.min(affordable.max(ctx))
+}
+
 fn server_args_topology(
     req: &LoadRequest,
     internal_port: u16,
     topology: &CpuTopology,
 ) -> Vec<String> {
+    // Parallel chats: embedding loads and speculative/draft
+    // loads stay single-slot (draft verification across slots
+    // is unverified on device); every other chat load decodes
+    // PARALLEL_SLOTS sequences at once over a shared KV pool.
+    let slots = if req.embedding || req.draft_model_path.is_some() {
+        1
+    } else {
+        PARALLEL_SLOTS
+    };
+    let pool_ctx = kv_pool_ctx(req.ctx, slots, kv_bytes_per_token(&req.path));
     let mut args = vec![
         "-m".to_string(),
         req.path.clone(),
@@ -3654,10 +3802,13 @@ fn server_args_topology(
         "-ngl".to_string(),
         req.ngl.to_string(),
         "-c".to_string(),
-        req.ctx.to_string(),
+        pool_ctx.to_string(),
         "-np".to_string(),
-        "1".to_string(),
+        slots.to_string(),
     ];
+    if slots > 1 {
+        args.push("--kv-unified".into());
+    }
     if let Some(n) = req.n_batch {
         args.push("--batch-size".into());
         args.push(n.to_string());
@@ -4953,7 +5104,7 @@ struct ChatTurn<'a> {
 }
 
 fn chat_with(
-    model: &mut LoadedModel,
+    model: &LoadedModel,
     messages: &[ChatMessage],
     turn: &ChatTurn,
     micro: &MicroEval,
@@ -5531,6 +5682,59 @@ fn run_vibebench(
 mod tests {
     use super::*;
     use vibe_local_types::{ChatCompletionMessageContentText, ChatCompletionMessageContentType};
+
+    #[test]
+    fn concurrent_chats_share_one_loaded_model() {
+        // Unlimited concurrent chats: four generations at once
+        // on the same loaded model all complete, and the worker
+        // stays responsive (status) while they run.
+        let dir = tempfile::tempdir().unwrap();
+        let model_path = dir.path().join("tiny-Q4_K_M.gguf");
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(&vibe_local_core::gguf::GGUF_MAGIC.to_le_bytes());
+        bytes.extend_from_slice(&3u32.to_le_bytes());
+        bytes.extend_from_slice(&0u64.to_le_bytes());
+        bytes.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"general.architecture";
+        bytes.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(key);
+        bytes.extend_from_slice(&8u32.to_le_bytes());
+        let val = b"llama";
+        bytes.extend_from_slice(&(val.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(val);
+        std::fs::write(&model_path, bytes).unwrap();
+        let engine = Engine::start(EngineConfig {
+            llama_server_path: None,
+            vulkan_llama_server_path: None,
+            bitnet_server_path: None,
+            android_lib_dir: None,
+            internal_port: 20198,
+            idle_secs: 300,
+        });
+        if find_llama_server(None, None).is_some() {
+            engine.shutdown();
+            return;
+        }
+        engine
+            .load(LoadRequest {
+                path: model_path.to_string_lossy().into_owned(),
+                ..req_for(2048, 0, "cpu")
+            })
+            .unwrap();
+        let engine = Arc::new(engine);
+        let handles: Vec<_> = (0..4)
+            .map(|_| {
+                let engine = Arc::clone(&engine);
+                std::thread::spawn(move || engine.chat("What is 21 * 2?", true, 128))
+            })
+            .collect();
+        assert!(engine.status().unwrap().loaded_model.is_some());
+        for handle in handles {
+            let reply = handle.join().unwrap().unwrap();
+            assert!(reply.text.contains("42"), "got {}", reply.text);
+        }
+        engine.shutdown();
+    }
 
     #[test]
     fn engine_lifecycle_builtin() {
@@ -7874,6 +8078,21 @@ mod tests {
     }
 
     #[test]
+    fn kv_pool_ctx_shares_and_caps() {
+        // Unknown KV cost: pool stays at today's ctx, shared.
+        assert_eq!(kv_pool_ctx(4096, 8, None), 4096);
+        // Cheap KV: full slots x ctx.
+        assert_eq!(kv_pool_ctx(4096, 8, Some(16 * 1024)), 32768);
+        // Expensive KV (Qwen3-4B class, ~147 KiB/token): pool
+        // capped by the 768 MiB budget, never below ctx.
+        let pool = kv_pool_ctx(4096, 8, Some(147 * 1024));
+        assert!(pool >= 4096 && pool < 8192, "{pool}");
+        assert!(pool as u64 * 147 * 1024 <= KV_POOL_BUDGET_BYTES + 147 * 1024);
+        // Single slot never grows.
+        assert_eq!(kv_pool_ctx(4096, 1, Some(1024)), 4096);
+    }
+
+    #[test]
     fn server_args_defaults_reserve_ui_cores() {
         // 8-core phone: decode on half the cores, prompt batch on
         // cores-2 — never all 8, or the UI stutters while generating.
@@ -7892,7 +8111,8 @@ mod tests {
                 "-c",
                 "4096",
                 "-np",
-                "1",
+                "8",
+                "--kv-unified",
                 "--threads",
                 "4",
                 "--threads-batch",

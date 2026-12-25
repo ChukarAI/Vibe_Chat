@@ -895,8 +895,6 @@ private fun TransportTestCard(state: GridUiState, vm: GridViewModel) {
 @Composable
 private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
     var prompt by rememberSaveable { mutableStateOf("") }
-    val sending = state.chatPhase == GridChatPhase.SUBMITTING ||
-        state.chatPhase == GridChatPhase.WAITING
     SectionCard(title = stringResource(R.string.grid_chat)) {
         Text(
             stringResource(R.string.grid_chat_help),
@@ -910,39 +908,54 @@ private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
             minLines = 2,
             modifier = Modifier.fillMaxWidth(),
         )
+        // Sending never waits for earlier Grid chats: they run
+        // concurrently on the remote device and share its speed.
         VibePrimaryButton(
-            onClick = { vm.sendGridChat(prompt) },
-            enabled = !sending && prompt.isNotBlank(),
+            onClick = { vm.sendGridChat(prompt); prompt = "" },
+            enabled = prompt.isNotBlank(),
         ) { Text(stringResource(R.string.grid_chat_send)) }
-        when (state.chatPhase) {
-            GridChatPhase.SUBMITTING -> Text(
-                stringResource(R.string.grid_chat_submitting),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            GridChatPhase.WAITING -> Text(
-                stringResource(R.string.grid_chat_waiting, state.chatJobId ?: "…"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            GridChatPhase.FAILED -> Text(
-                stringResource(R.string.grid_chat_failed, state.chatError ?: "?"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-            GridChatPhase.TIMED_OUT -> Text(
-                stringResource(R.string.grid_chat_timeout),
-                style = MaterialTheme.typography.bodySmall,
-                color = statusWarningColor(),
-            )
-            GridChatPhase.DONE, GridChatPhase.IDLE -> Unit
-        }
-        state.chatAnswer?.let { answer ->
+        state.chatEntries.forEach { entry ->
             Text(
-                answer,
+                entry.prompt,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
             )
+            when (entry.phase) {
+                GridChatPhase.SUBMITTING -> Text(
+                    stringResource(R.string.grid_chat_submitting),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GridChatPhase.WAITING -> Text(
+                    stringResource(
+                        R.string.grid_chat_waiting,
+                        entry.jobId ?: "…",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                GridChatPhase.FAILED -> Text(
+                    stringResource(
+                        R.string.grid_chat_failed,
+                        entry.error ?: "?",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                GridChatPhase.TIMED_OUT -> Text(
+                    stringResource(R.string.grid_chat_timeout),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusWarningColor(),
+                )
+                GridChatPhase.DONE, GridChatPhase.IDLE -> Unit
+            }
+            entry.answer?.let { answer ->
+                Text(
+                    answer,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
         }
     }
 }

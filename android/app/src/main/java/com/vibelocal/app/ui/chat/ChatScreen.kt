@@ -141,6 +141,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
@@ -1477,10 +1478,16 @@ fun ChatScreen(
     // competing with inference on its masked cores.
     // Collected here, not read in composition: a publish must
     // never recompose the whole screen (see StreamingReplyState).
-    LaunchedEffect(state.sending, thinkingExpanded, state.messages.size) {
+    LaunchedEffect(
+        state.sending, thinkingExpanded, state.messages.size,
+        state.currentSessionId,
+    ) {
         if (!state.sending) return@LaunchedEffect
         var lastLengths = -1 to -1
-        viewModel.streaming.collect { reply ->
+        viewModel.streamingBySession
+            .map { it[state.currentSessionId] ?: StreamingReplyState() }
+            .distinctUntilChanged()
+            .collect { reply ->
             val lengths = reply.text.length to
                 if (thinkingExpanded) reply.thinking.length else 0
             if (lengths == lastLengths) return@collect
@@ -1554,7 +1561,7 @@ fun ChatScreen(
     val glassDark = LocalVibeDark.current
     val glassSurface = LocalVibeSurfaceEffect.current
     LaunchedEffect(viewModel) {
-        viewModel.streaming.collect {
+        viewModel.streamingBySession.collect {
             glassContentChangedAtMs = SystemClock.elapsedRealtime()
         }
     }
@@ -2074,38 +2081,19 @@ fun ChatScreen(
                         selectionCoordinator = selectionCoordinator,
                     )
                 }
-                if (!state.sending &&
-                    state.currentSessionId in state.queuedSessionIds
-                ) {
-                    // Queued behind another chat's reply: the
-                    // same Reading bubble, so the wait is visible
-                    // here and not only as a drawer dot.
-                    item(key = "queued", contentType = "streaming") {
-                        val queuedSince = remember(state.currentSessionId) {
-                            System.currentTimeMillis()
-                        }
-                        StreamingBubble(
-                            text = "",
-                            thinking = "",
-                            startedAtMs = queuedSince,
-                            firstChunkAtMs = 0L,
-                            chunks = 0,
-                            sdt = false,
-                            proMode = state.proMode,
-                            thinkingExpanded = false,
-                            onThinkingExpandedChange = {},
-                            fontScale = fontScale,
-                            onShareText = onShareText,
-                        )
-                    }
-                }
                 if (state.sending) {
                     item(key = "streaming", contentType = "streaming") {
                         // Collected inside the item: a publish
                         // recomposes this bubble only, never the
                         // screen around it.
-                        val reply by viewModel.streaming
-                            .collectAsStateWithLifecycle()
+                        val reply by remember(state.currentSessionId) {
+                            viewModel.streamingBySession.map {
+                                it[state.currentSessionId]
+                                    ?: StreamingReplyState()
+                            }.distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(
+                            initialValue = StreamingReplyState(),
+                        )
                         StreamingBubble(
                             text = reply.text,
                             thinking = reply.thinking,
@@ -2261,11 +2249,7 @@ fun ChatScreen(
             Composer(
                 input = state.composerDraft,
                 onInputChange = viewModel::onComposerDraftChange,
-                // Queued behind another chat's generation counts
-                // as busy here too: Stop takes this chat out of
-                // the queue, typing a follow-up merges into it.
-                sending = state.sending ||
-                    state.currentSessionId in state.queuedSessionIds,
+                sending = state.sending,
                 images = state.attachedImages,
                 videos = state.attachedVideos,
                 textFiles = state.attachedTextFiles,
@@ -2470,8 +2454,13 @@ fun ChatScreen(
             // real state. The model pill stays the selector.
             // Off = today's bar, nothing here.
             if (state.agentMode) {
-                val streamingNow by viewModel.streaming
-                    .collectAsStateWithLifecycle()
+                val streamingNow by remember(state.currentSessionId) {
+                    viewModel.streamingBySession.map {
+                        it[state.currentSessionId] ?: StreamingReplyState()
+                    }.distinctUntilChanged()
+                }.collectAsStateWithLifecycle(
+                    initialValue = StreamingReplyState(),
+                )
                 val pipoWakePlaying =
                     pipoWakeKey > 0L && pipoWakeExpiredKey != pipoWakeKey
                 val pipoMarker = state.pipoAnimation?.takeIf {

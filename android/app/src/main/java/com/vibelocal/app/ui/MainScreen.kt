@@ -1189,15 +1189,10 @@ private fun DrawerContent(
     // like the slices above, so streaming tokens do not
     // recompose the drawer — only start/stop does. Queued
     // chats blink the same way.
-    val generatingSessionId by remember(chatVm) {
-        chatVm.state.map { it.generatingSessionId }.distinctUntilChanged()
+    val generatingSessionIds by remember(chatVm) {
+        chatVm.state.map { it.generatingSessionIds }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
-        initialValue = chatVm.state.value.generatingSessionId,
-    )
-    val queuedSessionIds by remember(chatVm) {
-        chatVm.state.map { it.queuedSessionIds }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(
-        initialValue = chatVm.state.value.queuedSessionIds,
+        initialValue = chatVm.state.value.generatingSessionIds,
     )
     val currentSessionId by remember(chatVm) {
         chatVm.state.map { it.currentSessionId }.distinctUntilChanged()
@@ -1388,8 +1383,7 @@ private fun DrawerContent(
     val threadRow: @Composable (ChatSessionMeta) -> Unit = { session ->
         ChatHistoryThreadRow(
             session = session,
-            generating = session.id == generatingSessionId ||
-                session.id in queuedSessionIds,
+            generating = session.id in generatingSessionIds,
             unread = session.id in unreadSessionIds ||
                 session.id in vmUnreadSessionIds,
             selectionMode = selectionMode,
