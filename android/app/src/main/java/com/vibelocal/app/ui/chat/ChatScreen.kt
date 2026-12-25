@@ -2074,6 +2074,31 @@ fun ChatScreen(
                         selectionCoordinator = selectionCoordinator,
                     )
                 }
+                if (!state.sending &&
+                    state.currentSessionId in state.queuedSessionIds
+                ) {
+                    // Queued behind another chat's reply: the
+                    // same Reading bubble, so the wait is visible
+                    // here and not only as a drawer dot.
+                    item(key = "queued", contentType = "streaming") {
+                        val queuedSince = remember(state.currentSessionId) {
+                            System.currentTimeMillis()
+                        }
+                        StreamingBubble(
+                            text = "",
+                            thinking = "",
+                            startedAtMs = queuedSince,
+                            firstChunkAtMs = 0L,
+                            chunks = 0,
+                            sdt = false,
+                            proMode = state.proMode,
+                            thinkingExpanded = false,
+                            onThinkingExpandedChange = {},
+                            fontScale = fontScale,
+                            onShareText = onShareText,
+                        )
+                    }
+                }
                 if (state.sending) {
                     item(key = "streaming", contentType = "streaming") {
                         // Collected inside the item: a publish
@@ -2236,7 +2261,11 @@ fun ChatScreen(
             Composer(
                 input = state.composerDraft,
                 onInputChange = viewModel::onComposerDraftChange,
-                sending = state.sending,
+                // Queued behind another chat's generation counts
+                // as busy here too: Stop takes this chat out of
+                // the queue, typing a follow-up merges into it.
+                sending = state.sending ||
+                    state.currentSessionId in state.queuedSessionIds,
                 images = state.attachedImages,
                 videos = state.attachedVideos,
                 textFiles = state.attachedTextFiles,

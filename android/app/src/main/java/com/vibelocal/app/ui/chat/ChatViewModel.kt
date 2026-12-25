@@ -157,7 +157,32 @@ data class StreamingReplyState(
 
 data class ChatUiState(
     val messages: List<ChatMessage> = emptyList(),
+    /** The CURRENT chat's reply is generating (streaming bubble +
+     * Stop in the composer). Generation itself is not tied to
+     * the current chat — see [generatingSessionId]. */
     val sending: Boolean = false,
+    /** The chat whose reply is generating right now, wherever
+     * the user has navigated since sending. Leaving that chat
+     * (another chat, Settings, Models, the drawer) does not
+     * cancel it: the reply is saved to this chat when it lands.
+     * The drawer dot slow-fades for exactly this id. */
+    val generatingSessionId: String? = null,
+    /** Chats whose send is queued behind the running generation
+     * (the engine runs one reply at a time). Their dot also
+     * slow-fades; the generation starts on its own when the
+     * running one finishes. */
+    val queuedSessionIds: Set<String> = emptySet(),
+    /** Chats whose reply finished while the user was in another
+     * chat. Solid drawer dot until the chat is opened. Only a
+     * reply that actually landed adds an id here — never a
+     * cancelled or abandoned generation. */
+    val unreadSessionIds: Set<String> = emptySet(),
+    /** Last chat a reply (or error) actually landed in, with a
+     * counter so the drawer can mark it unread when it landed
+     * behind the drawer / in the background. A stopped or
+     * abandoned generation never increments this. */
+    val lastLandedSessionId: String? = null,
+    val landedCount: Long = 0L,
     /** The last finished reply arrived live, piece by piece: the
      * cascade reveal would only replay text the user already read,
      * so the screen skips it then. */
@@ -463,6 +488,120 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     @Volatile
     private var activeStreamCancel: AtomicBoolean? = null
+
+    /**
+     * Everything a generation needs from the chat it was sent
+     * in, captured at send time. Generation used to read the
+     * CURRENT chat's state throughout, so switching chats had
+     * to cancel it (and the drawer then showed a solid unread
+     * dot for a reply that never existed — user, 2026-12-25).
+     * With the origin captured, the user can browse other
+     * chats, Settings or Models while the reply generates; it
+     * is saved to the origin chat when it lands.
+     */
+    private data class GenerationOrigin(
+        val sessionId: String?,
+        val temporary: Boolean,
+        val title: String,
+        val createdAtMs: Long,
+        val pinned: Boolean,
+        val palId: String?,
+        val systemPrompt: String?,
+        val generation: GenerationSettings,
+        val expressiveness: String,
+        var compressedSummary: String?,
+        var compressedCount: Int,
+    )
+
+    /** A send queued behind the running generation. */
+    private data class QueuedGeneration(
+        val history: List<ChatMessage>,
+        val images: List<AttachedImage>,
+        val origin: GenerationOrigin,
+    )
+
+    /** Origin + history of the running generation, if any. */
+    private var activeOrigin: GenerationOrigin? = null
+    private var activeHistory: List<ChatMessage> = emptyList()
+
+    /** The running generation's chat was deleted: its reply
+     * must not resurrect the session when it lands. */
+    private var activeOriginDeleted: Boolean = false
+
+    /** Sends waiting for the engine, oldest first. */
+    private val generationQueue = ArrayDeque<QueuedGeneration>()
+
+    /** Follow-up history captured when it was sent, so the
+     * restart answers the right chat even if the user has
+     * navigated away since. */
+    private var followUpHistory: List<ChatMessage>? = null
+    private var followUpImages: List<AttachedImage> = emptyList()
+
+    private fun captureOrigin(): GenerationOrigin {
+        val s = _state.value
+        return GenerationOrigin(
+            sessionId = s.currentSessionId,
+            temporary = s.temporary,
+            title = s.sessionTitle,
+            createdAtMs = s.currentCreatedAtMs,
+            pinned = s.currentPinned,
+            palId = s.activePal?.id,
+            systemPrompt = s.systemPrompt,
+            generation = s.generation,
+            expressiveness = s.activePal?.expressiveness ?: "balanced",
+            compressedSummary = s.compressedSummary,
+            compressedCount = s.compressedCount,
+        )
+    }
+
+    private fun isCurrentOrigin(origin: GenerationOrigin): Boolean =
+        origin.sessionId != null &&
+            origin.sessionId == _state.value.currentSessionId
+
+    /**
+     * Saves [messages] to the origin chat, wherever the user is
+     * now. Temporary chats are never persisted. With
+     * [markUnread], the drawer dot goes solid — only for a
+     * reply that actually landed while the user was elsewhere.
+     */
+    private fun persistOrigin(
+        origin: GenerationOrigin,
+        messages: List<ChatMessage>,
+        markUnread: Boolean = false,
+    ) {
+        if (origin.temporary) return
+        val id = origin.sessionId ?: return
+        if (messages.none { it.role == ChatRoles.USER && !it.isError }) return
+        val title = if (origin.title ==
+            container.appContext.getString(R.string.chat_new) ||
+            origin.title.isBlank()
+        ) {
+            ChatHistoryStore.deriveTitle(messages)
+        } else {
+            origin.title
+        }
+        val now = System.currentTimeMillis()
+        val session = ChatSession(
+            id = id,
+            title = title,
+            createdAtMs = if (origin.createdAtMs > 0) origin.createdAtMs else now,
+            updatedAtMs = now,
+            pinned = origin.pinned,
+            palId = origin.palId,
+            systemPrompt = origin.systemPrompt,
+            generation = origin.generation,
+            messages = messages,
+            compressedSummary = origin.compressedSummary,
+            compressedCount = origin.compressedCount,
+        )
+        if (markUnread) {
+            _state.update { it.copy(unreadSessionIds = it.unreadSessionIds + id) }
+        }
+        viewModelScope.launch {
+            container.chatHistory.save(session)
+            refreshSessions()
+        }
+    }
 
     /** One image-gate status recheck at a time: a double-tap on
      * send must not launch two rechecks (duplicate turn). */
@@ -1130,6 +1269,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // so a model is loaded.
         if (_state.value.sending) {
             followUpPending = true
+            followUpHistory = history
+            followUpImages = _state.value.attachedImages
+            activeHistory = history
             activeStreamCancel?.set(true)
             _state.update { it.copy(messages = history) }
             persistCurrent()
@@ -1160,8 +1302,47 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * user turn. The payload carries the session system prompt (pal) and,
      * for image turns, the attached images as OpenAI content parts.
      */
-    private fun sendInternal(history: List<ChatMessage>, images: List<AttachedImage>) {
+    private fun sendInternal(
+        history: List<ChatMessage>,
+        images: List<AttachedImage>,
+        origin: GenerationOrigin = captureOrigin(),
+        fromQueue: Boolean = false,
+    ) {
         container.idleTimer.touch()
+        // One generation at a time (the engine runs one reply).
+        // A send in another chat while one is running QUEUES —
+        // it never cancels or mixes into the running reply, and
+        // it starts on its own when the engine frees up. A
+        // second send in the same queued chat replaces the
+        // queued history, so one reply answers all of it.
+        if (activeOrigin != null && !fromQueue) {
+            val queued = QueuedGeneration(history, images, origin)
+            val existing = generationQueue.indexOfFirst {
+                it.origin.sessionId == origin.sessionId
+            }
+            if (existing >= 0) {
+                generationQueue[existing] = queued
+            } else {
+                generationQueue.addLast(queued)
+            }
+            if (isCurrentOrigin(origin)) {
+                _state.update {
+                    it.copy(
+                        messages = history,
+                        attachedImages = emptyList(),
+                        attachedVideos = emptyList(),
+                        attachedTextFiles = emptyList(),
+                    )
+                }
+            }
+            origin.sessionId?.let { id ->
+                _state.update {
+                    it.copy(queuedSessionIds = it.queuedSessionIds + id)
+                }
+            }
+            persistOrigin(origin, history)
+            return
+        }
         // A regenerated reply replaces the old one, so a reaction the
         // AI gave to the last user turn with that old reply is stale:
         // clear it before generating, so the new reply's marker (or
@@ -1174,6 +1355,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 m
             }
         }
+        // A truncation below the summarised prefix (edit /
+        // regenerate of an old turn) invalidates the summary.
+        if (cleanedHistory.size < origin.compressedCount) {
+            origin.compressedSummary = null
+            origin.compressedCount = 0
+        }
+        activeOrigin = origin
+        activeHistory = cleanedHistory
+        activeOriginDeleted = false
         val generation = ++activeGeneration
         val cancel = AtomicBoolean(false)
         activeStreamCancel = cancel
@@ -1182,27 +1372,32 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             sdt = isSdtEngine(_state.value.status?.engine),
         )
         _state.update {
+            val current = isCurrentOrigin(origin)
             it.copy(
-                messages = cleanedHistory,
-                // A truncation below the summarised prefix (edit /
-                // regenerate of an old turn) invalidates the summary.
-                compressedSummary = if (cleanedHistory.size < it.compressedCount) {
-                    null
+                messages = if (current) cleanedHistory else it.messages,
+                compressedSummary = if (current) {
+                    origin.compressedSummary
                 } else {
                     it.compressedSummary
                 },
-                compressedCount = if (cleanedHistory.size < it.compressedCount) {
-                    0
+                compressedCount = if (current) {
+                    origin.compressedCount
                 } else {
                     it.compressedCount
                 },
-                sending = true,
-                attachedImages = emptyList(),
-                attachedVideos = emptyList(),
-                attachedTextFiles = emptyList(),
+                sending = current,
+                generatingSessionId = origin.sessionId,
+                queuedSessionIds = it.queuedSessionIds -
+                    setOfNotNull(origin.sessionId),
+                attachedImages = if (current) emptyList() else it.attachedImages,
+                attachedVideos = if (current) emptyList() else it.attachedVideos,
+                attachedTextFiles = if (current) {
+                    emptyList()
+                } else {
+                    it.attachedTextFiles
+                },
             )
         }
-        sendJob?.cancel()
         sendJob = viewModelScope.launch {
             // Hold generationActive for the WHOLE reply —
             // compression, every tool round and the Allow
@@ -1233,7 +1428,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 if (generation == activeGeneration) {
                     _streaming.update { it.copy(sdt = sdt) }
                 }
-                val generationAtSend = _state.value.generation
+                val generationAtSend = origin.generation
                 val proModeAtSend = _state.value.proMode
                 val reserveTokens = (generationAtSend.forSend(
                     loadedThinkingLevels(), contextLimit(),
@@ -1254,15 +1449,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // the slow model over the whole history before
                 // the reply even starts. The minimal payload
                 // caps the prompt instead.
-                if (!sdt) maybeAutoCompress(cleanedHistory, reserveTokens)
-                val payload = buildPayload(cleanedHistory, images, sdt)
+                if (!sdt) maybeAutoCompress(cleanedHistory, reserveTokens, origin)
+                val payload = buildPayload(cleanedHistory, images, sdt, origin)
                 // The sheet's "keep thinking in context" is a per-session
                 // opt-out of the global strip-think switch: thinking stays
                 // in context only when the session asked for it; otherwise
                 // the global switch decides. SDT thinking is off,
                 // so any think block it still emits is stripped.
                 val stripThink = sdt || (_state.value.stripThink &&
-                    !_state.value.generation.includeThinkingInContext)
+                    !origin.generation.includeThinkingInContext)
                 // Live reply: deltas accumulate on the native worker
                 // thread and publish into state at most every
                 // ~100 ms (~10 fps bubble re-render; menus keep
@@ -1398,14 +1593,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             // and the early badge is revoked —
                             // only the one applied here, never a
                             // badge from an earlier reply.
-                            val expressiveness =
-                                _state.value.activePal?.expressiveness
-                                    ?: "balanced"
+                            // Only while viewing the origin chat:
+                            // elsewhere the finished reply carries
+                            // the badge into that chat's history.
                             val badge = streamedReaction?.takeIf {
-                                _state.value.aiReactionsEnabled &&
-                                    expressiveness != EXPRESSIVENESS_OFF
+                                isCurrentOrigin(origin) &&
+                                    _state.value.aiReactionsEnabled &&
+                                    origin.expressiveness != EXPRESSIVENESS_OFF
                             }
-                            if (badge != earlyAiReaction) {
+                            if (isCurrentOrigin(origin) &&
+                                badge != earlyAiReaction
+                            ) {
                                 val previous = earlyAiReaction
                                 earlyAiReaction = badge
                                 _state.update { current ->
@@ -1595,7 +1793,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // and let the next round decide.
                     earlyAiReaction?.let { previous ->
                         earlyAiReaction = null
-                        _state.update { current ->
+                        if (isCurrentOrigin(origin)) _state.update { current ->
                             val lastUser = current.messages.indexOfLast {
                                 it.role == ChatRoles.USER && !it.isError
                             }
@@ -1759,8 +1957,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 stats.content to null
                             }
-                        val expressiveness =
-                            _state.value.activePal?.expressiveness ?: "balanced"
+                        val expressiveness = origin.expressiveness
+                        // The user may have navigated anywhere
+                        // since sending: the reply belongs to
+                        // the origin chat either way.
+                        val viewingOrigin = isCurrentOrigin(origin)
                         val aiReaction =
                             if (_state.value.aiReactionsEnabled &&
                                 expressiveness != EXPRESSIVENESS_OFF
@@ -1775,7 +1976,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         // still gets the small done hop. The badge
                         // above stays gated on its own setting.
                         val pipoAnimation =
-                            if (_state.value.agentMode && !stats.cancelled &&
+                            if (viewingOrigin && _state.value.agentMode &&
+                                !stats.cancelled &&
                                 expressiveness != EXPRESSIVENESS_OFF
                             ) {
                                 pipoAnimationForReaction(parsedReaction)
@@ -1809,8 +2011,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             ?.takeIf { name -> name.isNotBlank() }
                             ?: currentModelName()
                         _streaming.value = StreamingReplyState()
-                        _state.update { current ->
-                            val withReply = current.messages + ChatMessage(
+                        // Base transcript: the live one when viewing
+                        // the origin chat (it carries the early
+                        // badge), the captured history elsewhere.
+                        val baseMessages = if (viewingOrigin) {
+                            _state.value.messages
+                        } else {
+                            activeHistory
+                        }
+                        val withReply = baseMessages + ChatMessage(
                                 role = ChatRoles.ASSISTANT,
                                 content = cleanContent,
                                 createdAtMs = System.currentTimeMillis(),
@@ -1867,19 +2076,44 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 withReply
                             }
-                            current.copy(
-                                messages = withAiReaction,
-                                lastReplyStreamed = chunks > 1,
-                                pipoAnimation = pipoAnimation
-                                    ?: current.pipoAnimation,
-                                pipoAnimationKey = if (pipoAnimation != null) {
-                                    current.pipoAnimationKey + 1
-                                } else {
-                                    current.pipoAnimationKey
-                                },
+                        if (!activeOriginDeleted && !stats.cancelled) {
+                            _state.update {
+                                it.copy(
+                                    lastLandedSessionId = origin.sessionId,
+                                    landedCount = it.landedCount + 1,
+                                )
+                            }
+                        }
+                        if (activeOriginDeleted) {
+                            // The origin chat was deleted while
+                            // generating: do not resurrect it.
+                        } else if (viewingOrigin) {
+                            _state.update { current ->
+                                current.copy(
+                                    messages = withAiReaction,
+                                    lastReplyStreamed = chunks > 1,
+                                    pipoAnimation = pipoAnimation
+                                        ?: current.pipoAnimation,
+                                    pipoAnimationKey = if (pipoAnimation != null) {
+                                        current.pipoAnimationKey + 1
+                                    } else {
+                                        current.pipoAnimationKey
+                                    },
+                                )
+                            }
+                            persistCurrent()
+                        } else {
+                            // Landed while the user is in another
+                            // chat: save to the origin and only
+                            // NOW mark it unread (solid dot) — a
+                            // generation merely left behind never
+                            // does.
+                            persistOrigin(
+                                origin,
+                                withAiReaction,
+                                markUnread = !stats.cancelled,
                             )
                         }
-                        persistCurrent()
                         // Reply-ready notification (user,
                         // 2026-12-21): the user left the app while
                         // the model was generating, so tell them
@@ -1930,13 +2164,40 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             // succeeds (see loadSelected); with nothing
                             // selected the gate card asks to pick a model.
                             Log.w("ChatViewModel", "send hit unloaded model; auto-loading", e)
-                            _state.update { it.copy(replyGate = true) }
-                            persistCurrent()
+                            if (isCurrentOrigin(origin)) {
+                                _state.update { it.copy(replyGate = true) }
+                                persistCurrent()
+                            } else if (!activeOriginDeleted) {
+                                persistOrigin(origin, activeHistory)
+                            }
                             if (_state.value.selectedPath != null) loadSelected()
                         } else {
                             Log.w("ChatViewModel", "chat failed: $raw", e)
-                            appendError(friendlyChatError(e))
-                            persistCurrent()
+                            if (!activeOriginDeleted) {
+                                _state.update {
+                                    it.copy(
+                                        lastLandedSessionId = origin.sessionId,
+                                        landedCount = it.landedCount + 1,
+                                    )
+                                }
+                            }
+                            if (isCurrentOrigin(origin)) {
+                                appendError(friendlyChatError(e))
+                                persistCurrent()
+                            } else if (!activeOriginDeleted) {
+                                // The error belongs to the origin
+                                // chat, with a solid dot so the
+                                // user finds it there.
+                                persistOrigin(
+                                    origin,
+                                    activeHistory + ChatMessage(
+                                        ChatRoles.ASSISTANT,
+                                        friendlyChatError(e),
+                                        isError = true,
+                                    ),
+                                    markUnread = true,
+                                )
+                            }
                         }
                     },
                 )
@@ -1953,9 +2214,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // this one's to clear or consume.
                 if (generation == activeGeneration) {
                     _streaming.value = StreamingReplyState()
+                    activeOrigin = null
+                    activeHistory = emptyList()
                     _state.update {
                         it.copy(
                             sending = false,
+                            generatingSessionId = null,
                         )
                     }
                     // Multi-message restart: a follow-up arrived while
@@ -1973,11 +2237,31 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     // assistant turn is noise.
                     if (followUpPending) {
                         followUpPending = false
-                        val current = _state.value.messages
+                        // Captured at follow-up time: the user may
+                        // have navigated away since, and the
+                        // restart must answer the origin chat,
+                        // not whichever chat is open now.
+                        val current = followUpHistory ?: _state.value.messages
+                        val restartImages = followUpImages
+                        followUpHistory = null
+                        followUpImages = emptyList()
                         val lastTurn = current.lastOrNull { !it.isError }
-                        if (lastTurn?.role == ChatRoles.USER) {
-                            sendInternal(current, _state.value.attachedImages)
+                        if (lastTurn?.role == ChatRoles.USER &&
+                            !activeOriginDeleted
+                        ) {
+                            sendInternal(current, restartImages, origin)
                         }
+                    } else if (generationQueue.isNotEmpty()) {
+                        // The engine is free: start the oldest
+                        // queued send, in its own chat, wherever
+                        // the user is now.
+                        val next = generationQueue.removeFirst()
+                        sendInternal(
+                            next.history,
+                            next.images,
+                            next.origin,
+                            fromQueue = true,
+                        )
                     } else {
                         try {
                             refreshStatus()
@@ -2011,6 +2295,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun stop() {
+        if (!_state.value.sending) {
+            // Not this chat's generation: Stop here only takes
+            // this chat out of the queue. A reply generating in
+            // another chat keeps running untouched.
+            val currentId = _state.value.currentSessionId
+            generationQueue.removeAll { it.origin.sessionId == currentId }
+            _state.update {
+                it.copy(
+                    queuedSessionIds = it.queuedSessionIds -
+                        setOfNotNull(currentId),
+                )
+            }
+            return
+        }
         // A parked tool action must not outlive the stop:
         // denying releases the tool loop immediately.
         ToolConfirmationGate.resolve(false)
@@ -2021,6 +2319,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // sitting after the follow-up.
         val hadFollowUp = followUpPending
         followUpPending = false
+        followUpHistory = null
+        followUpImages = emptyList()
         activeStreamCancel?.set(true)
         sendJob?.cancel()
         sendJob = null
@@ -2333,7 +2633,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * (screenshot, 2026-12-14). The toggle chooses summary vs
      * plain omission, never overflow.
      */
-    private suspend fun maybeAutoCompress(history: List<ChatMessage>, reserveTokens: Int = 2048) {
+    private suspend fun maybeAutoCompress(
+        history: List<ChatMessage>,
+        reserveTokens: Int = 2048,
+        origin: GenerationOrigin,
+    ) {
         val s = _state.value
         if (s.status?.loadedModel == null) return
         val limit = contextLimit()
@@ -2344,7 +2648,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // (errors included); plans count non-error turns. Errors
         // are rare and short-lived, so convert by counting the
         // non-error turns inside the covered prefix.
-        val coveredTurns = history.take(s.compressedCount).count { !it.isError }
+        val coveredTurns = history.take(origin.compressedCount).count { !it.isError }
         // Everything buildPayload puts in front of the turns
         // counts against the same window. Optional context is
         // need-to-know per turn (profile/photo/connectors only
@@ -2371,7 +2675,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         } else {
             ""
         }
-        val overheadTokens = estimateTokens(s.systemPrompt.orEmpty()) +
+        val overheadTokens = estimateTokens(origin.systemPrompt.orEmpty()) +
             (if (needs.profile) {
                 estimateTokens(s.userProfile.promptContext().orEmpty())
             } else {
@@ -2384,7 +2688,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             }) +
             estimateTokens(accessNotes) +
             (if (s.aiReactionsEnabled || s.agentMode) estimateTokens(AI_REACTION_INVITE) else 0L) +
-            (s.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
+            (origin.compressedSummary?.let { estimateTokens(it) + 8L } ?: 0L)
         val liveEstimate = turns.drop(coveredTurns).sumOf { estimateTurnTokens(it) } +
             overheadTokens
         val promptBudget = minOf(
@@ -2408,10 +2712,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val toSummarise = plan?.let {
             turns.subList(coveredTurns, it.compressCount)
         }.orEmpty()
-        _state.update { it.copy(compressing = true) }
+        if (isCurrentOrigin(origin)) {
+            _state.update { it.copy(compressing = true) }
+        }
         try {
             val summary = if (toSummarise.isNotEmpty()) {
-                summariseTurns(toSummarise, s.compressedSummary, limit)
+                summariseTurns(toSummarise, origin.compressedSummary, limit)
             } else {
                 null
             }
@@ -2428,11 +2734,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         break
                     }
                 }
-                _state.update {
-                    it.copy(
-                        compressedSummary = summary,
-                        compressedCount = visibleCount,
-                    )
+                origin.compressedSummary = summary
+                origin.compressedCount = visibleCount
+                if (isCurrentOrigin(origin)) {
+                    _state.update {
+                        it.copy(
+                            compressedSummary = summary,
+                            compressedCount = visibleCount,
+                        )
+                    }
                 }
             } else {
                 // Honest fallback / toggle-off cap: trim oldest
@@ -2444,7 +2754,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     targetTokens = promptBudget,
                 )
                 var seenTrim = 0
-                var trimVisible = s.compressedCount
+                var trimVisible = origin.compressedCount
                 for ((i, m) in history.withIndex()) {
                     if (!m.isError) seenTrim++
                     if (seenTrim >= trimTurns) {
@@ -2452,20 +2762,28 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         break
                     }
                 }
-                if (trimVisible > s.compressedCount) {
+                if (trimVisible > origin.compressedCount) {
                     val note = "[Earlier messages were omitted to fit " +
                         "the context window.]"
-                    _state.update {
-                        it.copy(
-                            compressedSummary = listOfNotNull(
-                                s.compressedSummary, note,
-                            ).joinToString("\n"),
-                            compressedCount = trimVisible,
-                        )
+                    origin.compressedSummary = listOfNotNull(
+                        origin.compressedSummary, note,
+                    ).joinToString("\n")
+                    origin.compressedCount = trimVisible
+                    if (isCurrentOrigin(origin)) {
+                        _state.update {
+                            it.copy(
+                                compressedSummary = origin.compressedSummary,
+                                compressedCount = trimVisible,
+                            )
+                        }
                     }
                 }
             }
-            persistCurrent()
+            if (isCurrentOrigin(origin)) {
+                persistCurrent()
+            } else if (!activeOriginDeleted) {
+                persistOrigin(origin, history)
+            }
         } finally {
             _state.update { it.copy(compressing = false) }
         }
@@ -2605,6 +2923,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         history: List<ChatMessage>,
         images: List<AttachedImage>,
         sdt: Boolean = false,
+        origin: GenerationOrigin,
     ): JSONArray {
         val arr = JSONArray()
         if (sdt) {
@@ -2658,7 +2977,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             null
         }
         val systemContent = buildString {
-            _state.value.systemPrompt?.takeIf { it.isNotBlank() }?.let { append(it) }
+            origin.systemPrompt?.takeIf { it.isNotBlank() }?.let { append(it) }
             if (needs.profile) {
                 profile.promptContext()?.let {
                     if (isNotEmpty()) append("\n\n")
@@ -2710,9 +3029,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             // (dropped below) in the payload only. Labelled as a
             // summary so the model treats it as compressed
             // history, not as something the user just said.
-            val summary = _state.value.compressedSummary
+            val summary = origin.compressedSummary
             if (summary != null &&
-                _state.value.compressedCount in 1..history.size
+                origin.compressedCount in 1..history.size
             ) {
                 if (isNotEmpty()) append("\n\n")
                 append("Summary of the earlier conversation (compressed to fit the context window):\n")
@@ -2729,16 +3048,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     agentMode = _state.value.agentMode,
                     aiReactionsEnabled = _state.value.aiReactionsEnabled,
                     engine = status?.engine,
-                    expressiveness = _state.value.activePal
-                        ?.expressiveness ?: "balanced",
+                    expressiveness = origin.expressiveness,
                 )
             ) {
                 if (isNotEmpty()) append("\n\n")
                 append(
-                    aiReactionInvite(
-                        _state.value.activePal?.expressiveness
-                            ?: "balanced",
-                    ),
+                    aiReactionInvite(origin.expressiveness),
                 )
             }
             // Connector tools: only relevant, toggled-on and
@@ -2776,7 +3091,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         // reject — the model then never answers at all.
         val liveHistory = if (
             _state.value.compressedSummary != null &&
-            _state.value.compressedCount in 1..history.size
+            origin.compressedCount in 1..history.size
         ) {
             history.drop(_state.value.compressedCount)
         } else {
@@ -3153,6 +3468,18 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun loadSelected() {
         val s = _state.value
         if (s.loadingModel) return
+        // Switching models mid-generation would kill the reply
+        // generating in its origin chat (and any queued behind
+        // it). Browsing Models is fine; loading waits.
+        if (s.generatingSessionId != null || s.queuedSessionIds.isNotEmpty()) {
+            _state.update {
+                it.copy(
+                    loadError = container.appContext
+                        .getString(R.string.drawer_chat_generating),
+                )
+            }
+            return
+        }
         val model = s.models.firstOrNull { it.path == s.selectedPath }
         if (model == null) {
             _state.update { it.copy(loadError = container.appContext.getString(R.string.chat_pick_model)) }
@@ -3267,6 +3594,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     fun unload() {
         val s = _state.value
         if (s.unloadingModel || s.loadingModel) return
+        // Same guard as loadSelected, except unloading from the
+        // generating chat itself keeps its stop-then-unload
+        // behaviour below.
+        if (!s.sending &&
+            (s.generatingSessionId != null || s.queuedSessionIds.isNotEmpty())
+        ) {
+            _state.update {
+                it.copy(
+                    loadError = container.appContext
+                        .getString(R.string.drawer_chat_generating),
+                )
+            }
+            return
+        }
         // Unloading mid-generation stops the turn first; the
         // engine worker is serial, so the unload itself lands
         // when the in-flight generation returns — the picker
@@ -3328,15 +3669,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     // -------------------------------------------------------------- sessions
 
     fun newChat() {
-        activeStreamCancel?.set(true)
-        activeGeneration++
-        followUpPending = false
-        sendJob?.cancel()
-        sendJob = null
+        // Navigating away never cancels a running generation:
+        // it belongs to its origin chat and lands there (the
+        // drawer dot slow-fades meanwhile). Only Stop, in that
+        // chat, stops it.
         container.voiceReader.stop()
         val preset = GenerationSettings.fromJsonString(container.prefs.generationPresetJson)
         val pal = defaultPal()
-        _streaming.value = StreamingReplyState()
         _state.update {
             it.copy(
                 messages = emptyList(),
@@ -3384,23 +3723,56 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun openSession(id: String) {
-        // Switching chats mid-generation aborts it: the reply
-        // belongs to the chat being left, never the one opened.
-        activeStreamCancel?.set(true)
-        activeGeneration++
-        followUpPending = false
-        sendJob?.cancel()
-        sendJob = null
+        // Switching chats never cancels a running generation:
+        // it keeps going in its origin chat (drawer dot
+        // slow-fading) and the reply lands there. Opening the
+        // generating chat itself shows the live stream again.
         viewModelScope.launch {
-            val session = container.chatHistory.load(id) ?: run { newChat(); return@launch }
+            val loaded = container.chatHistory.load(id)
+            val origin = activeOrigin?.takeIf { it.sessionId == id }
+            val session = loaded ?: origin?.let {
+                // First reply still generating: nothing stored
+                // yet, so the origin snapshot is the session.
+                ChatSession(
+                    id = id,
+                    title = it.title,
+                    createdAtMs = it.createdAtMs,
+                    updatedAtMs = it.createdAtMs,
+                    pinned = it.pinned,
+                    palId = it.palId,
+                    systemPrompt = it.systemPrompt,
+                    generation = it.generation,
+                    messages = activeHistory,
+                    compressedSummary = it.compressedSummary,
+                    compressedCount = it.compressedCount,
+                )
+            } ?: run { newChat(); return@launch }
+            // Finished while loading: the reply was saved to
+            // this chat after the first load read it.
+            val session = if (origin != null &&
+                _state.value.generatingSessionId != id
+            ) {
+                container.chatHistory.load(id) ?: session
+            } else {
+                session
+            }
             val pal = session.palId?.let { palId ->
                 container.pals.list().firstOrNull { it.id == palId }
             }
-            _streaming.value = StreamingReplyState()
+            // Recomputed at update time: the generation may
+            // have finished (or a queued one started) while the
+            // session was loading.
             _state.update {
+                val generatingHere = it.generatingSessionId == id &&
+                    activeOrigin?.sessionId == id
                 it.copy(
-                    messages = session.messages,
-                    sending = false,
+                    messages = if (generatingHere) {
+                        activeHistory
+                    } else {
+                        session.messages
+                    },
+                    sending = generatingHere,
+                    unreadSessionIds = it.unreadSessionIds - id,
                     currentSessionId = session.id,
                     currentCreatedAtMs = session.createdAtMs,
                     currentPinned = session.pinned,
@@ -3447,6 +3819,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     fun deleteSession(id: String) {
         container.prefs.setComposerDraft(id, "")
+        // Deleting the generating/queued chat: the queued send
+        // is dropped and the running reply must not resurrect
+        // the session when it lands.
+        generationQueue.removeAll { it.origin.sessionId == id }
+        if (activeOrigin?.sessionId == id) activeOriginDeleted = true
+        _state.update {
+            it.copy(
+                queuedSessionIds = it.queuedSessionIds - id,
+                unreadSessionIds = it.unreadSessionIds - id,
+            )
+        }
         viewModelScope.launch {
             container.chatHistory.delete(id)
             if (id == _state.value.currentSessionId) {

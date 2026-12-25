@@ -1183,20 +1183,21 @@ private fun DrawerContent(
     val sessions by remember(chatVm) {
         chatVm.state.map { it.sessions }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = chatVm.state.value.sessions)
-    // The chat whose reply is generating right now, for the
-    // history dot's slow blink (user, 2026-12-21). Distinct-
-    // filtered like the slices above, so streaming tokens do
-    // not recompose the drawer — only start/stop does.
+    // The chat whose reply is generating right now, wherever
+    // the user has navigated since sending, for the history
+    // dot's slow blink (user, 2026-12-21). Distinct-filtered
+    // like the slices above, so streaming tokens do not
+    // recompose the drawer — only start/stop does. Queued
+    // chats blink the same way.
     val generatingSessionId by remember(chatVm) {
-        chatVm.state.map {
-            if (it.sending) it.currentSessionId else null
-        }.distinctUntilChanged()
+        chatVm.state.map { it.generatingSessionId }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(
-        initialValue = if (chatVm.state.value.sending) {
-            chatVm.state.value.currentSessionId
-        } else {
-            null
-        },
+        initialValue = chatVm.state.value.generatingSessionId,
+    )
+    val queuedSessionIds by remember(chatVm) {
+        chatVm.state.map { it.queuedSessionIds }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = chatVm.state.value.queuedSessionIds,
     )
     val currentSessionId by remember(chatVm) {
         chatVm.state.map { it.currentSessionId }.distinctUntilChanged()
@@ -1204,38 +1205,38 @@ private fun DrawerContent(
         initialValue = chatVm.state.value.currentSessionId,
     )
     // Unread replies (user, 2026-12-23): a chat gets the right-
-    // side dot only when the AI replied while the user was not
-    // viewing that chat (drawer open, another chat, or app in
-    // background). Opening the chat clears it. Generating chats
-    // show the same dot slow-fading instead.
+    // side solid dot only when a reply actually landed while
+    // the user was not viewing that chat (drawer open, another
+    // chat, or app in background). Opening the chat clears it.
+    // Generating/queued chats show the same dot slow-fading
+    // instead. The landed counter is the trigger — never the
+    // generating id going null, which also happens on Stop and
+    // used to leave a solid dot on a chat with no reply in it
+    // (user, 2026-12-25).
     var unreadSessionIds by rememberSaveable {
         mutableStateOf<List<String>>(emptyList())
     }
+    val vmUnreadSessionIds by remember(chatVm) {
+        chatVm.state.map { it.unreadSessionIds }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = chatVm.state.value.unreadSessionIds,
+    )
     val resumed = rememberLifecycleResumed()
-    var prevGeneratingId by remember { mutableStateOf<String?>(null) }
-    var finishedInBackground by remember { mutableStateOf(false) }
-    LaunchedEffect(resumed, generatingSessionId) {
-        if (!resumed && generatingSessionId != null) {
-            finishedInBackground = true
-        }
-        if (resumed && generatingSessionId == null &&
-            finishedInBackground && prevGeneratingId != null
-        ) {
-            unreadSessionIds = (unreadSessionIds + prevGeneratingId!!).distinct()
-            finishedInBackground = false
-            prevGeneratingId = null
-        }
-    }
-    LaunchedEffect(generatingSessionId) {
-        val prev = prevGeneratingId
-        if (prev != null && generatingSessionId == null && resumed) {
-            val viewing = !visible && currentSessionId == prev
+    val landed by remember(chatVm) {
+        chatVm.state.map { it.landedCount to it.lastLandedSessionId }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(
+        initialValue = chatVm.state.value.landedCount to
+            chatVm.state.value.lastLandedSessionId,
+    )
+    val initialLandedCount = remember { landed.first }
+    LaunchedEffect(landed) {
+        val (count, id) = landed
+        if (count > initialLandedCount && id != null) {
+            val viewing = resumed && !visible && currentSessionId == id
             if (!viewing) {
-                unreadSessionIds = (unreadSessionIds + prev).distinct()
+                unreadSessionIds = (unreadSessionIds + id).distinct()
             }
-            prevGeneratingId = null
-        } else if (generatingSessionId != null) {
-            prevGeneratingId = generatingSessionId
         }
     }
     val selectionMode by remember(chatVm) {
@@ -1387,8 +1388,10 @@ private fun DrawerContent(
     val threadRow: @Composable (ChatSessionMeta) -> Unit = { session ->
         ChatHistoryThreadRow(
             session = session,
-            generating = session.id == generatingSessionId,
-            unread = session.id in unreadSessionIds,
+            generating = session.id == generatingSessionId ||
+                session.id in queuedSessionIds,
+            unread = session.id in unreadSessionIds ||
+                session.id in vmUnreadSessionIds,
             selectionMode = selectionMode,
             selected = session.id in selectedSessionIds,
             onOpenSession = { id ->
