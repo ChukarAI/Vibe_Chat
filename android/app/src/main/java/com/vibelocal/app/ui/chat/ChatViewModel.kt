@@ -49,7 +49,7 @@ import com.vibelocal.app.core.SDT_MAX_TOKENS
 import com.vibelocal.app.core.aiReactionInvite
 import com.vibelocal.app.core.EXPRESSIVENESS_OFF
 import com.vibelocal.app.core.EXPRESSIVENESS_RARE
-import com.vibelocal.app.core.stripStreamingReactionMarker
+import com.vibelocal.app.core.streamingReactionMarker
 import com.vibelocal.app.core.isToolCallWrapper
 import com.vibelocal.app.core.looksLikeToolCallStart
 import com.vibelocal.app.core.parseToolCall
@@ -1284,6 +1284,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 var chunks = 0
                 var firstChunkAtMs = 0L
                 var lastPublishMs = 0L
+                // AI-reaction badge applied early, the moment a
+                // complete trailing marker streams in, instead
+                // of after the stream ends (on device the badge
+                // lagged the marker by about a second). Tracked
+                // so it can be revoked if later text turns the
+                // marker into mid-text; the finished-reply parse
+                // below stays the authority.
+                var earlyAiReaction: String? = null
                 // Connector results go to the LOCAL model only
                 // (the Connectors copy promises nothing leaves
                 // the device): on the HTTP remote-host fallback
@@ -1339,41 +1347,95 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                         thinking.toString()
                                     thinkingDirty = false
                                 }
-                                val shown = if (
+                                // Reaction-marker machinery (a
+                                // trailing [react:<emoji>], or the
+                                // literalised [no marker] small
+                                // models emit) is not reply text:
+                                // keep complete and partial tokens
+                                // — from the lone "[" on — out of
+                                // the streaming bubble too, not
+                                // only out of the stored reply.
+                                // Always, not only when reactions
+                                // are enabled: the finished-reply
+                                // parse strips the marker either
+                                // way, so showing its fragments
+                                // mid-stream would still flash
+                                // machinery that then vanishes.
+                                val (shown, streamedReaction) = if (
                                     looksLikeToolCallStart(publishedVisible)
                                 ) {
-                                    ""
-                                } else if (
-                                    _state.value.aiReactionsEnabled ||
-                                    _state.value.agentMode
-                                ) {
-                                    // Reaction-marker machinery
-                                    // (a trailing [react:<emoji>],
-                                    // or the literalised [no marker]
-                                    // small models emit) is not
-                                    // reply text: keep complete and
-                                    // partial tokens out of the
-                                    // streaming bubble too, not
-                                    // only out of the stored reply.
-                                    stripStreamingReactionMarker(
+                                    "" to null
+                                } else {
+                                    streamingReactionMarker(
                                         publishedVisible,
                                     )
-                                } else {
-                                    publishedVisible
                                 }
-                                Triple(shown, publishedThinking, chunks)
+                                Triple(
+                                    shown,
+                                    publishedThinking,
+                                    chunks,
+                                ) to streamedReaction
                             } else {
                                 null
                             }
                         }
                         if (snapshot != null && generation == activeGeneration) {
+                            val (bubble, streamedReaction) = snapshot
                             _streaming.update {
                                 it.copy(
-                                    text = snapshot.first,
-                                    thinking = snapshot.second,
-                                    chunks = snapshot.third,
+                                    text = bubble.first,
+                                    thinking = bubble.second,
+                                    chunks = bubble.third,
                                     firstChunkAtMs = firstChunkAtMs,
                                 )
+                            }
+                            // Apply the badge as soon as the
+                            // marker completes in the stream,
+                            // gated exactly like the finished
+                            // reply below. If later text turns
+                            // the marker into mid-text, the
+                            // streamed reaction goes null again
+                            // and the early badge is revoked —
+                            // only the one applied here, never a
+                            // badge from an earlier reply.
+                            val expressiveness =
+                                _state.value.activePal?.expressiveness
+                                    ?: "balanced"
+                            val badge = streamedReaction?.takeIf {
+                                _state.value.aiReactionsEnabled &&
+                                    expressiveness != EXPRESSIVENESS_OFF
+                            }
+                            if (badge != earlyAiReaction) {
+                                val previous = earlyAiReaction
+                                earlyAiReaction = badge
+                                _state.update { current ->
+                                    val lastUser =
+                                        current.messages.indexOfLast {
+                                            it.role == ChatRoles.USER &&
+                                                !it.isError
+                                        }
+                                    if (lastUser < 0) {
+                                        current
+                                    } else {
+                                        current.copy(
+                                            messages = current.messages
+                                                .mapIndexed { i, m ->
+                                                    when {
+                                                        i != lastUser -> m
+                                                        badge != null ->
+                                                            m.copy(
+                                                                aiReaction = badge,
+                                                            )
+                                                        m.aiReaction == previous ->
+                                                            m.copy(
+                                                                aiReaction = null,
+                                                            )
+                                                        else -> m
+                                                    }
+                                                },
+                                        )
+                                    }
+                                }
                             }
                         }
                         !cancel.get()
@@ -1528,6 +1590,32 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     thinkingDirty = false
                     chunks = 0
                     firstChunkAtMs = 0L
+                    // A badge applied early in a tool round is
+                    // not the final answer's reaction: revoke it
+                    // and let the next round decide.
+                    earlyAiReaction?.let { previous ->
+                        earlyAiReaction = null
+                        _state.update { current ->
+                            val lastUser = current.messages.indexOfLast {
+                                it.role == ChatRoles.USER && !it.isError
+                            }
+                            if (lastUser < 0 ||
+                                current.messages[lastUser].aiReaction != previous
+                            ) {
+                                current
+                            } else {
+                                current.copy(
+                                    messages = current.messages.mapIndexed { i, m ->
+                                        if (i == lastUser) {
+                                            m.copy(aiReaction = null)
+                                        } else {
+                                            m
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
                     if (generation == activeGeneration) {
                         // Second prefill is a fresh "Reading"
                         // phase, not thinking; the elapsed clock
@@ -1748,13 +1836,30 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 topK = gen.topK,
                                 repeatPenalty = gen.repeatPenalty?.toDouble(),
                             )
-                            val withAiReaction = if (aiReaction != null) {
+                            // The finished parse is the authority:
+                            // it sets the badge, and it also clears
+                            // a badge applied early during streaming
+                            // when the final reply carries none (the
+                            // marker turned into mid-text, or the
+                            // setting was switched off mid-stream).
+                            // A badge from an earlier reply, which
+                            // earlyAiReaction never held, is kept.
+                            val withAiReaction = if (
+                                aiReaction != null || earlyAiReaction != null
+                            ) {
                                 val lastUser = withReply.indexOfLast {
                                     it.role == ChatRoles.USER && !it.isError
                                 }
                                 if (lastUser >= 0) {
                                     withReply.mapIndexed { i, m ->
-                                        if (i == lastUser) m.copy(aiReaction = aiReaction) else m
+                                        when {
+                                            i != lastUser -> m
+                                            aiReaction != null ->
+                                                m.copy(aiReaction = aiReaction)
+                                            m.aiReaction == earlyAiReaction ->
+                                                m.copy(aiReaction = null)
+                                            else -> m
+                                        }
                                     }
                                 } else {
                                     withReply

@@ -354,46 +354,179 @@ fun parseAiReactionMarker(content: String): Pair<String, String?> {
 }
 
 /**
- * What the streaming bubble may show for [text] so far: complete
- * trailing marker machinery (a real `[react:<emoji>]` or a
- * literalised `[no marker]`) is stripped via
- * [parseAiReactionMarker], and a trailing PARTIAL token — the
- * stream has delivered "[no mar" but not yet the rest — is held
- * back instead of flashing machinery that the finished reply
- * will not contain. Display-only: the underlying stream buffer
- * is untouched, so if the next tokens turn the partial into
- * real text ("[notebook]…"), it appears then. A partial only
- * counts at a word boundary (start, or after whitespace), so
- * text like "array[no" is never held.
+ * What the streaming bubble may show for [text] so far, plus the
+ * reaction of a complete trailing marker already in it.
+ *
+ * Complete trailing marker machinery (a real `[react:<emoji>]`
+ * or a literalised `[no marker]`) is stripped via
+ * [parseAiReactionMarker] and its reaction returned at once, so
+ * the badge can appear the moment the marker completes instead
+ * of after the stream formally ends. A trailing PARTIAL token
+ * is held back instead of flashing machinery the finished
+ * reply will not contain — from the very first character: on
+ * device (2026-12-25) the model typed a lone `[` at the end of
+ * its reply, it showed, then vanished, and the heart badge
+ * arrived a second later. The old hold started at length 2,
+ * so `[` alone was shown. Now `[`, `[r`, `[react`, `[react:`,
+ * `[react:<partial emoji>`, wrapper and bracket variants
+ * (`**[react:…`, `(reaction=…`, `【react：…`), the unbracketed
+ * own-line form, and every prefix of the `[no marker …]`
+ * family are all held.
+ *
+ * Display-only: the underlying stream buffer is untouched, so
+ * if the next tokens turn the partial into real text
+ * ("[notebook]…", "[react docs](url)"), it appears then,
+ * whole. Only the ambiguous trailing suffix is ever delayed,
+ * never the text before it. A short partial (`[`, `[no`)
+ * counts only at a boundary (start, whitespace, sentence
+ * punctuation), so "array[no" is never held; a full
+ * `react`/`reaction`/`no marker` word is held even glued to
+ * the previous word, because the finished-reply parser strips
+ * it there too. A complete marker sitting before a partial
+ * one ("[react:👍] [react:") is stripped as well, so no
+ * machinery shows while the second marker is still arriving.
+ * If later text turns a held or completed marker into
+ * mid-text, this returns no reaction again and the caller
+ * revokes any badge it applied early — the finished-reply
+ * parse stays the authority.
  */
-fun stripStreamingReactionMarker(text: String): String {
-    val shown = parseAiReactionMarker(text).first
-    val partials = listOf(
-        "[no marker needed]", "[no marker]", "[no reaction]",
-        // Never a complete token itself: every proper prefix of
-        // it, "[react:" included, is a partial worth holding.
-        "[react:]",
-    )
-    val wrappers = listOf("", "*", "**", "_", "__", "`", "~~")
-    // Longest held suffix wins; a suffix must be a proper prefix
-    // of a candidate token (a complete token was stripped above,
-    // unless it is the whole reply).
-    var holdFrom = -1
-    for (wrapper in wrappers) {
-        for (token in partials) {
-            val candidate = wrapper + token
-            val maxLen = minOf(candidate.length - 1, shown.length)
-            for (len in maxLen downTo 2) {
-                val start = shown.length - len
-                if (start > 0 && !shown[start - 1].isWhitespace()) continue
-                if (shown.regionMatches(start, candidate, 0, len, ignoreCase = true)) {
-                    if (holdFrom < 0 || start < holdFrom) holdFrom = start
-                    break
-                }
-            }
+fun streamingReactionMarker(text: String): Pair<String, String?> {
+    var (shown, reaction) = parseAiReactionMarker(text)
+    while (true) {
+        val holdFrom = partialMarkerStart(shown) ?: break
+        shown = shown.substring(0, holdFrom).trimEnd()
+        val (reshown, earlier) = parseAiReactionMarker(shown)
+        shown = reshown
+        // The marker nearest the end wins, matching
+        // parseAiReactionMarker: a complete marker before the
+        // partial is provisional until the partial resolves.
+        if (reaction == null) reaction = earlier
+    }
+    return shown to reaction
+}
+
+/** Display text only; see [streamingReactionMarker]. */
+fun stripStreamingReactionMarker(text: String): String =
+    streamingReactionMarker(text).first
+
+/** Full "no reaction" phrases a partial may be heading for. */
+private val NO_MARKER_PHRASES = listOf(
+    "no marker", "no marker needed", "no marker required",
+    "no marker necessary", "no reaction", "no reaction needed",
+    "no reaction required", "no reaction necessary",
+    "no reaction marker", "no reaction marker needed",
+    "no reaction marker required", "no reaction marker necessary",
+)
+
+/**
+ * Start index of a trailing partial marker in [shown], or null.
+ * Only the last 64 chars can be a partial (a marker is short),
+ * and the longest matching suffix wins.
+ */
+private fun partialMarkerStart(shown: String): Int? {
+    val from = maxOf(0, shown.length - 64)
+    for (start in from until shown.length) {
+        val prev = if (start == 0) null else shown[start - 1]
+        if (isPartialMarkerSuffix(shown.substring(start), prev)) return start
+    }
+    return null
+}
+
+/**
+ * True when [suffix] (the whole tail of the reply so far) could
+ * still grow into a marker [parseAiReactionMarker] would strip.
+ * [prev] is the character before the suffix, null at the start.
+ */
+private fun isPartialMarkerSuffix(suffix: String, prev: Char?): Boolean {
+    val boundary = prev == null || prev.isWhitespace() ||
+        prev in ".!?…。！？:;,"
+    val lineStart = prev == null || prev == '\n'
+    var rest = suffix
+    // Blockquote lead-in: ">" or "> " alone, or before a marker.
+    if (rest.startsWith(">")) {
+        if (!boundary) return false
+        rest = rest.substring(1).trimStart()
+        if (rest.isEmpty()) return true
+    }
+    // Markdown/quote wrapper: "**[react:…" and friends. A lone
+    // wrapper at a boundary is held too — it may be the first
+    // character of a wrapped marker.
+    val wrapper = listOf("**", "__", "~~", "*", "_", "`", "'", "\"", "“", "‘")
+        .firstOrNull { rest.startsWith(it) }
+    if (wrapper != null) {
+        rest = rest.substring(wrapper.length)
+        // A lone wrapper only counts at a boundary; a wrapper
+        // glued to the last word still counts once a full
+        // marker word follows it (the tail check decides).
+        if (rest.isEmpty()) return boundary
+        // A wrapper only wraps a bracketed marker; wrapper plus
+        // plain text is emphasis, shown as-is.
+        if (rest[0] !in "[({<【") return false
+    }
+    if (rest.isEmpty()) return false
+    if (rest[0] in "[({<【") {
+        // One or two opening brackets, then optional spaces.
+        var tail = rest.dropWhile { it in "[({<【" }
+        if (rest.length - tail.length > 2) return false
+        tail = tail.trimStart()
+        return isPartialMarkerTail(tail, boundary, bracketed = true)
+    }
+    // Unbracketed marker: only on its own line, like the parser.
+    if (wrapper != null || !lineStart) return false
+    val tail = rest.trimStart()
+    if (tail.isEmpty()) return false
+    return isPartialMarkerTail(tail, boundary = true, bracketed = false)
+}
+
+/**
+ * The part after the opening bracket(s) — or the whole
+ * unbracketed line — as a possible marker beginning.
+ */
+private fun isPartialMarkerTail(
+    tail: String,
+    boundary: Boolean,
+    bracketed: Boolean,
+): Boolean {
+    val lower = tail.lowercase()
+    if (lower.isEmpty()) return boundary
+    // "no marker …" family: spaces and hyphens are equivalent,
+    // and a trailing separator still counts as heading there.
+    val normalised = lower.replace(Regex("[\\s\\-]+"), " ")
+    val phrases = if (bracketed) {
+        NO_MARKER_PHRASES
+    } else {
+        // Unbracketed, the parser only strips the forms that
+        // end in needed/required/necessary.
+        NO_MARKER_PHRASES.filter {
+            it.endsWith("needed") || it.endsWith("required") ||
+                it.endsWith("necessary")
         }
     }
-    return if (holdFrom < 0) shown else shown.substring(0, holdFrom).trimEnd()
+    if (phrases.any { it.startsWith(normalised) }) {
+        // "[n" / "[no" only at a boundary ("array[no" is code);
+        // "[no marker" is machinery wherever it sits.
+        return boundary || normalised.length > 3
+    }
+    // Prefix of react/reaction, the full word included.
+    if ("reaction".startsWith(lower)) {
+        return boundary || lower == "react" || lower == "reaction"
+    }
+    // Full word plus separator/spaces plus a token still
+    // arriving: "[react:", "[react:❤", "[reaction=👍",
+    // "[react 🔥". The token may not contain whitespace or a
+    // closing bracket — either one disambiguates it as text
+    // ("[react docs](url)", "[react:foo]") and releases it.
+    for (word in listOf("reaction", "react")) {
+        if (!lower.startsWith(word)) continue
+        val after = tail.substring(word.length)
+        if (after.isEmpty()) return true
+        val first = after[0]
+        if (first !in ":=：-–—" && !first.isWhitespace()) return false
+        val token = after.trimStart { it in ":=：-–—" || it.isWhitespace() }
+        if (token.length > 16) return false
+        return token.none { it.isWhitespace() || it in "])}>】" }
+    }
+    return false
 }
 
 /**

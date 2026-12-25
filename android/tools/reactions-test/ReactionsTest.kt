@@ -19,6 +19,7 @@ import com.vibelocal.app.core.normalizeReaction
 import com.vibelocal.app.core.orderQuickReactions
 import com.vibelocal.app.core.parseAiReactionMarker
 import com.vibelocal.app.core.stripStreamingReactionMarker
+import com.vibelocal.app.core.streamingReactionMarker
 import com.vibelocal.app.core.parseReactionEmoji
 import com.vibelocal.app.core.ReactionTurn
 import com.vibelocal.app.core.assembleReactionTurns
@@ -416,6 +417,97 @@ fun main() {
         "stream plain untouched",
         stripStreamingReactionMarker("Just streaming text"),
         "Just streaming text",
+    )
+    // The on-device flash (2026-12-25): a lone "[" at the end
+    // of the reply showed, vanished, and the badge lagged. Every
+    // split point of the marker, chunk by chunk, must show the
+    // same clean text — no "[" fragment ever — and the reaction
+    // is extracted exactly once, as soon as the emoji lands.
+    for (marker in listOf(
+        "[react:❤️]", "**[react:🔥]**", "(reaction=👍)",
+        "【react：😊】", "[no marker]", "[no reaction needed]",
+    )) {
+        val full = "Nice $marker"
+        for (split in 6..full.length) {
+            val (shown, _) = streamingReactionMarker(full.substring(0, split))
+            check(
+                "stream split $marker @$split clean",
+                shown,
+                "Nice",
+            )
+        }
+    }
+    check(
+        "stream lone bracket held",
+        stripStreamingReactionMarker("What would you like to eat? ["),
+        "What would you like to eat?",
+    )
+    check(
+        "stream reaction extracted at emoji",
+        streamingReactionMarker("Nice [react:❤️"),
+        "Nice" to "❤️",
+    )
+    check(
+        "stream reaction extracted complete",
+        streamingReactionMarker("Nice [react:❤️]"),
+        "Nice" to "❤️",
+    )
+    check(
+        "stream no reaction before emoji",
+        streamingReactionMarker("Nice [react:"),
+        "Nice" to null,
+    )
+    check(
+        "stream last marker wins",
+        streamingReactionMarker("Nice [react:👍] [react:❤️]"),
+        "Nice" to "❤️",
+    )
+    check(
+        "stream complete before partial hidden",
+        streamingReactionMarker("Nice [react:👍] [react:"),
+        "Nice" to "👍",
+    )
+    check(
+        "stream marker turned mid-text released",
+        streamingReactionMarker("Nice [react:❤️] and more"),
+        "Nice [react:❤️] and more" to null,
+    )
+    check(
+        "stream unbracketed own line",
+        streamingReactionMarker("Nice\nreact:🔥"),
+        "Nice" to "🔥",
+    )
+    for (split in 6.."Nice\nreact:🔥".length) {
+        val (shown, _) =
+            streamingReactionMarker("Nice\nreact:🔥".substring(0, split))
+        check("stream unbracketed split @$split clean", shown, "Nice")
+    }
+    // Legitimate brackets and words are not eaten once the next
+    // characters disambiguate them.
+    check(
+        "stream link shown",
+        stripStreamingReactionMarker("See [react docs](https://example.com)"),
+        "See [react docs](https://example.com)",
+    )
+    check(
+        "stream code index shown",
+        stripStreamingReactionMarker("value = array[0]"),
+        "value = array[0]",
+    )
+    check(
+        "stream code react index shown",
+        stripStreamingReactionMarker("value = array[react]"),
+        "value = array[react]",
+    )
+    check(
+        "stream react word shown",
+        stripStreamingReactionMarker("I react quickly"),
+        "I react quickly",
+    )
+    check(
+        "stream invalid marker word shown",
+        streamingReactionMarker("Nice [react:foo]"),
+        "Nice [react:foo]" to null,
     )
 
     // --- 6. Variant normalisation (display-only) ---
