@@ -1697,4 +1697,7 @@
     <string name="cron_body">मॉडल तय समय पर जागकर आपके द्वारा स्वीकृत कार्य करता है।</string>
     <string name="cron_running">निर्धारित कार्य चल रहा है</string>
     <string name="cron_stop">रोकें</string>
+    <string name="cu_live">Computer Use लाइव (यह सत्र)</string>
+    <string name="cu_live_body">डिफ़ॉल्ट ड्राई-रन है: लाइव चालू किए बिना कुछ नहीं चलता।</string>
+    <string name="cu_allowlist">अनुमत ऐप (कॉमा से अलग)</string>
 </resources>

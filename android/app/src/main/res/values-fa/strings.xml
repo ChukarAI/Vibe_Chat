@@ -1703,4 +1703,7 @@
     <string name="cron_body">مدل سر ساعت بیدار می‌شود و کاری را که تأیید کرده‌ای انجام می‌دهد. زمان دقیق نیازمند اجازه زنگ دقیق است.</string>
     <string name="cron_running">در حال انجام کار زمان‌بندی‌شده</string>
     <string name="cron_stop">توقف</string>
+    <string name="cu_live">Computer Use زنده (همین نشست)</string>
+    <string name="cu_live_body">پیش‌فرض خشک است: تا زنده نکنی هیچ اقدامی انجام نمی‌شود. گذرواژه و پرداخت هرگز انجام نمی‌شود.</string>
+    <string name="cu_allowlist">برنامه‌های مجاز (با ویرگول)</string>
 </resources>

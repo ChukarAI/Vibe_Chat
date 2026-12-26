@@ -10,6 +10,7 @@ import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.ConnectorServer
 import com.vibelocal.app.core.ScheduledJob
 import com.vibelocal.app.data.DeviceTool
+import com.vibelocal.app.data.ComputerUseSession
 import com.vibelocal.app.data.ScheduledJobStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,6 +74,23 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
      * backgrounded, so their toggles ask for it up front. */
     fun needsNotificationPermission(tool: DeviceTool): Boolean =
         container.deviceTools.needsNotificationPermission(tool)
+
+    val computerUseLive: Boolean get() = ComputerUseSession.live
+    val computerUseAllowlist: String
+        get() = container.prefs.computerUseAllowlist
+
+    fun setComputerUseLive(live: Boolean, allowlist: String) {
+        container.prefs.computerUseAllowlist = allowlist
+        if (live) {
+            ComputerUseSession.activate(
+                container.appContext,
+                allowlist.split(",").toSet(),
+            )
+        } else {
+            ComputerUseSession.stop(container.appContext)
+        }
+        refresh()
+    }
 
     fun cancelJob(id: String) {
         ScheduledJobStore.remove(

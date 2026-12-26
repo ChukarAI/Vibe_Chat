@@ -669,6 +669,12 @@ class AppPrefs(context: Context) {
      * fallback, encoded by core/GridRouting.kt
      * (formatGridApiProviders). Contains API keys: never log
      * this value or show it to the model. */
+    /** Computer Use app allowlist (package or app name,
+     * comma separated). Empty = any app the user Allows. */
+    var computerUseAllowlist: String
+        get() = sp.getString(KEY_CU_ALLOWLIST, "") ?: ""
+        set(value) = sp.edit().putString(KEY_CU_ALLOWLIST, value).apply()
+
     var connectorCronEnabled: Boolean
         get() = sp.getBoolean(KEY_CONNECTOR_CRON, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CRON, value).apply()
@@ -909,6 +915,7 @@ class AppPrefs(context: Context) {
             "connector_phone_control_enabled"
         private const val KEY_CONNECTOR_REMINDER_LIST = "connector_reminder_list"
         private const val KEY_CONNECTOR_GRID = "connector_grid_enabled"
+        private const val KEY_CU_ALLOWLIST = "computer_use_allowlist"
         private const val KEY_CONNECTOR_CRON = "connector_cron_enabled"
         private const val KEY_SCHEDULED_JOBS = "scheduled_jobs"
         private const val KEY_GRID_API_PROVIDERS = "grid_api_providers"

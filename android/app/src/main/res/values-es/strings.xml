@@ -1697,4 +1697,7 @@
     <string name="cron_body">El modelo se despierta a la hora fijada y ejecuta la tarea aprobada.</string>
     <string name="cron_running">Ejecutando tarea programada</string>
     <string name="cron_stop">Detener</string>
+    <string name="cu_live">Computer Use en vivo (esta sesión)</string>
+    <string name="cu_live_body">Simulación por defecto: nada se ejecuta hasta activar en vivo.</string>
+    <string name="cu_allowlist">Apps permitidas (por comas)</string>
 </resources>

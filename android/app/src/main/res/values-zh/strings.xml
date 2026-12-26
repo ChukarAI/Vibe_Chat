@@ -1697,4 +1697,7 @@
     <string name="cron_body">模型会在设定时间唤醒并执行你批准的任务。</string>
     <string name="cron_running">正在运行定时任务</string>
     <string name="cron_stop">停止</string>
+    <string name="cu_live">Computer Use 实时（本次会话）</string>
+    <string name="cu_live_body">默认是试运行：开启实时之前不会执行任何操作。</string>
+    <string name="cu_allowlist">允许的应用（逗号分隔）</string>
 </resources>

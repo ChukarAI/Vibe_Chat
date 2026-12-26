@@ -11,6 +11,11 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Path
 import android.graphics.Rect
+import android.graphics.Bitmap
+import android.view.Display
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.Executors
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -234,6 +239,90 @@ class ToolConfirmationReceiver : BroadcastReceiver() {
     }
 }
 
+/**
+ * Computer Use session contract: dry-run by default. Live
+ * only after explicit per-session activation by the user
+ * (Connectors toggle, in-memory only, visible indicator
+ * notification), bounded to an app allowlist, fail-closed on
+ * unknown focus/window. Emergency stop clears live at once.
+ * Receipts are idempotent by action_id and redact typed text.
+ */
+object ComputerUseSession {
+    @Volatile var live: Boolean = false
+        private set
+    @Volatile var allowlist: Set<String> = emptySet()
+    private val receipts = LinkedHashMap<String, String>()
+    private val steps = mutableListOf<String>()
+
+    fun activate(context: Context, allow: Set<String>) {
+        allowlist = allow.map { it.trim().lowercase() }
+            .filter { it.isNotBlank() }.toSet()
+        live = true
+        log("session live, allowlist=$allowlist")
+        notifyLive(context, true)
+    }
+
+    fun stop(context: Context? = null) {
+        live = false
+        log("emergency stop / session ended")
+        context?.let { notifyLive(it, false) }
+    }
+
+    fun receipt(id: String): String? = synchronized(receipts) {
+        receipts[id]
+    }
+
+    fun storeReceipt(id: String, text: String) {
+        synchronized(receipts) {
+            receipts[id] = text
+            while (receipts.size > 100) {
+                receipts.remove(receipts.keys.first())
+            }
+        }
+    }
+
+    fun log(step: String) {
+        synchronized(steps) {
+            steps += step.take(300)
+            while (steps.size > 100) steps.removeAt(0)
+        }
+    }
+
+    fun stepLog(): List<String> = synchronized(steps) { steps.toList() }
+
+    private fun notifyLive(context: Context, on: Boolean) {
+        val manager = context.getSystemService(
+            NotificationManager::class.java,
+        ) ?: return
+        if (!on) {
+            manager.cancel(4301)
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(
+                NotificationChannel(
+                    "computer_use", "Computer Use",
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ),
+            )
+        }
+        runCatching {
+            manager.notify(
+                4301,
+                NotificationCompat.Builder(context, "computer_use")
+                    .setSmallIcon(R.drawable.ic_keyline_smartphone)
+                    .setContentTitle("Computer Use is LIVE")
+                    .setContentText(
+                        "The model can operate allowlisted apps. " +
+                            "Turn it off in Connectors to stop.",
+                    )
+                    .setOngoing(true)
+                    .build(),
+            )
+        }
+    }
+}
+
 class PhoneControlService : AccessibilityService() {
 
     /**
@@ -379,13 +468,18 @@ class PhoneControlService : AccessibilityService() {
         ).toString()
     }.getOrDefault(pkg)
 
-    /** Visible screen as bounded text lines for the model. */
+    private val elementSnapshot =
+        mutableMapOf<String, Pair<String, Rect>>()
+
+    /** Visible screen: element tree with stable ids and
+     * normalized bounds, password fields excluded. */
     fun readScreen(): String {
         val root = rootInActiveWindow
             ?: return "No active window to read. The screen may " +
                 "be locked or showing a secure surface."
         val lines = mutableListOf<String>()
         val seen = mutableSetOf<String>()
+        elementSnapshot.clear()
         collect(root, lines, seen, depth = 0)
         val app = root.packageName?.toString().orEmpty()
         val name = if (app.isBlank()) app else labelFor(app)
@@ -419,7 +513,19 @@ class PhoneControlService : AccessibilityService() {
                     node.isScrollable -> " [scrollable]"
                     else -> ""
                 }
-                val line = "- $label$kind"
+                val bounds = Rect().also {
+                    node.getBoundsInScreen(it)
+                }
+                val metrics = resources.displayMetrics
+                val id = "e${elementSnapshot.size + 1}"
+                if (!bounds.isEmpty) {
+                    elementSnapshot[id] = label to Rect(bounds)
+                }
+                val nx = bounds.centerX() * 1000 /
+                    metrics.widthPixels.coerceAtLeast(1)
+                val ny = bounds.centerY() * 1000 /
+                    metrics.heightPixels.coerceAtLeast(1)
+                val line = "- [$id] $label$kind @($nx,$ny)"
                 if (seen.add(line)) lines += line
             }
         }
@@ -428,6 +534,124 @@ class PhoneControlService : AccessibilityService() {
             collect(child, lines, seen, depth + 1)
             if (lines.size >= MAX_LINES) return
         }
+    }
+
+    /** Screenshot via accessibility (Android 11+). Saved to
+     * cache for a vision model; text models get the path. */
+    fun screenshot(): String {
+        if (Build.VERSION.SDK_INT < 30) {
+            return "Refused: screenshot needs Android 11+. " +
+                "next_action: phone_read_screen"
+        }
+        var result = "Screenshot failed. next_action: phone_read_screen"
+        val latch = java.util.concurrent.CountDownLatch(1)
+        takeScreenshot(
+            Display.DEFAULT_DISPLAY,
+            Executors.newSingleThreadExecutor(),
+            object : TakeScreenshotCallback {
+                override fun onSuccess(
+                    shot: ScreenshotResult,
+                ) {
+                    runCatching {
+                        val bitmap = Bitmap.wrapHardwareBuffer(
+                            shot.hardwareBuffer, shot.colorSpace,
+                        )?.copy(Bitmap.Config.ARGB_8888, false)
+                        val file = File(
+                            cacheDir,
+                            "computer-use-${System.currentTimeMillis()}.png",
+                        )
+                        FileOutputStream(file).use { out ->
+                            bitmap?.compress(
+                                Bitmap.CompressFormat.PNG, 100, out,
+                            )
+                        }
+                        result = "Screenshot saved: ${file.absolutePath} " +
+                            "(${bitmap?.width}x${bitmap?.height}). " +
+                            "Attach it for a vision model to see."
+                    }
+                    latch.countDown()
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    result = "Screenshot failed (code $errorCode); " +
+                        "secure screens cannot be captured. " +
+                        "next_action: phone_read_screen"
+                    latch.countDown()
+                }
+            },
+        )
+        latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        return result
+    }
+
+    /** Tap an element id from the last read, re-proving the
+     * label still sits at those bounds before tapping. */
+    fun tapElement(id: String): String {
+        val (label, bounds) = elementSnapshot[id]
+            ?: return "Refused: unknown element $id. " +
+                "next_action: phone_read_screen"
+        val root = rootInActiveWindow
+            ?: return "Refused: unknown window. " +
+                "next_action: phone_read_screen"
+        var proven = false
+        walkAll(root) { node ->
+            if (node.isVisibleToUser && !node.isPassword) {
+                val b = Rect().also { node.getBoundsInScreen(it) }
+                val labels = listOfNotNull(
+                    node.text?.toString(),
+                    node.contentDescription?.toString(),
+                ).map { clean(it) }
+                if (b == bounds && label in labels) proven = true
+            }
+        }
+        if (!proven) {
+            return "Refused: element $id moved or changed " +
+                "since the read. next_action: phone_read_screen"
+        }
+        return if (gestureTap(bounds.centerX(), bounds.centerY())) {
+            "Tapped [$id] \"$label\"."
+        } else {
+            "Could not tap [$id]. next_action: phone_read_screen"
+        }
+    }
+
+    fun swipe(
+        fromX: Int, fromY: Int, toX: Int, toY: Int,
+        durationMs: Long = 300,
+    ): String {
+        val metrics = resources.displayMetrics
+        fun px(v: Int, max: Int) =
+            v.coerceIn(0, 1000) * max / 1000f
+        val path = Path().apply {
+            moveTo(px(fromX, metrics.widthPixels),
+                px(fromY, metrics.heightPixels))
+            lineTo(px(toX, metrics.widthPixels),
+                px(toY, metrics.heightPixels))
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(
+                GestureDescription.StrokeDescription(
+                    path, 0, durationMs.coerceIn(50, 2000),
+                ),
+            ).build()
+        return if (dispatchGesture(gesture, null, null)) {
+            "Swiped ($fromX,$fromY) to ($toX,$toY)."
+        } else {
+            "Could not swipe. next_action: phone_read_screen"
+        }
+    }
+
+    fun longPress(x: Int, y: Int): String = swipe(x, y, x, y, 700)
+        .replace("Swiped", "Long-pressed")
+
+    fun key(name: String): String = when (name.lowercase()) {
+        "back" -> global(GLOBAL_ACTION_BACK, "Back")
+        "home" -> global(GLOBAL_ACTION_HOME, "Home")
+        "recents" -> global(GLOBAL_ACTION_RECENTS, "Recents")
+        "notifications" ->
+            global(GLOBAL_ACTION_NOTIFICATIONS, "Notifications")
+        else -> "Refused: unknown key \"$name\". Keys: " +
+            "back, home, recents, notifications."
     }
 
     /** Tap the element whose text/description matches, else a

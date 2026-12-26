@@ -1782,4 +1782,7 @@
     <string name="cron_body">The model wakes at the set time and runs the job you approved. Exact timing needs the exact-alarm grant.</string>
     <string name="cron_running">Running scheduled job</string>
     <string name="cron_stop">Stop</string>
+    <string name="cu_live">Computer Use live (this session)</string>
+    <string name="cu_live_body">Dry-run by default: nothing runs until you turn live on. Passwords and payments are never done.</string>
+    <string name="cu_allowlist">Allowed apps (comma separated)</string>
 </resources>

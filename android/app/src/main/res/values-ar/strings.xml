@@ -1697,4 +1697,7 @@
     <string name="cron_body">يستيقظ النموذج في الوقت المحدد وينفذ المهمة التي وافقت عليها.</string>
     <string name="cron_running">جارٍ تنفيذ المهمة المجدولة</string>
     <string name="cron_stop">إيقاف</string>
+    <string name="cu_live">Computer Use مباشر (هذه الجلسة)</string>
+    <string name="cu_live_body">الوضع التجريبي افتراضيًا: لا شيء يعمل حتى التفعيل المباشر.</string>
+    <string name="cu_allowlist">التطبيقات المسموحة (بفواصل)</string>
 </resources>

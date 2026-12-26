@@ -382,6 +382,95 @@ fun ConnectorsScreen(
                                             },
                                         )
                                     }
+                                    if (row.tool == DeviceTool.PHONE) {
+                                        var allowlist by remember {
+                                            mutableStateOf(
+                                                viewModel
+                                                    .computerUseAllowlist,
+                                            )
+                                        }
+                                        var live by remember {
+                                            mutableStateOf(
+                                                viewModel
+                                                    .computerUseLive,
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(
+                                                R.string.cu_live_body,
+                                            ),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        TextField(
+                                            value = allowlist,
+                                            onValueChange = {
+                                                allowlist = it
+                                            },
+                                            label = {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .cu_allowlist,
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        )
+                                        Row(
+                                            verticalAlignment =
+                                                Alignment
+                                                    .CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.cu_live,
+                                                ),
+                                                style = MaterialTheme
+                                                    .typography
+                                                    .bodySmall,
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            )
+                                            VibeSwitch(
+                                                checked = live,
+                                                onCheckedChange = {
+                                                    live = it
+                                                    viewModel
+                                                        .setComputerUseLive(
+                                                            it, allowlist,
+                                                        )
+                                                },
+                                            )
+                                        }
+                                        if (live) {
+                                            TextButton(
+                                                onClick = {
+                                                    live = false
+                                                    viewModel
+                                                        .setComputerUseLive(
+                                                            false,
+                                                            allowlist,
+                                                        )
+                                                },
+                                                modifier = Modifier
+                                                    .fillMaxWidth(),
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .cron_stop,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                    }
                                     if (row.enabled &&
                                         !row.permissionGranted &&
                                         row.tool != DeviceTool.GMAIL

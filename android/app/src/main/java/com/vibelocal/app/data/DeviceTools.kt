@@ -203,10 +203,11 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ),
             ToolSpec(
                 name = "phone_tap",
-                description = "Tap an element by its exact text " +
-                    "from phone_read_screen, or by x/y " +
-                    "coordinates 0-1000.",
-                argumentsHint = "{\"text\":\"Settings\"}",
+                description = "Tap by element id from " +
+                    "phone_read_screen, exact text, or x/y " +
+                    "coordinates 0-1000. Optional action_id " +
+                    "makes the receipt idempotent.",
+                argumentsHint = "{\"element\":\"e3\"}",
             ),
             ToolSpec(
                 name = "phone_type",
@@ -241,8 +242,34 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
                     "or page to load, then read the screen.",
                 argumentsHint = "{\"seconds\":2}",
             ),
+            ToolSpec(
+                name = "phone_screenshot",
+                description = "Capture the screen (Android 11+) " +
+                    "to a PNG for a vision model.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "phone_swipe",
+                description = "Swipe between normalized " +
+                    "0-1000 coordinates.",
+                argumentsHint = "{\"from_x\":500,\"from_y\":800," +
+                    "\"to_x\":500,\"to_y\":300}",
+            ),
+            ToolSpec(
+                name = "phone_long_press",
+                description = "Long-press normalized coordinates.",
+                argumentsHint = "{\"x\":500,\"y\":500}",
+            ),
+            ToolSpec(
+                name = "phone_key",
+                description = "System key: back, home, " +
+                    "recents, notifications.",
+                argumentsHint = "{\"key\":\"back\"}",
+            ),
         ),
     ),
+    // Computer Use extras ride the PHONE connector specs
+    // above via phone_screenshot etc. (see PHONE list).
     GRID(
         listOf(
             ToolSpec(
@@ -619,6 +646,68 @@ class DeviceTools(
         // Malformed calls are refused before any confirmation:
         // the user is never asked to Allow a no-op.
         missingArgument(call)?.let { return@withContext it }
+        // Computer Use contract: dry-run by default. Live
+        // only in an explicitly activated session (or an
+        // approved cron job scope), allowlisted app, known
+        // window, never password/payment. Receipts are
+        // idempotent by action_id and redact typed text.
+        if (tool == DeviceTool.PHONE &&
+            call.tool != "phone_read_screen" &&
+            call.tool != "phone_screenshot"
+        ) {
+            val actionId = call.stringArg("action_id")
+            if (actionId != null) {
+                ComputerUseSession.receipt(actionId)?.let {
+                    return@withContext it +
+                        " (idempotent replay, not re-run)"
+                }
+            }
+            val secretText = listOfNotNull(
+                call.stringArg("text"),
+            ).joinToString(" ").lowercase()
+            if (listOf(
+                    "password", "رمز عبور", "گذرواژه", "pay now",
+                    "confirm payment", "پرداخت", "خرید را تأیید",
+                ).any { it in secretText }
+            ) {
+                return@withContext "Refused: password/payment " +
+                    "actions are never done by Computer Use. " +
+                    "next_action: ask the user to do it themselves"
+            }
+            if (!ComputerUseSession.live && !preauthorizedPhone) {
+                val plan = "DRY-RUN (Computer Use not live): " +
+                    "would run ${call.tool} " +
+                    call.arguments.filterKeys { it != "text" } +
+                    ". Nothing was done. next_action: user " +
+                    "activates Computer Use live in Connectors"
+                ComputerUseSession.log(plan)
+                return@withContext plan
+            }
+            val active = PhoneControlService.instance
+                ?.activePackage()
+            if (call.tool != "phone_open_app" &&
+                call.tool != "phone_home" &&
+                call.tool != "phone_wait" &&
+                (active == null ||
+                    active == "com.android.systemui")
+            ) {
+                return@withContext "Refused: unknown " +
+                    "focus/window (fail-closed). " +
+                    "next_action: phone_read_screen"
+            }
+            val allow = ComputerUseSession.allowlist
+            if (!preauthorizedPhone && allow.isNotEmpty() &&
+                active != null && active != context.packageName &&
+                active.lowercase() !in allow &&
+                PhoneControlService.instance
+                    ?.knownTargetLabel()?.lowercase() !in allow
+            ) {
+                return@withContext "Refused: $active is not " +
+                    "in the Computer Use allowlist. " +
+                    "next_action: user edits the allowlist"
+            }
+        }
+
         if (call.tool == "web_fetch") {
             // Literal-host refusal also comes first, and with
             // no DNS lookup: resolving a model-chosen host
@@ -711,8 +800,14 @@ class DeviceTools(
                         "screen or open the app again."
             }
         }
+        val beforeScreen = if (tool == DeviceTool.PHONE) {
+            runCatching { phoneService().readScreen() }
+                .getOrDefault("")
+        } else {
+            ""
+        }
         try {
-            when (call.tool) {
+            val outcome = when (call.tool) {
                 "gallery_search" -> gallerySearch(call)
                 "calendar_upcoming" -> calendarUpcoming(call)
                 "contacts_search" -> contactsSearch(call)
@@ -730,7 +825,23 @@ class DeviceTools(
                 "location_current" -> locationCurrent()
                 "maps_search" -> mapsSearch(call)
                 "phone_read_screen" -> phoneService().readScreen()
-                "phone_tap" -> phoneService().tap(
+                "phone_screenshot" -> phoneService().screenshot()
+                "phone_swipe" -> phoneService().swipe(
+                    call.intArg("from_x", 500, 0..1000),
+                    call.intArg("from_y", 800, 0..1000),
+                    call.intArg("to_x", 500, 0..1000),
+                    call.intArg("to_y", 300, 0..1000),
+                )
+                "phone_long_press" -> phoneService().longPress(
+                    call.intArg("x", 500, 0..1000),
+                    call.intArg("y", 500, 0..1000),
+                )
+                "phone_key" -> phoneService().key(
+                    call.stringArg("key").orEmpty(),
+                )
+                "phone_tap" -> call.stringArg("element")
+                    ?.let { phoneService().tapElement(it) }
+                    ?: phoneService().tap(
                     call.stringArg("text"),
                     call.arguments["x"]?.toIntOrNull(),
                     call.arguments["y"]?.toIntOrNull(),
@@ -765,7 +876,31 @@ class DeviceTools(
                     "Waited $seconds seconds."
                 }
                 else -> "Unknown tool: ${call.tool}"
-            }.take(MAX_RESULT_CHARS)
+            }
+            val receipt = if (tool == DeviceTool.PHONE &&
+                call.tool != "phone_read_screen"
+            ) {
+                val afterScreen = runCatching {
+                    phoneService().readScreen()
+                }.getOrDefault("")
+                val changed = afterScreen != beforeScreen
+                val text = outcome +
+                    " Receipt: screen " +
+                    (if (changed) "changed" else "unchanged") +
+                    " after action; verify with " +
+                    "phone_read_screen before continuing."
+                ComputerUseSession.log(
+                    "${call.tool} -> ${outcome.take(120)} " +
+                        "(changed=$changed)",
+                )
+                call.stringArg("action_id")?.let {
+                    ComputerUseSession.storeReceipt(it, text)
+                }
+                text
+            } else {
+                outcome
+            }
+            receipt.take(MAX_RESULT_CHARS)
         } catch (e: CancellationException) {
             // Stop must actually stop: swallowing cancellation
             // here would hand the loop a fake result and keep
@@ -790,7 +925,8 @@ class DeviceTools(
             } else {
                 null
             }
-            "phone_tap" -> if (call.stringArg("text") == null &&
+            "phone_tap" -> if (call.stringArg("element") == null &&
+                call.stringArg("text") == null &&
                 (call.arguments["x"]?.toIntOrNull() == null ||
                     call.arguments["y"]?.toIntOrNull() == null)
             ) {
@@ -2082,9 +2218,12 @@ class DeviceTools(
          * Home and Wait do not. */
         private val TARGET_PHONE_TOOLS = setOf(
             "phone_read_screen",
+            "phone_screenshot",
             "phone_tap",
             "phone_type",
             "phone_scroll",
+            "phone_swipe",
+            "phone_long_press",
             "phone_back",
         )
 

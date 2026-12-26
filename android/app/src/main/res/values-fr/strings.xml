@@ -1697,4 +1697,7 @@
     <string name="cron_body">Le modèle se réveille à l’heure fixée et exécute la tâche approuvée.</string>
     <string name="cron_running">Tâche planifiée en cours</string>
     <string name="cron_stop">Arrêter</string>
+    <string name="cu_live">Computer Use en direct (cette session)</string>
+    <string name="cu_live_body">Simulation par défaut : rien ne s’exécute avant l’activation.</string>
+    <string name="cu_allowlist">Applications autorisées (virgules)</string>
 </resources>

@@ -1697,4 +1697,7 @@
     <string name="cron_body">Модель просыпается в заданное время и выполняет одобренную задачу.</string>
     <string name="cron_running">Выполняется запланированная задача</string>
     <string name="cron_stop">Стоп</string>
+    <string name="cu_live">Computer Use вживую (эта сессия)</string>
+    <string name="cu_live_body">По умолчанию пробный режим: ничего не выполняется до включения.</string>
+    <string name="cu_allowlist">Разрешённые приложения (через запятую)</string>
 </resources>
