@@ -189,6 +189,8 @@ fun PipoCharacter(
             PipoState.IDLE_DANCE -> wave * 4f
             PipoState.IDLE_SING -> wave * 2f
             PipoState.IDLE_CURIOUS -> -6f
+            // Small head bob on the beak cadence while talking.
+            PipoState.SPEAKING -> sin(t * 4f * PI.toFloat()) * 1.1f
             PipoState.WAVE -> wave * 3f
             PipoState.WAKE ->
                 if (t < 0.25f) -6f else sin((t - 0.25f) * 8f * PI.toFloat()) *
@@ -417,7 +419,18 @@ private fun DrawScope.drawPipoBody(
                     drawPipoEyes(state, t, outline, reducedMotion)
                     val beakScale = when {
                         reducedMotion -> 1f
-                        state == PipoState.SPEAKING -> 0.85f + abs(wave) * 0.6f
+                        // Talking cadence, decoupled from the slow
+                        // 1.15 s body cycle: the beak opens about
+                        // 3.5 times a second (two sine periods per
+                        // cycle, rectified), with the body wave
+                        // swelling and easing the opening so it
+                        // reads as speech, not a metronome. Tying
+                        // the beak to abs(wave) alone gave under
+                        // two openings a second, which read as
+                        // talking very slowly (user 2026-12-26).
+                        state == PipoState.SPEAKING ->
+                            0.85f + abs(sin(t * 4f * PI.toFloat())) *
+                                (0.32f + abs(wave) * 0.28f)
                         state == PipoState.LAUGH -> 1.45f
                         state == PipoState.SURPRISED -> 1.35f
                         state == PipoState.IDLE && t in 0.62f..0.80f -> 1.7f

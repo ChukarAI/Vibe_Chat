@@ -72,6 +72,13 @@ class VoiceReader(private val context: Context) {
                 _engineState.value = EngineState.UNAVAILABLE
                 return@TextToSpeech
             }
+            // Lively conversational pace (user 2026-12-26: PIPO
+            // talked very slowly). Without this the engine keeps
+            // the device-wide TTS rate, which can sit well below
+            // normal; 1.12 is a touch brisker than the 1.0
+            // reference without sounding rushed.
+            engine.setSpeechRate(SPEECH_RATE)
+            engine.setPitch(1.0f)
             engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
                     _speaking.value = true
@@ -154,9 +161,13 @@ class VoiceReader(private val context: Context) {
 
     companion object {
         /**
-         * Splits text into speakable sentences. Long sentences are
-         * split again on commas so no single utterance drags — the
-         * queue keeps them in order, so it still sounds continuous.
+         * Packs sentences into speakable chunks. Sentences share
+         * one utterance up to [MAX_CHUNK_CHARS] so the engine
+         * keeps its own short punctuation pauses; queueing every
+         * sentence as its own utterance added a long engine pause
+         * between sentences and made read-aloud drag (user
+         * 2026-12-26). Long sentences split again on commas so no
+         * single utterance runs away.
          */
         fun splitSentences(text: String): List<String> {
             val trimmed = text.trim()
@@ -166,10 +177,16 @@ class VoiceReader(private val context: Context) {
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
             val out = ArrayList<String>()
+            var current = StringBuilder()
+            fun flush() {
+                if (current.isNotEmpty()) {
+                    out += current.toString()
+                    current = StringBuilder()
+                }
+            }
             for (sentence in sentences) {
-                if (sentence.length <= MAX_CHUNK_CHARS) {
-                    out += sentence
-                } else {
+                if (sentence.length > MAX_CHUNK_CHARS) {
+                    flush()
                     // Long sentence: split on commas, keeping each
                     // piece with its comma so the pause sounds right.
                     var rest = sentence
@@ -179,9 +196,17 @@ class VoiceReader(private val context: Context) {
                         out += rest.substring(0, cut + 1).trim()
                         rest = rest.substring(cut + 1).trim()
                     }
-                    if (rest.isNotEmpty()) out += rest
+                    if (rest.isNotEmpty()) current.append(rest)
+                } else if (current.isEmpty()) {
+                    current.append(sentence)
+                } else if (current.length + 1 + sentence.length <= MAX_CHUNK_CHARS) {
+                    current.append(' ').append(sentence)
+                } else {
+                    flush()
+                    current.append(sentence)
                 }
             }
+            flush()
             return out
         }
 
@@ -198,6 +223,9 @@ class VoiceReader(private val context: Context) {
             return out.replace(Regex("\\s+"), " ").trim()
         }
 
-        private const val MAX_CHUNK_CHARS = 240
+        private const val MAX_CHUNK_CHARS = 700
+
+        /** Brisk conversational rate; 1.0 is the engine reference. */
+        private const val SPEECH_RATE = 1.12f
     }
 }
