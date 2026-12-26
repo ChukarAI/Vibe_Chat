@@ -598,9 +598,9 @@ fun ChatScreen(
             pipoMarkerExpiredKey = state.pipoAnimationKey
         }
     }
-    // Idle variants rotate every 20 s, mostly calm idle, so
-    // resting PIPO does not
-    // repeat the same loop forever.
+    // Idle rotation ticks every 20 s and is mostly REST
+    // stillness (see PIPO_IDLE_VARIANTS), so resting PIPO
+    // sits quietly with an occasional tiny movement.
     var pipoIdleTick by remember { mutableLongStateOf(0L) }
     LaunchedEffect(state.agentMode) {
         while (state.agentMode) {

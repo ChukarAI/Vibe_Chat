@@ -100,6 +100,7 @@ fun PipoCharacter(
     }
     val transition = rememberInfiniteTransition(label = "pipo")
     val cycleMs = when (state) {
+        PipoState.REST -> 24_000
         PipoState.IDLE -> 14_000
         PipoState.IDLE_LOOK -> 3_400
         PipoState.IDLE_DANCE -> 1_600
@@ -162,14 +163,17 @@ fun PipoCharacter(
             PipoState.HAPPY, PipoState.SURPRISED ->
                 sin((t * PI).toFloat()).coerceAtLeast(0f) * h * 0.10f
             PipoState.LAUGH -> abs(sin(t * 4f * PI.toFloat())) * h * 0.045f
-            PipoState.IDLE_DANCE -> abs(wave) * h * 0.028f
+            PipoState.IDLE_DANCE -> abs(wave) * h * 0.016f
             PipoState.WAKE ->
                 if (t < 0.22f) sin(t / 0.22f * PI.toFloat()) * h * 0.12f else 0f
-            PipoState.SPEAKING -> abs(wave) * h * 0.014f
-            PipoState.IDLE -> breathing(t) * h * 0.004f
-            PipoState.SLEEP, PipoState.IDLE_SLEEPY -> wave * h * 0.008f
-            PipoState.THINKING -> wave * h * 0.010f
-            else -> wave * h * 0.014f
+            // Rest and speaking keep the body still: rest is
+            // stillness itself, and while talking only the beak
+            // moves at its natural cadence (user 2026-12-26).
+            PipoState.REST, PipoState.SPEAKING, PipoState.LISTENING -> 0f
+            PipoState.IDLE -> breathing(t) * h * 0.002f
+            PipoState.SLEEP, PipoState.IDLE_SLEEPY -> wave * h * 0.004f
+            PipoState.THINKING -> wave * h * 0.004f
+            else -> wave * h * 0.006f
         }
         val shadowScale = (1f - hop / (h * 0.55f)).coerceIn(0.72f, 1f)
         drawOval(
@@ -179,29 +183,30 @@ fun PipoCharacter(
         )
 
         val tilt = when (state) {
-            PipoState.THINKING -> -5f + sin(t * 4f * PI.toFloat()) * 1.8f
-            PipoState.LISTENING -> 6f + wave * 1.5f
+            PipoState.THINKING -> -4f + sin(t * 4f * PI.toFloat()) * 0.8f
+            PipoState.LISTENING -> 5f + wave * 0.5f
             PipoState.ERROR -> wave * 7f * (1f - t * 0.5f)
             PipoState.SLEEP -> 7f
-            PipoState.IDLE_SLEEPY -> 4f + (nod(t) * 7f)
+            PipoState.IDLE_SLEEPY -> 3f + (nod(t) * 3.5f)
             PipoState.SAD -> 5f
             PipoState.LAUGH -> sin(t * 6f * PI.toFloat()) * 5f
-            PipoState.IDLE_DANCE -> wave * 4f
-            PipoState.IDLE_SING -> wave * 2f
-            PipoState.IDLE_CURIOUS -> -6f
-            // Small head bob on the beak cadence while talking.
-            PipoState.SPEAKING -> sin(t * 4f * PI.toFloat()) * 1.1f
+            PipoState.IDLE_DANCE -> wave * 2.5f
+            PipoState.IDLE_SING -> wave * 1f
+            PipoState.IDLE_CURIOUS -> -4f
+            // No head bob while talking: body still, beak only.
+            PipoState.SPEAKING -> 0f
             PipoState.WAVE -> wave * 3f
             PipoState.WAKE ->
                 if (t < 0.25f) -6f else sin((t - 0.25f) * 8f * PI.toFloat()) *
                     9f * (1f - t)
+            PipoState.REST -> restTilt(t)
             PipoState.IDLE -> idleTilt(t)
-            else -> wave * 1.5f
+            else -> wave * 0.7f
         }
         val leanX = when (state) {
-            PipoState.IDLE_CURIOUS -> w * 0.035f
-            PipoState.LISTENING -> w * 0.020f
-            PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * w * 0.018f
+            PipoState.IDLE_CURIOUS -> w * 0.020f
+            PipoState.LISTENING -> w * 0.012f
+            PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * w * 0.010f
             else -> 0f
         }
         val tapSquash = if (reducedMotion) {
@@ -213,7 +218,11 @@ fun PipoCharacter(
         val stateSquash = when (state) {
             PipoState.SURPRISED -> 1f + sin((t * PI).toFloat()) * 0.05f
             PipoState.SAD -> 0.96f
-            PipoState.SLEEP -> 0.985f + wave * 0.008f
+            // Rest breathes at the edge of perception: three
+            // slow breaths across the 24 s cycle, a quarter
+            // percent of height, nothing else moving.
+            PipoState.REST -> 1f + sin(t * 6f * PI.toFloat()) * 0.0025f
+            PipoState.SLEEP -> 0.99f + wave * 0.004f
             else -> 1f
         }
         val squashY = tapSquash * stateSquash
@@ -244,12 +253,29 @@ fun PipoCharacter(
 /** Slow breathing envelope for the 14 s idle life cycle. */
 private fun breathing(t: Float): Float = sin(t * 8f * PI.toFloat())
 
-/** Idle: glance, blink, a yawn near 9-11 s, then a stretch. */
+/**
+ * Idle life cycle, calmed: still except one small yawn tilt
+ * near 9-11 s and a smaller stretch after it. The continuous
+ * half-degree sway it used to carry is gone.
+ */
 private fun idleTilt(t: Float): Float = when {
-    t in 0.62f..0.80f -> -7f * sin((t - 0.62f) / 0.18f * PI.toFloat())
-    t in 0.84f..0.94f -> 4f * sin((t - 0.84f) / 0.10f * PI.toFloat())
-    else -> sin(t * 4f * PI.toFloat()) * 0.5f
+    t in 0.62f..0.80f -> -2.5f * sin((t - 0.62f) / 0.18f * PI.toFloat())
+    t in 0.84f..0.94f -> 1.5f * sin((t - 0.84f) / 0.10f * PI.toFloat())
+    else -> 0f
 }
+
+/**
+ * Rest: motionless for almost the whole 24 s cycle. Once, near
+ * the middle, a single tiny tilt of just over a degree rises
+ * and settles over about 1.7 s, paired with the small glance
+ * in the eyes; blinks are the only other sign of life.
+ */
+private fun restTilt(t: Float): Float =
+    if (t in 0.45f..0.52f) {
+        1.2f * sin((t - 0.45f) / 0.07f * PI.toFloat())
+    } else {
+        0f
+    }
 
 private fun nod(t: Float): Float =
     if (t in 0.55f..0.85f) sin((t - 0.55f) / 0.30f * PI.toFloat()) else 0f
@@ -353,17 +379,20 @@ private fun DrawScope.drawPipoBody(
 
             val flap = when {
                 reducedMotion -> 0f
-                state == PipoState.HAPPY || state == PipoState.LAUGH ||
-                    state == PipoState.IDLE_DANCE -> wave * 18f
+                state == PipoState.HAPPY || state == PipoState.LAUGH ->
+                    wave * 18f
+                state == PipoState.IDLE_DANCE -> wave * 10f
                 else -> 0f
             }
             rotate(degrees = flap, pivot = Offset(-68f, -14f)) {
                 drawPath(PIPO_WING_L, brush = wingBrush)
                 drawPath(PIPO_WING_L, color = outline, style = outlineStroke)
             }
+            // The idle yawn used to raise the wing for over two
+            // seconds; that big gesture is gone with the calm
+            // pass. Wave and thinking keep their raised wing.
             val raisedWing = state == PipoState.WAVE ||
-                state == PipoState.THINKING ||
-                (state == PipoState.IDLE && t in 0.62f..0.80f)
+                state == PipoState.THINKING
             if (!raisedWing) {
                 rotate(degrees = -flap, pivot = Offset(68f, -14f)) {
                     drawPath(PIPO_WING_R, brush = wingBrush)
@@ -387,7 +416,14 @@ private fun DrawScope.drawPipoBody(
             }
 
             // Leaf group: translate(0,-182) scale(0.88) in source.
-            val leafSway = if (reducedMotion) 0f else wave * 3f
+            val leafSway = when {
+                reducedMotion -> 0f
+                state == PipoState.REST -> wave * 0.5f
+                state == PipoState.IDLE ||
+                    state == PipoState.SPEAKING ||
+                    state == PipoState.SLEEP -> wave * 1f
+                else -> wave * 2f
+            }
             translate(left = 0f, top = -182f) {
                 scale(scaleX = 0.88f, scaleY = 0.88f, pivot = Offset.Zero) {
                     rotate(degrees = leafSway, pivot = Offset(0f, 0f)) {
@@ -433,7 +469,7 @@ private fun DrawScope.drawPipoBody(
                                 (0.32f + abs(wave) * 0.28f)
                         state == PipoState.LAUGH -> 1.45f
                         state == PipoState.SURPRISED -> 1.35f
-                        state == PipoState.IDLE && t in 0.62f..0.80f -> 1.7f
+                        state == PipoState.IDLE && t in 0.62f..0.80f -> 1.35f
                         else -> 1f
                     }
                     scale(
@@ -485,6 +521,9 @@ private fun DrawScope.drawPipoEyes(
     reducedMotion: Boolean,
 ) {
     val blink = !reducedMotion && when (state) {
+        // Rest blinks twice in its 24 s cycle and does
+        // nothing else for long stretches.
+        PipoState.REST -> t in 0.30f..0.315f || t in 0.72f..0.735f
         PipoState.IDLE -> t in 0.30f..0.335f
         PipoState.IDLE_LOOK, PipoState.IDLE_CURIOUS -> t in 0.88f..0.94f
         PipoState.LISTENING -> t in 0.90f..0.95f
@@ -501,9 +540,16 @@ private fun DrawScope.drawPipoEyes(
             drawPath(PIPO_EYES_SLEEP, color = outline, style = stroke)
         else -> {
             val dx = when (state) {
-                PipoState.THINKING -> sin(t * 4f * PI.toFloat()) * 5f
-                PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * 4f
-                PipoState.IDLE_CURIOUS -> 4f
+                PipoState.THINKING -> sin(t * 4f * PI.toFloat()) * 3f
+                PipoState.IDLE_LOOK -> sin(t * 2f * PI.toFloat()) * 3f
+                PipoState.IDLE_CURIOUS -> 3f
+                // The one tiny glance that pairs with restTilt.
+                PipoState.REST ->
+                    if (t in 0.45f..0.55f) {
+                        sin((t - 0.45f) / 0.10f * PI.toFloat()) * 2.5f
+                    } else {
+                        0f
+                    }
                 else -> 0f
             }
             val dy = if (state == PipoState.THINKING) -4f else 0f
@@ -610,7 +656,7 @@ private fun DrawScope.drawPipoAccents(
         }
         PipoState.IDLE_CURIOUS -> {
             // Question mark: arc plus dot, bobbing.
-            val bob = if (reducedMotion) 0f else sin(t * 2f * PI.toFloat()) * h * 0.02f
+            val bob = if (reducedMotion) 0f else sin(t * 2f * PI.toFloat()) * h * 0.01f
             val cx = w * 0.86f
             val cy = h * 0.16f + bob
             val arc = Path().apply {
@@ -712,7 +758,7 @@ private fun DrawScope.drawStar(center: Offset, r: Float, color: Color) {
  */
 @Composable
 fun PipoCircle(
-    state: PipoState = PipoState.IDLE,
+    state: PipoState = PipoState.REST,
     character: String = "pipo",
     diameter: Dp,
     ring: Color,

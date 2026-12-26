@@ -717,6 +717,26 @@ fun main() {
     check("pipo invite rare wording", aiReactionInvite("rare").contains("only rarely"), true)
     check("pipo invite balanced wording", aiReactionInvite("balanced").contains("when it fits"), true)
     check("pipo invite expressive wording", aiReactionInvite("expressive").contains("Most of your replies"), true)
+    // Rest stillness is the idle default: most of the rotation,
+    // and dance/sing never run a full idle tick (2026-12-26).
+    check(
+        "pipo rest is idle majority",
+        com.vibelocal.app.core.PIPO_IDLE_VARIANTS
+            .count { it == PipoAnimation.REST } * 2 >
+            com.vibelocal.app.core.PIPO_IDLE_VARIANTS.size,
+        true,
+    )
+    check(
+        "pipo no dance in idle rotation",
+        PipoAnimation.IDLE_DANCE in com.vibelocal.app.core.PIPO_IDLE_VARIANTS,
+        false,
+    )
+    check(
+        "pipo no sing in idle rotation",
+        PipoAnimation.IDLE_SING in com.vibelocal.app.core.PIPO_IDLE_VARIANTS,
+        false,
+    )
+    check("pipo rest not one-shot", PipoAnimation.REST.isOneShot, false)
 
     println("reactions-check: $passed passed, $failed failed")
     if (failed > 0) throw IllegalStateException("$failed reaction check(s) failed")

@@ -12,6 +12,10 @@ package com.vibelocal.app.core
  * AI-reactions setting.
  */
 enum class PipoAnimation {
+    /** Stillness: the resting default. Mostly motionless, with
+     *  an occasional blink and one tiny glance (user 2026-12-26:
+     *  PIPO moved too much, give it a rest state). */
+    REST,
     IDLE,
     IDLE_LOOK,
     IDLE_DANCE,
@@ -134,18 +138,27 @@ fun aiReactionInvite(expressiveness: String): String {
         "lightly, now and then."
 }
 
-/** Idle variants rotate so the resting character does not repeat. */
+/**
+ * Idle rotation, one entry per 20 s tick in the chat. Rest is
+ * the default and fills most of the rotation (9 of 12 ticks,
+ * three minutes of every four); the other ticks are one small
+ * look, one gentle idle life cycle and one sleepy nod, then
+ * back to stillness. Dance and sing left the rotation: each
+ * used to run a full 20 s tick, which is exactly the constant
+ * movement the user asked to end (2026-12-26). The states stay
+ * drawn for any future explicit use.
+ */
 val PIPO_IDLE_VARIANTS: List<PipoAnimation> = listOf(
-    PipoAnimation.IDLE,
-    PipoAnimation.IDLE,
+    PipoAnimation.REST,
+    PipoAnimation.REST,
+    PipoAnimation.REST,
     PipoAnimation.IDLE_LOOK,
+    PipoAnimation.REST,
+    PipoAnimation.REST,
+    PipoAnimation.REST,
     PipoAnimation.IDLE,
+    PipoAnimation.REST,
+    PipoAnimation.REST,
     PipoAnimation.IDLE_SLEEPY,
-    PipoAnimation.IDLE,
-    PipoAnimation.IDLE_CURIOUS,
-    PipoAnimation.IDLE,
-    PipoAnimation.IDLE,
-    PipoAnimation.IDLE_DANCE,
-    PipoAnimation.IDLE,
-    PipoAnimation.IDLE_SING,
+    PipoAnimation.REST,
 )

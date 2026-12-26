@@ -658,7 +658,7 @@ private fun PalEditorSheet(
                             contentAlignment = Alignment.Center,
                         ) {
                             com.vibelocal.app.ui.common.PipoCharacter(
-                                state = com.vibelocal.app.ui.common.PipoState.IDLE,
+                                state = com.vibelocal.app.ui.common.PipoState.REST,
                                 character = key,
                                 modifier = Modifier.size(40.dp),
                             )
