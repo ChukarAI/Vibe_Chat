@@ -283,6 +283,19 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                NumberField(
+                    label = stringResource(R.string.settings_n_threads),
+                    value = state.defaultNThreads?.toString() ?: "",
+                    onChange = { text ->
+                        text.toIntOrNull()?.let(viewModel::setDefaultNThreads)
+                            ?: viewModel.setDefaultNThreads(null)
+                    },
+                )
+                Text(
+                    text = stringResource(R.string.settings_n_threads_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 VibePrimaryButton(onClick = { genSheet = true }) {
                     Text(stringResource(R.string.settings_generation_edit))
                 }
