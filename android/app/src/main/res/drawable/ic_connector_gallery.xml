@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Photos logo via gilbarbara/logos SVG, petal end colors. Vector only; trademark of its owner, nominative identification. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="256.0" android:viewportHeight="256.0">
+<path android:pathData="M 58.222 192 C 58.222 156.672 86.894 128 122.222 128 L 128 128 L 128 250.222 C 128 253.44 125.367 256 122.222 256 C 86.894 256 58.222 227.328 58.222 192 Z" android:fillColor="#00B054"/>
+<path android:pathData="M 64 58.222 C 99.328 58.222 128 86.894 128 122.222 L 128 128 L 5.778 128 C 2.56 128 0 125.367 0 122.222 C 0 86.894 28.672 58.222 64 58.222 Z" android:fillColor="#FECA01"/>
+<path android:pathData="M 197.778 64 C 197.778 99.328 169.106 128 133.778 128 L 128 128 L 128 5.778 C 128 2.56 130.633 0 133.778 0 C 169.106 0 197.778 28.672 197.778 64 Z" android:fillColor="#FF4041"/>
+<path android:pathData="M 192 197.778 C 156.672 197.778 128 169.106 128 133.778 L 128 128 L 250.222 128 C 253.44 128 256 130.633 256 133.778 C 256 169.106 227.328 197.778 192 197.778 Z" android:fillColor="#2F89FF"/>
+</vector>

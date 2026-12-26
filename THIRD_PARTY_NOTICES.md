@@ -510,3 +510,16 @@ app already has them (Load up-arrow, Unload ban mark — never an X).
 - **modern-mouse-31** — gradient tile with inner frosted-glass
   icon square → the About page link tiles (`AppInfoScreen.kt`),
   recoloured to the theme accent.
+
+## Connector product logos
+
+Real product marks on connector cards, nominative identification
+only, vector drawables only (`ic_connector_*.xml`), fetched
+2026-12-26: Gmail, Google Photos, Google Chrome and Google Maps
+from gilbarbara/logos SVG files; Google Contacts and Google Files
+icons from Wikimedia Commons SVG files; Google Calendar, Google
+Keep, Home Assistant and Android from Simple Icons (CC0 1.0 set).
+Gradient paths are shown in their dominant brand colours. No
+Google Clock logo SVG was found, so scheduled jobs use the
+Material Symbols schedule SVG instead. Marks remain their owners'
+trademarks; no endorsement is implied.

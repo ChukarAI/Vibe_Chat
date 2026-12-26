@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
@@ -842,6 +843,7 @@ fun ConnectorsScreen(
                         rowServers.forEach { server ->
                             ConnectorCard(
                                 iconRes = R.drawable.ic_keyline_plug,
+                                brandLogo = false,
                                 title = server.name,
                                 status = stringResource(
                                     R.string.connectors_tools,
@@ -1065,6 +1067,7 @@ private fun ConnectorCard(
     onAction: () -> Unit,
     detail: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    brandLogo: Boolean = true,
 ) {
     // Dark contrast: the soft card is #2A2A2A and the plain
     // surface #232323, so a surface disc / Disconnect pill
@@ -1096,7 +1099,11 @@ private fun ConnectorCard(
                 Icon(
                     painter = painterResource(iconRes),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
+                    tint = if (brandLogo) {
+                        Color.Unspecified
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                     modifier = Modifier.size(48.dp),
                 )
             }
@@ -1141,18 +1148,22 @@ private fun ConnectorCard(
 }
 
 private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
-    DeviceTool.GALLERY -> R.drawable.ic_keyline_image
-    DeviceTool.CALENDAR -> R.drawable.ic_keyline_calendar
-    DeviceTool.CONTACTS -> R.drawable.ic_keyline_users
-    DeviceTool.WEB -> R.drawable.ic_keyline_globe
-    DeviceTool.FILES -> R.drawable.ic_keyline_folder
-    DeviceTool.REMINDERS -> R.drawable.ic_keyline_bell
-    DeviceTool.LOCATION -> R.drawable.ic_keyline_map_pin
-    DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
-    DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
-    DeviceTool.GRID -> R.drawable.ic_keyline_grid_2x2
-    DeviceTool.CRON -> R.drawable.ic_keyline_calendar
-    DeviceTool.SMART_HOME -> R.drawable.ic_keyline_plug_zap
+    // Real product logos, vector only (SVG sources in
+    // each drawable header). Grid is our own ChukarAI
+    // mark; cron has no Google Clock logo SVG, so it
+    // uses the Material Symbols schedule SVG.
+    DeviceTool.GALLERY -> R.drawable.ic_connector_gallery
+    DeviceTool.CALENDAR -> R.drawable.ic_connector_calendar
+    DeviceTool.CONTACTS -> R.drawable.ic_connector_contacts
+    DeviceTool.WEB -> R.drawable.ic_connector_web
+    DeviceTool.FILES -> R.drawable.ic_connector_files
+    DeviceTool.REMINDERS -> R.drawable.ic_connector_reminders
+    DeviceTool.LOCATION -> R.drawable.ic_connector_location
+    DeviceTool.GMAIL -> R.drawable.ic_connector_gmail
+    DeviceTool.PHONE -> R.drawable.ic_connector_phone_use
+    DeviceTool.GRID -> R.drawable.ic_maker_chukarai
+    DeviceTool.CRON -> R.drawable.ic_connector_cron
+    DeviceTool.SMART_HOME -> R.drawable.ic_connector_smart_home
 }
 
 private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {

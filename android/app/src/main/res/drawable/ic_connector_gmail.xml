@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gmail logo via gilbarbara/logos SVG, gradient paths in dominant brand colors. Vector only; trademark of its owner, nominative identification. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="256.0" android:viewportHeight="256.0">
+<group android:translateX="-0.0" android:translateY="26.0">
+<group android:scaleX="1.454542" android:scaleY="1.454542" android:translateX="-11.636063" android:translateY="-37.817696">
+<path android:pathData="M146 44h38v110c0 6.627-5.373 12-12 12h-20a6 6 0 0 1-6-6z" android:fillColor="#00A9BB"/>
+<path android:pathData="M46 44H8v110c0 6.627 5.373 12 12 12h20a6 6 0 0 0 6-6z" android:fillColor="#FC413D"/>
+<path android:pathData="M39.226 30.456c-8.033-6.752-20.018-5.714-26.77 2.319-6.752 8.032-5.714 20.017 2.319 26.77l76.078 63.949a8 8 0 0 0 10.295 0l76.078-63.95c8.032-6.752 9.07-18.737 2.318-26.77-6.752-8.032-18.737-9.07-26.769-2.318L96 78.18z" android:fillColor="#FC413D"/>
+</group>
+</group>
+</vector>
