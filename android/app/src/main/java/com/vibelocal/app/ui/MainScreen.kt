@@ -1516,6 +1516,10 @@ private fun DrawerContent(
                             fontWeight = FontWeight.Normal,
                         ),
                         color = sectionHeaderColor(projectsExpanded),
+                        // Section headers stay left in every
+                        // language: RTL text, unmirrored UI
+                        // (user, 2026-12-26).
+                        textAlign = TextAlign.Left,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -1596,9 +1600,9 @@ private fun DrawerContent(
                             fontWeight = FontWeight.Normal,
                         ),
                         color = sectionHeaderColor(chatHistoryExpanded),
+                        textAlign = TextAlign.Left,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -1661,7 +1665,10 @@ private fun DrawerContent(
                                 text = stringResource(R.string.drawer_group_pinned).uppercase(),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = kimiDrawerMutedTextColor(),
-                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                                textAlign = TextAlign.Left,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
                             )
                             }
                         }
