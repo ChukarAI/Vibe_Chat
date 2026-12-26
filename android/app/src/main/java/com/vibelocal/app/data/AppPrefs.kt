@@ -682,6 +682,21 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit()
             .putBoolean(KEY_PHONE_USE_SHOT, value).apply()
 
+    /** Phone Use floating bubble over other apps. Default on
+     * while a live session runs; draggable, settles at edge. */
+    var phoneUseBubbleEnabled: Boolean
+        get() = sp.getBoolean(KEY_PHONE_USE_BUBBLE, true)
+        set(value) = sp.edit()
+            .putBoolean(KEY_PHONE_USE_BUBBLE, value).apply()
+
+    /** Phone Use action speed: "slow" or "normal". Slow
+     * gives the user time to watch and stop each step. */
+    var phoneUseSpeed: String
+        get() = sp.getString(KEY_PHONE_USE_SPEED, "normal")
+            ?: "normal"
+        set(value) = sp.edit()
+            .putString(KEY_PHONE_USE_SPEED, value).apply()
+
     var connectorCronEnabled: Boolean
         get() = sp.getBoolean(KEY_CONNECTOR_CRON, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CRON, value).apply()
@@ -924,6 +939,8 @@ class AppPrefs(context: Context) {
         private const val KEY_CONNECTOR_GRID = "connector_grid_enabled"
         private const val KEY_CU_ALLOWLIST = "computer_use_allowlist"
         private const val KEY_PHONE_USE_SHOT = "phone_use_screenshot_each_step"
+        private const val KEY_PHONE_USE_BUBBLE = "phone_use_bubble"
+        private const val KEY_PHONE_USE_SPEED = "phone_use_speed"
         private const val KEY_CONNECTOR_CRON = "connector_cron_enabled"
         private const val KEY_SCHEDULED_JOBS = "scheduled_jobs"
         private const val KEY_GRID_API_PROVIDERS = "grid_api_providers"

@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">Standard ist Trockenlauf: Nichts läuft, bis live eingeschaltet wird.</string>
     <string name="cu_allowlist">Erlaubte Apps (kommagetrennt)</string>
     <string name="cu_screenshot_step">Screenshot bei jedem Schritt (Vision-Modelle)</string>
+    <string name="cu_bubble">Schwebende Blase über Apps</string>
+    <string name="cu_speed">Aktionstempo</string>
+    <string name="cu_speed_slow">Langsam</string>
+    <string name="cu_speed_normal">Normal</string>
+    <string name="cu_status">Status: %1$s</string>
+    <string name="cu_privacy">Läuft auf dem lokalen Modell. Kein Cloud-Video; nichts verlässt das Telefon.</string>
+    <string name="cu_undo">Letzten Schritt rückgängig</string>
+    <string name="cu_report_share">Bericht teilen</string>
 </resources>

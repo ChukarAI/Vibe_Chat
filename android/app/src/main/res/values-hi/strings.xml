@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">डिफ़ॉल्ट ड्राई-रन है: लाइव चालू किए बिना कुछ नहीं चलता।</string>
     <string name="cu_allowlist">अनुमत ऐप (कॉमा से अलग)</string>
     <string name="cu_screenshot_step">हर कदम पर स्क्रीनशॉट (विज़न मॉडल)</string>
+    <string name="cu_bubble">ऐप्स पर तैरता बुलबुला</string>
+    <string name="cu_speed">कार्य गति</string>
+    <string name="cu_speed_slow">धीमा</string>
+    <string name="cu_speed_normal">सामान्य</string>
+    <string name="cu_status">स्थिति: %1$s</string>
+    <string name="cu_privacy">स्थानीय मॉडल पर चलता है। कोई क्लाउड वीडियो नहीं; कुछ भी फोन से बाहर नहीं जाता।</string>
+    <string name="cu_undo">अंतिम चरण वापस लें</string>
+    <string name="cu_report_share">रिपोर्ट साझा करें</string>
 </resources>

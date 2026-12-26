@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">Simulation par défaut : rien ne s’exécute avant l’activation.</string>
     <string name="cu_allowlist">Applications autorisées (virgules)</string>
     <string name="cu_screenshot_step">Capture à chaque étape (modèles vision)</string>
+    <string name="cu_bubble">Bulle flottante sur les apps</string>
+    <string name="cu_speed">Vitesse d’action</string>
+    <string name="cu_speed_slow">Lent</string>
+    <string name="cu_speed_normal">Normal</string>
+    <string name="cu_status">État : %1$s</string>
+    <string name="cu_privacy">Fonctionne sur le modèle local. Aucune vidéo cloud ; rien ne quitte le téléphone.</string>
+    <string name="cu_undo">Annuler la dernière étape</string>
+    <string name="cu_report_share">Partager le rapport</string>
 </resources>

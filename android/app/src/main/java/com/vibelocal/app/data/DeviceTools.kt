@@ -33,6 +33,7 @@ import com.vibelocal.app.core.PromptContextNeeds
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
 import com.vibelocal.app.core.allowlistMatches
+import com.vibelocal.app.core.isIrreversibleActionLabel
 import com.vibelocal.app.core.isSensitiveActionLabel
 import com.vibelocal.app.core.parseJobBoolean
 import com.vibelocal.app.core.receiptKey
@@ -765,6 +766,35 @@ class DeviceTools(
                     "only reads public web pages."
             }
         }
+        // Irreversible pause: send/delete/submit/share and
+        // friends always stop for the user, even inside a
+        // pre-approved scheduled job. In a live session the
+        // per-action Allow below is that pause.
+        if (tool == DeviceTool.PHONE && preauthorizedPhone &&
+            call.tool == "phone_tap"
+        ) {
+            val label = call.stringArg("text")
+                ?: call.stringArg("element")?.let {
+                    PhoneControlService.instance?.elementLabel(it)
+                }
+            if (isIrreversibleActionLabel(label)) {
+                ComputerUseSession.setStatus(
+                    "Paused: confirm irreversible "$label"")
+                val allowed = ToolConfirmationGate.confirm(
+                    context, ToolConfirmationGate.Kind.PHONE,
+                    "Phone Use is about to tap \"$label\", " +
+                        "which cannot be undone. Allow?",
+                    "Phone Use paused before an irreversible action",
+                    appForeground,
+                )
+                if (!allowed) {
+                    return@withContext "Paused and refused: " +
+                        "the user did not confirm the " +
+                        "irreversible tap \"$label\". " +
+                        "Do not retry it."
+                }
+            }
+        }
         if ((tool == DeviceTool.PHONE && !preauthorizedPhone) ||
             tool == DeviceTool.WEB
         ) {
@@ -855,6 +885,40 @@ class DeviceTools(
                 .getOrDefault("")
         } else {
             ""
+        }
+        if (tool == DeviceTool.PHONE) {
+            ComputerUseSession.speed = prefs.phoneUseSpeed
+            ComputerUseSession.setStatus("Running ${call.tool}")
+            // Action speed: slow leaves time to watch the
+            // cursor and stop; normal stays snappy.
+            if (call.tool !in setOf(
+                    "phone_read_screen", "phone_screenshot",
+                    "phone_wait")) {
+                delay(if (prefs.phoneUseSpeed == "slow") 1100 else 200)
+            }
+            // Capture reversible state before mutating.
+            when (call.tool) {
+                "phone_type" -> PhoneControlService.instance
+                    ?.currentEditableText()?.let { before ->
+                        ComputerUseSession.pushUndo(
+                            ComputerUseSession.UndoAction(
+                                "typing", "type", before))
+                    }
+                "phone_scroll" -> ComputerUseSession.pushUndo(
+                    ComputerUseSession.UndoAction(
+                        "scroll",
+                        if (call.stringArg("direction")
+                                ?.lowercase() == "up") {
+                            "scroll_up"
+                        } else {
+                            "scroll_down"
+                        }))
+                "phone_open_app", "phone_tap" ->
+                    ComputerUseSession.pushUndo(
+                        ComputerUseSession.UndoAction(
+                            call.tool, "back"))
+                else -> Unit
+            }
         }
         try {
             val outcome = when (call.tool) {
@@ -953,6 +1017,8 @@ class DeviceTools(
                     "${call.tool} -> ${outcome.take(120)} " +
                         "(changed=$changed)",
                 )
+                ComputerUseSession.setStatus(
+                    "${call.tool}: ${outcome.take(80)}")
                 if (prefs.phoneUseScreenshotEachStep &&
                     call.tool != "phone_screenshot"
                 ) {

@@ -100,6 +100,22 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
         refresh()
     }
 
+    val phoneUseBubble: Boolean
+        get() = container.prefs.phoneUseBubbleEnabled
+    fun setPhoneUseBubble(on: Boolean) {
+        container.prefs.phoneUseBubbleEnabled = on
+        refresh()
+    }
+    val phoneUseSpeed: String get() = container.prefs.phoneUseSpeed
+    fun setPhoneUseSpeed(speed: String) {
+        container.prefs.phoneUseSpeed = speed
+        ComputerUseSession.speed = speed
+        refresh()
+    }
+    val phoneUseStatus get() = ComputerUseSession.status
+    fun phoneUseReport(): String = ComputerUseSession.report()
+    fun undoPhoneUse(): String = ComputerUseSession.undoLast()
+
     fun cancelJob(id: String) {
         ScheduledJobStore.remove(
             container.appContext, container.prefs, id,

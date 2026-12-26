@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">デフォルトはドライランです。ライブにするまで何も実行されません。</string>
     <string name="cu_allowlist">許可アプリ（カンマ区切り）</string>
     <string name="cu_screenshot_step">各ステップでスクリーンショット（視覚モデル）</string>
+    <string name="cu_bubble">アプリ上のフローティングバブル</string>
+    <string name="cu_speed">操作速度</string>
+    <string name="cu_speed_slow">ゆっくり</string>
+    <string name="cu_speed_normal">通常</string>
+    <string name="cu_status">状態: %1$s</string>
+    <string name="cu_privacy">ローカルモデルで動作します。クラウド動画なし。何も電話の外に出ません。</string>
+    <string name="cu_undo">最後の手順を戻す</string>
+    <string name="cu_report_share">レポートを共有</string>
 </resources>

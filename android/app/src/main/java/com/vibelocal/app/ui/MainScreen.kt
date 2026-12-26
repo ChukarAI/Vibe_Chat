@@ -283,6 +283,19 @@ fun MainScreen() {
     val leaderboardVm: LeaderboardViewModel by rememberLazyViewModel(vmOwner, LeaderboardViewModel.Factory, LeaderboardViewModel::class.java)
     val vibeBenchVm: VibeBenchViewModel by rememberLazyViewModel(vmOwner, VibeBenchViewModel.Factory, VibeBenchViewModel::class.java)
     val chatVm: ChatViewModel = viewModel(factory = ChatViewModel.Factory)
+    // Floating Phone Use bubble instruction: send it to the
+    // local model, loading the selected model first if needed.
+    LaunchedEffect(Unit) {
+        com.vibelocal.app.data.ComputerUseSession
+            .pendingInstruction.collect { instruction ->
+                if (!instruction.isNullOrBlank()) {
+                    com.vibelocal.app.data.ComputerUseSession
+                        .consumeInstruction()
+                    chatVm.ensureModelForPhoneUse()
+                    chatVm.send(instruction)
+                }
+            }
+    }
     val gridVm: GridViewModel by rememberLazyViewModel(vmOwner, GridViewModel.Factory, GridViewModel::class.java)
     val modelsVm: ModelsViewModel by rememberLazyViewModel(vmOwner, ModelsViewModel.Factory, ModelsViewModel::class.java)
     val palsVm: PalsViewModel by rememberLazyViewModel(vmOwner, PalsViewModel.Factory, PalsViewModel::class.java)

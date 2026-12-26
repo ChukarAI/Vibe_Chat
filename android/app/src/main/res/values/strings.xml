@@ -1786,4 +1786,12 @@
     <string name="cu_live_body">Dry-run by default: nothing runs until you turn live on. Passwords and payments are never done.</string>
     <string name="cu_allowlist">Allowed apps (comma separated)</string>
     <string name="cu_screenshot_step">Screenshot each step (vision models)</string>
+    <string name="cu_bubble">Floating bubble over apps</string>
+    <string name="cu_speed">Action speed</string>
+    <string name="cu_speed_slow">Slow</string>
+    <string name="cu_speed_normal">Normal</string>
+    <string name="cu_status">Status: %1$s</string>
+    <string name="cu_privacy">Runs on the local model. No cloud video; nothing leaves this phone.</string>
+    <string name="cu_undo">Undo last step</string>
+    <string name="cu_report_share">Share report</string>
 </resources>

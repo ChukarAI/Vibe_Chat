@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">Simulación por defecto: nada se ejecuta hasta activar en vivo.</string>
     <string name="cu_allowlist">Apps permitidas (por comas)</string>
     <string name="cu_screenshot_step">Captura en cada paso (modelos de visión)</string>
+    <string name="cu_bubble">Burbuja flotante sobre apps</string>
+    <string name="cu_speed">Velocidad de acción</string>
+    <string name="cu_speed_slow">Lento</string>
+    <string name="cu_speed_normal">Normal</string>
+    <string name="cu_status">Estado: %1$s</string>
+    <string name="cu_privacy">Funciona con el modelo local. Sin vídeo en la nube; nada sale del teléfono.</string>
+    <string name="cu_undo">Deshacer último paso</string>
+    <string name="cu_report_share">Compartir informe</string>
 </resources>

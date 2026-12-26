@@ -1194,6 +1194,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    /** Phone Use task starting: load the selected (or last
+     * used) model itself when nothing is loaded, so a bubble
+     * instruction or scheduled task never dies on an
+     * unloaded model. Send's reply gate holds the turn
+     * until the load lands. */
+    fun ensureModelForPhoneUse() {
+        val s = _state.value
+        if (s.status?.loadedModel != null) return
+        if (s.selectedPath == null) {
+            container.prefs.lastLoadedModelPath?.let { path ->
+                _state.update { it.copy(selectedPath = path) }
+            }
+        }
+        if (_state.value.selectedPath != null) loadSelected()
+    }
+
     fun send(
         text: String,
         replyTo: ReplyReference? = null,

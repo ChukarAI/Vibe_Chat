@@ -484,6 +484,124 @@ fun ConnectorsScreen(
                                                 },
                                             )
                                         }
+                                        Row(
+                                            verticalAlignment = Alignment
+                                                .CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.cu_bubble),
+                                                style = MaterialTheme
+                                                    .typography.bodySmall,
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            )
+                                            var bubble by remember {
+                                                mutableStateOf(
+                                                    viewModel
+                                                        .phoneUseBubble)
+                                            }
+                                            VibeSwitch(
+                                                checked = bubble,
+                                                onCheckedChange = {
+                                                    bubble = it
+                                                    viewModel
+                                                        .setPhoneUseBubble(it)
+                                                },
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment
+                                                .CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string.cu_speed),
+                                                style = MaterialTheme
+                                                    .typography.bodySmall,
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            )
+                                            var speed by remember {
+                                                mutableStateOf(
+                                                    viewModel
+                                                        .phoneUseSpeed)
+                                            }
+                                            TextButton(onClick = {
+                                                speed = if (speed ==
+                                                    "slow") "normal"
+                                                else "slow"
+                                                viewModel
+                                                    .setPhoneUseSpeed(speed)
+                                            }) {
+                                                Text(stringResource(
+                                                    if (speed == "slow")
+                                                        R.string
+                                                            .cu_speed_slow
+                                                    else R.string
+                                                        .cu_speed_normal))
+                                            }
+                                        }
+                                        val puStatus by viewModel
+                                            .phoneUseStatus
+                                            .collectAsStateWithLifecycle()
+                                        Text(
+                                            text = stringResource(
+                                                R.string.cu_status,
+                                                puStatus),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        Text(
+                                            text = stringResource(
+                                                R.string.cu_privacy),
+                                            style = MaterialTheme
+                                                .typography.bodySmall,
+                                            color = MaterialTheme
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                        )
+                                        val puContext = LocalContext.current
+                                        Row(modifier = Modifier
+                                            .fillMaxWidth()) {
+                                            TextButton(
+                                                onClick = {
+                                                    viewModel.undoPhoneUse()
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            ) {
+                                                Text(stringResource(
+                                                    R.string.cu_undo))
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    val send = Intent(
+                                                        Intent.ACTION_SEND)
+                                                        .setType("text/plain")
+                                                        .putExtra(
+                                                            Intent.EXTRA_TEXT,
+                                                            viewModel
+                                                                .phoneUseReport())
+                                                    puContext.startActivity(
+                                                        Intent.createChooser(
+                                                            send, null))
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            ) {
+                                                Text(stringResource(
+                                                    R.string
+                                                        .cu_report_share))
+                                            }
+                                        }
                                         if (live) {
                                             TextButton(
                                                 onClick = {

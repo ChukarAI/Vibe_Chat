@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -261,6 +262,8 @@ class ScheduledJobService : Service() {
             if (activeCount == 0) stopSelf()
             return START_NOT_STICKY
         }
+        ComputerUseSession.setStatus(
+            "Scheduled task queued: $id")
         synchronized(activeIds) {
             if (!activeIds.add(id)) {
                 // Same job fired twice (alarm + catch-up):
@@ -311,6 +314,20 @@ class ScheduledJobService : Service() {
             return "Scheduled jobs are off; \"${job.title}\" did not run."
         }
         val log = StringBuilder()
+        // Thermal/battery guard: never cook the phone or
+        // drain a dying battery for a scheduled task.
+        guardReason()?.let { reason ->
+            return finish(job, "Deferred by guard: $reason. " +
+                "It will run at its next scheduled time.")
+        }
+        val wakeLock = runCatching {
+            getSystemService(android.os.PowerManager::class.java)
+                ?.newWakeLock(
+                    android.os.PowerManager.PARTIAL_WAKE_LOCK,
+                    "vibe-chat:scheduled-job")
+                ?.apply { acquire(30 * 60 * 1000L) }
+        }.getOrNull()
+        var loadedByJob = false
         try {
             val modelPath = job.modelPath ?: prefs.lastLoadedModelPath
             val status = container.repository.status().getOrNull()
@@ -324,16 +341,33 @@ class ScheduledJobService : Service() {
                     return finish(job, "No model to load: load one " +
                         "in Vibe Chat first, then the job can reuse it.")
                 }
-                log.appendLine("Loading model ${modelPath.substringAfterLast('/')}")
-                val loaded = container.repository.loadModelWithDefaults(
-                    modelPath, backend = null, ngl = 0, ctx = 4096,
-                )
-                if (loaded.isFailure) {
-                    return finish(
-                        job,
-                        "Model load failed: " +
-                            (loaded.exceptionOrNull()?.message ?: "unknown"),
-                    )
+                // Auto-load with retry: a transient load
+                // failure at 2am must not kill the task.
+                var loadedOk = false
+                var lastError = "unknown"
+                for (attempt in 1..3) {
+                    log.appendLine("Loading model " +
+                        "${modelPath.substringAfterLast('/')} " +
+                        "(attempt $attempt)")
+                    ComputerUseSession.setStatus(
+                        "Loading model for \"${job.title}\"")
+                    val loaded = container.repository
+                        .loadModelWithDefaults(
+                            modelPath, backend = null,
+                            ngl = 0, ctx = 4096)
+                    if (loaded.isSuccess) {
+                        loadedOk = true
+                        loadedByJob = true
+                        break
+                    }
+                    lastError = loaded.exceptionOrNull()
+                        ?.message ?: "unknown"
+                    if (attempt < 3) delay(attempt * 10_000L)
+                }
+                if (!loadedOk) {
+                    return finish(job,
+                        "Model load failed after 3 attempts: " +
+                            lastError)
                 }
             }
             val tools = container.deviceTools.availableTools()
@@ -361,6 +395,10 @@ class ScheduledJobService : Service() {
                 .put(JSONObject().put("role", "user").put("content", job.prompt))
             var rounds = 0
             while (rounds < 16) {
+                guardReason()?.let { reason ->
+                    log.appendLine("Stopped by guard: $reason")
+                    break
+                }
                 val reply = container.repository.chatJson(payload, true)
                     .getOrElse {
                         return finish(job, log.toString() +
@@ -455,6 +493,18 @@ class ScheduledJobService : Service() {
                 "Stopped by the user.")
             throw e
         } finally {
+            // Wake/unload: a model this job loaded goes back
+            // to sleep after, unless a chat is using it.
+            if (loadedByJob) {
+                runCatching {
+                    container.repository.unloadModelIfIdle()
+                }
+                log.appendLine("Model unloaded after job.")
+            }
+            runCatching {
+                if (wakeLock?.isHeld == true) wakeLock.release()
+            }
+            ComputerUseSession.setStatus("Idle")
             val current = ScheduledJobStore.list(
                 AppPrefs(this),
             ).firstOrNull { it.id == job.id }
@@ -464,6 +514,39 @@ class ScheduledJobService : Service() {
                 ScheduledJobStore.arm(this, current)
             }
         }
+    }
+
+    /** Thermal/battery guard reason, or null to proceed.
+     * Serious/critical OS thermal status, or battery under
+     * 15% and not charging, defers the task. */
+    private fun guardReason(): String? {
+        val power = getSystemService(
+            android.os.PowerManager::class.java)
+        if (Build.VERSION.SDK_INT >= 29 && power != null &&
+            power.currentThermalStatus >=
+            android.os.PowerManager.THERMAL_STATUS_SEVERE
+        ) {
+            return "phone is too hot (thermal status " +
+                "${power.currentThermalStatus})"
+        }
+        val battery = registerReceiver(null,
+            android.content.IntentFilter(
+                Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(
+            android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(
+            android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val plugged = battery?.getIntExtra(
+            android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+        val pct = if (level >= 0 && scale > 0) {
+            level * 100 / scale
+        } else {
+            -1
+        }
+        if (pct in 0 until 15 && plugged == 0) {
+            return "battery is $pct% and not charging"
+        }
+        return null
     }
 
     private fun finish(job: ScheduledJob, result: String): String {

@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">الوضع التجريبي افتراضيًا: لا شيء يعمل حتى التفعيل المباشر.</string>
     <string name="cu_allowlist">التطبيقات المسموحة (بفواصل)</string>
     <string name="cu_screenshot_step">لقطة شاشة في كل خطوة (نماذج الرؤية)</string>
+    <string name="cu_bubble">فقاعة عائمة فوق التطبيقات</string>
+    <string name="cu_speed">سرعة الإجراء</string>
+    <string name="cu_speed_slow">بطيء</string>
+    <string name="cu_speed_normal">عادي</string>
+    <string name="cu_status">الحالة: %1$s</string>
+    <string name="cu_privacy">يعمل على النموذج المحلي. لا فيديو سحابي؛ لا شيء يغادر الهاتف.</string>
+    <string name="cu_undo">التراجع عن آخر خطوة</string>
+    <string name="cu_report_share">مشاركة التقرير</string>
 </resources>

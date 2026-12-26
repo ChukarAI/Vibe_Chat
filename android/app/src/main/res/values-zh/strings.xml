@@ -1701,4 +1701,12 @@
     <string name="cu_live_body">默认是试运行：开启实时之前不会执行任何操作。</string>
     <string name="cu_allowlist">允许的应用（逗号分隔）</string>
     <string name="cu_screenshot_step">每步截图（视觉模型）</string>
+    <string name="cu_bubble">应用上方悬浮气泡</string>
+    <string name="cu_speed">操作速度</string>
+    <string name="cu_speed_slow">慢</string>
+    <string name="cu_speed_normal">正常</string>
+    <string name="cu_status">状态：%1$s</string>
+    <string name="cu_privacy">在本地模型上运行。无云端视频；没有任何内容离开手机。</string>
+    <string name="cu_undo">撤销上一步</string>
+    <string name="cu_report_share">分享报告</string>
 </resources>

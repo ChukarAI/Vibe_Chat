@@ -51,6 +51,11 @@ fun main() {
     check("Resume blocked? no", !isSensitiveActionLabel("Resume"))
     check("Download not blocked", !isSensitiveActionLabel("Download"))
     check("null not blocked", !isSensitiveActionLabel(null))
+    check("Send irreversible", isIrreversibleActionLabel("Send"))
+    check("Delete irreversible", isIrreversibleActionLabel("Delete"))
+    check("حذف irreversible", isIrreversibleActionLabel("حذف"))
+    check("Resume reversible", !isIrreversibleActionLabel("Resume"))
+    check("Sender not irreversible", !isIrreversibleActionLabel("Sender"))
     // receipt idempotency key
     val k1 = receiptKey("a1","phone_tap",mapOf("element" to "e3"))
     check("same action same key", k1 == receiptKey("a1","phone_tap",mapOf("element" to "e3")))

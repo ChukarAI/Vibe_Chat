@@ -251,19 +251,100 @@ object ComputerUseSession {
     @Volatile var live: Boolean = false
         private set
     @Volatile var allowlist: Set<String> = emptySet()
+    @Volatile var speed: String = "normal"
     private val receipts = LinkedHashMap<String, String>()
     private val steps = mutableListOf<String>()
+
+    /** Live status line for the bubble, Connectors and the
+     * notification: what Phone Use is doing right now. */
+    private val _status = MutableStateFlow("Idle")
+    val status: StateFlow<String> = _status.asStateFlow()
+    fun setStatus(text: String) { _status.value = text.take(160) }
+
+    /** Instruction typed/spoken in the floating bubble,
+     * consumed by the chat screen which sends it to the
+     * local model. Nothing leaves the phone. */
+    private val _pendingInstruction = MutableStateFlow<String?>(null)
+    val pendingInstruction: StateFlow<String?> =
+        _pendingInstruction.asStateFlow()
+    fun submitInstruction(text: String) {
+        val clean = text.trim()
+        if (clean.isNotEmpty()) _pendingInstruction.value = clean
+    }
+    fun consumeInstruction(): String? =
+        _pendingInstruction.value.also { _pendingInstruction.value = null }
+
+    /** One reversible step that can be taken back. */
+    data class UndoAction(val label: String, val kind: String,
+        val payload: String = "")
+    private val undoStack = mutableListOf<UndoAction>()
+    fun pushUndo(action: UndoAction) {
+        synchronized(undoStack) {
+            undoStack += action
+            while (undoStack.size > 20) undoStack.removeAt(0)
+        }
+    }
+    fun canUndo(): Boolean = synchronized(undoStack) {
+        undoStack.isNotEmpty()
+    }
+    /** Undo the last reversible step where possible: restore
+     * typed text, scroll back, or Back out of a screen a tap
+     * or app-open landed on. Irreversible steps never enter
+     * this stack. */
+    fun undoLast(): String {
+        val action = synchronized(undoStack) {
+            if (undoStack.isEmpty()) null
+            else undoStack.removeAt(undoStack.lastIndex)
+        } ?: return "Nothing reversible to undo."
+        val service = PhoneControlService.instance
+            ?: return "Phone Use service is not running."
+        val result = when (action.kind) {
+            "type" -> service.restoreText(action.payload)
+            "scroll_down" -> service.scroll(down = false)
+            "scroll_up" -> service.scroll(down = true)
+            else -> service.global(
+                AccessibilityService.GLOBAL_ACTION_BACK, "Back")
+        }
+        log("undo ${action.label} -> $result")
+        setStatus("Undid: ${action.label}")
+        return result
+    }
+
+    /** Shareable session report. Local only until the user
+     * shares it; typed text is already redacted in steps. */
+    fun report(): String = buildString {
+        appendLine("Phone Use session report")
+        appendLine("Status: ${_status.value}")
+        appendLine("Allowlist: ${allowlist.joinToString()}")
+        appendLine("Speed: $speed")
+        appendLine()
+        stepLog().forEachIndexed { i, step ->
+            appendLine("${i + 1}. $step")
+        }
+        appendLine()
+        appendLine("Ran on the local model. No cloud video, " +
+            "no screen recording left this phone.")
+    }
 
     fun activate(context: Context, allow: Set<String>) {
         allowlist = allow.map { it.trim().lowercase() }
             .filter { it.isNotBlank() }.toSet()
         live = true
+        val prefs = AppPrefs(context)
+        speed = prefs.phoneUseSpeed
+        setStatus("Live, waiting for a task")
         log("session live, allowlist=$allowlist")
         notifyLive(context, true)
+        if (prefs.phoneUseBubbleEnabled) {
+            PhoneControlService.instance?.let {
+                PhoneUseOverlay.showBubble(it)
+            }
+        }
     }
 
     fun stop(context: Context? = null) {
         live = false
+        setStatus("Stopped")
         log("emergency stop / session ended")
         context?.let {
             notifyLive(it, false)
@@ -838,6 +919,22 @@ class PhoneControlService : AccessibilityService() {
         }.getOrElse { "Could not open $label." }
     }
 
+    /** Label of a snapshot element id, for safety checks. */
+    fun elementLabel(id: String): String? = elementSnapshot[id]?.first
+
+    /** Current text of the focused/first editable field,
+     * captured before typing so the step can be undone. */
+    fun currentEditableText(): String? {
+        val root = rootInActiveWindow ?: return null
+        val field = walk(root) {
+            it.isEditable && it.isFocused && it.isVisibleToUser
+        } ?: findFirstEditable(root) ?: return null
+        if (field.isPassword) return null
+        return field.text?.toString().orEmpty()
+    }
+
+    fun restoreText(text: String): String = type(text)
+
     private fun gestureTap(px: Int, py: Int): Boolean {
         val path = Path().apply { moveTo(px.toFloat(), py.toFloat()) }
         val gesture = GestureDescription.Builder()
@@ -973,6 +1070,8 @@ class PhoneControlService : AccessibilityService() {
 object PhoneUseOverlay {
     private var cursorView: android.view.View? = null
     private var stopView: android.view.View? = null
+    private var bubbleView: android.view.View? = null
+    private var panelView: android.view.View? = null
     private var label = ""
     private var ripple = 0f
     private var hiddenForShot = false
@@ -1030,7 +1129,7 @@ object PhoneUseOverlay {
             val startY = params.y
             android.animation.ValueAnimator.ofFloat(0f, 1f)
                 .apply {
-                    duration = 280
+                    duration = if (ComputerUseSession.speed == "slow") 700 else 280
                     addUpdateListener { anim ->
                         val t = anim.animatedValue as Float
                         params.x = (startX +
@@ -1112,6 +1211,8 @@ object PhoneUseOverlay {
         handler.post {
             cursorView?.visibility = android.view.View.INVISIBLE
             stopView?.visibility = android.view.View.INVISIBLE
+            bubbleView?.visibility = android.view.View.INVISIBLE
+            panelView?.visibility = android.view.View.INVISIBLE
         }
     }
 
@@ -1121,6 +1222,8 @@ object PhoneUseOverlay {
         handler.post {
             cursorView?.visibility = android.view.View.VISIBLE
             stopView?.visibility = android.view.View.VISIBLE
+            bubbleView?.visibility = android.view.View.VISIBLE
+            panelView?.visibility = android.view.View.VISIBLE
         }
     }
 
@@ -1130,8 +1233,223 @@ object PhoneUseOverlay {
         ) ?: return
         cursorView?.let { runCatching { wm.removeView(it) } }
         stopView?.let { runCatching { wm.removeView(it) } }
+        bubbleView?.let { runCatching { wm.removeView(it) } }
+        panelView?.let { runCatching { wm.removeView(it) } }
         cursorView = null
         stopView = null
+        bubbleView = null
+        panelView = null
+    }
+
+
+    /**
+     * Floating draggable bubble over other apps (Skydive-
+     * inspired, local): drag it anywhere, it settles at the
+     * nearest edge; tap expands a small panel to type or
+     * speak an instruction for the local model, see live
+     * status, undo, or stop. No cloud video, ever.
+     */
+    fun showBubble(service: PhoneControlService) {
+        handler.post { runCatching { showBubbleOnMain(service) } }
+    }
+
+    private fun showBubbleOnMain(service: PhoneControlService) {
+        if (bubbleView != null) return
+        val wm = service.getSystemService(
+            android.view.WindowManager::class.java) ?: return
+        val density = service.resources.displayMetrics.density
+        val size = (56 * density).toInt()
+        val bubble = android.widget.TextView(service).apply {
+            text = "◉"
+            textSize = 24f
+            gravity = android.view.Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            background = android.graphics.drawable.GradientDrawable()
+                .apply {
+                    shape = android.graphics.drawable
+                        .GradientDrawable.OVAL
+                    setColor(0xE6111111.toInt())
+                    setStroke((2 * density).toInt(), 0xFFFFC400.toInt())
+                }
+            contentDescription = "Phone Use bubble"
+        }
+        val params = overlayParams(size, touchable = true).apply {
+            x = service.resources.displayMetrics.widthPixels - size
+            y = (160 * density).toInt()
+        }
+        var downX = 0f; var downY = 0f
+        var startX = 0; var startY = 0; var moved = false
+        bubble.setOnTouchListener { _, event ->
+            when (event.action) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.rawX; downY = event.rawY
+                    startX = params.x; startY = params.y
+                    moved = false; true
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - downX).toInt()
+                    val dy = (event.rawY - downY).toInt()
+                    if (kotlin.math.abs(dx) + kotlin.math.abs(dy) > 12) {
+                        moved = true
+                    }
+                    params.x = startX + dx; params.y = startY + dy
+                    runCatching { wm.updateViewLayout(bubble, params) }
+                    true
+                }
+                android.view.MotionEvent.ACTION_UP -> {
+                    if (!moved) {
+                        togglePanel(service, wm)
+                    } else {
+                        // Settle at the nearest edge.
+                        val width = service.resources
+                            .displayMetrics.widthPixels
+                        val target = if (params.x + size / 2 < width / 2) {
+                            0
+                        } else {
+                            width - size
+                        }
+                        android.animation.ValueAnimator
+                            .ofInt(params.x, target).apply {
+                                duration = 220
+                                addUpdateListener {
+                                    params.x = it.animatedValue as Int
+                                    runCatching {
+                                        wm.updateViewLayout(bubble, params)
+                                    }
+                                }
+                                start()
+                            }
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+        bubbleView = bubble
+        runCatching { wm.addView(bubble, params) }
+    }
+
+    private fun togglePanel(
+        service: PhoneControlService,
+        wm: android.view.WindowManager,
+    ) {
+        panelView?.let {
+            runCatching { wm.removeView(it) }
+            panelView = null
+            return
+        }
+        val density = service.resources.displayMetrics.density
+        fun dp(v: Int) = (v * density).toInt()
+        val input = android.widget.EditText(service).apply {
+            hint = "Tell Phone Use what to do"
+            setTextColor(android.graphics.Color.WHITE)
+            setHintTextColor(0xFFAAAAAA.toInt())
+            maxLines = 3
+        }
+        val status = android.widget.TextView(service).apply {
+            text = ComputerUseSession.status.value
+            setTextColor(0xFFDDDDDD.toInt())
+            textSize = 12f
+        }
+        val panel = android.widget.LinearLayout(service).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(0xF2111111.toInt())
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            addView(status)
+            addView(input)
+        }
+        fun button(label: String, action: () -> Unit) {
+            panel.addView(android.widget.Button(service).apply {
+                text = label
+                setOnClickListener { action() }
+            })
+        }
+        button("Send to local model") {
+            val text = input.text.toString()
+            if (text.isNotBlank()) {
+                ComputerUseSession.setStatus("Task received")
+                ComputerUseSession.submitInstruction(text)
+                // Bring chat forward so the local model loads
+                // itself if unloaded and runs the task.
+                runCatching {
+                    service.startActivity(
+                        Intent(service, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                togglePanel(service, wm)
+            }
+        }
+        button("Speak") { speakInto(service, input, status) }
+        button("Undo last step") {
+            status.text = ComputerUseSession.undoLast()
+        }
+        button("Stop Phone Use") {
+            ComputerUseSession.stop(service)
+            hide(service)
+        }
+        val params = overlayParams(dp(300), touchable = true).apply {
+            height = android.view.WindowManager.LayoutParams
+                .WRAP_CONTENT
+            x = dp(16); y = dp(120)
+            flags = flags and android.view.WindowManager
+                .LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+            softInputMode = android.view.WindowManager
+                .LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        panelView = panel
+        runCatching { wm.addView(panel, params) }
+    }
+
+    private fun speakInto(
+        service: PhoneControlService,
+        input: android.widget.EditText,
+        status: android.widget.TextView,
+    ) {
+        if (service.checkSelfPermission(
+                android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            status.text = "Microphone permission is off; " +
+                "grant it in Vibe Chat voice settings."
+            return
+        }
+        if (!android.speech.SpeechRecognizer
+                .isRecognitionAvailable(service)) {
+            status.text = "Speech recognition is not available " +
+                "on this phone; type instead."
+            return
+        }
+        val recognizer = android.speech.SpeechRecognizer
+            .createSpeechRecognizer(service)
+        status.text = "Listening…"
+        recognizer.setRecognitionListener(
+            object : android.speech.RecognitionListener {
+                override fun onResults(results: android.os.Bundle?) {
+                    val text = results?.getStringArrayList(
+                        android.speech.SpeechRecognizer
+                            .RESULTS_RECOGNITION)?.firstOrNull()
+                    if (!text.isNullOrBlank()) input.setText(text)
+                    status.text = ComputerUseSession.status.value
+                    recognizer.destroy()
+                }
+                override fun onError(error: Int) {
+                    status.text = "Voice failed ($error); type instead."
+                    recognizer.destroy()
+                }
+                override fun onReadyForSpeech(p: android.os.Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(r: Float) {}
+                override fun onBufferReceived(b: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onPartialResults(p: android.os.Bundle?) {}
+                override fun onEvent(t: Int, p: android.os.Bundle?) {}
+            })
+        recognizer.startListening(
+            Intent(android.speech.RecognizerIntent
+                .ACTION_RECOGNIZE_SPEECH).putExtra(
+                android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                android.speech.RecognizerIntent
+                    .LANGUAGE_MODEL_FREE_FORM))
     }
 
     private class CursorView(context: Context) :

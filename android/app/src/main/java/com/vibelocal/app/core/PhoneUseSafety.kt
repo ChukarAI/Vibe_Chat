@@ -57,6 +57,26 @@ fun allowlistMatches(
         (name != null && name in allowlist)
 }
 
+private val IRREVERSIBLE_LABELS = listOf(
+    "send", "delete", "remove", "submit", "post", "share",
+    "transfer", "confirm", "discard", "erase",
+    "بفرست", "ارسال", "حذف", "ثبت", "اشتراک", "انتقال",
+    "تأیید", "تایید",
+)
+
+/** Actions that cannot be taken back once tapped. Phone Use
+ * pauses for an explicit confirmation before these, even
+ * inside a pre-approved scheduled job. Purchases stay fully
+ * blocked by [isSensitiveActionLabel], which is stronger. */
+fun isIrreversibleActionLabel(label: String?): Boolean {
+    val text = label?.trim()?.lowercase().orEmpty()
+    if (text.isEmpty()) return false
+    return IRREVERSIBLE_LABELS.any { needle ->
+        text == needle || text.startsWith("$needle ") ||
+            text.startsWith("$needle:") || text.endsWith(" $needle")
+    }
+}
+
 fun parseJobBoolean(raw: String?, default: Boolean): Boolean =
     when (raw?.trim()?.lowercase()) {
         "true", "1", "yes" -> true

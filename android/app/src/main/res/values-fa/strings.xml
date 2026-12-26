@@ -1707,4 +1707,12 @@
     <string name="cu_live_body">پیش‌فرض خشک است: تا زنده نکنی هیچ اقدامی انجام نمی‌شود. گذرواژه و پرداخت هرگز انجام نمی‌شود.</string>
     <string name="cu_allowlist">برنامه‌های مجاز (با ویرگول)</string>
     <string name="cu_screenshot_step">عکس صفحه در هر قدم (مدل‌های بینایی)</string>
+    <string name="cu_bubble">حباب شناور روی برنامه‌ها</string>
+    <string name="cu_speed">سرعت اقدام</string>
+    <string name="cu_speed_slow">آرام</string>
+    <string name="cu_speed_normal">معمولی</string>
+    <string name="cu_status">وضعیت: %1$s</string>
+    <string name="cu_privacy">روی مدل محلی اجرا می‌شود. ویدئوی ابری نیست؛ چیزی از گوشی بیرون نمی‌رود.</string>
+    <string name="cu_undo">برگرداندن گام آخر</string>
+    <string name="cu_report_share">اشتراک گزارش</string>
 </resources>
