@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">Dégradé</string>
     <string name="settings_bubble_gradient_flat">Uni</string>
     <string name="settings_background_title">Arrière-plan du chat</string>
-    <string name="settings_background_particles_always">Formes montantes toujours activées</string>
-    <string name="settings_background_particles_always_body">Garde les formes montantes derrière tout le chat, pas seulement l\'accueil vide. Elles deviennent des z pendant que le modèle dort.</string>
     <string name="settings_background_shape">Forme</string>
     <string name="settings_background_shape_none">Désactivé</string>
     <string name="settings_background_shape_circle">Cercles</string>
     <string name="settings_background_shape_heart">Cœurs</string>
     <string name="settings_background_shape_star">Étoiles</string>
+    <string name="settings_background_shape_snowflake">Flocons de neige</string>
     <string name="settings_background_pattern">Motif</string>
     <string name="settings_background_pattern_none">Uni</string>
     <string name="settings_background_pattern_arcs">Arcs</string>

@@ -1077,6 +1077,22 @@ fun RisingParticles(
                     ),
                     color = colour,
                 )
+                // Snowflakes (user, 2026-12-26): six thin arms
+                // with branch ticks, slowly turning as they rise.
+                // One stroked path per particle, same reused path.
+                ParticleShape.SNOWFLAKE -> drawPath(
+                    path = snowflakePath(
+                        shapePath,
+                        Offset(x, y),
+                        seed.radiusDp.dp.toPx() * 4.4f,
+                        rotation = seed.phase * 6.2832f + t * 0.12f,
+                    ),
+                    color = colour,
+                    style = Stroke(
+                        width = 0.9.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    ),
+                )
             }
         }
     }
@@ -1121,6 +1137,43 @@ private fun sparkPath(path: Path, centre: Offset, size: Float): Path {
         quadraticBezierTo(centre.x - waist, centre.y - waist, centre.x, centre.y - r)
         close()
     }
+}
+
+/**
+ * Six-arm snowflake centred on [centre], [size] px across,
+ * built into the caller's reused [path] (rewound first). Each
+ * arm carries two branch ticks angled back toward the centre,
+ * so it reads as a flake even at particle size.
+ */
+private fun snowflakePath(
+    path: Path,
+    centre: Offset,
+    size: Float,
+    rotation: Float,
+): Path {
+    val r = size / 2f
+    path.rewind()
+    for (arm in 0 until 6) {
+        val angle = rotation + arm * (PI.toFloat() / 3f)
+        val dx = cos(angle)
+        val dy = sin(angle)
+        path.moveTo(centre.x, centre.y)
+        path.lineTo(centre.x + dx * r, centre.y + dy * r)
+        // Branch ticks at 55% and 78% of the arm.
+        for ((at, len) in listOf(0.55f to 0.34f, 0.78f to 0.24f)) {
+            val bx = centre.x + dx * r * at
+            val by = centre.y + dy * r * at
+            for (side in listOf(-1f, 1f)) {
+                val branchAngle = angle + side * 0.65f
+                path.moveTo(bx, by)
+                path.lineTo(
+                    bx + cos(branchAngle) * r * len,
+                    by + sin(branchAngle) * r * len,
+                )
+            }
+        }
+    }
+    return path
 }
 
 /**

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-drawn by this project in Keyline style (24x24 grid, stroke 1.25,
+     round caps/joins): a six-arm snowflake with branch ticks, the
+     Snowflakes background shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:pathData="M12 2.5V21.5M12 5.5L9.8 3.6M12 5.5L14.2 3.6M12 18.5L9.8 20.4M12 18.5L14.2 20.4M3.8 7.25L20.2 16.75M6.4 6.1L6.1 8.9M6.4 6.1L3.7 7.5M17.6 17.9L17.9 15.1M17.6 17.9L20.3 16.5M3.8 16.75L20.2 7.25M6.4 17.9L3.7 16.5M6.4 17.9L6.1 15.1M17.6 6.1L20.3 7.5M17.6 6.1L17.9 8.9"
+        android:strokeWidth="1.25"
+        android:strokeColor="?android:attr/colorControlNormal"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

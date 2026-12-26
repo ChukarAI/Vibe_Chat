@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">渐变</string>
     <string name="settings_bubble_gradient_flat">纯色</string>
     <string name="settings_background_title">聊天背景</string>
-    <string name="settings_background_particles_always">上升形状始终开启</string>
-    <string name="settings_background_particles_always_body">让上升形状保留在整个聊天背后，而不只是空的主页。模型休眠时它们会变成 z。</string>
     <string name="settings_background_shape">形状</string>
     <string name="settings_background_shape_none">关闭</string>
     <string name="settings_background_shape_circle">圆形</string>
     <string name="settings_background_shape_heart">爱心</string>
     <string name="settings_background_shape_star">星形</string>
+    <string name="settings_background_shape_snowflake">雪花</string>
     <string name="settings_background_pattern">图案</string>
     <string name="settings_background_pattern_none">纯色</string>
     <string name="settings_background_pattern_arcs">弧线</string>

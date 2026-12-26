@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">Градиент</string>
     <string name="settings_bubble_gradient_flat">Плоский</string>
     <string name="settings_background_title">Фон чата</string>
-    <string name="settings_background_particles_always">Поднимающиеся фигуры всегда включены</string>
-    <string name="settings_background_particles_always_body">Держать поднимающиеся фигуры за всем чатом, а не только за пустым главным экраном. Пока модель спит, они становятся буквами z.</string>
     <string name="settings_background_shape">Форма</string>
     <string name="settings_background_shape_none">Выкл.</string>
     <string name="settings_background_shape_circle">Круги</string>
     <string name="settings_background_shape_heart">Сердца</string>
     <string name="settings_background_shape_star">Звёзды</string>
+    <string name="settings_background_shape_snowflake">Снежинки</string>
     <string name="settings_background_pattern">Узор</string>
     <string name="settings_background_pattern_none">Обычный</string>
     <string name="settings_background_pattern_arcs">Дуги</string>

@@ -1667,16 +1667,13 @@ fun ChatScreen(
         // everything, pointer-transparent Canvases:
         // - the tiled vector pattern (plain by default, static,
         //   no clock, low opacity under the bubbles);
-        // - the rising shapes: empty-home only by default, or
-        //   always-on behind the whole chat when the user opts
-        //   in (Customization), as dots / hearts / logo stars;
+        // - the rising shapes: a selected shape is always on
+        //   behind the whole chat (user, 2026-12-26), as dots /
+        //   hearts / logo stars / snowflakes; Off is inactive;
         // - asleep, the shapes become the rising "z" field;
         //   on wake the z's tumble down and, a beat later, the
         //   shapes rise back in from the bottom.
-        // Without always-on the old rule stands (2026-12-14):
-        // the empty home keeps its particles alone and the z
-        // field is mid-chat only, so the two never merge into
-        // one confusing field. They keep animating in the
+        // They keep animating in the
         // drawer peek / under the picker — visible beauty wins
         // over the saving (user, 2026-12-14).
         val chatBackground = LocalVibeChatBackground.current
@@ -1686,9 +1683,7 @@ fun ChatScreen(
         )
         val zFieldVisible = (wakeActive || zzzFallLinger) &&
             (state.messages.isNotEmpty() ||
-                (chatBackground.particlesAlwaysOn &&
-                    chatBackground.particleShape !=
-                    ParticleShape.NONE))
+                chatBackground.particleShape != ParticleShape.NONE)
         // Shapes rise back as soon as the z field leaves: the
         // fall already ran during loading (1 s hang + 1.4 s
         // fall) and zzzFallLinger held the field for it, so an
@@ -1701,9 +1696,8 @@ fun ChatScreen(
             ParticleShape.NONE
         ) {
             RisingParticles(
-                active = !zFieldVisible &&
-                    (chatBackground.particlesAlwaysOn ||
-                        (state.messages.isEmpty() && !state.sending)),
+                // Selected shape = always on, whole chat.
+                active = !zFieldVisible,
                 paused = false,
                 modifier = Modifier.fillMaxSize(),
                 shape = chatBackground.particleShape,

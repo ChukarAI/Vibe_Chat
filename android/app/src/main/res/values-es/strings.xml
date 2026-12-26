@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">Degradado</string>
     <string name="settings_bubble_gradient_flat">Plano</string>
     <string name="settings_background_title">Fondo del chat</string>
-    <string name="settings_background_particles_always">Formas ascendentes siempre activadas</string>
-    <string name="settings_background_particles_always_body">Mantener las formas ascendentes tras todo el chat, no solo en el inicio vacío. Se convierten en z cuando el modelo duerme.</string>
     <string name="settings_background_shape">Forma</string>
     <string name="settings_background_shape_none">Desactivado</string>
     <string name="settings_background_shape_circle">Círculos</string>
     <string name="settings_background_shape_heart">Corazones</string>
     <string name="settings_background_shape_star">Estrellas</string>
+    <string name="settings_background_shape_snowflake">Copos de nieve</string>
     <string name="settings_background_pattern">Patrón</string>
     <string name="settings_background_pattern_none">Liso</string>
     <string name="settings_background_pattern_arcs">Arcos</string>

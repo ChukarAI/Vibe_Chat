@@ -1097,6 +1097,14 @@ fun InterfacePage(
                 onModeChange = viewModel::setThemeMode,
                 onSurfaceEffectChange = viewModel::setSurfaceEffect,
                 onBubbleGradientChange = viewModel::setBubbleGradient,
+                onParticleShapeChange = { shape ->
+                    // Selecting a shape is the always-on
+                    // switch (user, 2026-12-26); Off alone
+                    // silences the field everywhere.
+                    viewModel.setChatBackground(
+                        state.chatBackground.copy(particleShape = shape),
+                    )
+                },
             )
         }
         item(key = "customization-chatTheme") {
@@ -1311,14 +1319,16 @@ fun InterfacePage(
 
 /**
  * Chat background (Settings -> Customization, user 2026-12-14;
- * cards 2026-12-21): plain/off by default. Shape and Pattern
- * are two side-by-side cards, swiped left/right with the same
- * slow, heavy detent as the thinking wheel: swipe left for
- * the next option (Plain -> Arcs -> ...), right for the
- * previous, one option per swipe however far it goes. The
- * cards carry no preview of their own; the live preview at
- * the top of Customization updates as the choice lands. The
- * always-on toggle sits below the cards, as it was.
+ * cards 2026-12-21): plain/off by default. Shape lives in
+ * the top-left circle beside the preview (user, 2026-12-26);
+ * Pattern stays here as a full-width card, swiped left/right
+ * with the same slow, heavy detent as the thinking wheel:
+ * swipe left for the next option (Plain -> Arcs -> ...),
+ * right for the previous, one option per swipe however far
+ * it goes. The card carries no preview of its own; the live
+ * preview at the top of Customization updates as the choice
+ * lands. No always-on toggle: a selected shape is always
+ * on, Off is inactive (user, 2026-12-26).
  */
 @Composable
 private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewModel) {
@@ -1327,77 +1337,25 @@ private fun BackgroundSection(state: SettingsUiState, viewModel: SettingsViewMod
         shape = RoundedCornerShape(24.dp),
         title = stringResource(R.string.settings_background_title),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            BackgroundSwipeCard(
-                title = stringResource(R.string.settings_background_shape),
-                labels = listOf(
-                    stringResource(R.string.settings_background_shape_none),
-                    stringResource(R.string.settings_background_shape_circle),
-                    stringResource(R.string.settings_background_shape_heart),
-                    stringResource(R.string.settings_background_shape_star),
-                ),
-                selectedIndex = background.particleShape.ordinal,
-                onSelect = { index ->
-                    val shape = ParticleShape.entries[index]
-                    viewModel.setChatBackground(
-                        background.copy(
-                            particleShape = shape,
-                            // Off silences the field everywhere,
-                            // empty home included; always-on
-                            // must not resurrect it later.
-                            particlesAlwaysOn =
-                                background.particlesAlwaysOn &&
-                                    shape != ParticleShape.NONE,
-                        ),
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
-            BackgroundSwipeCard(
-                title = stringResource(R.string.settings_background_pattern),
-                labels = listOf(
-                    stringResource(R.string.settings_background_pattern_none),
-                    stringResource(R.string.settings_background_pattern_arcs),
-                    stringResource(R.string.settings_background_pattern_semicircles),
-                    stringResource(R.string.settings_background_pattern_scallops),
-                    stringResource(R.string.settings_background_pattern_sparks),
-                ),
-                selectedIndex = background.pattern.ordinal,
-                onSelect = { index ->
-                    viewModel.setChatBackground(
-                        background.copy(
-                            pattern = BackgroundPattern.entries[index],
-                        ),
-                    )
-                },
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = stringResource(R.string.settings_background_particles_always))
-                Text(
-                    text = stringResource(R.string.settings_background_particles_always_body),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        BackgroundSwipeCard(
+            title = stringResource(R.string.settings_background_pattern),
+            labels = listOf(
+                stringResource(R.string.settings_background_pattern_none),
+                stringResource(R.string.settings_background_pattern_arcs),
+                stringResource(R.string.settings_background_pattern_semicircles),
+                stringResource(R.string.settings_background_pattern_scallops),
+                stringResource(R.string.settings_background_pattern_sparks),
+            ),
+            selectedIndex = background.pattern.ordinal,
+            onSelect = { index ->
+                viewModel.setChatBackground(
+                    background.copy(
+                        pattern = BackgroundPattern.entries[index],
+                    ),
                 )
-            }
-            Spacer(Modifier.width(16.dp))
-            VibeSwitch(
-                checked = background.particlesAlwaysOn &&
-                    background.particleShape != ParticleShape.NONE,
-                // Nothing to keep always-on while the shape is
-                // Off; picking a shape re-enables the toggle.
-                enabled = background.particleShape != ParticleShape.NONE,
-                onCheckedChange = {
-                    viewModel.setChatBackground(background.copy(particlesAlwaysOn = it))
-                },
-            )
-        }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
         if (background.pattern != BackgroundPattern.NONE) {
             Spacer(Modifier.height(12.dp))
             Text(text = stringResource(R.string.settings_background_pattern_colour))
@@ -2042,6 +2000,7 @@ private fun AppearancePreview(
     onModeChange: (ThemeMode) -> Unit,
     onSurfaceEffectChange: (SurfaceEffect) -> Unit,
     onBubbleGradientChange: (Boolean) -> Unit,
+    onParticleShapeChange: (ParticleShape) -> Unit,
 ) {
     val frameShape = RoundedCornerShape(
         topStart = 30.dp,
@@ -2171,13 +2130,10 @@ private fun AppearancePreview(
                 if (state.chatBackground.particleShape != ParticleShape.NONE) {
                 RisingParticles(
                     // The preview always shows the chosen shape
-                    // so swiping the Shape card is visible here
-                    // (user, 2026-12-21); while always-on is off
-                    // the field is paused (static, no clock), and
-                    // turning always-on on sets it rising, exactly
-                    // like the chat.
+                    // rising, exactly like the chat: a selected
+                    // shape is always on (user, 2026-12-26).
                     active = true,
-                    paused = !state.chatBackground.particlesAlwaysOn,
+                    paused = false,
                     modifier = Modifier.fillMaxSize(),
                     shape = state.chatBackground.particleShape,
                 )
@@ -2342,13 +2298,15 @@ private fun AppearancePreview(
                 .offset(x = 95.dp)
                 .zIndex(1f),
         )
-        // Matching outside circles for symmetry (user,
-        // 2026-12-24): chat-bubbles on the right, and an
-        // identical empty circle on the left with no function
-        // yet. Same diameter, same distance from centre.
-        PreviewPlaceholderCircle(
-            diameter = outsideDiameter,
+        // Matching outside circles (user, 2026-12-24/26):
+        // chat-bubbles on the right, and the Shape selector
+        // in the once-empty left circle. Same diameter, same
+        // distance from centre.
+        ShapeCycleToggle(
+            shape = state.chatBackground.particleShape,
             ring = ring,
+            diameter = outsideDiameter,
+            onShapeChange = onParticleShapeChange,
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .offset(x = -outsideCenter)
@@ -2396,28 +2354,94 @@ private fun AppearancePreview(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
     )
+    // Shape label under the Chat-bubbles label, same size:
+    // the selector is the top-left circle beside the preview.
+    Text(
+        text = stringResource(R.string.settings_background_shape) + " · " +
+            stringResource(particleShapeLabelRes(state.chatBackground.particleShape)),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    )
     }
 }
 
+/** Label resource for one background particle shape. */
+private fun particleShapeLabelRes(shape: ParticleShape): Int = when (shape) {
+    ParticleShape.NONE -> R.string.settings_background_shape_none
+    ParticleShape.CIRCLE -> R.string.settings_background_shape_circle
+    ParticleShape.HEART -> R.string.settings_background_shape_heart
+    ParticleShape.STAR -> R.string.settings_background_shape_star
+    ParticleShape.SNOWFLAKE -> R.string.settings_background_shape_snowflake
+}
+
 /**
- * Empty twin of the chat-bubbles circle, on the left of the
- * preview for symmetry (user, 2026-12-24). No function yet:
- * not clickable, no semantics, just the same surface, ring
- * and soft shadow so the pair reads as one design.
+ * Shape selector in the top-left circle beside the preview
+ * (user, 2026-12-26, moved out of the Chat background card):
+ * the circle wears the real icon of the current shape, a
+ * heart, a circle, the four-point star, a snowflake, or the
+ * ban mark for Off. Tap cycles Off -> Circles -> Hearts ->
+ * Stars -> Snowflakes -> Off; the preview field and the
+ * chat follow live. Same design language as the other
+ * preview circles: surface, accent ring, soft shadow, no
+ * ripple, primary icon readable in both themes.
  */
 @Composable
-private fun PreviewPlaceholderCircle(
-    diameter: Dp,
+private fun ShapeCycleToggle(
+    shape: ParticleShape,
     ring: Color,
+    diameter: Dp,
+    onShapeChange: (ParticleShape) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val reduced = rememberReducedMotion()
+    val entries = ParticleShape.entries
+    val next = entries[(shape.ordinal + 1) % entries.size]
+    val description = stringResource(R.string.settings_background_shape) +
+        ": " + stringResource(particleShapeLabelRes(shape)) +
+        " → " + stringResource(particleShapeLabelRes(next))
     Box(
         modifier = modifier
             .size(diameter)
             .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.4f))
             .background(MaterialTheme.colorScheme.surface, CircleShape)
-            .border(PreviewFrameStroke, ring, CircleShape),
-    )
+            .border(PreviewFrameStroke, ring, CircleShape)
+            .clickable(interactionSource = null, indication = null, role = Role.Button) {
+                onShapeChange(next)
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        AnimatedContent(
+            targetState = shape,
+            transitionSpec = {
+                if (reduced) {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                } else {
+                    (scaleIn(tween(500, delayMillis = 200)) +
+                        fadeIn(tween(500, delayMillis = 200))) togetherWith
+                        (scaleOut(tween(500)) + fadeOut(tween(500)))
+                }
+            },
+            label = "shapeIcon",
+        ) { current ->
+            Icon(
+                painter = painterResource(
+                    when (current) {
+                        ParticleShape.NONE -> R.drawable.ic_keyline_circle_ban
+                        ParticleShape.CIRCLE -> R.drawable.ic_keyline_circle
+                        ParticleShape.HEART -> R.drawable.ic_keyline_heart
+                        ParticleShape.STAR -> R.drawable.ic_keyline_spark
+                        ParticleShape.SNOWFLAKE -> R.drawable.ic_keyline_snowflake
+                    },
+                ),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(diameter * 0.52f),
+            )
+        }
+    }
 }
 
 /**

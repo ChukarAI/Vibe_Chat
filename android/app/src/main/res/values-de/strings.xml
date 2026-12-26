@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">Verlauf</string>
     <string name="settings_bubble_gradient_flat">Flach</string>
     <string name="settings_background_title">Chat-Hintergrund</string>
-    <string name="settings_background_particles_always">Aufsteigende Formen immer ein</string>
-    <string name="settings_background_particles_always_body">Behalte die aufsteigenden Formen hinter dem ganzen Chat, nicht nur dem leeren Start. Sie werden zu z, während das Modell schläft.</string>
     <string name="settings_background_shape">Form</string>
     <string name="settings_background_shape_none">Aus</string>
     <string name="settings_background_shape_circle">Kreise</string>
     <string name="settings_background_shape_heart">Herzen</string>
     <string name="settings_background_shape_star">Sterne</string>
+    <string name="settings_background_shape_snowflake">Schneeflocken</string>
     <string name="settings_background_pattern">Muster</string>
     <string name="settings_background_pattern_none">Schlicht</string>
     <string name="settings_background_pattern_arcs">Bögen</string>

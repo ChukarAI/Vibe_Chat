@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">متدرج</string>
     <string name="settings_bubble_gradient_flat">مسطح</string>
     <string name="settings_background_title">خلفية الدردشة</string>
-    <string name="settings_background_particles_always">الأشكال الصاعدة دائمًا مفعلة</string>
-    <string name="settings_background_particles_always_body">إبقاء الأشكال الصاعدة خلف الدردشة كلها، لا الصفحة الرئيسية الفارغة فقط. تصبح حرف z أثناء نوم النموذج.</string>
     <string name="settings_background_shape">الشكل</string>
     <string name="settings_background_shape_none">إيقاف</string>
     <string name="settings_background_shape_circle">دوائر</string>
     <string name="settings_background_shape_heart">قلوب</string>
     <string name="settings_background_shape_star">نجوم</string>
+    <string name="settings_background_shape_snowflake">ندف الثلج</string>
     <string name="settings_background_pattern">النمط</string>
     <string name="settings_background_pattern_none">سادة</string>
     <string name="settings_background_pattern_arcs">أقواس</string>

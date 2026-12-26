@@ -7,12 +7,13 @@ package com.vibelocal.app.data
  * animated runs in a chat unless the user opts in — the CPU
  * belongs to the model.
  *
- * - [particlesAlwaysOn]: the rising shapes that normally live
- *   on the empty home stay up behind the whole chat.
- * - [particleShape]: what rises — nothing at all ([ParticleShape.NONE],
- *   the only way to silence the empty-home field too), the
- *   original dots, hearts, or the four-point star from the
- *   middle of the VL logo.
+ * - [particleShape]: what rises, always on behind the whole
+ *   chat while a shape is selected (user, 2026-12-26:
+ *   selecting a shape IS the always-on switch) — nothing at
+ *   all ([ParticleShape.NONE], which silences the field
+ *   everywhere), the
+ *   original dots, hearts, the four-point star from the
+ *   middle of the VL logo, or snowflakes.
  *   When the model falls asleep the shapes become the rising
  *   "z" field; on wake the z's fall and, a beat later, the
  *   shapes rise back in from the bottom.
@@ -26,6 +27,7 @@ enum class ParticleShape {
     CIRCLE,
     HEART,
     STAR,
+    SNOWFLAKE,
 }
 
 /** Tiled single-motif vector patterns; NONE is the plain default. */
@@ -38,7 +40,6 @@ enum class BackgroundPattern {
 }
 
 data class ChatBackgroundSettings(
-    val particlesAlwaysOn: Boolean = false,
     val particleShape: ParticleShape = ParticleShape.CIRCLE,
     val pattern: BackgroundPattern = BackgroundPattern.NONE,
     /** Null follows the chat theme accent. */

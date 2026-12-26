@@ -313,10 +313,12 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putBoolean(KEY_BUBBLE_GRADIENT, value).apply()
 
     /** Chat background dressing (Settings -> Customization).
-     * Plain/off by default; see [ChatBackgroundSettings]. */
+     * Plain/off by default; see [ChatBackgroundSettings]. A
+     * stored shape is always on (user, 2026-12-26); the old
+     * always-on flag is ignored, so an existing shape with it
+     * off becomes always on, and Off stays inactive. */
     var chatBackground: ChatBackgroundSettings
         get() = ChatBackgroundSettings(
-            particlesAlwaysOn = sp.getBoolean(KEY_BG_PARTICLES_ALWAYS_ON, false),
             particleShape = runCatching {
                 ParticleShape.valueOf(sp.getString(KEY_BG_PARTICLE_SHAPE, null) ?: "CIRCLE")
             }.getOrDefault(ParticleShape.CIRCLE),
@@ -334,7 +336,6 @@ class AppPrefs(context: Context) {
                 },
         )
         set(value) = sp.edit()
-            .putBoolean(KEY_BG_PARTICLES_ALWAYS_ON, value.particlesAlwaysOn)
             .putString(KEY_BG_PARTICLE_SHAPE, value.particleShape.name)
             .putString(KEY_BG_PATTERN, value.pattern.name)
             .putString(KEY_BG_PATTERN_COLOR, value.patternColor?.name ?: "THEME")
@@ -854,7 +855,6 @@ class AppPrefs(context: Context) {
         private const val KEY_TEMPERATURE_UNIT = "temperature_unit"
         private const val KEY_SURFACE_EFFECT = "surface_effect"
         private const val KEY_BUBBLE_GRADIENT = "bubble_gradient"
-        private const val KEY_BG_PARTICLES_ALWAYS_ON = "bg_particles_always_on"
         private const val KEY_BG_PARTICLE_SHAPE = "bg_particle_shape"
         private const val KEY_BG_PATTERN = "bg_pattern"
         private const val KEY_BG_PATTERN_COLOR = "bg_pattern_color"

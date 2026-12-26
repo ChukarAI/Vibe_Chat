@@ -1166,13 +1166,12 @@
     <string name="settings_bubble_gradient_gradient">グラデーション</string>
     <string name="settings_bubble_gradient_flat">フラット</string>
     <string name="settings_background_title">チャット背景</string>
-    <string name="settings_background_particles_always">上昇する図形を常にオン</string>
-    <string name="settings_background_particles_always_body">上昇する図形を、空のホームだけでなくチャット全体の背景に保ちます。モデルが寝ている間は z になります。</string>
     <string name="settings_background_shape">図形</string>
     <string name="settings_background_shape_none">オフ</string>
     <string name="settings_background_shape_circle">円</string>
     <string name="settings_background_shape_heart">ハート</string>
     <string name="settings_background_shape_star">星</string>
+    <string name="settings_background_shape_snowflake">雪の結晶</string>
     <string name="settings_background_pattern">パターン</string>
     <string name="settings_background_pattern_none">無地</string>
     <string name="settings_background_pattern_arcs">アーチ</string>
