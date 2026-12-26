@@ -371,6 +371,7 @@ pub fn route_backend(info: &GgufInfo, path: &Path) -> BackendKind {
 /// workers every token — the 225 s zero-token "Reading..." hang.
 /// No `-ngl` (CPU-only kernels), no mmproj/draft/embedding (the
 /// supervisor rejects those requests for BitNet models honestly).
+#[allow(clippy::too_many_arguments)]
 pub fn server_args(
     model_path: &str,
     internal_port: u16,

@@ -814,9 +814,9 @@
     <string name="connectors_grid_title">Grid et fournisseurs API</string>
     <string name="connectors_grid_body">Laisse le modèle demander à tes appareils Vibe Grid des capacités qu\'il n\'a pas — génération d\'images, parole, un modèle plus grand. Un appareil local capable de faire la tâche l\'exécute toujours. Les fournisseurs API que tu ajoutes dans Grid → Fournisseurs API ne sont qu\'un secours, et chaque appel externe demande toujours d\'abord ton autorisation, en montrant le fournisseur et le prompt. Les clés ne sont jamais montrées au modèle.</string>
     <string name="connectors_smart_home_title">Maison connectée</string>
-    <string name="connectors_smart_home_body">Contrôle les appareils Home Assistant, y compris les appareils Matter associés dans Home Assistant. Chaque commande demande d'abord ton autorisation. Les appareils chauffants comme une bouilloire exigent aussi une extinction automatique. Le jeton est chiffré sur ce téléphone et jamais montré au modèle.</string>
+    <string name="connectors_smart_home_body">Contrôle les appareils Home Assistant, y compris les appareils Matter associés dans Home Assistant. Chaque commande demande d\'abord ton autorisation. Les appareils chauffants comme une bouilloire exigent aussi une extinction automatique. Le jeton est chiffré sur ce téléphone et jamais montré au modèle.</string>
     <string name="smart_home_url">URL Home Assistant</string>
-    <string name="smart_home_token">Jeton d'accès longue durée</string>
+    <string name="smart_home_token">Jeton d\'accès longue durée</string>
     <string name="smart_home_test">Tester la connexion</string>
     <string name="chat_phone_control_body">Le modèle veut faire ceci :\n\n%1$s</string>
     <string name="chat_phone_control_allow">Autoriser</string>
@@ -1731,7 +1731,7 @@
     <string name="grid_node_running">en cours %1$d</string>
     <string name="grid_node_pending">%1$d commandes en attente</string>
     <string name="grid_always_on">Toujours actif</string>
-    <string name="grid_always_on_help">Service de premier plan, redémarrage après boot et récupération. Android et certains fabricants peuvent encore l'arrêter ; autorisez le démarrage automatique et la batterie sans restriction.</string>
+    <string name="grid_always_on_help">Service de premier plan, redémarrage après boot et récupération. Android et certains fabricants peuvent encore l\'arrêter ; autorisez le démarrage automatique et la batterie sans restriction.</string>
     <string name="grid_battery_exempt">Autoriser batterie sans restriction</string>
     <string name="grid_battery_exempt_ok">Batterie sans restriction</string>
     <string name="grid_ble_wake">Réveiller en Bluetooth</string>
