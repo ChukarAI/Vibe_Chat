@@ -240,7 +240,7 @@ class ToolConfirmationReceiver : BroadcastReceiver() {
 }
 
 /**
- * Computer Use session contract: dry-run by default. Live
+ * Phone Use session contract: dry-run by default. Live
  * only after explicit per-session activation by the user
  * (Connectors toggle, in-memory only, visible indicator
  * notification), bounded to an app allowlist, fail-closed on
@@ -265,7 +265,10 @@ object ComputerUseSession {
     fun stop(context: Context? = null) {
         live = false
         log("emergency stop / session ended")
-        context?.let { notifyLive(it, false) }
+        context?.let {
+            notifyLive(it, false)
+            PhoneUseOverlay.hide(it)
+        }
     }
 
     fun receipt(id: String): String? = synchronized(receipts) {
@@ -301,7 +304,7 @@ object ComputerUseSession {
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(
                 NotificationChannel(
-                    "computer_use", "Computer Use",
+                    "computer_use", "Phone Use",
                     NotificationManager.IMPORTANCE_DEFAULT,
                 ),
             )
@@ -311,7 +314,7 @@ object ComputerUseSession {
                 4301,
                 NotificationCompat.Builder(context, "computer_use")
                     .setSmallIcon(R.drawable.ic_keyline_smartphone)
-                    .setContentTitle("Computer Use is LIVE")
+                    .setContentTitle("Phone Use is LIVE")
                     .setContentText(
                         "The model can operate allowlisted apps. " +
                             "Turn it off in Connectors to stop.",
@@ -470,6 +473,8 @@ class PhoneControlService : AccessibilityService() {
 
     private val elementSnapshot =
         mutableMapOf<String, Pair<String, Rect>>()
+    @Volatile private var snapshotPackage: String? = null
+    @Volatile private var snapshotAtMs: Long = 0
 
     /** Visible screen: element tree with stable ids and
      * normalized bounds, password fields excluded. */
@@ -480,6 +485,8 @@ class PhoneControlService : AccessibilityService() {
         val lines = mutableListOf<String>()
         val seen = mutableSetOf<String>()
         elementSnapshot.clear()
+        snapshotPackage = root.packageName?.toString()
+        snapshotAtMs = System.currentTimeMillis()
         collect(root, lines, seen, depth = 0)
         val app = root.packageName?.toString().orEmpty()
         val name = if (app.isBlank()) app else labelFor(app)
@@ -501,7 +508,8 @@ class PhoneControlService : AccessibilityService() {
         depth: Int,
     ) {
         if (lines.size >= MAX_LINES || depth > MAX_DEPTH) return
-        if (node.isVisibleToUser && !node.isPassword) {
+        if (node.isPassword) return
+        if (node.isVisibleToUser) {
             val label = listOfNotNull(
                 node.text?.toString(),
                 node.contentDescription?.toString(),
@@ -517,16 +525,16 @@ class PhoneControlService : AccessibilityService() {
                     node.getBoundsInScreen(it)
                 }
                 val metrics = resources.displayMetrics
-                val id = "e${elementSnapshot.size + 1}"
-                if (!bounds.isEmpty) {
-                    elementSnapshot[id] = label to Rect(bounds)
-                }
                 val nx = bounds.centerX() * 1000 /
                     metrics.widthPixels.coerceAtLeast(1)
                 val ny = bounds.centerY() * 1000 /
                     metrics.heightPixels.coerceAtLeast(1)
-                val line = "- [$id] $label$kind @($nx,$ny)"
-                if (seen.add(line)) lines += line
+                val plain = "- $label$kind @($nx,$ny)"
+                if (!bounds.isEmpty && seen.add(plain)) {
+                    val id = "e${elementSnapshot.size + 1}"
+                    elementSnapshot[id] = label to Rect(bounds)
+                    lines += "- [$id] $label$kind @($nx,$ny)"
+                }
             }
         }
         for (i in 0 until node.childCount) {
@@ -545,9 +553,11 @@ class PhoneControlService : AccessibilityService() {
         }
         var result = "Screenshot failed. next_action: phone_read_screen"
         val latch = java.util.concurrent.CountDownLatch(1)
+        val executor = Executors.newSingleThreadExecutor()
+        PhoneUseOverlay.hideForScreenshot()
         takeScreenshot(
             Display.DEFAULT_DISPLAY,
-            Executors.newSingleThreadExecutor(),
+            executor,
             object : TakeScreenshotCallback {
                 override fun onSuccess(
                     shot: ScreenshotResult,
@@ -556,19 +566,27 @@ class PhoneControlService : AccessibilityService() {
                         val bitmap = Bitmap.wrapHardwareBuffer(
                             shot.hardwareBuffer, shot.colorSpace,
                         )?.copy(Bitmap.Config.ARGB_8888, false)
+                            ?: error("empty screenshot")
                         val file = File(
                             cacheDir,
-                            "computer-use-${System.currentTimeMillis()}.png",
+                            "phone-use-${System.nanoTime()}.png",
                         )
                         FileOutputStream(file).use { out ->
-                            bitmap?.compress(
-                                Bitmap.CompressFormat.PNG, 100, out,
+                            check(
+                                bitmap.compress(
+                                    Bitmap.CompressFormat.PNG,
+                                    100, out,
+                                ),
                             )
                         }
-                        result = "Screenshot saved: ${file.absolutePath} " +
-                            "(${bitmap?.width}x${bitmap?.height}). " +
-                            "Attach it for a vision model to see."
+                        result = "Screenshot saved: " +
+                            "${file.absolutePath} " +
+                            "(${bitmap.width}x${bitmap.height})."
+                    }.onFailure {
+                        result = "Screenshot failed. " +
+                            "next_action: phone_read_screen"
                     }
+                    runCatching { shot.hardwareBuffer.close() }
                     latch.countDown()
                 }
 
@@ -581,6 +599,8 @@ class PhoneControlService : AccessibilityService() {
             },
         )
         latch.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        executor.shutdownNow()
+        PhoneUseOverlay.restoreAfterScreenshot(this)
         return result
     }
 
@@ -593,6 +613,13 @@ class PhoneControlService : AccessibilityService() {
         val root = rootInActiveWindow
             ?: return "Refused: unknown window. " +
                 "next_action: phone_read_screen"
+        if (root.packageName?.toString() != snapshotPackage ||
+            System.currentTimeMillis() - snapshotAtMs > 60_000
+        ) {
+            return "Refused: element $id is stale (app " +
+                "changed or read is old). " +
+                "next_action: phone_read_screen"
+        }
         var proven = false
         walkAll(root) { node ->
             if (node.isVisibleToUser && !node.isPassword) {
@@ -608,6 +635,10 @@ class PhoneControlService : AccessibilityService() {
             return "Refused: element $id moved or changed " +
                 "since the read. next_action: phone_read_screen"
         }
+        PhoneUseOverlay.showAt(
+            this, bounds.centerX(), bounds.centerY(),
+            "Tap \"$label\"",
+        )
         return if (gestureTap(bounds.centerX(), bounds.centerY())) {
             "Tapped [$id] \"$label\"."
         } else {
@@ -634,6 +665,12 @@ class PhoneControlService : AccessibilityService() {
                     path, 0, durationMs.coerceIn(50, 2000),
                 ),
             ).build()
+        PhoneUseOverlay.showAt(
+            this,
+            px(toX, metrics.widthPixels).toInt(),
+            px(toY, metrics.heightPixels).toInt(),
+            "Swipe",
+        )
         return if (dispatchGesture(gesture, null, null)) {
             "Swiped ($fromX,$fromY) to ($toX,$toY)."
         } else {
@@ -672,6 +709,10 @@ class PhoneControlService : AccessibilityService() {
             }
             val bounds = Rect().also { node.getBoundsInScreen(it) }
             if (bounds.isEmpty) return "Could not tap \"$text\"."
+            PhoneUseOverlay.showAt(
+                this, bounds.centerX(), bounds.centerY(),
+                "Tap \"$text\"",
+            )
             return if (gestureTap(bounds.centerX(), bounds.centerY())) {
                 "Tapped \"$text\"."
             } else {
@@ -682,6 +723,7 @@ class PhoneControlService : AccessibilityService() {
             val metrics = resources.displayMetrics
             val px = x.coerceIn(0, 1000) * metrics.widthPixels / 1000
             val py = y.coerceIn(0, 1000) * metrics.heightPixels / 1000
+            PhoneUseOverlay.showAt(this, px, py, "Tap")
             return if (gestureTap(px, py)) {
                 "Tapped at ($x, $y)."
             } else {
@@ -913,6 +955,245 @@ class PhoneControlService : AccessibilityService() {
             ).flattenToString()
             return enabled.split(':').any {
                 it.equals(component, ignoreCase = true)
+            }
+        }
+    }
+}
+
+/**
+ * Visible Phone Use cursor: an accessibility overlay (no
+ * SYSTEM_ALERT_WINDOW permission needed, the accessibility
+ * service itself is the grant) showing where the model is
+ * about to tap, with a ripple, highlight ring and a label
+ * naming the action. The cursor window never takes touch;
+ * only the small Stop chip does, and it ends the live
+ * session at once. Reduced motion (animator scale 0) snaps
+ * the cursor with no ripple travel.
+ */
+object PhoneUseOverlay {
+    private var cursorView: android.view.View? = null
+    private var stopView: android.view.View? = null
+    private var label = ""
+    private var ripple = 0f
+    private var hiddenForShot = false
+    private val handler =
+        android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun showAt(
+        service: PhoneControlService,
+        x: Int,
+        y: Int,
+        actionLabel: String,
+    ) {
+        handler.post {
+            runCatching { showOnMain(service, x, y, actionLabel) }
+        }
+    }
+
+    private fun reducedMotion(context: Context): Boolean =
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        }.getOrDefault(false)
+
+    private fun showOnMain(
+        service: PhoneControlService,
+        x: Int,
+        y: Int,
+        actionLabel: String,
+    ) {
+        val wm = service.getSystemService(
+            android.view.WindowManager::class.java,
+        ) ?: return
+        label = actionLabel.take(60)
+        val density = service.resources.displayMetrics.density
+        val size = (220 * density).toInt()
+        val view = cursorView ?: CursorView(service).also {
+            cursorView = it
+            wm.addView(it, overlayParams(size, touchable = false))
+        }
+        val params = view.layoutParams as
+            android.view.WindowManager.LayoutParams
+        val targetX = x - size / 2
+        val targetY = y - size / 2
+        if (reducedMotion(service)) {
+            params.x = targetX
+            params.y = targetY
+            ripple = 1f
+            wm.updateViewLayout(view, params)
+            view.invalidate()
+        } else {
+            val startX = params.x
+            val startY = params.y
+            android.animation.ValueAnimator.ofFloat(0f, 1f)
+                .apply {
+                    duration = 280
+                    addUpdateListener { anim ->
+                        val t = anim.animatedValue as Float
+                        params.x = (startX +
+                            (targetX - startX) * t).toInt()
+                        params.y = (startY +
+                            (targetY - startY) * t).toInt()
+                        ripple = t
+                        runCatching {
+                            wm.updateViewLayout(view, params)
+                        }
+                        view.invalidate()
+                    }
+                    start()
+                }
+        }
+        ensureStopChip(service, wm)
+        handler.removeCallbacksAndMessages(null)
+        handler.postDelayed({ hide(service) }, 2500)
+    }
+
+    private fun overlayParams(
+        size: Int,
+        touchable: Boolean,
+    ): android.view.WindowManager.LayoutParams {
+        val flags = android.view.WindowManager.LayoutParams
+            .FLAG_NOT_FOCUSABLE or
+            if (touchable) {
+                0
+            } else {
+                android.view.WindowManager.LayoutParams
+                    .FLAG_NOT_TOUCHABLE
+            }
+        return android.view.WindowManager.LayoutParams(
+            size, size,
+            android.view.WindowManager.LayoutParams
+                .TYPE_ACCESSIBILITY_OVERLAY,
+            flags,
+            android.graphics.PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = android.view.Gravity.TOP or
+                android.view.Gravity.START
+        }
+    }
+
+    private fun ensureStopChip(
+        service: PhoneControlService,
+        wm: android.view.WindowManager,
+    ) {
+        if (stopView != null) return
+        val density = service.resources.displayMetrics.density
+        val chip = android.widget.TextView(service).apply {
+            text = "Phone Use · Stop"
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xCC111111.toInt())
+            setPadding(
+                (14 * density).toInt(), (8 * density).toInt(),
+                (14 * density).toInt(), (8 * density).toInt(),
+            )
+            setOnClickListener {
+                ComputerUseSession.stop(service)
+                hide(service)
+            }
+        }
+        stopView = chip
+        val params = overlayParams(
+            android.view.WindowManager.LayoutParams.WRAP_CONTENT,
+            touchable = true,
+        ).apply {
+            height = android.view.WindowManager.LayoutParams
+                .WRAP_CONTENT
+            x = (16 * density).toInt()
+            y = (48 * density).toInt()
+        }
+        runCatching { wm.addView(chip, params) }
+    }
+
+    fun hideForScreenshot() {
+        hiddenForShot = true
+        handler.post {
+            cursorView?.visibility = android.view.View.INVISIBLE
+            stopView?.visibility = android.view.View.INVISIBLE
+        }
+    }
+
+    fun restoreAfterScreenshot(service: PhoneControlService) {
+        if (!hiddenForShot) return
+        hiddenForShot = false
+        handler.post {
+            cursorView?.visibility = android.view.View.VISIBLE
+            stopView?.visibility = android.view.View.VISIBLE
+        }
+    }
+
+    fun hide(context: Context) {
+        val wm = context.getSystemService(
+            android.view.WindowManager::class.java,
+        ) ?: return
+        cursorView?.let { runCatching { wm.removeView(it) } }
+        stopView?.let { runCatching { wm.removeView(it) } }
+        cursorView = null
+        stopView = null
+    }
+
+    private class CursorView(context: Context) :
+        android.view.View(context) {
+        private val ring = android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG,
+        ).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 3f * resources.displayMetrics.density
+            color = 0xFFFFC400.toInt()
+        }
+        private val fill = android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG,
+        ).apply { color = 0xFFFFC400.toInt() }
+        private val textPaint = android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG,
+        ).apply {
+            color = android.graphics.Color.WHITE
+            textSize = 13f * resources.displayMetrics.density
+        }
+        private val bg = android.graphics.Paint(
+            android.graphics.Paint.ANTI_ALIAS_FLAG,
+        ).apply { color = 0xCC111111.toInt() }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            val cx = width / 2f
+            val cy = height / 2f
+            val density = resources.displayMetrics.density
+            // Highlight ring + expanding ripple.
+            canvas.drawCircle(cx, cy, 22 * density, ring)
+            ring.alpha = ((1f - ripple) * 200).toInt()
+                .coerceIn(0, 255)
+            canvas.drawCircle(
+                cx, cy, (22 + 34 * ripple) * density, ring,
+            )
+            ring.alpha = 255
+            // Cursor arrow pointing at the tap point.
+            val arrow = Path().apply {
+                moveTo(cx, cy)
+                lineTo(cx + 16 * density, cy + 16 * density)
+                lineTo(cx + 6 * density, cy + 17 * density)
+                lineTo(cx + 9 * density, cy + 26 * density)
+                lineTo(cx + 5 * density, cy + 27 * density)
+                lineTo(cx + 2 * density, cy + 18 * density)
+                lineTo(cx - 4 * density, cy + 24 * density)
+                close()
+            }
+            canvas.drawPath(arrow, fill)
+            // Action label under the ring.
+            if (label.isNotBlank()) {
+                val w = textPaint.measureText(label) +
+                    20 * density
+                val top = cy + 34 * density
+                canvas.drawRoundRect(
+                    cx - w / 2, top, cx + w / 2,
+                    top + 26 * density,
+                    13 * density, 13 * density, bg,
+                )
+                canvas.drawText(
+                    label, cx - w / 2 + 10 * density,
+                    top + 18 * density, textPaint,
+                )
             }
         }
     }

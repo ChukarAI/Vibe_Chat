@@ -32,6 +32,10 @@ import com.vibelocal.app.core.parseGridApiProviders
 import com.vibelocal.app.core.PromptContextNeeds
 import com.vibelocal.app.core.ToolCall
 import com.vibelocal.app.core.ToolSpec
+import com.vibelocal.app.core.allowlistMatches
+import com.vibelocal.app.core.isSensitiveActionLabel
+import com.vibelocal.app.core.parseJobBoolean
+import com.vibelocal.app.core.receiptKey
 import com.vibelocal.app.core.canonicalRoots
 import com.vibelocal.app.core.decodeWebBytes
 import com.vibelocal.app.core.formatReminders
@@ -268,7 +272,7 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ),
         ),
     ),
-    // Computer Use extras ride the PHONE connector specs
+    // Phone Use extras ride the PHONE connector specs
     // above via phone_screenshot etc. (see PHONE list).
     GRID(
         listOf(
@@ -646,21 +650,30 @@ class DeviceTools(
         // Malformed calls are refused before any confirmation:
         // the user is never asked to Allow a no-op.
         missingArgument(call)?.let { return@withContext it }
-        // Computer Use contract: dry-run by default. Live
+        // Phone Use contract: dry-run by default. Live
         // only in an explicitly activated session (or an
         // approved cron job scope), allowlisted app, known
         // window, never password/payment. Receipts are
         // idempotent by action_id and redact typed text.
-        if (tool == DeviceTool.PHONE &&
-            call.tool != "phone_read_screen" &&
-            call.tool != "phone_screenshot"
-        ) {
+        if (tool == DeviceTool.PHONE) {
             val actionId = call.stringArg("action_id")
-            if (actionId != null) {
+                ?.let { receiptKey(it, call.tool, call.arguments) }
+            if (actionId != null &&
+                call.tool != "phone_read_screen" &&
+                call.tool != "phone_screenshot"
+            ) {
                 ComputerUseSession.receipt(actionId)?.let {
                     return@withContext it +
                         " (idempotent replay, not re-run)"
                 }
+            }
+            if (isSensitiveActionLabel(call.stringArg("text")) &&
+                call.tool == "phone_tap"
+            ) {
+                return@withContext "Refused: payment/" +
+                    "password actions are never done by " +
+                    "Phone Use. next_action: ask the user " +
+                    "to do it themselves"
             }
             val secretText = listOfNotNull(
                 call.stringArg("text"),
@@ -671,21 +684,27 @@ class DeviceTools(
                 ).any { it in secretText }
             ) {
                 return@withContext "Refused: password/payment " +
-                    "actions are never done by Computer Use. " +
+                    "actions are never done by Phone Use. " +
                     "next_action: ask the user to do it themselves"
             }
             if (!ComputerUseSession.live && !preauthorizedPhone) {
-                val plan = "DRY-RUN (Computer Use not live): " +
+                val plan = "DRY-RUN (Phone Use not live): " +
                     "would run ${call.tool} " +
                     call.arguments.filterKeys { it != "text" } +
                     ". Nothing was done. next_action: user " +
-                    "activates Computer Use live in Connectors"
+                    "activates Phone Use live in Connectors"
                 ComputerUseSession.log(plan)
                 return@withContext plan
             }
             val active = PhoneControlService.instance
                 ?.activePackage()
-            if (call.tool != "phone_open_app" &&
+            val quickSettings = active == "com.android.systemui" &&
+                call.tool in setOf(
+                    "phone_read_screen", "phone_tap",
+                    "phone_swipe", "phone_key", "phone_back",
+                )
+            if (!quickSettings &&
+                call.tool != "phone_open_app" &&
                 call.tool != "phone_home" &&
                 call.tool != "phone_wait" &&
                 (active == null ||
@@ -696,14 +715,25 @@ class DeviceTools(
                     "next_action: phone_read_screen"
             }
             val allow = ComputerUseSession.allowlist
+            val openName = if (call.tool == "phone_open_app") {
+                call.stringArg("name")
+            } else {
+                null
+            }
             if (!preauthorizedPhone && allow.isNotEmpty() &&
-                active != null && active != context.packageName &&
-                active.lowercase() !in allow &&
-                PhoneControlService.instance
-                    ?.knownTargetLabel()?.lowercase() !in allow
+                !quickSettings &&
+                ((openName != null &&
+                    !allowlistMatches(allow, null, openName)) ||
+                    (openName == null && active != null &&
+                        active != context.packageName &&
+                        !allowlistMatches(
+                            allow, active,
+                            PhoneControlService.instance
+                                ?.knownTargetLabel(),
+                        )))
             ) {
-                return@withContext "Refused: $active is not " +
-                    "in the Computer Use allowlist. " +
+                return@withContext "Refused: ${openName ?: active} is not " +
+                    "in the Phone Use allowlist. " +
                     "next_action: user edits the allowlist"
             }
         }
@@ -773,7 +803,16 @@ class DeviceTools(
                 }
             }
         }
-        if (call.tool in TARGET_PHONE_TOOLS) {
+        val inQuickSettings =
+            PhoneControlService.instance?.activePackage() ==
+                "com.android.systemui" &&
+                call.tool in setOf(
+                    "phone_read_screen", "phone_tap",
+                    "phone_swipe", "phone_back",
+                )
+        if (call.tool in TARGET_PHONE_TOOLS &&
+            !inQuickSettings
+        ) {
             // Approval may have foregrounded Vibe (chat dialog)
             // or left the notification shade over the target:
             // bring the target app back and let it settle, or
@@ -894,7 +933,10 @@ class DeviceTools(
                         "(changed=$changed)",
                 )
                 call.stringArg("action_id")?.let {
-                    ComputerUseSession.storeReceipt(it, text)
+                    ComputerUseSession.storeReceipt(
+                        receiptKey(it, call.tool, call.arguments),
+                        text,
+                    )
                 }
                 text
             } else {
@@ -946,9 +988,9 @@ class DeviceTools(
                 null
             }
             "cron_create" -> when {
-                call.stringArg("title") == null ->
+                call.stringArg("title").isNullOrBlank() ->
                     "cron_create needs a title."
-                call.stringArg("prompt") == null ->
+                call.stringArg("prompt").isNullOrBlank() ->
                     "cron_create needs a prompt."
                 !com.vibelocal.app.core.validJobTime(
                     call.stringArg("time").orEmpty(),
@@ -1614,8 +1656,8 @@ class DeviceTools(
             title = clean(call.stringArg("title").orEmpty()),
             prompt = call.stringArg("prompt").orEmpty().take(2000),
             time = call.stringArg("time").orEmpty(),
-            daily = call.arguments["daily"] != "false",
-            phoneScope = call.arguments["phone_scope"] == "true",
+            daily = parseJobBoolean(call.arguments["daily"], true),
+            phoneScope = parseJobBoolean(call.arguments["phone_scope"], false),
             modelPath = prefs.lastLoadedModelPath,
         )
         if (job.phoneScope &&
@@ -1647,7 +1689,21 @@ class DeviceTools(
             return "The user did not allow creating this " +
                 "scheduled job. Do not retry it."
         }
-        ScheduledJobStore.add(context, prefs, job)
+        val duplicate = ScheduledJobStore.list(prefs).any {
+            it.enabled && it.title == job.title &&
+                it.time == job.time && it.prompt == job.prompt
+        }
+        if (duplicate) {
+            return "That exact scheduled job already " +
+                "exists; not creating a duplicate. " +
+                "next_action: cron_list"
+        }
+        if (!ScheduledJobStore.add(context, prefs, job)) {
+            ScheduledJobStore.remove(context, prefs, job.id)
+            return "Could not arm the alarm for that job, " +
+                "so it was not created. next_action: check " +
+                "exact-alarm permission in Connectors"
+        }
         return "Scheduled job created: \"${job.title}\" at " +
             "${job.time}${if (job.daily) " daily" else ""} " +
             "(id ${job.id}). It wakes the model then; " +
@@ -1672,10 +1728,23 @@ class DeviceTools(
         }
     }
 
-    private fun cronCancel(call: ToolCall): String {
+    private suspend fun cronCancel(call: ToolCall): String {
         val id = call.stringArg("id") ?: return "cron_cancel needs an id."
-        val exists = ScheduledJobStore.list(prefs).any { it.id == id }
-        if (!exists) return "No scheduled job with id $id."
+        val job = ScheduledJobStore.list(prefs)
+            .firstOrNull { it.id == id }
+            ?: return "No scheduled job with id $id."
+        val allowed = ToolConfirmationGate.confirm(
+            context,
+            ToolConfirmationGate.Kind.PHONE,
+            "Cancel scheduled job \"${job.title}\" " +
+                "at ${job.time}?",
+            "Cancel a scheduled job",
+            appForeground,
+        )
+        if (!allowed) {
+            return "The user did not allow cancelling " +
+                "that job. Do not retry it."
+        }
         ScheduledJobStore.remove(context, prefs, id)
         return "Scheduled job cancelled."
     }

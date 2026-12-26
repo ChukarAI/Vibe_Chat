@@ -1697,7 +1697,7 @@
     <string name="cron_body">モデルが設定時刻に起きて、承認したタスクを実行します。</string>
     <string name="cron_running">スケジュール済みタスクを実行中</string>
     <string name="cron_stop">停止</string>
-    <string name="cu_live">Computer Use ライブ（このセッション）</string>
+    <string name="cu_live">Phone Use ライブ（このセッション）</string>
     <string name="cu_live_body">デフォルトはドライランです。ライブにするまで何も実行されません。</string>
     <string name="cu_allowlist">許可アプリ（カンマ区切り）</string>
 </resources>

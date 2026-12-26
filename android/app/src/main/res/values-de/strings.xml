@@ -1697,7 +1697,7 @@
     <string name="cron_body">Das Modell wacht zur gesetzten Zeit auf und führt die genehmigte Aufgabe aus.</string>
     <string name="cron_running">Geplante Aufgabe läuft</string>
     <string name="cron_stop">Stopp</string>
-    <string name="cu_live">Computer Use live (diese Sitzung)</string>
+    <string name="cu_live">Phone Use live (diese Sitzung)</string>
     <string name="cu_live_body">Standard ist Trockenlauf: Nichts läuft, bis live eingeschaltet wird.</string>
     <string name="cu_allowlist">Erlaubte Apps (kommagetrennt)</string>
 </resources>

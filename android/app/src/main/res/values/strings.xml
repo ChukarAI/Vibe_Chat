@@ -858,7 +858,7 @@
     <string name="connectors_tool_not_connected">Not connected yet — no access</string>
     <string name="connectors_open_settings">Open system Settings</string>
     <string name="connectors_phone_title">Phone control</string>
-    <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like computer use. Off by default. It also needs the Vibe Chat accessibility service switched on in system Settings, and every single action still asks for your Allow first — in chat, or from a notification while you are in the other app. Password fields are never read or typed into. Screen content goes to the local model only.</string>
+    <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like Phone Use. Off by default. It also needs the Vibe Chat accessibility service switched on in system Settings, and every single action still asks for your Allow first — in chat, or from a notification while you are in the other app. Password fields are never read or typed into. Screen content goes to the local model only.</string>
     <string name="connectors_phone_service_description">Lets Vibe Chat\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action.</string>
     <string name="chat_phone_control_title">Phone control</string>
     <string name="chat_web_confirm_title">Web access</string>
@@ -1782,7 +1782,7 @@
     <string name="cron_body">The model wakes at the set time and runs the job you approved. Exact timing needs the exact-alarm grant.</string>
     <string name="cron_running">Running scheduled job</string>
     <string name="cron_stop">Stop</string>
-    <string name="cu_live">Computer Use live (this session)</string>
+    <string name="cu_live">Phone Use live (this session)</string>
     <string name="cu_live_body">Dry-run by default: nothing runs until you turn live on. Passwords and payments are never done.</string>
     <string name="cu_allowlist">Allowed apps (comma separated)</string>
 </resources>
