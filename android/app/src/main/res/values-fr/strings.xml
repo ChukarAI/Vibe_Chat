@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">Taille de lot physique</string>
     <string name="settings_n_ubatch_hint">Taille de micro-lot (1–4096). Ne doit pas dépasser la taille de lot.</string>
     <string name="settings_n_threads">Threads CPU</string>
-    <string name="settings_n_threads_hint">Threads pour la génération (1–256). Vide réserve la moitié des cœurs à l\'interface ; le maximum laisse un cœur libre.</string>
+    <string name="settings_n_threads_hint">Threads pour la génération (1–256), utilisés tels quels pour chaque modèle, SDT inclus. Vide signifie valeur automatique.</string>
+    <string name="settings_n_threads_warn">Attention : cet appareil a %1$d cœurs. Plus de threads que de cœurs peut ralentir la génération et chauffer l\'appareil. Ton nombre est quand même utilisé tel quel.</string>
     <string name="settings_mlock">Verrouiller le modèle en RAM (mlock)</string>
     <string name="settings_mmap">Mapper le fichier du modèle en mémoire (mmap)</string>
     <string name="settings_flash_attn">Flash attention</string>

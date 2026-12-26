@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">Tamaño de lote físico</string>
     <string name="settings_n_ubatch_hint">Tamaño de microlote (1–4096). No debe superar el tamaño de lote.</string>
     <string name="settings_n_threads">Hilos CPU</string>
-    <string name="settings_n_threads_hint">Hilos para generación (1–256). Vacío reserva la mitad de los núcleos para la interfaz; el máximo deja un núcleo libre.</string>
+    <string name="settings_n_threads_hint">Hilos para generación (1–256), usados tal cual para cada modelo, SDT incluido. Vacío usa el valor automático.</string>
+    <string name="settings_n_threads_warn">Aviso: este dispositivo tiene %1$d núcleos. Más hilos que núcleos pueden ralentizar la generación y calentar el dispositivo. Tu número se usa tal cual de todos modos.</string>
     <string name="settings_mlock">Bloquear modelo en RAM (mlock)</string>
     <string name="settings_mmap">Mapear archivo del modelo en memoria (mmap)</string>
     <string name="settings_flash_attn">Atención flash</string>

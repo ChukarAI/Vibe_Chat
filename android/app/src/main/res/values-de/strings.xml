@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">Physische Batch-Größe</string>
     <string name="settings_n_ubatch_hint">Micro-Batch-Größe (1–4096). Darf die Batch-Größe nicht überschreiten.</string>
     <string name="settings_n_threads">CPU-Threads</string>
-    <string name="settings_n_threads_hint">Threads für die Generierung (1–256). Leer reserviert die Hälfte der Kerne für die Oberfläche; das Maximum lässt einen Kern frei.</string>
+    <string name="settings_n_threads_hint">Threads für die Generierung (1–256), genau wie eingestellt für jedes Modell, auch SDT. Leer bedeutet automatische Vorgabe.</string>
+    <string name="settings_n_threads_warn">Warnung: Dieses Gerät hat %1$d Kerne. Mehr Threads als Kerne können die Generierung verlangsamen und das Gerät erhitzen. Deine Zahl wird trotzdem genau verwendet.</string>
     <string name="settings_mlock">Modell im RAM sperren (mlock)</string>
     <string name="settings_mmap">Modelldatei speicherabbilden (mmap)</string>
     <string name="settings_flash_attn">Flash Attention</string>

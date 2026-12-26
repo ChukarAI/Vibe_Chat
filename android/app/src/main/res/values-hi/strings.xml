@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">भौतिक बैच आकार</string>
     <string name="settings_n_ubatch_hint">माइक्रो-बैच आकार (1–4096)। बैच आकार से अधिक नहीं होना चाहिए।</string>
     <string name="settings_n_threads">CPU थ्रेड</string>
-    <string name="settings_n_threads_hint">जनरेशन के लिए थ्रेड (1–256)। खाली रखने से आधे कोर इंटरफ़ेस के लिए सुरक्षित रहते हैं; अधिकतम एक कोर खाली छोड़ता है।</string>
+    <string name="settings_n_threads_hint">जनरेशन के लिए थ्रेड (1–256), हर मॉडल के लिए ठीक वैसे ही उपयोग होते हैं, SDT समेत। खाली मतलब स्वचालित डिफ़ॉल्ट।</string>
+    <string name="settings_n_threads_warn">चेतावनी: इस डिवाइस में %1$d कोर हैं। कोर से ज़्यादा थ्रेड जनरेशन धीमा और डिवाइस गर्म कर सकते हैं। तुम्हारा नंबर फिर भी ठीक वैसा ही उपयोग होगा।</string>
     <string name="settings_mlock">model RAM में लॉक करें (mlock)</string>
     <string name="settings_mmap">model फ़ाइल मेमोरी-मैप करें (mmap)</string>
     <string name="settings_flash_attn">Flash attention</string>

@@ -1330,7 +1330,8 @@
     <string name="settings_n_ubatch">اندازه دسته فیزیکی</string>
     <string name="settings_n_ubatch_hint">اندازه ریزدسته (1–4096). نباید از اندازه دسته بیشتر باشد.</string>
     <string name="settings_n_threads">رشته‌های CPU</string>
-    <string name="settings_n_threads_hint">رشته‌ها برای ساختن (1–256). خالی، نیمی از هسته‌ها را برای رابط کاربری نگه می‌دارد؛ بیشینه، یک هسته را آزاد می‌گذارد.</string>
+    <string name="settings_n_threads_hint">رشته‌ها برای ساختن (1–256)، دقیقاً همان‌طور که گذاشته‌ای برای همه مدل‌ها، SDT هم همین‌طور. خالی یعنی پیش‌فرض خودکار.</string>
+    <string name="settings_n_threads_warn">هشدار: این دستگاه %1$d هسته دارد. رشته بیشتر از هسته می‌تواند ساختن را کند و دستگاه را داغ کند. عدد تو باز هم دقیقاً استفاده می‌شود.</string>
     <string name="settings_mlock">قفل کردن مدل در RAM (mlock)</string>
     <string name="settings_mmap">نگاشت حافظه پرونده مدل (mmap)</string>
     <string name="settings_flash_attn">توجه سریع (Flash)</string>

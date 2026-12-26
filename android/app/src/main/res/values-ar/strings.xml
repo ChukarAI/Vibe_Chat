@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">حجم الدفعة الفيزيائي</string>
     <string name="settings_n_ubatch_hint">حجم الدفعة المصغرة (1–4096). يجب ألا يتجاوز حجم الدفعة.</string>
     <string name="settings_n_threads">خيوط CPU</string>
-    <string name="settings_n_threads_hint">خيوط التوليد (1–256). فارغ يحتفظ بنصف الأنوية للواجهة؛ الحد الأقصى يترك نواة واحدة حرة.</string>
+    <string name="settings_n_threads_hint">خيوط التوليد (1–256)، تُستخدم كما هي تمامًا لكل النماذج، بما فيها SDT. فارغ يعني الافتراضي التلقائي.</string>
+    <string name="settings_n_threads_warn">تحذير: هذا الجهاز فيه %1$d نواة. خيوط أكثر من الأنوية قد تبطئ التوليد وتسخّن الجهاز. رقمك يُستخدم كما هو رغم ذلك.</string>
     <string name="settings_mlock">قفل النموذج في RAM ‏(mlock)</string>
     <string name="settings_mmap">تعيين ملف النموذج في الذاكرة (mmap)</string>
     <string name="settings_flash_attn">الانتباه السريع</string>

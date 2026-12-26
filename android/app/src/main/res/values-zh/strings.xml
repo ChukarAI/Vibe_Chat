@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">物理批大小</string>
     <string name="settings_n_ubatch_hint">微批大小（1–4096）。不得超过批大小。</string>
     <string name="settings_n_threads">CPU 线程</string>
-    <string name="settings_n_threads_hint">生成线程数（1–256）。留空会为界面保留一半核心；最大值留一个核心空闲。</string>
+    <string name="settings_n_threads_hint">生成线程数（1–256），对每个模型都按设定原样使用，包括 SDT。留空使用自动默认值。</string>
+    <string name="settings_n_threads_warn">警告：此设备有 %1$d 个核心。线程多于核心可能拖慢生成并使设备发热。你的数字仍会原样使用。</string>
     <string name="settings_mlock">将模型锁定在 RAM 中（mlock）</string>
     <string name="settings_mmap">内存映射模型文件（mmap）</string>
     <string name="settings_flash_attn">Flash attention</string>

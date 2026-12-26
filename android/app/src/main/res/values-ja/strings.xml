@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">物理バッチサイズ</string>
     <string name="settings_n_ubatch_hint">マイクロバッチサイズ（1〜4096）。バッチサイズを超えてはいけません。</string>
     <string name="settings_n_threads">CPU スレッド</string>
-    <string name="settings_n_threads_hint">生成用スレッド（1〜256）。空欄ではインターフェース用にコアの半分を確保し、最大では 1 コアを空けます。</string>
+    <string name="settings_n_threads_hint">生成用スレッド（1〜256）。SDTを含む全モデルで設定どおりに使われます。空欄は自動の既定値です。</string>
+    <string name="settings_n_threads_warn">警告: このデバイスは %1$d コアです。コアより多いスレッドは生成を遅くし、デバイスを熱くすることがあります。それでも設定値はそのまま使われます。</string>
     <string name="settings_mlock">モデルを RAM にロック（mlock）</string>
     <string name="settings_mmap">モデルファイルをメモリマップ（mmap）</string>
     <string name="settings_flash_attn">Flash attention</string>

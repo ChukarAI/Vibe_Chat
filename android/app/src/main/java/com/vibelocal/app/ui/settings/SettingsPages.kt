@@ -296,6 +296,16 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Warn only, never cap: the user's 1..256 choice is
+                // honoured exactly, SDT included (2026-12-27).
+                val coreCount = Runtime.getRuntime().availableProcessors()
+                if ((state.defaultNThreads ?: 0) > coreCount) {
+                    Text(
+                        text = stringResource(R.string.settings_n_threads_warn, coreCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 VibePrimaryButton(onClick = { genSheet = true }) {
                     Text(stringResource(R.string.settings_generation_edit))
                 }
@@ -544,6 +554,16 @@ fun ProvidersPage(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    // Warn only, never cap: the user's 1..256 choice is
+                    // honoured exactly, SDT included (2026-12-27).
+                    val coreCount = Runtime.getRuntime().availableProcessors()
+                    if ((state.defaultNThreads ?: 0) > coreCount) {
+                        Text(
+                            text = stringResource(R.string.settings_n_threads_warn, coreCount),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     OptionDropdown(
                         label = stringResource(R.string.settings_mlock),
                         value = state.defaultMlock,

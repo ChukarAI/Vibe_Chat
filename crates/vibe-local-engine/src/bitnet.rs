@@ -58,10 +58,11 @@ pub const BITNET_MAX_TOKENS: u32 = 512;
 /// a reply is kept short: 256 tokens is a complete short answer,
 /// not minutes of generation after a long prefill.
 pub const SDT_MAX_TOKENS: u32 = 256;
-/// SDT decode threads. Four workers is the shape chosen for SDT
-/// chat; the generic topology default (the two
-/// performance cores on a heterogeneous phone) starves it.
-pub const SDT_DECODE_THREADS: u32 = 4;
+/// SDT decode threads by default: two, one per big core on the
+/// phone — measured 6.4 tok/s at 2 threads vs 5.7 at 4
+/// (2026-12-27). An explicit user thread count overrides it
+/// exactly, 1..=256, with no SDT-only limit.
+pub const SDT_DECODE_THREADS: u32 = 2;
 /// SDT prefill (batch) threads: prefill is the long phase, so it
 /// spreads wider than decode, like BitNet batch threads.
 pub const SDT_PREFILL_THREADS: u32 = 6;
@@ -743,7 +744,7 @@ mod tests {
                 "1",
             ]
         );
-        // SDT shape: 4 decode threads masked to the 2 big cores,
+        // Oversubscribed shape: more workers than masked cores,
         // no strict placement (workers share the mask), prefill
         // unmasked.
         let args = server_args("m.gguf", 20130, 2048, 4, 6, Some("c0"), None, false, false);

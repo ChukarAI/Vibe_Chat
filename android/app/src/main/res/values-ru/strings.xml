@@ -1324,7 +1324,8 @@
     <string name="settings_n_ubatch">Физический размер батча</string>
     <string name="settings_n_ubatch_hint">Размер микробатча (1–4096). Не должен превышать размер батча.</string>
     <string name="settings_n_threads">Потоки CPU</string>
-    <string name="settings_n_threads_hint">Потоки для генерации (1–256). Пусто резервирует половину ядер для интерфейса; максимум оставляет одно ядро свободным.</string>
+    <string name="settings_n_threads_hint">Потоки для генерации (1–256), используются точно как задано для каждой модели, включая SDT. Пусто — автоматическое значение.</string>
+    <string name="settings_n_threads_warn">Предупреждение: в этом устройстве %1$d ядер. Потоков больше, чем ядер, может замедлить генерацию и нагреть устройство. Твоё число всё равно используется точно.</string>
     <string name="settings_mlock">Зафиксировать модель в ОЗУ (mlock)</string>
     <string name="settings_mmap">Отображать файл модели в память (mmap)</string>
     <string name="settings_flash_attn">Flash attention</string>

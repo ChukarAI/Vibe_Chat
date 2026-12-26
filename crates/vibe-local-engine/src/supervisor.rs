@@ -2798,7 +2798,7 @@ fn status_of(
         }),
         n_threads: loaded.as_ref().map(decode_threads_for),
         n_threads_batch: loaded.as_ref().map(batch_threads_for),
-        perf_cores: loaded.as_ref().map(masked_perf_cores).unwrap_or_default(),
+        perf_cores: loaded.as_ref().map(masked_cores).unwrap_or_default(),
         inference_nice: loaded.as_ref().and_then(child_nice),
         load_secs: loaded.as_ref().and_then(|m| m.load_secs),
     }
@@ -3035,8 +3035,9 @@ fn host_topology() -> &'static CpuTopology {
 /// (capped at 4): more workers than big cores means the ggml
 /// barrier waits on efficiency cores every token. Homogeneous
 /// hosts keep half the cores (2..=6). An explicit user setting
-/// (Auto-tune Apply, Settings) is honoured but capped at cores-1
-/// so one core always stays free for the UI.
+/// (Auto-tune Apply, Settings) is honoured exactly, 1..=256,
+/// even past the core count (user, 2026-12-27: no limit, warn
+/// only) — oversubscription is the user's choice to test.
 pub fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
     resolve_threads_topology(requested, &CpuTopology::homogeneous(cores))
 }
@@ -3044,7 +3045,7 @@ pub fn resolve_threads(requested: Option<u32>, cores: u32) -> u32 {
 fn resolve_threads_topology(requested: Option<u32>, topology: &CpuTopology) -> u32 {
     let cores = topology.cores.max(1);
     match requested {
-        Some(n) => n.clamp(1, cores.saturating_sub(1).max(1)),
+        Some(n) => n.clamp(1, 256),
         None if !topology.perf_cores.is_empty() => (topology.perf_cores.len() as u32).clamp(1, 4),
         None => (cores / 2).clamp(2.min(cores), 6),
     }
@@ -3119,41 +3120,56 @@ fn batch_threads_for(model: &LoadedModel) -> u32 {
     }
 }
 
-/// SDT thread shape: 4 decode / 6 prefill by default, clamped
-/// to the cores that exist. The phone test options are explicit
-/// 2 or 4 decode threads (Settings n_threads); any other value
-/// is an Auto-tune number measured on a llama.cpp model and
-/// says nothing about SDT, so it keeps the default. Prefill
-/// stays 6 either way.
+/// SDT thread shape: 2 decode / 6 prefill by default (2 decode
+/// measured 6.4 tok/s on the phone 2026-12-27, 4 measured 5.7).
+/// An explicit Settings n_threads is honoured exactly, 1..=256,
+/// like every other engine — no SDT-only limit, warn only when
+/// it oversubscribes the cores (see load_model_inner). Prefill
+/// stays 6 either way, clamped to the cores that exist.
 fn sdt_threads(requested: Option<u32>, cores: u32) -> (u32, u32) {
     let cores = cores.max(1);
     let decode = match requested {
-        Some(2) => 2,
-        Some(4) => 4,
-        _ => crate::bitnet::SDT_DECODE_THREADS,
+        Some(n) => n.clamp(1, 256),
+        None => crate::bitnet::SDT_DECODE_THREADS.min(cores),
     };
-    (
-        decode.min(cores),
-        crate::bitnet::SDT_PREFILL_THREADS.min(cores),
-    )
+    (decode, crate::bitnet::SDT_PREFILL_THREADS.min(cores))
 }
 
-/// SDT decode affinity: always the performance cores when the
-/// topology is known, even when 4 decode threads oversubscribe
-/// the two big cores. The generic mask rule (no mask wider
-/// than the cluster) left SDT unmasked on the phone — metadata
-/// said "no core mask" at 4/6 threads, ui cores 0-5, 5.2 tok/s
-/// (2026-12-26) — so ggml workers migrated onto efficiency
-/// cores every token. Masking to the big cores keeps the kernel
-/// where its bandwidth is; strict placement only applies when
-/// the thread count fits (see load_bitnet_model).
-fn sdt_cpu_mask(topology: &CpuTopology) -> Option<String> {
+/// Cores in placement order: performance cores first, then the
+/// rest ascending. Empty when the topology is homogeneous or
+/// unknown — there is no big cluster to prefer.
+fn ordered_cores(topology: &CpuTopology) -> Vec<u32> {
     if topology.perf_cores.is_empty() {
-        return None;
+        return Vec::new();
     }
+    let mut ordered = topology.perf_cores.clone();
+    ordered.extend(efficiency_cores(topology));
+    ordered
+}
+
+/// Cores a pool of `threads` workers is masked to: the first
+/// `threads` in placement order (big cores first, then the
+/// others), so 3 SDT threads on a 2-big-core phone mask
+/// {6,7,0} and 6 mask {6,7,0,1,2,3} instead of oversubscribing
+/// the big cores alone (the old mask: 4 threads on {6,7}
+/// measured 5.7 tok/s) or dropping the mask entirely (the
+/// generic rule before that: no mask, 5.2 tok/s). More threads
+/// than cores mask every core. Sorted for display; the mask
+/// bits are the same either way. Empty = no mask.
+fn mask_cores(topology: &CpuTopology, threads: u32) -> Vec<u32> {
+    let mut cores: Vec<u32> = ordered_cores(topology)
+        .into_iter()
+        .take((threads.max(1) as usize).min(topology.cores.max(1) as usize))
+        .collect();
+    cores.sort_unstable();
+    cores
+}
+
+/// `--cpu-mask` hex for mask_cores, when a mask applies.
+fn cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
     let mut mask: u128 = 0;
-    for cpu in &topology.perf_cores {
-        if *cpu < 128 {
+    for cpu in mask_cores(topology, threads) {
+        if cpu < 128 {
             mask |= 1u128 << cpu;
         }
     }
@@ -3169,27 +3185,6 @@ fn decode_threads_for(model: &LoadedModel) -> u32 {
     } else {
         resolve_threads_for_host(model.req.n_threads)
     }
-}
-
-/// llama-server `--cpu-mask` hex for the performance cores, when
-/// the worker count fits on them. The mask is paired with
-/// `--cpu-strict 1` at spawn: mask alone only restricts the pool
-/// to the performance cluster, while strict placement gives
-/// each ggml worker its own performance core instead of letting
-/// both workers collide/migrate on the core the UI just woke.
-/// More workers than performance cores get no mask: pinning them
-/// would oversubscribe the big cores and idle the rest.
-fn perf_cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
-    if topology.perf_cores.is_empty() || threads as usize > topology.perf_cores.len() {
-        return None;
-    }
-    let mut mask: u128 = 0;
-    for cpu in &topology.perf_cores {
-        if *cpu < 128 {
-            mask |= 1u128 << cpu;
-        }
-    }
-    (mask != 0).then(|| format!("{mask:x}"))
 }
 
 /// Efficiency cores beside the performance cluster (empty when
@@ -3738,21 +3733,14 @@ fn parse_proc_stat_nice(stat: &str) -> Option<i32> {
     (-20..=19).contains(&nice).then_some(nice)
 }
 
-/// Performance cores a loaded model's decode pool is actually
-/// masked to (empty when topology is unknown/homogeneous or the
-/// pool is wider than the performance cluster).
-fn masked_perf_cores(model: &LoadedModel) -> Vec<u32> {
-    let threads = decode_threads_for(model);
-    let masked = if model.engine == "sdt-server" {
-        sdt_cpu_mask(host_topology()).is_some()
-    } else {
-        perf_cpu_mask(host_topology(), threads).is_some()
-    };
-    if masked {
-        perf_cores_for_host()
-    } else {
-        Vec::new()
-    }
+/// Cores a loaded model's decode pool is actually masked to
+/// (empty when topology is unknown/homogeneous). Reported in
+/// the `perf_cores` metadata field for compatibility; with an
+/// explicit thread count past the big cluster it includes the
+/// efficiency cores the pool widened onto, so the metadata
+/// shows the real placement, not just the big cores.
+fn masked_cores(model: &LoadedModel) -> Vec<u32> {
+    mask_cores(host_topology(), decode_threads_for(model))
 }
 
 /// Build the llama-server command-line arguments for a load. Pure, so
@@ -3864,17 +3852,24 @@ fn server_args_topology(
     // without the mask the scheduler migrates a worker onto an
     // efficiency core whenever the chat UI wakes, and the ggml
     // barrier makes every token wait for it.
-    if let Some(mask) = perf_cpu_mask(topology, threads) {
+    if let Some(mask) = cpu_mask(topology, threads) {
         args.push("--cpu-mask".into());
         args.push(mask);
-        args.push("--cpu-strict".into());
-        args.push("1".into());
+        // Strict one-worker-per-core placement only when the
+        // workers fit the cores; past that the mask alone
+        // bounds the pool and workers share.
+        if threads <= topology.cores {
+            args.push("--cpu-strict".into());
+            args.push("1".into());
+        }
     }
-    if let Some(mask) = perf_cpu_mask(topology, threads_batch) {
+    if let Some(mask) = cpu_mask(topology, threads_batch) {
         args.push("--cpu-mask-batch".into());
         args.push(mask);
-        args.push("--cpu-strict-batch".into());
-        args.push("1".into());
+        if threads_batch <= topology.cores {
+            args.push("--cpu-strict-batch".into());
+            args.push("1".into());
+        }
     }
     if req.use_mlock == Some(true) {
         args.push("--mlock".into());
@@ -3983,6 +3978,16 @@ fn load_model_inner(
     emit_stage(on_stage, "starting");
     // Fail fast on a bad advanced parameter before touching the disk.
     req.validate()?;
+    // Thread count is the user's choice, 1..=256, never capped
+    // (2026-12-27) — warn only when it oversubscribes the cores.
+    if let Some(n) = req.n_threads
+        && n > host_topology().cores
+    {
+        eprintln!(
+            "[vibe-engine] warning: n_threads {n} exceeds {} cores; honouring it exactly, generation may slow down",
+            host_topology().cores
+        );
+    }
     // SDT/NPU kinds are a configuration error here, not a fallback:
     // silently serving a model on the wrong runtime would produce
     // wrong results. Llama and Bitnet are both real sidecar engines.
@@ -4705,8 +4710,9 @@ fn load_bitnet_model(
     ensure_executable(&binary);
     let mut cmd = Command::new(&binary);
     let topology = host_topology();
-    // SDT runs its fixed 4 decode / 6 prefill shape (see
-    // sdt_threads). BitNet keeps the topology defaults: prefill
+    // SDT runs 2 decode / 6 prefill by default, or the exact
+    // explicit thread count (see sdt_threads). BitNet keeps the
+    // topology defaults: prefill
     // spreads wider than decode (see
     // resolve_bitnet_batch_threads_topology); the batch mask then
     // only applies when that count still fits the perf cores.
@@ -4724,24 +4730,19 @@ fn load_bitnet_model(
         req.ctx,
         threads,
         threads_batch,
-        if is_sdt {
-            sdt_cpu_mask(topology)
-        } else {
-            perf_cpu_mask(topology, threads)
-        }
-        .as_deref(),
+        cpu_mask(topology, threads).as_deref(),
         // SDT prefill keeps spreading (6 threads); only decode
         // is masked to the big cores.
         if is_sdt {
             None
         } else {
-            perf_cpu_mask(topology, threads_batch)
+            cpu_mask(topology, threads_batch)
         }
         .as_deref(),
-        // Strict placement only when workers fit the cluster;
-        // 4 SDT threads on 2 big cores share by mask alone.
-        threads as usize <= topology.perf_cores.len(),
-        threads_batch as usize <= topology.perf_cores.len(),
+        // Strict placement only when workers fit the cores;
+        // past that the mask alone bounds the pool.
+        threads <= topology.cores,
+        threads_batch <= topology.cores,
     ) {
         cmd.arg(arg);
     }
@@ -5495,7 +5496,7 @@ fn chat_with(
         draft_accepted,
         n_threads: Some(decode_threads_for(model)),
         n_threads_batch: Some(batch_threads_for(model)),
-        perf_cores: masked_perf_cores(model),
+        perf_cores: masked_cores(model),
         inference_nice: child_nice(model),
         ui_cores: Vec::new(),
     })
@@ -7407,30 +7408,47 @@ mod tests {
     }
 
     #[test]
-    fn sdt_threads_are_four_decode_six_prefill() {
-        assert_eq!(sdt_threads(None, 8), (4, 6));
-        assert_eq!(sdt_threads(None, 16), (4, 6));
-        // Phone test options: explicit 2 or 4 decode threads.
-        assert_eq!(sdt_threads(Some(2), 8), (2, 6));
-        assert_eq!(sdt_threads(Some(4), 8), (4, 6));
-        // Other values are llama.cpp Auto-tune numbers: ignored.
-        assert_eq!(sdt_threads(Some(6), 8), (4, 6));
+    fn sdt_threads_default_two_and_explicit_honoured_exactly() {
+        // Default: 2 decode (measured 6.4 tok/s) / 6 prefill.
+        assert_eq!(sdt_threads(None, 8), (2, 6));
+        assert_eq!(sdt_threads(None, 16), (2, 6));
+        // Explicit user choice honoured exactly, 1..=256, no
+        // SDT-only limit — including past the core count.
+        for n in [1, 2, 3, 4, 6, 8, 16, 256] {
+            assert_eq!(sdt_threads(Some(n), 8), (n, 6), "n={n}");
+        }
         assert_eq!(sdt_threads(None, 2), (2, 2), "clamped to cores that exist");
         assert_eq!(sdt_threads(None, 0), (1, 1));
-    }
-
-    #[test]
-    fn sdt_mask_covers_big_cores_even_oversubscribed() {
+        // Generic engines: explicit honoured exactly too.
         let topology = CpuTopology {
             cores: 8,
             perf_cores: vec![6, 7],
         };
-        // 4 decode threads on 2 big cores: generic rule drops
-        // the mask, SDT keeps it (phone 2026-12-26: no core
-        // mask, 5.2 tok/s).
-        assert_eq!(perf_cpu_mask(&topology, 4), None);
-        assert_eq!(sdt_cpu_mask(&topology).as_deref(), Some("c0"));
-        assert_eq!(sdt_cpu_mask(&CpuTopology::homogeneous(8)), None);
+        assert_eq!(resolve_threads_topology(Some(8), &topology), 8);
+        assert_eq!(resolve_threads_topology(Some(256), &topology), 256);
+        assert_eq!(resolve_threads_topology(Some(1), &topology), 1);
+    }
+
+    #[test]
+    fn mask_widens_big_cores_first_then_others() {
+        let topology = CpuTopology {
+            cores: 8,
+            perf_cores: vec![6, 7],
+        };
+        // Big cores first, then the others ascending.
+        assert_eq!(mask_cores(&topology, 1), vec![6]);
+        assert_eq!(mask_cores(&topology, 2), vec![6, 7]);
+        assert_eq!(mask_cores(&topology, 3), vec![0, 6, 7]);
+        assert_eq!(mask_cores(&topology, 4), vec![0, 1, 6, 7]);
+        assert_eq!(mask_cores(&topology, 6), vec![0, 1, 2, 3, 6, 7]);
+        assert_eq!(mask_cores(&topology, 8), vec![0, 1, 2, 3, 4, 5, 6, 7]);
+        // Past the core count: every core, never dropped.
+        assert_eq!(mask_cores(&topology, 256), vec![0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(cpu_mask(&topology, 2).as_deref(), Some("c0"));
+        assert_eq!(cpu_mask(&topology, 3).as_deref(), Some("c1"));
+        assert_eq!(cpu_mask(&topology, 8).as_deref(), Some("ff"));
+        assert_eq!(cpu_mask(&CpuTopology::homogeneous(8), 4), None);
+        assert!(mask_cores(&CpuTopology::homogeneous(8), 4).is_empty());
     }
 
     #[test]
@@ -7991,15 +8009,18 @@ mod tests {
     }
 
     #[test]
-    fn resolve_threads_reserves_ui_cores() {
+    fn resolve_threads_default_reserves_ui_explicit_exact() {
         assert_eq!(resolve_threads(None, 8), 4);
         assert_eq!(resolve_threads(None, 4), 2);
         assert_eq!(resolve_threads(None, 16), 6);
         assert_eq!(resolve_threads(None, 1), 1);
-        assert_eq!(resolve_threads(Some(8), 8), 7, "explicit capped at cores-1");
+        // Explicit user choice: honoured exactly, 1..=256,
+        // never capped at cores-1 (warn only, 2026-12-27).
+        assert_eq!(resolve_threads(Some(8), 8), 8);
+        assert_eq!(resolve_threads(Some(256), 8), 256);
         assert_eq!(resolve_threads(Some(3), 8), 3);
         assert_eq!(resolve_batch_threads(None, 8), 6);
-        assert_eq!(resolve_batch_threads(Some(8), 8), 7);
+        assert_eq!(resolve_batch_threads(Some(8), 8), 8);
     }
 
     #[test]
@@ -8104,7 +8125,7 @@ mod tests {
         // (decode stays 2); an explicit setting is honoured.
         assert_eq!(resolve_bitnet_batch_threads_topology(None, &topology), 6);
         assert_eq!(resolve_bitnet_batch_threads_topology(Some(2), &topology), 2);
-        assert_eq!(perf_cpu_mask(&topology, 6), None);
+        assert_eq!(cpu_mask(&topology, 6).as_deref(), Some("cf"));
         let args = server_args_topology(&req_for(4096, 0, "cpu"), 20129, &topology);
         let joined = args.join(" ");
         assert!(joined.contains("--threads 2"), "{joined}");
@@ -8113,8 +8134,11 @@ mod tests {
         assert!(joined.contains("--cpu-strict 1"), "{joined}");
         assert!(joined.contains("--cpu-mask-batch c0"), "{joined}");
         assert!(joined.contains("--cpu-strict-batch 1"), "{joined}");
-        // Explicit Auto-tune Apply (2) keeps the mask; an explicit
-        // 4 does not get pinned onto 2 cores.
+        // Explicit Auto-tune Apply (2) keeps the big-core mask;
+        // an explicit 4 widens big-first onto {6,7,0,1} with
+        // strict placement, and an explicit 8 masks every core.
+        // Past the core count the count is still honoured
+        // exactly, mask on all cores, no strict placement.
         let mut applied = req_for(4096, 0, "cpu");
         applied.n_threads = Some(2);
         let joined = server_args_topology(&applied, 20129, &topology).join(" ");
@@ -8123,7 +8147,14 @@ mod tests {
         wide.n_threads = Some(4);
         let joined = server_args_topology(&wide, 20129, &topology).join(" ");
         assert!(joined.contains("--threads 4"), "{joined}");
-        assert!(!joined.contains("--cpu-mask"), "{joined}");
+        assert!(joined.contains("--cpu-mask c3"), "{joined}");
+        assert!(joined.contains("--cpu-strict 1"), "{joined}");
+        let mut over = req_for(4096, 0, "cpu");
+        over.n_threads = Some(256);
+        let joined = server_args_topology(&over, 20129, &topology).join(" ");
+        assert!(joined.contains("--threads 256"), "{joined}");
+        assert!(joined.contains("--cpu-mask ff"), "{joined}");
+        assert!(!joined.contains("--cpu-strict"), "{joined}");
     }
 
     #[test]
