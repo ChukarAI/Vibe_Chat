@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -56,6 +58,66 @@ import kotlin.math.sin
 /** UI name for the shared character states (core/PipoAnimation.kt). */
 typealias PipoState = PipoAnimation
 
+private fun pipoCycleMs(state: PipoState): Int = when (state) {
+    PipoState.REST -> 24_000
+    PipoState.IDLE -> 14_000
+    PipoState.IDLE_LOOK -> 3_400
+    PipoState.IDLE_DANCE -> 1_600
+    PipoState.IDLE_SING -> 2_300
+    PipoState.IDLE_SLEEPY -> 4_200
+    PipoState.IDLE_CURIOUS -> 3_000
+    PipoState.THINKING -> 3_800
+    PipoState.SPEAKING -> 1_150
+    PipoState.LISTENING -> 2_400
+    PipoState.SLEEP -> 3_600
+    PipoState.ERROR -> 900
+    else -> 1_200
+}
+
+/**
+ * The animation clock shared by the body canvas and the accent
+ * overlay canvas, so both read the same t in the draw phase
+ * and a tick redraws only those small canvases. One-shot
+ * states run from their first frame each time [animationKey]
+ * changes; looping states ride the infinite transition.
+ */
+@Composable
+private fun rememberPipoPhase(
+    state: PipoState,
+    animationKey: Long,
+    reducedMotion: Boolean,
+): State<Float> {
+    val oneShotProgress = remember { Animatable(0f) }
+    LaunchedEffect(state, animationKey, reducedMotion) {
+        if (state.isOneShot && !reducedMotion) {
+            oneShotProgress.snapTo(0f)
+            oneShotProgress.animateTo(
+                1f,
+                tween(state.oneShotDurationMs.toInt(), easing = LinearEasing),
+            )
+        }
+    }
+    val transition = rememberInfiniteTransition(label = "pipo")
+    val phase = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(pipoCycleMs(state), easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pipoPhase",
+    )
+    return remember(state, reducedMotion) {
+        derivedStateOf {
+            when {
+                reducedMotion -> 0.35f
+                state.isOneShot -> oneShotProgress.value
+                else -> phase.value
+            }
+        }
+    }
+}
+
 /**
  * PIPO, the yellow chick with a leaf (art supplied by the owner,
  * animated spec in workspace/projects/vibe-character/SPEC.md).
@@ -69,6 +131,11 @@ typealias PipoState = PipoAnimation
  *
  * [character] picks the colour variant each agent carries:
  * "pipo" (yellow), "pipo-mint", "pipo-rose", "pipo-sky".
+ *
+ * [drawAccents] = false leaves the head symbols (thinking
+ * dots, heart, Zzz, notes, question, burst, wake stars) to
+ * [PipoAccentOverlay], which PipoCircle places in front of
+ * the circle so the ring clip cannot mask them.
  */
 @Composable
 fun PipoCharacter(
@@ -77,6 +144,7 @@ fun PipoCharacter(
     animationKey: Long = 0L,
     onTap: (() -> Unit)? = null,
     contentDescription: String? = null,
+    drawAccents: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = rememberReducedMotion()
@@ -88,41 +156,7 @@ fun PipoCharacter(
             tapProgress.animateTo(1f, tween(550, easing = LinearEasing))
         }
     }
-    val oneShotProgress = remember { Animatable(0f) }
-    LaunchedEffect(state, animationKey, reducedMotion) {
-        if (state.isOneShot && !reducedMotion) {
-            oneShotProgress.snapTo(0f)
-            oneShotProgress.animateTo(
-                1f,
-                tween(state.oneShotDurationMs.toInt(), easing = LinearEasing),
-            )
-        }
-    }
-    val transition = rememberInfiniteTransition(label = "pipo")
-    val cycleMs = when (state) {
-        PipoState.REST -> 24_000
-        PipoState.IDLE -> 14_000
-        PipoState.IDLE_LOOK -> 3_400
-        PipoState.IDLE_DANCE -> 1_600
-        PipoState.IDLE_SING -> 2_300
-        PipoState.IDLE_SLEEPY -> 4_200
-        PipoState.IDLE_CURIOUS -> 3_000
-        PipoState.THINKING -> 3_800
-        PipoState.SPEAKING -> 1_150
-        PipoState.LISTENING -> 2_400
-        PipoState.SLEEP -> 3_600
-        PipoState.ERROR -> 900
-        else -> 1_200
-    }
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(cycleMs, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pipoPhase",
-    )
+    val phaseState = rememberPipoPhase(state, animationKey, reducedMotion)
     val bodyTop: Color
     val bodyBottom: Color
     when (character) {
@@ -149,11 +183,7 @@ fun PipoCharacter(
                 onTap?.invoke()
             },
     ) {
-        val t = when {
-            reducedMotion -> 0.35f
-            state.isOneShot -> oneShotProgress.value
-            else -> phase
-        }
+        val t = phaseState.value
         val wave = sin(t * 2f * PI.toFloat())
         val w = size.width
         val h = size.height
@@ -246,7 +276,9 @@ fun PipoCharacter(
                 }
             }
         }
-        drawPipoAccents(state, t, outline, reducedMotion)
+        if (drawAccents) {
+            drawPipoAccents(state, t, outline, reducedMotion)
+        }
     }
 }
 
@@ -745,6 +777,31 @@ private fun DrawScope.drawStar(center: Offset, r: Float, color: Color) {
 }
 
 /**
+ * Head symbols only, on their own canvas with no clip: placed
+ * by PipoCircle as a sibling in front of the clipped disc
+ * (higher z-order, outside the CircleShape mask), sized and
+ * positioned exactly like the character canvas under it, so
+ * thinking dots, the heart, Zzz, notes, the question mark,
+ * the surprised burst and wake stars render whole instead of
+ * being cut by the ring (user 2026-12-26). The body stays
+ * clipped upper-body inside the circle as before. No pointer
+ * input here, so taps still reach the character underneath.
+ */
+@Composable
+private fun PipoAccentOverlay(
+    state: PipoState,
+    animationKey: Long,
+    modifier: Modifier = Modifier,
+) {
+    val reducedMotion = rememberReducedMotion()
+    val phaseState = rememberPipoPhase(state, animationKey, reducedMotion)
+    val outline = Color(0xFF55331B)
+    Canvas(modifier = modifier) {
+        drawPipoAccents(state, phaseState.value, outline, reducedMotion)
+    }
+}
+
+/**
  * PIPO inside its circle: the disc the character lives in at
  * the top of the chat (like the Muse / dots avatar circle).
  * [diameter] is the circle size the user picks in Settings ->
@@ -774,22 +831,47 @@ fun PipoCircle(
         animationSpec = if (reducedMotion) snap() else tween(280),
         label = "pipoCircleSize",
     )
+    // Outer box carries no clip: the disc inside it clips the
+    // body to the circle, and the accent overlay sibling after
+    // it draws in front of disc and ring, unmasked.
     Box(
-        modifier = modifier
-            .size(shownDiameter)
-            .then(kimiSoftShadow(CircleShape, elevation = 18.dp, strength = 1.2f))
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surface, CircleShape)
-            .border(2.dp, ring, CircleShape),
+        modifier = modifier.size(shownDiameter),
         contentAlignment = Alignment.Center,
     ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .then(
+                    kimiSoftShadow(
+                        CircleShape,
+                        elevation = 18.dp,
+                        strength = 1.2f,
+                    ),
+                )
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface, CircleShape)
+                .border(2.dp, ring, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showCharacter) {
+                PipoCharacter(
+                    state = state,
+                    character = character,
+                    animationKey = animationKey,
+                    onTap = onTap,
+                    contentDescription = contentDescription,
+                    drawAccents = false,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .offset(y = shownDiameter * 0.03f)
+                        .size(shownDiameter * 1.3f),
+                )
+            }
+        }
         if (showCharacter) {
-            PipoCharacter(
+            PipoAccentOverlay(
                 state = state,
-                character = character,
                 animationKey = animationKey,
-                onTap = onTap,
-                contentDescription = contentDescription,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = shownDiameter * 0.03f)
