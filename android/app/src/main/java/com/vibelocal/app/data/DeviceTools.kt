@@ -209,7 +209,9 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
                 name = "phone_tap",
                 description = "Tap by element id from " +
                     "phone_read_screen, exact text, or x/y " +
-                    "coordinates 0-1000. Optional action_id " +
+                    "coordinates 0-1000 (fallback when the " +
+                    "element is only visible in the " +
+                    "screenshot). Optional action_id " +
                     "makes the receipt idempotent.",
                 argumentsHint = "{\"element\":\"e3\"}",
             ),
@@ -626,9 +628,18 @@ class DeviceTools(
         else -> "available"
     }
 
+    /** Screenshot captured after the last Phone Use step,
+     * for the caller to attach when the model has vision. */
+    @Volatile var lastStepScreenshot: java.io.File? = null
+        private set
+
+    fun consumeStepScreenshot(): java.io.File? =
+        lastStepScreenshot.also { lastStepScreenshot = null }
+
     suspend fun execute(
         call: ToolCall,
         preauthorizedPhone: Boolean = false,
+        visionModel: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
         val tool = DeviceTool.entries.firstOrNull { entry ->
             entry.specs.any { it.name == call.tool }
@@ -924,6 +935,16 @@ class DeviceTools(
                 }.getOrDefault("")
                 val changed = afterScreen != beforeScreen
                 val text = outcome +
+                    if (prefs.phoneUseScreenshotEachStep &&
+                        !visionModel &&
+                        call.tool != "phone_screenshot"
+                    ) {
+                        " (Text-only model: screenshot not " +
+                            "attached; accessibility tree " +
+                            "above is the source of truth.)"
+                    } else {
+                        ""
+                    } +
                     " Receipt: screen " +
                     (if (changed) "changed" else "unchanged") +
                     " after action; verify with " +
@@ -932,6 +953,22 @@ class DeviceTools(
                     "${call.tool} -> ${outcome.take(120)} " +
                         "(changed=$changed)",
                 )
+                if (prefs.phoneUseScreenshotEachStep &&
+                    call.tool != "phone_screenshot"
+                ) {
+                    // Hybrid Phone Use: accessibility tree is
+                    // primary for exact taps; the screenshot
+                    // is attached by the caller only when the
+                    // loaded model can actually see it.
+                    val shot = runCatching {
+                        phoneService().screenshot()
+                    }.getOrDefault("")
+                    lastStepScreenshot = Regex(
+                        "Screenshot saved: (\\S+)",
+                    ).find(shot)?.groupValues?.get(1)
+                        ?.let { java.io.File(it) }
+                        ?.takeIf { it.isFile }
+                }
                 call.stringArg("action_id")?.let {
                     ComputerUseSession.storeReceipt(
                         receiptKey(it, call.tool, call.arguments),
@@ -940,6 +977,19 @@ class DeviceTools(
                 }
                 text
             } else {
+                if (tool == DeviceTool.PHONE &&
+                    prefs.phoneUseScreenshotEachStep &&
+                    call.tool == "phone_read_screen"
+                ) {
+                    val shot = runCatching {
+                        phoneService().screenshot()
+                    }.getOrDefault("")
+                    lastStepScreenshot = Regex(
+                        "Screenshot saved: (\\S+)",
+                    ).find(shot)?.groupValues?.get(1)
+                        ?.let { java.io.File(it) }
+                        ?.takeIf { it.isFile }
+                }
                 outcome
             }
             receipt.take(MAX_RESULT_CHARS)

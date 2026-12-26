@@ -373,16 +373,22 @@ class ScheduledJobService : Service() {
                 }
                 rounds++
                 log.appendLine("Tool: ${call.tool} ${call.arguments}")
+                val visionModel = container.repository
+                    .status().getOrNull()?.hasVision == true
                 val result = container.deviceTools.execute(
                     call,
                     preauthorizedPhone = job.phoneScope,
+                    visionModel = visionModel,
                 )
+                val stepShot = container.deviceTools
+                    .consumeStepScreenshot()
+                    .takeIf { visionModel }
                 log.appendLine("Result: ${result.take(500)}")
                 payload.put(
                     JSONObject().put("role", "assistant")
                         .put("content", reply.trim()),
                 )
-                val shotFile = if (
+                val shotFile = stepShot ?: if (
                     call.tool == "phone_screenshot"
                 ) {
                     Regex("Screenshot saved: (\\S+)")

@@ -1700,4 +1700,5 @@
     <string name="cu_live">Phone Use مباشر (هذه الجلسة)</string>
     <string name="cu_live_body">الوضع التجريبي افتراضيًا: لا شيء يعمل حتى التفعيل المباشر.</string>
     <string name="cu_allowlist">التطبيقات المسموحة (بفواصل)</string>
+    <string name="cu_screenshot_step">لقطة شاشة في كل خطوة (نماذج الرؤية)</string>
 </resources>

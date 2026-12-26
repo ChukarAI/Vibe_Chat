@@ -1706,4 +1706,5 @@
     <string name="cu_live">Phone Use زنده (همین نشست)</string>
     <string name="cu_live_body">پیش‌فرض خشک است: تا زنده نکنی هیچ اقدامی انجام نمی‌شود. گذرواژه و پرداخت هرگز انجام نمی‌شود.</string>
     <string name="cu_allowlist">برنامه‌های مجاز (با ویرگول)</string>
+    <string name="cu_screenshot_step">عکس صفحه در هر قدم (مدل‌های بینایی)</string>
 </resources>

@@ -92,6 +92,14 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
         refresh()
     }
 
+    val phoneUseScreenshotEachStep: Boolean
+        get() = container.prefs.phoneUseScreenshotEachStep
+
+    fun setPhoneUseScreenshotEachStep(on: Boolean) {
+        container.prefs.phoneUseScreenshotEachStep = on
+        refresh()
+    }
+
     fun cancelJob(id: String) {
         ScheduledJobStore.remove(
             container.appContext, container.prefs, id,

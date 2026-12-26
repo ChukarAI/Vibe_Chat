@@ -449,6 +449,41 @@ fun ConnectorsScreen(
                                                 },
                                             )
                                         }
+                                        Row(
+                                            verticalAlignment =
+                                                Alignment
+                                                    .CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        ) {
+                                            Text(
+                                                text = stringResource(
+                                                    R.string
+                                                        .cu_screenshot_step,
+                                                ),
+                                                style = MaterialTheme
+                                                    .typography
+                                                    .bodySmall,
+                                                modifier = Modifier
+                                                    .weight(1f),
+                                            )
+                                            var shotStep by remember {
+                                                mutableStateOf(
+                                                    viewModel
+                                                        .phoneUseScreenshotEachStep,
+                                                )
+                                            }
+                                            VibeSwitch(
+                                                checked = shotStep,
+                                                onCheckedChange = {
+                                                    shotStep = it
+                                                    viewModel
+                                                        .setPhoneUseScreenshotEachStep(
+                                                            it,
+                                                        )
+                                                },
+                                            )
+                                        }
                                         if (live) {
                                             TextButton(
                                                 onClick = {

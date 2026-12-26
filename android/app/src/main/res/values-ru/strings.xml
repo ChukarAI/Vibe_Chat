@@ -1700,4 +1700,5 @@
     <string name="cu_live">Phone Use вживую (эта сессия)</string>
     <string name="cu_live_body">По умолчанию пробный режим: ничего не выполняется до включения.</string>
     <string name="cu_allowlist">Разрешённые приложения (через запятую)</string>
+    <string name="cu_screenshot_step">Скриншот на каждом шаге (модели со зрением)</string>
 </resources>

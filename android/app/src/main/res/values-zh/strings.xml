@@ -1700,4 +1700,5 @@
     <string name="cu_live">Phone Use 实时（本次会话）</string>
     <string name="cu_live_body">默认是试运行：开启实时之前不会执行任何操作。</string>
     <string name="cu_allowlist">允许的应用（逗号分隔）</string>
+    <string name="cu_screenshot_step">每步截图（视觉模型）</string>
 </resources>
