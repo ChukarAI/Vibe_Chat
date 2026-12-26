@@ -399,8 +399,9 @@ class ScheduledJobService : Service() {
                 .put(JSONObject().put("role", "user").put("content", job.prompt))
             var rounds = 0
             while (rounds < 16) {
-                guardReason()?.let { reason ->
-                    log.appendLine("Stopped by guard: $reason")
+                val guard = guardReason()
+                if (guard != null) {
+                    log.appendLine("Stopped by guard: $guard")
                     break
                 }
                 val reply = container.repository.chatJson(payload, true)

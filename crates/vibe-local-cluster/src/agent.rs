@@ -543,10 +543,10 @@ impl Agent {
         if let Ok(d) = std::env::var("VIBE_MODEL_DIR") {
             dirs.push(d.into());
         }
-        if !self.cfg.node_id_file.is_empty() {
-            if let Some(parent) = std::path::Path::new(&self.cfg.node_id_file).parent() {
-                dirs.push(parent.join("models"));
-            }
+        if !self.cfg.node_id_file.is_empty()
+            && let Some(parent) = std::path::Path::new(&self.cfg.node_id_file).parent()
+        {
+            dirs.push(parent.join("models"));
         }
         dirs.push("models".into());
         if let Ok(home) = std::env::var("HOME") {
@@ -628,14 +628,14 @@ impl Agent {
     /// Drawer-node recovery: reload the hub-assigned model after
     /// boot/process restart, without anyone touching the phone.
     pub fn restore_assigned_model(&self) {
-        if let Some(f) = self.assigned_model_file() {
-            if let Ok(name) = std::fs::read_to_string(&f) {
-                let name = name.trim().to_string();
-                if !name.is_empty() {
-                    match self.load_model_named(&name) {
-                        Ok(m) => self.log(format!("recovered assigned model: {m}")),
-                        Err(e) => self.log(format!("assigned model restore failed: {e}")),
-                    }
+        if let Some(f) = self.assigned_model_file()
+            && let Ok(name) = std::fs::read_to_string(&f)
+        {
+            let name = name.trim().to_string();
+            if !name.is_empty() {
+                match self.load_model_named(&name) {
+                    Ok(m) => self.log(format!("recovered assigned model: {m}")),
+                    Err(e) => self.log(format!("assigned model restore failed: {e}")),
                 }
             }
         }

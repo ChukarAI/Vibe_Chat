@@ -836,7 +836,7 @@ class DeviceTools(
                 }
             if (isIrreversibleActionLabel(label)) {
                 ComputerUseSession.setStatus(
-                    "Paused: confirm irreversible "$label"")
+                    "Paused: confirm irreversible \"$label\"")
                 val allowed = ToolConfirmationGate.confirm(
                     context, ToolConfirmationGate.Kind.PHONE,
                     "Phone Use is about to tap \"$label\", " +
