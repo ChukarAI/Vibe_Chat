@@ -66,6 +66,10 @@ import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.core.shortModelName
 import com.vibelocal.app.core.ThinkingLevels
 import com.vibelocal.app.core.aggregateDecodeTokensPerSec
+import com.vibelocal.app.core.ExtractResult
+import com.vibelocal.app.core.FileKind
+import com.vibelocal.app.core.classifyFile
+import com.vibelocal.app.core.extractFileText
 import com.vibelocal.app.data.AvatarSize
 import com.vibelocal.app.data.ChatFontSize
 import com.vibelocal.app.data.ChatHistoryStore
@@ -81,7 +85,9 @@ import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.data.TemperatureUnit
 import com.vibelocal.app.util.imageToDataUrl
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -3336,19 +3342,56 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** Reads picked text files (up to [MAX_TEXT_FILE_BYTES] each) and
-     * attaches them; their content is sent with the message. Files
-     * the UI already rejected (too large, wrong type) never reach
-     * here — a null read is skipped, never faked. */
-    fun attachTextFiles(uris: List<Uri>) {
+    /**
+     * Reads picked files and attaches their extracted text
+     * (user, 2026-12-26: html, md, txt, pdf, CSV and the rest):
+     * plain text/code/CSV/Markdown/JSON as-is, HTML stripped,
+     * PDF text layer, Office/OpenDocument/EPUB unpacked, all
+     * locally in core/FileText.kt. Failures are reported via
+     * [onError] with a string resource (unsupported type, too
+     * large, no text layer in a scanned PDF) — never a silent
+     * skip and never a faked empty attachment.
+     */
+    fun attachFiles(uris: List<Uri>, onError: (Int) -> Unit) {
         val remaining = remainingOtherSlots()
         if (remaining <= 0) return
         viewModelScope.launch {
             val added = mutableListOf<AttachedTextFile>()
             for (uri in uris.take(remaining)) {
                 val name = displayName(uri) ?: continue
-                val content = readTextFile(uri) ?: continue
-                added += AttachedTextFile(name, content)
+                val mime = container.appContext.contentResolver.getType(uri)
+                val kind = classifyFile(name, mime)
+                if (kind == FileKind.UNSUPPORTED) {
+                    onError(R.string.chat_file_unsupported)
+                    continue
+                }
+                val cap = if (kind == FileKind.PDF || kind == FileKind.ZIP_XML) {
+                    MAX_DOCUMENT_FILE_BYTES
+                } else {
+                    MAX_TEXT_FILE_BYTES
+                }
+                val bytes = withContext(Dispatchers.IO) {
+                    readFileBytesCapped(uri, cap)
+                }
+                if (bytes == null) {
+                    onError(R.string.chat_file_too_large)
+                    continue
+                }
+                when (val result = withContext(Dispatchers.IO) {
+                    extractFileText(name, mime, bytes, MAX_FILE_TEXT_CHARS)
+                }) {
+                    is ExtractResult.Success -> added += AttachedTextFile(
+                        name,
+                        if (result.truncated) {
+                            result.text + "\n\n[file truncated]"
+                        } else {
+                            result.text
+                        },
+                    )
+                    ExtractResult.NoText -> onError(R.string.chat_file_no_text)
+                    ExtractResult.Unsupported ->
+                        onError(R.string.chat_file_unsupported)
+                }
             }
             if (added.isNotEmpty()) {
                 _state.update { it.copy(attachedTextFiles = it.attachedTextFiles + added) }
@@ -3356,13 +3399,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    private fun readTextFile(uri: Uri): String? = runCatching {
-        container.appContext.contentResolver.openInputStream(uri)?.use { input ->
-            val bytes = input.readBytes()
-            if (bytes.size > MAX_TEXT_FILE_BYTES) return null
-            String(bytes, Charsets.UTF_8)
-        }
-    }.getOrNull()
+    /** Bytes up to [cap], or null when the file is larger. */
+    private fun readFileBytesCapped(uri: Uri, cap: Int): ByteArray? =
+        runCatching {
+            container.appContext.contentResolver.openInputStream(uri)?.use { input ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                while (out.size() <= cap) {
+                    val n = input.read(buf, 0, minOf(buf.size, cap + 1 - out.size()))
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+                if (out.size() > cap) null else out.toByteArray()
+            }
+        }.getOrNull()
 
     fun removeAttachment(index: Int) {
         val images = _state.value.attachedImages
@@ -4205,8 +4255,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5
 
-        /** Text files larger than this are refused by the picker (see ChatScreen). */
-        const val MAX_TEXT_FILE_BYTES = 100_000
+        /** Plain-text-like attachments (txt/md/csv/html/code). */
+        const val MAX_TEXT_FILE_BYTES = 1_000_000
+
+        /** Binary documents whose text is extracted (PDF, Office). */
+        const val MAX_DOCUMENT_FILE_BYTES = 10_000_000
+
+        /** Extracted text cap per file; overflow is cut and the
+         * model is told the file was truncated. */
+        const val MAX_FILE_TEXT_CHARS = 100_000
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {

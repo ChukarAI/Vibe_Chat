@@ -8,7 +8,6 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -1112,36 +1111,22 @@ fun ChatScreen(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        // Images and text files are real attachments; anything else
-        // is refused honestly here, before it reaches the ViewModel.
+        // Images attach as images; every other file goes to the
+        // local text extractor (txt/md/csv/html/pdf/Office/...),
+        // which refuses unsupported or text-less files honestly
+        // via toast instead of silently dropping them.
         val images = ArrayList<Uri>()
-        val texts = ArrayList<Uri>()
+        val files = ArrayList<Uri>()
         for (uri in uris) {
             val type = context.contentResolver.getType(uri).orEmpty()
-            when {
-                type.startsWith("image/") -> images += uri
-                type.startsWith("text/") -> {
-                    if (fileSizeBytes(context, uri) > ChatViewModel.MAX_TEXT_FILE_BYTES) {
-                        Toast.makeText(
-                            context,
-                            R.string.chat_file_too_large,
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    } else {
-                        texts += uri
-                    }
-                }
-                else -> {
-                    Toast.makeText(
-                        context,
-                        R.string.chat_file_unsupported,
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
+            if (type.startsWith("image/")) images += uri else files += uri
         }
         if (images.isNotEmpty()) viewModel.attachImages(images)
-        if (texts.isNotEmpty()) viewModel.attachTextFiles(texts)
+        if (files.isNotEmpty()) {
+            viewModel.attachFiles(files) { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
     // Camera: a content URI for a fresh cache file, handed to the
     // camera app. The photo is attached like a gallery image on
@@ -2331,7 +2316,9 @@ fun ChatScreen(
                 },
                 onFiles = {
                     attachMenu = false
-                    filePicker.launch(arrayOf("image/*", "text/*"))
+                    // Any file may be picked; the extractor
+                    // decides what it can read and says so.
+                    filePicker.launch(arrayOf("*/*"))
                 },
                 onVoiceInput = { startVoiceInput() },
                 voiceListening = voiceListening,
@@ -8549,24 +8536,6 @@ private fun deleteCameraTemp(context: Context, uri: Uri) {
     if (!name.startsWith("camera_") || !name.endsWith(".jpg")) return
     runCatching { File(File(context.cacheDir, "camera"), name).delete() }
 }
-
-/** Size of a picked document, or Long.MAX_VALUE when it cannot be read. */
-private fun fileSizeBytes(context: Context, uri: Uri): Long = runCatching {
-    context.contentResolver.query(
-        uri,
-        arrayOf(OpenableColumns.SIZE),
-        null,
-        null,
-        null,
-    )?.use { cursor ->
-        if (cursor.moveToFirst()) {
-            val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
-            if (idx >= 0) cursor.getLong(idx) else Long.MAX_VALUE
-        } else {
-            Long.MAX_VALUE
-        }
-    } ?: Long.MAX_VALUE
-}.getOrDefault(Long.MAX_VALUE)
 
 /** Cap for [chatImePadding] while the drawer is open. Plain
  *  holder, written only from the layout phase. */

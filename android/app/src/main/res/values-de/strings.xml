@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">Videos</string>
     <string name="chat_attach_files">Dateien</string>
     <string name="chat_video_not_sent">Videos können noch nicht ans Modell gesendet werden – entferne das Video, um zu senden.</string>
-    <string name="chat_file_unsupported">Vorerst können nur Bilder und Textdateien angehängt werden.</string>
-    <string name="chat_file_too_large">Diese Textdatei ist zu groß zum Anhängen (max. 100 KB).</string>
+    <string name="chat_file_unsupported">Dieser Dateityp kann nicht angehängt werden. Bilder, Text, PDF und Office-Dateien gehen.</string>
+    <string name="chat_file_too_large">Diese Datei ist zu groß zum Anhängen.</string>
+    <string name="chat_file_no_text">Kein lesbarer Text in dieser Datei. Ein gescanntes PDF hat keine Textebene.</string>
     <string name="chat_camera_unavailable">Die Kamera konnte nicht geöffnet werden.</string>
     <string name="chat_camera_permission">Die Kameraberechtigung wird benötigt, um ein Foto aufzunehmen.</string>
     <string name="chat_remove_attachment">Anhang entfernen</string>

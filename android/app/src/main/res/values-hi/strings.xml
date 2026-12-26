@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">वीडियो</string>
     <string name="chat_attach_files">फ़ाइलें</string>
     <string name="chat_video_not_sent">वीडियो अभी model को नहीं भेजे जा सकते — भेजने के लिए वीडियो हटाएँ।</string>
-    <string name="chat_file_unsupported">अभी केवल छवियाँ और पाठ फ़ाइलें संलग्न की जा सकती हैं।</string>
-    <string name="chat_file_too_large">वह पाठ फ़ाइल संलग्न करने के लिए बहुत बड़ी है (अधिकतम 100 KB)।</string>
+    <string name="chat_file_unsupported">उस फ़ाइल प्रकार को संलग्न नहीं किया जा सकता। छवियाँ, पाठ, PDF और Office फ़ाइलें चलेंगी।</string>
+    <string name="chat_file_too_large">वह फ़ाइल संलग्न करने के लिए बहुत बड़ी है।</string>
+    <string name="chat_file_no_text">उस फ़ाइल में कोई पठनीय पाठ नहीं है। स्कैन किए गए PDF में पाठ परत नहीं होती।</string>
     <string name="chat_camera_unavailable">कैमरा नहीं खुल सका।</string>
     <string name="chat_camera_permission">फ़ोटो लेने के लिए कैमरा अनुमति चाहिए।</string>
     <string name="chat_remove_attachment">संलग्नक हटाएँ</string>

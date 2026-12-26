@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">视频</string>
     <string name="chat_attach_files">文件</string>
     <string name="chat_video_not_sent">视频尚不能发送给模型 — 请移除视频后再发送。</string>
-    <string name="chat_file_unsupported">目前只能添加图片和文本文件。</string>
-    <string name="chat_file_too_large">该文本文件太大，无法添加（最大 100 KB）。</string>
+    <string name="chat_file_unsupported">无法添加该文件类型。可以添加图片、文本、PDF 和 Office 文件。</string>
+    <string name="chat_file_too_large">该文件太大，无法添加。</string>
+    <string name="chat_file_no_text">该文件中没有可读文本。扫描的 PDF 没有文本层。</string>
     <string name="chat_camera_unavailable">无法打开相机。</string>
     <string name="chat_camera_permission">拍照需要相机权限。</string>
     <string name="chat_remove_attachment">移除附件</string>

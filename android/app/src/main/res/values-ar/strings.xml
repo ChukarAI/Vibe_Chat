@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">مقاطع الفيديو</string>
     <string name="chat_attach_files">الملفات</string>
     <string name="chat_video_not_sent">لا يمكن إرسال مقاطع الفيديو إلى النموذج بعد، أزل الفيديو للإرسال.</string>
-    <string name="chat_file_unsupported">يمكن إرفاق الصور والملفات النصية فقط في الوقت الحالي.</string>
-    <string name="chat_file_too_large">ذلك الملف النصي كبير جدًا للإرفاق (100 KB كحد أقصى).</string>
+    <string name="chat_file_unsupported">لا يمكن إرفاق هذا النوع من الملفات. الصور والنص وPDF وملفات Office تعمل.</string>
+    <string name="chat_file_too_large">ذلك الملف كبير جدًا للإرفاق.</string>
+    <string name="chat_file_no_text">لا يوجد نص قابل للقراءة في ذلك الملف. ملف PDF الممسوح ضوئيًا ليس له طبقة نص.</string>
     <string name="chat_camera_unavailable">تعذر فتح الكاميرا.</string>
     <string name="chat_camera_permission">إذن الكاميرا مطلوب لالتقاط صورة.</string>
     <string name="chat_remove_attachment">إزالة المرفق</string>

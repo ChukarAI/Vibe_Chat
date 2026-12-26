@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">動画</string>
     <string name="chat_attach_files">ファイル</string>
     <string name="chat_video_not_sent">動画はまだモデルに送信できません。動画を削除して送信してください。</string>
-    <string name="chat_file_unsupported">現在添付できるのは画像とテキストファイルのみです。</string>
-    <string name="chat_file_too_large">そのテキストファイルは大きすぎて添付できません（最大 100 KB）。</string>
+    <string name="chat_file_unsupported">そのファイル形式は添付できません。画像、テキスト、PDF、Office ファイルが使えます。</string>
+    <string name="chat_file_too_large">そのファイルは大きすぎて添付できません。</string>
+    <string name="chat_file_no_text">そのファイルに読み取れるテキストがありません。スキャンした PDF にはテキスト層がありません。</string>
     <string name="chat_camera_unavailable">カメラを開けませんでした。</string>
     <string name="chat_camera_permission">写真を撮るにはカメラの権限が必要です。</string>
     <string name="chat_remove_attachment">添付を削除</string>

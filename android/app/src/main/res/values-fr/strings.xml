@@ -572,8 +572,9 @@
     <string name="chat_attach_videos">Vidéos</string>
     <string name="chat_attach_files">Fichiers</string>
     <string name="chat_video_not_sent">Les vidéos ne peuvent pas encore être envoyées au modèle — retire la vidéo pour envoyer.</string>
-    <string name="chat_file_unsupported">Seules les images et les fichiers texte peuvent être joints pour l\'instant.</string>
-    <string name="chat_file_too_large">Ce fichier texte est trop gros pour être joint (100 KB max).</string>
+    <string name="chat_file_unsupported">Ce type de fichier ne peut pas être joint. Images, texte, PDF et fichiers Office acceptés.</string>
+    <string name="chat_file_too_large">Ce fichier est trop volumineux pour être joint.</string>
+    <string name="chat_file_no_text">Aucun texte lisible dans ce fichier. Un PDF scanné n\'a pas de couche texte.</string>
     <string name="chat_camera_unavailable">Impossible d\'ouvrir l\'appareil photo.</string>
     <string name="chat_camera_permission">L\'autorisation de l\'appareil photo est nécessaire pour prendre une photo.</string>
     <string name="chat_remove_attachment">Retirer la pièce jointe</string>
