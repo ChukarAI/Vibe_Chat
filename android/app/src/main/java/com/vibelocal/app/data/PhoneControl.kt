@@ -768,8 +768,10 @@ class PhoneControlService : AccessibilityService() {
         "recents" -> global(GLOBAL_ACTION_RECENTS, "Recents")
         "notifications" ->
             global(GLOBAL_ACTION_NOTIFICATIONS, "Notifications")
+        "quick_settings" ->
+            global(GLOBAL_ACTION_QUICK_SETTINGS, "Quick settings")
         else -> "Refused: unknown key \"$name\". Keys: " +
-            "back, home, recents, notifications."
+            "back, home, recents, notifications, quick_settings."
     }
 
     /** Tap the element whose text/description matches, else a
@@ -884,6 +886,62 @@ class PhoneControlService : AccessibilityService() {
             if (down) "Scrolled down." else "Scrolled up."
         } else {
             "Could not scroll."
+        }
+    }
+
+
+    /**
+     * Quick-settings Wi-Fi/Internet tile: open shade, tap tile,
+     * verify WifiManager state. Tile labels vary by OEM/locale
+     * (Wi-Fi, Internet, WLAN, وای‌فای, اینترنت); the combined
+     * Internet tile may open a panel instead of toggling, in
+     * which case we tap the Wi-Fi switch inside it. Honest
+     * result either way; never claims a state it did not read.
+     */
+    fun wifiTile(wantOn: Boolean?): String {
+        val wm = getSystemService(android.net.wifi.WifiManager::class.java)
+            ?: return "Wi-Fi manager unavailable."
+        val before = wm.isWifiEnabled
+        if (wantOn != null && before == wantOn) {
+            return "Wi-Fi already " + if (before) "on." else "off."
+        }
+        if (!performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)) {
+            performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+        }
+        Thread.sleep(900)
+        val labels = listOf("Wi-Fi", "Wifi", "Internet", "WLAN", "وای‌فای", "وای فای", "اینترنت")
+        var tapped = false
+        for (label in labels) {
+            if (findByText(label) != null) {
+                tapped = tap(label, null, null).startsWith("Tapped")
+                if (tapped) break
+            }
+        }
+        if (!tapped) {
+            performGlobalAction(GLOBAL_ACTION_BACK)
+            return "Wi-Fi/Internet tile not found in quick settings " +
+                "(tile layout differs on this phone). Wi-Fi is " +
+                if (before) "on." else "off."
+        }
+        Thread.sleep(1200)
+        // Combined Internet panel: tap its Wi-Fi switch if the
+        // state did not change yet.
+        if (wm.isWifiEnabled == before) {
+            for (label in listOf("Wi-Fi", "وای‌فای", "Turn on Wi-Fi", "Turn off Wi-Fi")) {
+                if (findByText(label) != null && tap(label, null, null).startsWith("Tapped")) {
+                    Thread.sleep(1200)
+                    break
+                }
+            }
+        }
+        val after = wm.isWifiEnabled
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        return when {
+            after != before -> "Wi-Fi turned " + if (after) "on." else "off."
+            wantOn != null && after == wantOn -> "Wi-Fi is " + if (after) "on." else "off."
+            else -> "Tapped the tile but Wi-Fi state did not change " +
+                "(still " + (if (after) "on" else "off") +
+                "); this phone's tile may need a manual tap."
         }
     }
 

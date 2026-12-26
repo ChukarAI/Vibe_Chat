@@ -74,6 +74,10 @@ mod tests {
             speed_factor: 0.0,
             preset_speeds: BTreeMap::new(),
             paused: String::new(),
+            priority: 0,
+            sleeping: false,
+            logs: Vec::new(),
+            pending_commands: 0,
         }
     }
 

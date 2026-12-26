@@ -867,7 +867,8 @@ fn route(
         path,
         "/api/v1/join" | "/api/v1/poll" | "/api/v1/heartbeat" | "/api/v1/result"
     );
-    let client_mutation = matches!(path, "/api/v1/jobs") || path.ends_with("/cancel");
+    let client_mutation =
+        matches!(path, "/api/v1/jobs") || path.ends_with("/cancel") || path.ends_with("/command");
     if (agent_route || client_mutation)
         && *method == Method::Post
         && coord.keys.enabled()
@@ -910,6 +911,9 @@ fn route(
                 return err_resp(404, "unknown node");
             }
             coord.queue.note_running(&req.node_id, req.running);
+            coord
+                .queue
+                .note_poll_reports(&req.node_id, &req.command_results, &req.logs);
             let tasks =
                 coord
                     .queue
@@ -917,6 +921,7 @@ fn route(
             let mut resp = PollResponse {
                 task: None,
                 tasks: Vec::new(),
+                commands: coord.queue.take_commands(&req.node_id),
                 poll_after_ms: 2000,
             };
             if tasks.len() == 1 {
@@ -1094,6 +1099,27 @@ fn route(
                 200,
                 serde_json::to_value(SubmitJobResponse { job: stored }).unwrap(),
             )
+        }
+        (Method::Post, p) if p.starts_with("/api/v1/nodes/") && p.ends_with("/command") => {
+            metrics::count_route("node_command");
+            let node_id = p
+                .trim_start_matches("/api/v1/nodes/")
+                .trim_end_matches("/command")
+                .trim_matches('/');
+            let Ok(cmd) = serde_json::from_slice::<crate::proto::NodeCommand>(body) else {
+                return err_resp(400, "bad json");
+            };
+            if cmd.kind == "download_model" && !cmd.url.starts_with("https://") {
+                return err_resp(400, "download_model url must be https");
+            }
+            match coord.queue.queue_command(node_id, cmd.clone()) {
+                Some(id) => {
+                    // Remove is delivered on next poll; the agent
+                    // then leaves and the node ages out offline.
+                    json_resp(200, json!({"status": "queued", "command_id": id}))
+                }
+                None => err_resp(404, "unknown node or command kind"),
+            }
         }
         (Method::Post, p) if p.ends_with("/cancel") => {
             metrics::count_route("cancel");
@@ -2105,6 +2131,10 @@ mod tests {
             speed_factor: 0.0,
             preset_speeds: BTreeMap::new(),
             paused: String::new(),
+            priority: 0,
+            sleeping: false,
+            logs: Vec::new(),
+            pending_commands: 0,
         });
         annotate_eta(&mut st);
         assert_eq!(st.jobs[0].eta_seconds, 5);

@@ -12,8 +12,8 @@ use base64::Engine;
 
 use crate::node;
 use crate::proto::{
-    Caps, HeartbeatRequest, JoinRequest, JoinResponse, PollRequest, PollResponse, ResultMsg, Task,
-    TaskLeaseRef,
+    Caps, CommandResult, HeartbeatRequest, JoinRequest, JoinResponse, NodeCommand, PollRequest,
+    PollResponse, ResultMsg, Task, TaskLeaseRef,
 };
 use crate::workload::Registry;
 
@@ -84,6 +84,12 @@ struct AgentState {
     held: Vec<Task>,
     inflight: BTreeMap<String, u64>,
     upload_err: u32,
+    sleeping: bool,
+    assigned_capabilities: Option<Vec<String>>,
+    command_results: Vec<CommandResult>,
+    logs: Vec<String>,
+    alert_battery: bool,
+    alert_temp: bool,
 }
 
 pub struct Agent {
@@ -164,6 +170,7 @@ pub fn start_agent(mut cfg: AgentConfig) -> anyhow::Result<Arc<AgentHandle>> {
 
     // Join (blocking with backoff until the coordinator answers or stop).
     agent.join()?;
+    agent.restore_assigned_model();
     eprintln!(
         "[agent] {} joined as {} (uuid={})",
         agent.cfg.name,
@@ -290,7 +297,9 @@ impl Agent {
         if c.os == "android" && !c.transports.iter().any(|t| t == "ble") {
             c.transports.push("ble".to_string());
         }
-        if !self.cfg.capabilities.is_empty() {
+        if let Some(assigned) = &self.state.lock().unwrap().assigned_capabilities {
+            c.capabilities = assigned.clone();
+        } else if !self.cfg.capabilities.is_empty() {
             c.capabilities.clear();
             for cap in &self.cfg.capabilities {
                 let cap = cap.trim().to_lowercase();
@@ -432,14 +441,28 @@ impl Agent {
             return 500;
         }
         let caps = self.detect_caps();
+        self.health_alerts(&caps);
+        let (command_results, logs) = {
+            let mut st = self.state.lock().unwrap();
+            (
+                std::mem::take(&mut st.command_results),
+                std::mem::take(&mut st.logs),
+            )
+        };
         let body = PollRequest {
             node_id: self.node_id(),
             node_uuid: self.cfg.node_uuid.clone(),
             name: self.cfg.name.clone(),
-            paused: self.pause_reason(&caps),
+            paused: if self.state.lock().unwrap().sleeping {
+                "sleeping (hub)".to_string()
+            } else {
+                self.pause_reason(&caps)
+            },
             running: self.executing_count(),
             workers: self.cfg.workers,
             caps,
+            command_results,
+            logs,
         };
         let resp = match self
             .authorize(
@@ -466,6 +489,9 @@ impl Agent {
             Ok(p) => p,
             Err(_) => return 2000,
         };
+        for cmd in &pr.commands {
+            self.execute_command(cmd);
+        }
         let list = pr.task_list();
         if list.is_empty() {
             return pr.poll_after_ms.max(500);
@@ -485,6 +511,230 @@ impl Agent {
         // the next tick instead of stalling the poll loop indefinitely.
         self.dispatch_held(tx);
         if self.held_count() > 0 { 500 } else { 0 }
+    }
+
+    fn log(&self, line: String) {
+        let mut st = self.state.lock().unwrap();
+        st.logs.push(line);
+        let excess = st.logs.len().saturating_sub(50);
+        if excess > 0 {
+            st.logs.drain(..excess);
+        }
+    }
+
+    fn health_alerts(&self, caps: &Caps) {
+        let low = caps.battery_pct >= 0 && caps.battery_pct < 20 && caps.on_battery;
+        let hot = caps.temp_c > 45.0;
+        let mut st = self.state.lock().unwrap();
+        if low && !st.alert_battery {
+            st.logs
+                .push(format!("alert: battery {}%", caps.battery_pct));
+        }
+        if hot && !st.alert_temp {
+            st.logs
+                .push(format!("alert: temperature {:.0}C", caps.temp_c));
+        }
+        st.alert_battery = low;
+        st.alert_temp = hot;
+    }
+
+    fn model_dirs(&self) -> Vec<std::path::PathBuf> {
+        let mut dirs = Vec::new();
+        if let Ok(d) = std::env::var("VIBE_MODEL_DIR") {
+            dirs.push(d.into());
+        }
+        if !self.cfg.node_id_file.is_empty() {
+            if let Some(parent) = std::path::Path::new(&self.cfg.node_id_file).parent() {
+                dirs.push(parent.join("models"));
+            }
+        }
+        dirs.push("models".into());
+        if let Ok(home) = std::env::var("HOME") {
+            dirs.push(format!("{home}/models").into());
+        }
+        dirs.push("/storage/emulated/0/Vibe Chat".into());
+        dirs.push("/storage/emulated/0/Vibe Local".into());
+        dirs
+    }
+
+    fn find_model(&self, name: &str) -> Option<std::path::PathBuf> {
+        let direct = std::path::PathBuf::from(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        let base = std::path::Path::new(name)
+            .file_name()?
+            .to_string_lossy()
+            .into_owned();
+        for dir in self.model_dirs() {
+            let candidate = dir.join(&base);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+            if let Ok(entries) = std::fs::read_dir(&dir) {
+                for e in entries.flatten() {
+                    if e.file_name().to_string_lossy().eq_ignore_ascii_case(&base) {
+                        return Some(e.path());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn assigned_model_file(&self) -> Option<std::path::PathBuf> {
+        if self.cfg.node_id_file.is_empty() {
+            return None;
+        }
+        std::path::Path::new(&self.cfg.node_id_file)
+            .parent()
+            .map(|p| p.join("assigned-model.txt"))
+    }
+
+    fn engine_post(&self, path: &str, body: serde_json::Value) -> Result<String, String> {
+        let url = format!("{}{}", node::llm_endpoint(), path);
+        match ureq::post(&url)
+            .timeout(Duration::from_secs(600))
+            .send_json(body)
+        {
+            Ok(resp) => Ok(format!("HTTP {}", resp.status())),
+            Err(ureq::Error::Status(code, resp)) => Err(format!(
+                "HTTP {code}: {}",
+                resp.into_string()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(200)
+                    .collect::<String>()
+            )),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn load_model_named(&self, name: &str) -> Result<String, String> {
+        let path = self
+            .find_model(name)
+            .ok_or_else(|| format!("model {name} not found on this node"))?;
+        let msg = self.engine_post(
+            "/api/load",
+            serde_json::json!({"path": path.to_string_lossy()}),
+        )?;
+        if let Some(f) = self.assigned_model_file() {
+            let _ = std::fs::write(f, name);
+        }
+        node::reset_llm_probe_cache();
+        Ok(format!("loaded {} ({msg})", path.display()))
+    }
+
+    /// Drawer-node recovery: reload the hub-assigned model after
+    /// boot/process restart, without anyone touching the phone.
+    pub fn restore_assigned_model(&self) {
+        if let Some(f) = self.assigned_model_file() {
+            if let Ok(name) = std::fs::read_to_string(&f) {
+                let name = name.trim().to_string();
+                if !name.is_empty() {
+                    match self.load_model_named(&name) {
+                        Ok(m) => self.log(format!("recovered assigned model: {m}")),
+                        Err(e) => self.log(format!("assigned model restore failed: {e}")),
+                    }
+                }
+            }
+        }
+    }
+
+    fn download_model(&self, cmd: &NodeCommand) -> Result<String, String> {
+        if !cmd.url.starts_with("https://") {
+            return Err("url must be https".into());
+        }
+        let name = if !cmd.model.is_empty() {
+            cmd.model.clone()
+        } else {
+            cmd.url
+                .rsplit('/')
+                .next()
+                .unwrap_or("model.gguf")
+                .split('?')
+                .next()
+                .unwrap_or("model.gguf")
+                .to_string()
+        };
+        if !name.to_lowercase().ends_with(".gguf") {
+            return Err("only .gguf downloads".into());
+        }
+        let dir = self.model_dirs().into_iter().next().ok_or("no model dir")?;
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let dest = dir.join(&name);
+        let part = dir.join(format!("{name}.part"));
+        let resp = ureq::get(&cmd.url)
+            .timeout(Duration::from_secs(3600))
+            .call()
+            .map_err(|e| e.to_string())?;
+        let mut reader = resp.into_reader();
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
+        drop(file);
+        std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
+        self.load_model_named(&name)
+    }
+
+    fn execute_command(&self, cmd: &NodeCommand) {
+        let result: Result<String, String> = match cmd.kind.as_str() {
+            "load_model" => self.load_model_named(&cmd.model),
+            "unload_model" => self
+                .engine_post("/api/unload", serde_json::json!({}))
+                .map(|m| {
+                    node::reset_llm_probe_cache();
+                    format!("unloaded ({m})")
+                }),
+            "download_model" => self.download_model(cmd),
+            "sleep" => {
+                self.state.lock().unwrap().sleeping = true;
+                Ok("sleeping".into())
+            }
+            "wake" => {
+                self.state.lock().unwrap().sleeping = false;
+                Ok("awake".into())
+            }
+            "set_capabilities" => {
+                let caps: Vec<String> = cmd
+                    .capabilities
+                    .iter()
+                    .map(|c| c.trim().to_lowercase())
+                    .filter(|c| crate::proto::CAPABILITIES.contains(&c.as_str()))
+                    .collect();
+                self.state.lock().unwrap().assigned_capabilities = Some(caps.clone());
+                Ok(format!("capabilities {}", caps.join(",")))
+            }
+            "set_priority" => Ok(format!("priority {}", cmd.priority)),
+            "test" => Ok("node reachable, command channel ok".into()),
+            "restart" => {
+                // Rejoin with a fresh node id; process-level restart
+                // is the Worker app's job (sticky service).
+                self.state.lock().unwrap().id.clear();
+                match self.join() {
+                    Ok(()) => Ok(format!("rejoined as {}", self.node_id())),
+                    Err(e) => Err(e.to_string()),
+                }
+            }
+            "remove" => {
+                self.stop.store(true, Ordering::SeqCst);
+                Ok("leaving fleet".into())
+            }
+            other => Err(format!("unknown command {other}")),
+        };
+        let (ok, message) = match result {
+            Ok(m) => (true, m),
+            Err(e) => (false, e),
+        };
+        self.state
+            .lock()
+            .unwrap()
+            .command_results
+            .push(CommandResult {
+                command_id: cmd.id.clone(),
+                kind: cmd.kind.clone(),
+                ok,
+                message,
+            });
     }
 
     fn execute(&self, t: Task) {

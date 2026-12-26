@@ -12,6 +12,7 @@ import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.launch
 import com.vibelocal.app.MainActivity
 import com.vibelocal.app.R
 
@@ -58,7 +59,9 @@ class GridForegroundService : Service() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "vibe-grid")
                 .apply { setReferenceCounted(false) }
             wakeLock = lock
-            lock.acquire()
+            // Wake lock only in bounded windows, renewed on each
+            // start/watchdog tick, never held forever idle.
+            lock.acquire(15 * 60 * 1000L)
         }
         if (wifiLock?.isHeld != true) {
             val lock = wifiLock
@@ -68,10 +71,15 @@ class GridForegroundService : Service() {
             wifiLock = lock
             lock.acquire()
         }
-        // Not sticky: the native worker/coordinator threads do not
-        // survive process death, so a system-restarted service
-        // would hold locks and a notification for a grid that is
-        // no longer running. The user restarts Grid explicitly.
+        // Always-on: sticky, and a system restart (null intent)
+        // restores coordinator/agent from prefs. Without
+        // always-on the old explicit behaviour stays.
+        val prefs = com.vibelocal.app.data.AppPrefs(this)
+        if (prefs.gridAlwaysOn) {
+            GridAlwaysOnReceiver.scheduleWatchdog(this)
+            if (intent == null) restoreGrid()
+            return START_STICKY
+        }
         return START_NOT_STICKY
     }
 
@@ -91,6 +99,20 @@ class GridForegroundService : Service() {
     /** API 34 form of the same timeout callback. */
     override fun onTimeout(startId: Int) {
         stopSelf()
+    }
+
+    private fun restoreGrid() {
+        val app = application as? com.vibelocal.app.VibeLocalApp ?: return
+        val container = runCatching { app.container }.getOrNull() ?: return
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            val prefs = container.prefs
+            if (prefs.gridHubMode) {
+                container.repository.gridCoordinatorStart("0.0.0.0:7900", true)
+            }
+            container.repository.gridAgentStart(
+                prefs.gridWorkers, prefs.gridCapabilities.toList(),
+            )
+        }
     }
 
     override fun onDestroy() {

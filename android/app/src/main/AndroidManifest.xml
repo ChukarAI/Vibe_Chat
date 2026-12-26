@@ -45,6 +45,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- Re-arm model reminders after reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Vibe Grid BLE transport (core/GridBle.kt): advertises only the
          Vibe Grid service UUID, never the phone Bluetooth name.
          neverForLocation: scan results are not used to derive location.
@@ -270,6 +271,16 @@
             android:name=".data.ScheduledJobService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".core.GridAlwaysOnReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.ACTION_POWER_CONNECTED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".core.GridForegroundService"

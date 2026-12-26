@@ -270,6 +270,14 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
                 argumentsHint = "{\"x\":500,\"y\":500}",
             ),
             ToolSpec(
+                name = "phone_wifi_tile",
+                description = "Open quick settings and tap " +
+                    "the Wi-Fi/Internet tile to turn Wi-Fi " +
+                    "on or off, then verify the state. " +
+                    "state: on, off, or toggle.",
+                argumentsHint = "{\"state\":\"on\"}",
+            ),
+            ToolSpec(
                 name = "phone_key",
                 description = "System key: back, home, " +
                     "recents, notifications.",
@@ -1077,6 +1085,13 @@ class DeviceTools(
                 "phone_long_press" -> phoneService().longPress(
                     call.intArg("x", 500, 0..1000),
                     call.intArg("y", 500, 0..1000),
+                )
+                "phone_wifi_tile" -> phoneService().wifiTile(
+                    when (call.stringArg("state")?.lowercase()) {
+                        "on" -> true
+                        "off" -> false
+                        else -> null
+                    },
                 )
                 "phone_key" -> phoneService().key(
                     call.stringArg("key").orEmpty(),

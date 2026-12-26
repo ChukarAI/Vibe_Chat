@@ -143,6 +143,12 @@ data class GridNode(
     /** Stable node UUID across coordinator restarts ("" on old
      * nodes); [id] is the coordinator's ephemeral "n3"-style id. */
     val uuid: String = "",
+    val priority: Int = 0,
+    val sleeping: Boolean = false,
+    val logs: List<String> = emptyList(),
+    val pendingCommands: Int = 0,
+    val running: Int = 0,
+    val lastSeen: String = "",
 ) {
     val label: String get() = displayName.ifEmpty { name.ifEmpty { id } }
 }
@@ -229,6 +235,9 @@ data class GridUiState(
      * Keys ride in these objects but are never displayed. */
     val apiProviders: List<GridApiProvider> = emptyList(),
     // Transport measurement (BLE vs Wi-Fi), CSV log lines.
+    val nodeCommandStatus: String? = null,
+    val alwaysOn: Boolean = false,
+    val batteryExempt: Boolean = false,
     val transportRunning: Boolean = false,
     val transportLog: String = "",
 ) {
@@ -277,6 +286,7 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             alwaysReady = container.prefs.gridAlwaysReady,
             preferredNodeUuid = container.prefs.gridPreferredNodeId,
             blePairedAddresses = ble.listPaired(),
+            alwaysOn = container.prefs.gridAlwaysOn,
             apiProviders = parseGridApiProviders(
                 container.prefs.gridApiProviders,
             ),
@@ -408,6 +418,40 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
     fun setWifiApproved(approved: Boolean) {
         container.prefs.gridWifiApproved = approved
         _state.update { it.copy(wifiApproved = approved) }
+    }
+
+    fun setAlwaysOn(on: Boolean) {
+        container.prefs.gridAlwaysOn = on
+        _state.update {
+            it.copy(
+                alwaysOn = on,
+                batteryExempt = com.vibelocal.app.core.GridAlwaysOnReceiver
+                    .batteryExempt(container.appContext),
+            )
+        }
+        if (on) {
+            runCatching { GridForegroundService.start(container.appContext) }
+            com.vibelocal.app.core.GridAlwaysOnReceiver.scheduleWatchdog(container.appContext)
+        } else {
+            com.vibelocal.app.core.GridAlwaysOnReceiver.cancelWatchdog(container.appContext)
+            stopForegroundServiceIfIdle()
+        }
+    }
+
+    fun wifiTile() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val service = com.vibelocal.app.data.PhoneControlService.instance
+            val result = service?.wifiTile(null)
+                ?: "Phone Use accessibility service is not running."
+            _state.update { it.copy(nodeCommandStatus = result) }
+        }
+    }
+
+    fun refreshBatteryExempt() {
+        _state.update {
+            it.copy(batteryExempt = com.vibelocal.app.core.GridAlwaysOnReceiver
+                .batteryExempt(container.appContext))
+        }
     }
 
     fun setAlwaysReady(ready: Boolean) {
@@ -819,6 +863,59 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
         return (if (end >= 0) rest.substring(0, end) else rest).trim().take(20000)
     }
 
+
+    /** Send one hub control command to a node (load/unload/sleep/...). */
+    fun nodeCommand(node: GridNode, kind: String, model: String = "", url: String = "",
+                    capabilities: List<String> = emptyList(), priority: Int = 0) {
+        viewModelScope.launch {
+            val body = JSONObject().put("kind", kind)
+            if (model.isNotBlank()) body.put("model", model)
+            if (url.isNotBlank()) body.put("url", url)
+            if (capabilities.isNotEmpty()) {
+                body.put("capabilities", org.json.JSONArray(capabilities))
+            }
+            if (kind == "set_priority") body.put("priority", priority)
+            container.repository.gridNodeCommand(node.id, body)
+                .onSuccess {
+                    _state.update { it.copy(nodeCommandStatus = "queued:$kind:${node.label}", error = null) }
+                    refresh(silent = true)
+                }
+                .onFailure { e -> _state.update { it.copy(error = e.message) } }
+        }
+    }
+
+    /** Small pinned test job for one node (wordcount, priority_nodes). */
+    fun nodeTestTask(node: GridNode) {
+        viewModelScope.launch {
+            val body = JSONObject()
+                .put("kind", "wordcount")
+                .put("params", JSONObject())
+                .put("meta", JSONObject().put("priority_nodes", node.id))
+                .put("priority", 5)
+                .put("input", android.util.Base64.encodeToString(
+                    "vibe grid node test".toByteArray(Charsets.UTF_8),
+                    android.util.Base64.NO_WRAP))
+            container.repository.gridSubmitJob(body)
+                .onSuccess {
+                    _state.update { it.copy(nodeCommandStatus = "test:${node.label}") }
+                    refresh(silent = true)
+                }
+                .onFailure { e -> _state.update { it.copy(error = e.message) } }
+        }
+    }
+
+    /** BLE wake/command: small command over BLE, Wi-Fi for large. */
+    fun bleNodeCommand(address: String, kind: String) {
+        ble.sendText(address, JSONObject().put("grid_command", kind).toString()) { result ->
+            _state.update {
+                it.copy(
+                    nodeCommandStatus = if (result.isSuccess) "ble:$kind" else null,
+                    bleError = result.exceptionOrNull()?.message,
+                )
+            }
+        }
+    }
+
     /** UDP-broadcast for LAN coordinators (VIBE_GRID_DISCOVER_V1, :20132). */
     fun discoverCoordinators() {
         viewModelScope.launch {
@@ -930,6 +1027,12 @@ class GridViewModel(private val container: AppContainer) : ViewModel() {
             models = models,
             hubCapable = bool("hub_capable"),
             uuid = n.optString("node_uuid"),
+            priority = n.optInt("priority", 0),
+            sleeping = n.optBoolean("sleeping"),
+            logs = stringList("logs"),
+            pendingCommands = n.optInt("pending_commands", 0),
+            running = n.optInt("running", 0),
+            lastSeen = n.optString("last_seen"),
         )
     }
 

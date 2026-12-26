@@ -8,6 +8,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -334,6 +336,39 @@ private fun SetupCard(state: GridUiState, vm: GridViewModel) {
             onCheckedChange = { vm.setWifiApproved(it) },
         )
         SetupSwitchRow(
+            label = stringResource(R.string.grid_always_on),
+            help = stringResource(R.string.grid_always_on_help),
+            checked = state.alwaysOn,
+            onCheckedChange = { vm.setAlwaysOn(it) },
+        )
+        if (state.alwaysOn) {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            if (state.batteryExempt) {
+                Text(
+                    stringResource(R.string.grid_battery_exempt_ok),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusOkColor(),
+                )
+            } else {
+                OutlinedButton(onClick = {
+                    runCatching {
+                        context.startActivity(
+                            com.vibelocal.app.core.GridAlwaysOnReceiver
+                                .batteryExemptIntent(context))
+                    }
+                    vm.refreshBatteryExempt()
+                }) { Text(stringResource(R.string.grid_battery_exempt)) }
+            }
+            OutlinedButton(onClick = { vm.wifiTile() }) {
+                Text(stringResource(R.string.grid_wifi_tile))
+            }
+            Text(
+                stringResource(R.string.grid_wifi_tile_help),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        SetupSwitchRow(
             label = stringResource(R.string.grid_always_ready),
             help = stringResource(R.string.grid_always_ready_help),
             checked = state.alwaysReady,
@@ -529,6 +564,7 @@ private fun ApiProvidersCard(state: GridUiState, vm: GridViewModel) {
 
 @Composable
 private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
+    var expandedId by rememberSaveable { mutableStateOf("") }
     SectionCard(title = stringResource(R.string.grid_devices)) {
         Text(
             stringResource(R.string.grid_devices_help),
@@ -670,6 +706,24 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                         }
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (n.sleeping) {
+                        GuardBadge(stringResource(R.string.grid_node_sleeping), statusWarningColor())
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (n.running > 0) {
+                        GuardBadge(stringResource(R.string.grid_node_running, n.running), MaterialTheme.colorScheme.primary)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    if (n.pendingCommands > 0) {
+                        GuardBadge(stringResource(R.string.grid_node_pending, n.pendingCommands), statusWarningColor())
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    OutlinedButton(onClick = {
+                        expandedId = if (expandedId == n.id) "" else n.id
+                    }) { Text(stringResource(R.string.grid_node_control)) }
+                }
+                if (expandedId == n.id) NodeControls(n, vm)
             }
         }
         if (state.preferredNodeUuid.isNotEmpty()) {
@@ -682,6 +736,73 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.primary,
             )
+        }
+    }
+}
+
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun NodeControls(n: GridNode, vm: GridViewModel) {
+    var model by rememberSaveable(n.id) { mutableStateOf("") }
+    var url by rememberSaveable(n.id) { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 6.dp)) {
+        OutlinedTextField(
+            value = model, onValueChange = { model = it }, singleLine = true,
+            label = { Text(stringResource(R.string.grid_node_model_hint)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { vm.nodeCommand(n, "load_model", model = model) }, enabled = model.isNotBlank()) {
+                Text(stringResource(R.string.grid_node_load))
+            }
+            OutlinedButton(onClick = { vm.nodeCommand(n, "unload_model") }) {
+                Text(stringResource(R.string.grid_node_unload))
+            }
+            OutlinedButton(onClick = { vm.nodeCommand(n, if (n.sleeping) "wake" else "sleep") }) {
+                Text(stringResource(if (n.sleeping) R.string.grid_node_wake else R.string.grid_node_sleep))
+            }
+            OutlinedButton(onClick = { vm.nodeCommand(n, "restart") }) {
+                Text(stringResource(R.string.grid_node_restart))
+            }
+            OutlinedButton(onClick = { vm.nodeTestTask(n) }) {
+                Text(stringResource(R.string.grid_node_test))
+            }
+            OutlinedButton(onClick = { vm.nodeCommand(n, "remove") }) {
+                Text(stringResource(R.string.grid_node_remove))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.grid_node_priority, n.priority), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { vm.nodeCommand(n, "set_priority", priority = n.priority - 1) }) { Text("-") }
+            OutlinedButton(onClick = { vm.nodeCommand(n, "set_priority", priority = n.priority + 1) }) { Text("+") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("llm", "vision", "stt", "tts", "image_gen", "embed_rag").forEach { cap ->
+                FilterChip(
+                    selected = cap in n.capabilities,
+                    onClick = {
+                        val next = if (cap in n.capabilities) n.capabilities - cap else n.capabilities + cap
+                        vm.nodeCommand(n, "set_capabilities", capabilities = next)
+                    },
+                    label = { Text(cap) },
+                )
+            }
+        }
+        OutlinedTextField(
+            value = url, onValueChange = { url = it }, singleLine = true,
+            label = { Text(stringResource(R.string.grid_node_download_hint)) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        OutlinedButton(
+            onClick = { vm.nodeCommand(n, "download_model", model = model, url = url) },
+            enabled = url.startsWith("https://"),
+        ) { Text(stringResource(R.string.grid_node_download_load)) }
+        if (n.logs.isNotEmpty()) {
+            Text(stringResource(R.string.grid_node_logs), style = MaterialTheme.typography.labelMedium)
+            n.logs.takeLast(8).forEach { line ->
+                Text(line, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
     }
 }
@@ -842,6 +963,18 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    if (paired) {
+                        Text(
+                            stringResource(R.string.grid_ble_command_help),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                        OutlinedButton(
+                            onClick = { vm.bleNodeCommand(d.address, "wake") },
+                            modifier = Modifier.padding(top = 6.dp),
+                        ) { Text(stringResource(R.string.grid_ble_wake)) }
                     }
                     if (!paired) {
                         VibePrimaryButton(

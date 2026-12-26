@@ -240,6 +240,47 @@ pub struct Node {
     pub preset_speeds: BTreeMap<String, f64>,
     #[serde(default, skip_serializing_if = "is_empty_str")]
     pub paused: String,
+    /// Hub-assigned priority (higher preferred for new work).
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub priority: i32,
+    /// Hub put this node to sleep: no tasks until wake.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub sleeping: bool,
+    /// Recent control/health log lines (newest last, bounded).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<String>,
+    /// Commands queued for this node, not yet delivered.
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub pending_commands: usize,
+}
+
+/// Hub -> node control command, delivered on the node's next poll
+/// (nodes dial out, so NAT/screen-off phones stay reachable).
+/// Kinds: load_model, unload_model, set_capabilities, set_priority,
+/// sleep, wake, restart, remove, download_model, test.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct NodeCommand {
+    pub id: String,
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "is_empty_str")]
+    pub model: String,
+    /// Direct HTTPS URL for download_model (GGUF).
+    #[serde(default, skip_serializing_if = "is_empty_str")]
+    pub url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub priority: i32,
+}
+
+/// Node -> hub acknowledgement for one NodeCommand.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct CommandResult {
+    pub command_id: String,
+    pub kind: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "is_empty_str")]
+    pub message: String,
 }
 
 /// Task is a unit of work leased to a specific node. Idempotent: if a node
@@ -344,6 +385,11 @@ pub struct PollRequest {
     pub workers: usize,
     #[serde(default, skip_serializing_if = "is_empty_str")]
     pub paused: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub command_results: Vec<CommandResult>,
+    /// Health/alert lines since last poll (battery, temp, recover).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub logs: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -352,6 +398,8 @@ pub struct PollResponse {
     pub task: Option<Task>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tasks: Vec<Task>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<NodeCommand>,
     pub poll_after_ms: i64,
 }
 

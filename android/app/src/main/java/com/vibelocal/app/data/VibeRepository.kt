@@ -729,6 +729,12 @@ class VibeRepository(
         gridHttpPost("/api/v1/jobs", body).mapCatching { it as JSONObject }
     }
 
+    /** Hub control command for one node; delivered on its next poll. */
+    suspend fun gridNodeCommand(nodeId: String, body: JSONObject): Result<JSONObject> =
+        withContext(Dispatchers.IO) {
+            gridHttpPost("/api/v1/nodes/$nodeId/command", body).mapCatching { it as JSONObject }
+        }
+
     suspend fun gridCancelJob(jobId: String): Result<Unit> = withContext(Dispatchers.IO) {
         gridHttpPost("/api/v1/jobs/$jobId/cancel", JSONObject()).map { Unit }
     }

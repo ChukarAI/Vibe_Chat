@@ -152,6 +152,10 @@ struct NodeStat {
     done: u64,
     failed: u64,
     paused: String,
+    priority: i32,
+    sleeping: bool,
+    commands: Vec<crate::proto::NodeCommand>,
+    logs: Vec<String>,
     speed_factor: f64,
     speed_n: u32,
     preset_speed: BTreeMap<String, SpeedSample>,
@@ -352,6 +356,10 @@ impl Queue {
             done: 0,
             failed: 0,
             paused: String::new(),
+            priority: 0,
+            sleeping: false,
+            commands: Vec::new(),
+            logs: Vec::new(),
             speed_factor: 0.0,
             speed_n: 0,
             preset_speed: BTreeMap::new(),
@@ -431,6 +439,104 @@ impl Queue {
 
     pub fn node_exists(&self, id: &str) -> bool {
         self.inner.lock().unwrap().nodes.contains_key(id)
+    }
+
+    /// Queue a hub control command for a node; delivered on its
+    /// next poll. Returns command id, or None for unknown node /
+    /// unknown kind. Sleep/wake/priority/capabilities also apply
+    /// coordinator-side immediately so routing reflects them
+    /// before the node acknowledges.
+    pub fn queue_command(
+        &self,
+        node_id: &str,
+        mut cmd: crate::proto::NodeCommand,
+    ) -> Option<String> {
+        const KINDS: [&str; 10] = [
+            "load_model",
+            "unload_model",
+            "set_capabilities",
+            "set_priority",
+            "sleep",
+            "wake",
+            "restart",
+            "remove",
+            "download_model",
+            "test",
+        ];
+        if !KINDS.contains(&cmd.kind.as_str()) {
+            return None;
+        }
+        let mut inner = self.inner.lock().unwrap();
+        inner.seq += 1;
+        cmd.id = format!("cmd-{}", inner.seq);
+        let id = cmd.id.clone();
+        let n = inner.nodes.get_mut(node_id)?;
+        match cmd.kind.as_str() {
+            "sleep" => n.sleeping = true,
+            "wake" => n.sleeping = false,
+            "set_priority" => n.priority = cmd.priority.clamp(-10, 10),
+            "set_capabilities" => {
+                n.caps.capabilities = cmd
+                    .capabilities
+                    .iter()
+                    .map(|c| c.trim().to_lowercase())
+                    .filter(|c| crate::proto::CAPABILITIES.contains(&c.as_str()))
+                    .collect();
+            }
+            _ => {}
+        }
+        Self::push_log(n, format!("command queued: {}", cmd.kind));
+        n.commands.push(cmd);
+        Some(id)
+    }
+
+    fn push_log(n: &mut NodeStat, line: String) {
+        n.logs.push(line.chars().take(240).collect());
+        let excess = n.logs.len().saturating_sub(50);
+        if excess > 0 {
+            n.logs.drain(..excess);
+        }
+    }
+
+    /// Drain queued commands for delivery in a poll response.
+    pub fn take_commands(&self, node_id: &str) -> Vec<crate::proto::NodeCommand> {
+        let mut inner = self.inner.lock().unwrap();
+        match inner.nodes.get_mut(node_id) {
+            Some(n) => std::mem::take(&mut n.commands),
+            None => Vec::new(),
+        }
+    }
+
+    /// Record command acknowledgements + health log lines from a poll.
+    pub fn note_poll_reports(
+        &self,
+        node_id: &str,
+        results: &[crate::proto::CommandResult],
+        logs: &[String],
+    ) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some(n) = inner.nodes.get_mut(node_id) {
+            for r in results {
+                Self::push_log(
+                    n,
+                    format!(
+                        "{} {}: {}",
+                        r.kind,
+                        if r.ok { "ok" } else { "failed" },
+                        r.message
+                    ),
+                );
+            }
+            for l in logs.iter().take(20) {
+                Self::push_log(n, l.clone());
+            }
+        }
+    }
+
+    /// Remove a node from the fleet (hub action). Its queued
+    /// leases expire and requeue by the normal lease path.
+    pub fn remove_node(&self, node_id: &str) -> bool {
+        self.inner.lock().unwrap().nodes.remove(node_id).is_some()
     }
 
     // --- jobs ---
@@ -670,6 +776,9 @@ impl Queue {
         let r = n.guard_reason();
         if !r.is_empty() {
             n.paused = r;
+        }
+        if n.sleeping {
+            n.paused = "sleeping (hub)".into();
         }
         if !n.paused.is_empty() || want == 0 {
             return Vec::new();
@@ -1229,6 +1338,10 @@ impl Queue {
                 speed_factor: n.speed_factor,
                 preset_speeds,
                 paused,
+                priority: n.priority,
+                sleeping: n.sleeping,
+                logs: n.logs.clone(),
+                pending_commands: n.commands.len(),
             });
         }
         let mut jobs: Vec<Job> = inner
@@ -2253,5 +2366,47 @@ mod tests {
         let q2 = Queue::new();
         q2.restore(&snap);
         assert_eq!(q2.next_job_id(), "job-8");
+    }
+}
+
+#[cfg(test)]
+mod command_tests {
+    use super::*;
+    #[test]
+    fn node_command_queue_sleep_priority_logs() {
+        let q = Queue::new();
+        let id = q.join("drawer", Caps::default());
+        let cmd = crate::proto::NodeCommand {
+            kind: "sleep".into(),
+            ..Default::default()
+        };
+        assert!(q.queue_command(&id, cmd).is_some());
+        assert!(
+            q.queue_command(
+                &id,
+                crate::proto::NodeCommand {
+                    kind: "bogus".into(),
+                    ..Default::default()
+                }
+            )
+            .is_none()
+        );
+        let taken = q.take_commands(&id);
+        assert_eq!(taken.len(), 1);
+        assert_eq!(taken[0].kind, "sleep");
+        assert!(q.snapshot().nodes[0].sleeping);
+        q.note_poll_reports(
+            &id,
+            &[crate::proto::CommandResult {
+                command_id: taken[0].id.clone(),
+                kind: "sleep".into(),
+                ok: true,
+                message: "sleeping".into(),
+            }],
+            &["alert: battery 15%".into()],
+        );
+        let logs = &q.snapshot().nodes[0].logs;
+        assert!(logs.iter().any(|l| l.contains("sleep ok")));
+        assert!(logs.iter().any(|l| l.contains("battery")));
     }
 }

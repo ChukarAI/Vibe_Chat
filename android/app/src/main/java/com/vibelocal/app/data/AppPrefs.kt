@@ -138,6 +138,16 @@ class AppPrefs(context: Context) {
      * (llm, vision, embed_rag); empty = auto-detect. Persisted
      * so the selection survives process death.
      */
+    /** Always-on hub/worker: sticky FGS, boot restore, watchdog. */
+    var gridAlwaysOn: Boolean
+        get() = sp.getBoolean(KEY_GRID_ALWAYS_ON, false)
+        set(value) = sp.edit().putBoolean(KEY_GRID_ALWAYS_ON, value).apply()
+
+    /** Drawer-node assigned model name/URL restored on boot. */
+    var gridAssignedModel: String
+        get() = sp.getString(KEY_GRID_ASSIGNED_MODEL, "") ?: ""
+        set(value) = sp.edit().putString(KEY_GRID_ASSIGNED_MODEL, value.trim()).apply()
+
     var gridCapabilities: Set<String>
         get() = (sp.getString(KEY_GRID_CAPABILITIES, "") ?: "")
             .split(',')
@@ -869,6 +879,8 @@ class AppPrefs(context: Context) {
         private const val KEY_GRID_WIFI_APPROVED = "grid_wifi_approved"
         private const val KEY_GRID_ALWAYS_READY = "grid_always_ready"
         private const val KEY_GRID_CAPABILITIES = "grid_capabilities"
+        private const val KEY_GRID_ALWAYS_ON = "grid_always_on"
+        private const val KEY_GRID_ASSIGNED_MODEL = "grid_assigned_model"
         private const val KEY_HF_TOKEN = "hf_token"
         private const val KEY_DEFAULT_NGL = "default_ngl"
         private const val KEY_DEFAULT_CTX = "default_ctx"
