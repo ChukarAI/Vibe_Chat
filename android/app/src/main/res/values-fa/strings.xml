@@ -819,6 +819,11 @@
     <string name="chat_grid_api_confirm_title">فراهم‌کننده API</string>
     <string name="connectors_grid_title">&#8207;Grid و فراهم‌کننده‌های API</string>
     <string name="connectors_grid_body">بگذارید مدل از دستگاه‌های Vibe Grid شما قابلیت‌هایی را بخواهد که خودش ندارد: ساختن تصویر، گفتار، یک مدل بزرگ‌تر. دستگاه محلی که بتواند کار را انجام دهد همیشه آن را اجرا می‌کند. فراهم‌کننده‌های API که در Grid ← فراهم‌کننده‌های API اضافه می‌کنید فقط پشتیبان‌اند و هر فراخوانی بیرونی هنوز اول اجازه شما را می‌خواهد و فراهم‌کننده و پرامپت را نشان می‌دهد. کلیدها هرگز به مدل نشان داده نمی‌شوند.</string>
+    <string name="connectors_smart_home_title">خانه هوشمند</string>
+    <string name="connectors_smart_home_body">دستگاه‌های Home Assistant را کنترل کن، از جمله دستگاه‌های Matter که داخل Home Assistant جفت شده‌اند. هر کنترل اول اجازه تو را می‌خواهد. وسیله‌های گرمایی مثل کتری خاموشی خودکار هم لازم دارند. توکن روی همین گوشی رمز می‌شود و هرگز به مدل نشان داده نمی‌شود.</string>
+    <string name="smart_home_url">نشانی Home Assistant</string>
+    <string name="smart_home_token">توکن دسترسی بلندمدت</string>
+    <string name="smart_home_test">آزمایش پیوند</string>
     <string name="chat_phone_control_body">مدل می‌خواهد این کار را انجام دهد:\n\n%1$s</string>
     <string name="chat_phone_control_allow">اجازه دادن</string>
     <string name="chat_phone_control_deny">نپذیرفتن</string>

@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">API プロバイダー</string>
     <string name="connectors_grid_title">Grid &amp; API プロバイダー</string>
     <string name="connectors_grid_body">モデルが、自分にない機能（画像生成、音声、より大きなモデル）を Vibe Grid 端末に依頼できるようにします。タスクを実行できるローカル端末が常にそれを実行します。Grid → API プロバイダーで追加した API プロバイダーはフォールバックにすぎず、外部呼び出しごとに、プロバイダーとプロンプトを表示してまず許可を求めます。キーがモデルに表示されることはありません。</string>
+    <string name="connectors_smart_home_title">スマートホーム</string>
+    <string name="connectors_smart_home_body">Home Assistant のデバイスを操作します。Home Assistant にペアリングした Matter デバイスも含まれます。操作のたびにまず許可を求めます。ケトルのような加熱機器には自動オフのタイマーも必要です。トークンはこの電話で暗号化され、モデルには決して表示されません。</string>
+    <string name="smart_home_url">Home Assistant の URL</string>
+    <string name="smart_home_token">長期アクセストークン</string>
+    <string name="smart_home_test">接続テスト</string>
     <string name="chat_phone_control_body">モデルはこれを実行したいと考えています:\n\n%1$s</string>
     <string name="chat_phone_control_allow">許可</string>
     <string name="chat_phone_control_deny">拒否</string>

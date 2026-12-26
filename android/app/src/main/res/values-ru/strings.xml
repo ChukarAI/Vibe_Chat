@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">API-провайдер</string>
     <string name="connectors_grid_title">Grid и API-провайдеры</string>
     <string name="connectors_grid_body">Позволить модели просить ваши устройства Vibe Grid о возможностях, которых у неё нет — генерация изображений, речь, модель побольше. Локальное устройство, которое может выполнить задачу, всегда выполняет её. API-провайдеры, добавленные в Grid → API-провайдеры, — только резерв, и каждый внешний вызов всё равно сначала просит ваше разрешение, показывая провайдера и запрос. Ключи никогда не показываются модели.</string>
+    <string name="connectors_smart_home_title">Умный дом</string>
+    <string name="connectors_smart_home_body">Управляй устройствами Home Assistant, включая Matter-устройства, сопряжённые в Home Assistant. Каждое действие сначала просит твоего разрешения. Нагревательным приборам, например чайнику, нужен ещё и таймер автоотключения. Токен шифруется на этом телефоне и никогда не показывается модели.</string>
+    <string name="smart_home_url">URL Home Assistant</string>
+    <string name="smart_home_token">Долгосрочный токен доступа</string>
+    <string name="smart_home_test">Проверить соединение</string>
     <string name="chat_phone_control_body">Модель хочет сделать следующее:\n\n%1$s</string>
     <string name="chat_phone_control_allow">Разрешить</string>
     <string name="chat_phone_control_deny">Запретить</string>

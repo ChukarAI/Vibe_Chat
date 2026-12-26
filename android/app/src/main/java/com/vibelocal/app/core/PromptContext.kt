@@ -28,6 +28,7 @@ enum class PromptConnector {
     PHONE,
     GRID,
     CRON,
+    SMART_HOME,
 }
 
 data class PromptContextNeeds(
@@ -246,6 +247,20 @@ private fun directNeeds(text: String): PromptContextNeeds {
             "وقتی خوابم", "نصف شب انجام", "کار زمان بندی شده",
         )
     ) connectors += PromptConnector.CRON
+
+    if (containsAny(
+            text,
+            "smart home", "home assistant", "kettle", "smart plug",
+            "turn on the light", "turn off the light",
+            "turn on the lamp", "turn off the lamp",
+            "lights on", "lights off", "the heater", "thermostat",
+            "خانه هوشمند", "هوم اسیستنت", "کتری", "پریز هوشمند",
+            "چراغ رو روشن", "چراغ را روشن", "چراغ رو خاموش",
+            "چراغ را خاموش", "لامپ رو روشن", "لامپ را روشن",
+            "بخاری رو روشن", "بخاری را روشن", "سماور",
+            "وسایل خانه", "دستگاه های خانه",
+        )
+    ) connectors += PromptConnector.SMART_HOME
 
     val profilePhoto = containsAny(
         text,

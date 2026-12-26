@@ -865,6 +865,11 @@
     <string name="chat_grid_api_confirm_title">API provider</string>
     <string name="connectors_grid_title">Grid &amp; API providers</string>
     <string name="connectors_grid_body">Let the model ask your Vibe Grid devices for capabilities it does not have — image generation, speech, a bigger model. A local device that can do the task always runs it. API providers you add in Grid → API providers are only a fallback, and every external call still asks for your Allow first, showing the provider and prompt. Keys are never shown to the model.</string>
+    <string name="connectors_smart_home_title">Smart home</string>
+    <string name="connectors_smart_home_body">Control Home Assistant devices, including Matter devices paired into Home Assistant. Every control asks for your Allow first. Heating appliances like a kettle also need an auto-off timer. The token is encrypted on this phone and never shown to the model.</string>
+    <string name="smart_home_url">Home Assistant URL</string>
+    <string name="smart_home_token">Long-lived access token</string>
+    <string name="smart_home_test">Test connection</string>
     <string name="chat_phone_control_body">The model wants to do this:\n\n%1$s</string>
     <string name="chat_phone_control_allow">Allow</string>
     <string name="chat_phone_control_deny">Deny</string>

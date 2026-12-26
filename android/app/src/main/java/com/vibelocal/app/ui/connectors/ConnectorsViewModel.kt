@@ -12,6 +12,10 @@ import com.vibelocal.app.core.ScheduledJob
 import com.vibelocal.app.data.DeviceTool
 import com.vibelocal.app.data.ComputerUseSession
 import com.vibelocal.app.data.ScheduledJobStore
+import com.vibelocal.app.data.HomeAssistantClient
+import com.vibelocal.app.data.HomeAssistantStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -115,6 +119,25 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
     val phoneUseStatus get() = ComputerUseSession.status
     fun phoneUseReport(): String = ComputerUseSession.report()
     fun undoPhoneUse(): String = ComputerUseSession.undoLast()
+
+    val smartHomeUrl: String
+        get() = HomeAssistantStore.url(container.appContext)
+    val smartHomeConfigured: Boolean
+        get() = HomeAssistantStore.isConfigured(container.appContext)
+
+    fun saveSmartHome(url: String, token: String) {
+        HomeAssistantStore.save(container.appContext, url, token)
+        refresh()
+    }
+
+    /** Real connection test: list entities, count them. */
+    suspend fun testSmartHome(): String = withContext(Dispatchers.IO) {
+        runCatching {
+            val n = HomeAssistantClient(container.appContext)
+                .entities().size
+            "OK: $n"
+        }.getOrElse { it.message ?: "failed" }
+    }
 
     fun cancelJob(id: String) {
         ScheduledJobStore.remove(

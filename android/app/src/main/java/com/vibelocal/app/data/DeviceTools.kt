@@ -36,6 +36,8 @@ import com.vibelocal.app.core.allowlistMatches
 import com.vibelocal.app.core.isIrreversibleActionLabel
 import com.vibelocal.app.core.isSensitiveActionLabel
 import com.vibelocal.app.core.parseJobBoolean
+import com.vibelocal.app.core.isHeatingAppliance
+import com.vibelocal.app.core.validAutoOffMinutes
 import com.vibelocal.app.core.receiptKey
 import com.vibelocal.app.core.canonicalRoots
 import com.vibelocal.app.core.decodeWebBytes
@@ -314,6 +316,7 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
                 argumentsHint = "{\"title\":\"Night download\"," +
                     "\"time\":\"02:00\",\"daily\":true," +
                     "\"phone_scope\":true," +
+                    "\"smart_home_scope\":false," +
                     "\"prompt\":\"Open the download manager, " +
                     "turn internet on, resume downloads\" }",
             ),
@@ -328,6 +331,39 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
                 description = "Cancel a scheduled job by id " +
                     "from cron_list.",
                 argumentsHint = "{\"id\":\"...\"}",
+            ),
+        ),
+    ),
+    SMART_HOME(
+        listOf(
+            ToolSpec(
+                name = "smart_home_list",
+                description = "List controllable smart-home " +
+                    "entities from Home Assistant (Matter " +
+                    "devices paired into Home Assistant " +
+                    "included). Optional query filters by " +
+                    "name. Call before smart_home_control " +
+                    "when unsure of the entity_id.",
+                argumentsHint = "{\"query\":\"kettle\"}",
+            ),
+            ToolSpec(
+                name = "smart_home_state",
+                description = "Read one smart-home entity's " +
+                    "current state by entity_id.",
+                argumentsHint =
+                    "{\"entity_id\":\"switch.kettle\"}",
+            ),
+            ToolSpec(
+                name = "smart_home_control",
+                description = "Turn a smart-home entity on " +
+                    "or off. The user must Allow each " +
+                    "control. Heating appliances (kettle, " +
+                    "heater, oven) also need " +
+                    "auto_off_minutes (1-120): the app " +
+                    "turns them off itself when it expires.",
+                argumentsHint = "{\"entity_id\":" +
+                    "\"switch.kettle\",\"action\":\"on\"," +
+                    "\"auto_off_minutes\":10}",
             ),
         ),
     ),
@@ -351,6 +387,7 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             PHONE -> "Phone control"
             GRID -> "Grid & API providers"
             CRON -> "Scheduled jobs"
+            SMART_HOME -> "Smart home"
         }
 }
 
@@ -382,6 +419,7 @@ class DeviceTools(
         DeviceTool.PHONE -> prefs.connectorPhoneControlEnabled
         DeviceTool.GRID -> prefs.connectorGridEnabled
         DeviceTool.CRON -> prefs.connectorCronEnabled
+        DeviceTool.SMART_HOME -> prefs.connectorSmartHomeEnabled
     }
 
     fun setEnabled(tool: DeviceTool, enabled: Boolean) {
@@ -411,6 +449,8 @@ class DeviceTools(
                     ScheduledJobStore.rearmAll(context)
                 }
             }
+            DeviceTool.SMART_HOME ->
+                prefs.connectorSmartHomeEnabled = enabled
         }
     }
 
@@ -449,6 +489,9 @@ class DeviceTools(
         // external calls still need the user's Allow.
         DeviceTool.GRID -> null
         DeviceTool.CRON -> null
+        // Home Assistant URL + token in Connectors, no
+        // Android runtime permission.
+        DeviceTool.SMART_HOME -> null
     }
 
     /**
@@ -461,7 +504,8 @@ class DeviceTools(
      */
     fun needsNotificationPermission(tool: DeviceTool): Boolean =
         (tool == DeviceTool.PHONE || tool == DeviceTool.WEB ||
-            tool == DeviceTool.GRID) &&
+            tool == DeviceTool.GRID ||
+            tool == DeviceTool.SMART_HOME) &&
             Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(
                 context,
@@ -480,6 +524,10 @@ class DeviceTools(
         // per call by grid_list/grid_run, honestly.
         DeviceTool.GRID -> true
         DeviceTool.CRON -> true
+        // Ready only once a Home Assistant URL + token are
+        // saved; otherwise the tools stay unadvertised.
+        DeviceTool.SMART_HOME ->
+            HomeAssistantStore.isConfigured(context)
         DeviceTool.FILES -> if (Build.VERSION.SDK_INT >= 30) {
             Environment.isExternalStorageManager()
         } else {
@@ -641,6 +689,7 @@ class DeviceTools(
         call: ToolCall,
         preauthorizedPhone: Boolean = false,
         visionModel: Boolean = false,
+        preauthorizedSmartHome: Boolean = false,
     ): String = withContext(Dispatchers.IO) {
         val tool = DeviceTool.entries.firstOrNull { entry ->
             entry.specs.any { it.name == call.tool }
@@ -844,6 +893,82 @@ class DeviceTools(
                 }
             }
         }
+        if (call.tool == "smart_home_control" &&
+            !preauthorizedSmartHome
+        ) {
+            val entityId = call.stringArg("entity_id").orEmpty()
+            val action = call.stringArg("action")
+                ?.lowercase().orEmpty()
+            // Read the entity first so the Allow names the
+            // real device and heating is detected from its
+            // real name, not the model's claim.
+            val entity = runCatching {
+                HomeAssistantClient(context).state(entityId)
+            }.getOrElse {
+                return@withContext "Smart home: " +
+                    (it.message ?: "could not read $entityId")
+            }
+            val heating = isHeatingAppliance(entity)
+            val autoOff = call.arguments["auto_off_minutes"]
+                ?.toIntOrNull()
+            if (heating && action == "on" &&
+                !validAutoOffMinutes(autoOff)
+            ) {
+                return@withContext "Refused: " +
+                    "${entity.displayName} is a heating " +
+                    "appliance; turning it on needs " +
+                    "auto_off_minutes (1-120) so the app " +
+                    "turns it off itself. next_action: " +
+                    "ask the user how long, then retry"
+            }
+            val allowed = ToolConfirmationGate.confirm(
+                context,
+                ToolConfirmationGate.Kind.PHONE,
+                "Turn ${entity.displayName} " +
+                    "(${entity.entityId}, now " +
+                    "${entity.state}) $action?" +
+                    if (heating && action == "on") {
+                        "\n\nHeating appliance: it will " +
+                            "be turned off automatically " +
+                            "after $autoOff minutes."
+                    } else {
+                        ""
+                    },
+                "Smart home control",
+                appForeground,
+            )
+            if (!allowed) {
+                return@withContext "The user did not allow " +
+                    "this smart-home control. Do not retry it."
+            }
+        }
+        if (call.tool == "smart_home_control" &&
+            preauthorizedSmartHome
+        ) {
+            // Inside an approved scheduled job the job
+            // approval is the confirmation, but heating
+            // still never runs without its auto-off.
+            val entityId = call.stringArg("entity_id").orEmpty()
+            val action = call.stringArg("action")
+                ?.lowercase().orEmpty()
+            val entity = runCatching {
+                HomeAssistantClient(context).state(entityId)
+            }.getOrElse {
+                return@withContext "Smart home: " +
+                    (it.message ?: "could not read $entityId")
+            }
+            if (isHeatingAppliance(entity) && action == "on" &&
+                !validAutoOffMinutes(
+                    call.arguments["auto_off_minutes"]
+                        ?.toIntOrNull(),
+                )
+            ) {
+                return@withContext "Refused: heating " +
+                    "appliance ${entity.displayName} needs " +
+                    "auto_off_minutes (1-120) even inside " +
+                    "a scheduled job."
+            }
+        }
         val inQuickSettings =
             PhoneControlService.instance?.activePackage() ==
                 "com.android.systemui" &&
@@ -934,6 +1059,9 @@ class DeviceTools(
                 "cron_create" -> cronCreate(call)
                 "cron_list" -> cronList()
                 "cron_cancel" -> cronCancel(call)
+                "smart_home_list" -> smartHomeList(call)
+                "smart_home_state" -> smartHomeState(call)
+                "smart_home_control" -> smartHomeControl(call)
                 "grid_list" -> gridList()
                 "grid_run" -> gridRun(call)
                 "location_current" -> locationCurrent()
@@ -1117,6 +1245,23 @@ class DeviceTools(
                 "cron_cancel needs an id from cron_list."
             } else {
                 null
+            }
+            "smart_home_state" ->
+                if (call.stringArg("entity_id") == null) {
+                    "smart_home_state needs entity_id " +
+                        "from smart_home_list."
+                } else {
+                    null
+                }
+            "smart_home_control" -> when {
+                call.stringArg("entity_id") == null ->
+                    "smart_home_control needs entity_id " +
+                        "from smart_home_list."
+                call.stringArg("action")?.lowercase()
+                    !in setOf("on", "off") ->
+                    "smart_home_control needs action " +
+                        "\"on\" or \"off\"."
+                else -> null
             }
             "grid_run" -> when {
                 call.stringArg("capability") == null ->
@@ -1774,8 +1919,19 @@ class DeviceTools(
             time = call.stringArg("time").orEmpty(),
             daily = parseJobBoolean(call.arguments["daily"], true),
             phoneScope = parseJobBoolean(call.arguments["phone_scope"], false),
+            smartHomeScope = parseJobBoolean(
+                call.arguments["smart_home_scope"], false),
             modelPath = prefs.lastLoadedModelPath,
         )
+        if (job.smartHomeScope &&
+            !(isEnabled(DeviceTool.SMART_HOME) &&
+                hasPermission(DeviceTool.SMART_HOME))
+        ) {
+            return "Smart home is off or Home Assistant " +
+                "is not configured, so a job with smart-home " +
+                "scope cannot run. Ask the user to set up " +
+                "Smart home in Connectors first."
+        }
         if (job.phoneScope &&
             !(isEnabled(DeviceTool.PHONE) &&
                 hasPermission(DeviceTool.PHONE))
@@ -1791,10 +1947,18 @@ class DeviceTools(
             "Create scheduled job \"${job.title}\" at " +
                 "${job.time}${if (job.daily) " every day" else " once"}?" +
                 "\n\nPrompt: \"${job.prompt}\"" +
-                if (job.phoneScope) {
+                (if (job.phoneScope) {
                     "\n\nPhone control is pre-approved " +
                         "inside this job only (never " +
                         "passwords or payments)."
+                } else {
+                    ""
+                }) +
+                if (job.smartHomeScope) {
+                    "\n\nSmart-home control is " +
+                        "pre-approved inside this job " +
+                        "only; heating appliances still " +
+                        "need an auto-off timer."
                 } else {
                     ""
                 },
@@ -1834,6 +1998,11 @@ class DeviceTools(
             "- ${clean(it.title)} · ${it.time}" +
                 (if (it.daily) " daily" else " once") +
                 (if (it.phoneScope) " · phone scope" else "") +
+                (if (it.smartHomeScope) {
+                    " · smart-home scope"
+                } else {
+                    ""
+                }) +
                 (if (it.enabled) "" else " · done/off") +
                 " · id ${it.id}" +
                 if (it.lastResult.isNotBlank()) {
@@ -1863,6 +2032,65 @@ class DeviceTools(
         }
         ScheduledJobStore.remove(context, prefs, id)
         return "Scheduled job cancelled."
+    }
+
+
+    // ---- Smart home (Home Assistant) -----------------------
+    // Matter devices paired into Home Assistant appear as
+    // entities; no direct Matter stack is claimed. Control
+    // always waits for Allow (gate above) except inside a
+    // scheduled job the user approved with smart-home scope.
+    // Heating turn-on always carries an auto-off timer.
+
+    private fun smartHomeList(call: ToolCall): String {
+        val entities = HomeAssistantClient(context)
+            .entities(call.stringArg("query").orEmpty())
+        if (entities.isEmpty()) {
+            return "No controllable smart-home entities " +
+                "found in Home Assistant."
+        }
+        return "Smart-home entities:\n" +
+            entities.take(60).joinToString("\n") {
+                "- ${clean(it.displayName)} · " +
+                    "${it.entityId} · ${it.state}" +
+                    if (isHeatingAppliance(it)) {
+                        " · heating (auto-off required)"
+                    } else {
+                        ""
+                    }
+            }
+    }
+
+    private fun smartHomeState(call: ToolCall): String {
+        val entity = HomeAssistantClient(context)
+            .state(call.stringArg("entity_id").orEmpty())
+        return "${clean(entity.displayName)} " +
+            "(${entity.entityId}) is ${entity.state}."
+    }
+
+    private fun smartHomeControl(call: ToolCall): String {
+        val entityId = call.stringArg("entity_id").orEmpty()
+        val on = call.stringArg("action")?.lowercase() == "on"
+        val client = HomeAssistantClient(context)
+        val before = client.state(entityId)
+        val after = client.control(entityId, on)
+        val autoOff = call.arguments["auto_off_minutes"]
+            ?.toIntOrNull()
+        return if (on && validAutoOffMinutes(autoOff)) {
+            HomeAssistantStore.scheduleAutoOff(
+                context, entityId, autoOff!!,
+            )
+            "${clean(after.displayName)} turned on " +
+                "(was ${before.state}, now ${after.state}). " +
+                "Auto-off in $autoOff minutes."
+        } else {
+            if (!on) {
+                HomeAssistantStore.cancelAutoOff(context, entityId)
+            }
+            "${clean(after.displayName)} turned " +
+                (if (on) "on" else "off") +
+                " (was ${before.state}, now ${after.state})."
+        }
     }
 
     // ---- Grid & API providers ----------------------------------

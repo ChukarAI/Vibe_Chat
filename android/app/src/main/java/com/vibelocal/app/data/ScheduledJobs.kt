@@ -59,6 +59,7 @@ object ScheduledJobStore {
                     time = o.optString("time"),
                     daily = o.optBoolean("daily", true),
                     phoneScope = o.optBoolean("phone_scope"),
+                    smartHomeScope = o.optBoolean("smart_home_scope"),
                     modelPath = o.optString("model_path")
                         .takeIf { it.isNotBlank() },
                     enabled = o.optBoolean("enabled", true),
@@ -78,6 +79,7 @@ object ScheduledJobStore {
                     .put("prompt", j.prompt).put("time", j.time)
                     .put("daily", j.daily)
                     .put("phone_scope", j.phoneScope)
+                    .put("smart_home_scope", j.smartHomeScope)
                     .put("model_path", j.modelPath ?: "")
                     .put("enabled", j.enabled)
                     .put("last_run_ms", j.lastRunMs)
@@ -373,7 +375,9 @@ class ScheduledJobService : Service() {
             val tools = container.deviceTools.availableTools()
                 .filter {
                     it != DeviceTool.CRON &&
-                        (job.phoneScope || it != DeviceTool.PHONE)
+                        (job.phoneScope || it != DeviceTool.PHONE) &&
+                        (job.smartHomeScope ||
+                            it != DeviceTool.SMART_HOME)
                 }
             val toolNames = tools.flatMap { it.specs }
                 .map { it.name }.toSet()
@@ -416,6 +420,7 @@ class ScheduledJobService : Service() {
                 val result = container.deviceTools.execute(
                     call,
                     preauthorizedPhone = job.phoneScope,
+                    preauthorizedSmartHome = job.smartHomeScope,
                     visionModel = visionModel,
                 )
                 val stepShot = container.deviceTools

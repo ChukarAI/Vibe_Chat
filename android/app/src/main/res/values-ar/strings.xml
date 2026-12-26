@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">مزود API</string>
     <string name="connectors_grid_title">Grid ومزودو API</string>
     <string name="connectors_grid_body">دع النموذج يطلب من أجهزة Vibe Grid لديك قدرات لا يملكها: توليد الصور، الكلام، نموذج أكبر. الجهاز المحلي القادر على المهمة ينفذها دائمًا. مزودو API الذين تضيفهم في Grid ← مزودو API هم مجرد احتياطي، وكل مكالمة خارجية ما زالت تطلب سماحك أولًا، مع عرض المزود والمطالبة. لا تظهر المفاتيح للنموذج أبدًا.</string>
+    <string name="connectors_smart_home_title">المنزل الذكي</string>
+    <string name="connectors_smart_home_body">تحكم في أجهزة Home Assistant، بما فيها أجهزة Matter المقترنة داخل Home Assistant. كل تحكم يطلب إذنك أولا. الأجهزة الحرارية مثل الغلاية تحتاج أيضا مؤقت إيقاف تلقائي. الرمز مشفر على هذا الهاتف ولا يظهر للنموذج أبدا.</string>
+    <string name="smart_home_url">رابط Home Assistant</string>
+    <string name="smart_home_token">رمز وصول طويل الأمد</string>
+    <string name="smart_home_test">اختبار الاتصال</string>
     <string name="chat_phone_control_body">يريد النموذج فعل هذا:\n\n%1$s</string>
     <string name="chat_phone_control_allow">سماح</string>
     <string name="chat_phone_control_deny">رفض</string>

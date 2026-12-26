@@ -19,6 +19,9 @@ data class ScheduledJob(
     /** true = every day, false = next occurrence only. */
     val daily: Boolean,
     val phoneScope: Boolean,
+    /** Pre-approved smart-home control inside this job
+     * (heating still needs its auto-off timer). */
+    val smartHomeScope: Boolean = false,
     /** Model file to load at fire time; null = last loaded. */
     val modelPath: String?,
     val enabled: Boolean = true,

@@ -697,6 +697,11 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit()
             .putString(KEY_PHONE_USE_SPEED, value).apply()
 
+    var connectorSmartHomeEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_SMART_HOME, false)
+        set(value) = sp.edit()
+            .putBoolean(KEY_CONNECTOR_SMART_HOME, value).apply()
+
     var connectorCronEnabled: Boolean
         get() = sp.getBoolean(KEY_CONNECTOR_CRON, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CRON, value).apply()
@@ -942,6 +947,8 @@ class AppPrefs(context: Context) {
         private const val KEY_PHONE_USE_BUBBLE = "phone_use_bubble"
         private const val KEY_PHONE_USE_SPEED = "phone_use_speed"
         private const val KEY_CONNECTOR_CRON = "connector_cron_enabled"
+        private const val KEY_CONNECTOR_SMART_HOME =
+            "connector_smart_home_enabled"
         private const val KEY_SCHEDULED_JOBS = "scheduled_jobs"
         private const val KEY_GRID_API_PROVIDERS = "grid_api_providers"
         private const val KEY_PROXY_URL = "proxy_url"

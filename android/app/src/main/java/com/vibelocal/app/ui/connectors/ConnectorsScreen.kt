@@ -59,6 +59,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.vibelocal.app.data.DeviceTool
+import kotlinx.coroutines.launch
 import com.vibelocal.app.ui.common.EmptyHint
 import com.vibelocal.app.ui.common.InfoBanner
 import com.vibelocal.app.ui.common.BackTopBar
@@ -381,6 +382,111 @@ fun ConnectorsScreen(
                                                 )
                                             },
                                         )
+                                    }
+                                    if (row.tool ==
+                                        DeviceTool.SMART_HOME
+                                    ) {
+                                        var haUrl by remember {
+                                            mutableStateOf(
+                                                viewModel.smartHomeUrl,
+                                            )
+                                        }
+                                        var haToken by remember {
+                                            mutableStateOf("")
+                                        }
+                                        var haStatus by remember {
+                                            mutableStateOf("")
+                                        }
+                                        val scope =
+                                            androidx.compose.runtime
+                                                .rememberCoroutineScope()
+                                        TextField(
+                                            value = haUrl,
+                                            onValueChange = {
+                                                haUrl = it
+                                            },
+                                            label = {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .smart_home_url,
+                                                    ),
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        )
+                                        TextField(
+                                            value = haToken,
+                                            onValueChange = {
+                                                haToken = it
+                                            },
+                                            label = {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .smart_home_token,
+                                                    ),
+                                                )
+                                            },
+                                            visualTransformation =
+                                                androidx.compose.ui
+                                                    .text.input
+                                                    .PasswordVisualTransformation(),
+                                            modifier = Modifier
+                                                .fillMaxWidth(),
+                                        )
+                                        Row(
+                                            horizontalArrangement =
+                                                Arrangement
+                                                    .spacedBy(8.dp),
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    viewModel
+                                                        .saveSmartHome(
+                                                            haUrl,
+                                                            haToken,
+                                                        )
+                                                    haToken = ""
+                                                    haStatus = "saved"
+                                                },
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .common_save,
+                                                    ),
+                                                )
+                                            }
+                                            TextButton(
+                                                onClick = {
+                                                    scope.launch {
+                                                        haStatus =
+                                                            viewModel
+                                                                .testSmartHome()
+                                                    }
+                                                },
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        R.string
+                                                            .smart_home_test,
+                                                    ),
+                                                )
+                                            }
+                                        }
+                                        if (haStatus.isNotBlank()) {
+                                            Text(
+                                                text = haStatus,
+                                                style = MaterialTheme
+                                                    .typography
+                                                    .bodySmall,
+                                                color = MaterialTheme
+                                                    .colorScheme
+                                                    .onSurfaceVariant,
+                                            )
+                                        }
                                     }
                                     if (row.tool == DeviceTool.PHONE) {
                                         var allowlist by remember {
@@ -1046,6 +1152,7 @@ private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
     DeviceTool.GRID -> R.drawable.ic_keyline_grid_2x2
     DeviceTool.CRON -> R.drawable.ic_keyline_calendar
+    DeviceTool.SMART_HOME -> R.drawable.ic_keyline_plug_zap
 }
 
 private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
@@ -1060,6 +1167,7 @@ private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.PHONE -> R.string.connectors_phone_title
     DeviceTool.GRID -> R.string.connectors_grid_title
     DeviceTool.CRON -> R.string.cron_title
+    DeviceTool.SMART_HOME -> R.string.connectors_smart_home_title
 }
 
 private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
@@ -1074,6 +1182,7 @@ private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.PHONE -> R.string.connectors_phone_body
     DeviceTool.GRID -> R.string.connectors_grid_body
     DeviceTool.CRON -> R.string.cron_body
+    DeviceTool.SMART_HOME -> R.string.connectors_smart_home_body
 }
 
 private fun toolStatusRes(row: DeviceToolUiState): Int =

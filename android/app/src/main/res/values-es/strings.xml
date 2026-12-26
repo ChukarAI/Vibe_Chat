@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">Proveedor API</string>
     <string name="connectors_grid_title">Grid y proveedores API</string>
     <string name="connectors_grid_body">Permite al modelo pedir a tus dispositivos Vibe Grid capacidades que no tiene: generación de imágenes, voz, un modelo mayor. Un dispositivo local que puede hacer la tarea siempre la ejecuta. Los proveedores API que añades en Grid → Proveedores API son solo un respaldo, y cada llamada externa sigue pidiendo tu permiso primero, mostrando el proveedor y el prompt. Las claves nunca se muestran al modelo.</string>
+    <string name="connectors_smart_home_title">Hogar inteligente</string>
+    <string name="connectors_smart_home_body">Controla dispositivos de Home Assistant, incluidos los Matter emparejados en Home Assistant. Cada control pide primero tu permiso. Los aparatos de calor como un hervidor también necesitan apagado automático. El token se cifra en este teléfono y nunca se muestra al modelo.</string>
+    <string name="smart_home_url">URL de Home Assistant</string>
+    <string name="smart_home_token">Token de acceso de larga duración</string>
+    <string name="smart_home_test">Probar conexión</string>
     <string name="chat_phone_control_body">El modelo quiere hacer esto:\n\n%1$s</string>
     <string name="chat_phone_control_allow">Permitir</string>
     <string name="chat_phone_control_deny">Denegar</string>

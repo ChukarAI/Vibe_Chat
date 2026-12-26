@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">API प्रदाता</string>
     <string name="connectors_grid_title">Grid और API प्रदाता</string>
     <string name="connectors_grid_body">model को उन क्षमताओं के लिए अपने Vibe Grid डिवाइस से पूछने दें जो उसके पास नहीं हैं — छवि जनरेशन, वाक्, बड़ा model। कार्य कर सकने वाला स्थानीय डिवाइस हमेशा उसे चलाता है। Grid → API प्रदाताओं में आपके जोड़े API प्रदाता केवल फ़ॉलबैक हैं, और हर बाहरी कॉल फिर भी प्रदाता और प्रॉम्प्ट दिखाते हुए पहले आपकी अनुमति माँगती है। कुंजियाँ model को कभी नहीं दिखाई जातीं।</string>
+    <string name="connectors_smart_home_title">स्मार्ट होम</string>
+    <string name="connectors_smart_home_body">Home Assistant डिवाइस नियंत्रित करें, जिनमें Home Assistant में जोड़े गए Matter डिवाइस भी शामिल हैं। हर नियंत्रण पहले आपकी अनुमति माँगता है। केतली जैसे हीटिंग उपकरणों के लिए ऑटो-ऑफ टाइमर भी चाहिए। टोकन इसी फोन पर एन्क्रिप्ट रहता है और मॉडल को कभी नहीं दिखता।</string>
+    <string name="smart_home_url">Home Assistant URL</string>
+    <string name="smart_home_token">लंबी अवधि का एक्सेस टोकन</string>
+    <string name="smart_home_test">कनेक्शन जाँचें</string>
     <string name="chat_phone_control_body">model यह करना चाहता है:\n\n%1$s</string>
     <string name="chat_phone_control_allow">अनुमति दें</string>
     <string name="chat_phone_control_deny">अस्वीकार करें</string>

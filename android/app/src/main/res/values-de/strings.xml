@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">API-Anbieter</string>
     <string name="connectors_grid_title">Grid &amp; API-Anbieter</string>
     <string name="connectors_grid_body">Lass das Modell deine Vibe-Grid-Geräte um Fähigkeiten bitten, die es nicht hat – Bildgenerierung, Sprache, ein größeres Modell. Ein lokales Gerät, das die Aufgabe erledigen kann, führt sie immer aus. API-Anbieter, die du in Grid → API-Anbieter hinzufügst, sind nur ein Fallback, und jeder externe Aufruf fragt trotzdem zuerst nach deiner Erlaubnis und zeigt Anbieter und Prompt. Schlüssel werden dem Modell nie gezeigt.</string>
+    <string name="connectors_smart_home_title">Smart Home</string>
+    <string name="connectors_smart_home_body">Steuere Home-Assistant-Geräte, auch Matter-Geräte, die in Home Assistant gekoppelt sind. Jede Steuerung fragt zuerst um deine Erlaubnis. Heizgeräte wie ein Wasserkocher brauchen zusätzlich einen Auto-Aus-Timer. Das Token wird auf diesem Telefon verschlüsselt und nie dem Modell gezeigt.</string>
+    <string name="smart_home_url">Home-Assistant-URL</string>
+    <string name="smart_home_token">Langlebiges Zugriffstoken</string>
+    <string name="smart_home_test">Verbindung testen</string>
     <string name="chat_phone_control_body">Das Modell möchte Folgendes tun:\n\n%1$s</string>
     <string name="chat_phone_control_allow">Erlauben</string>
     <string name="chat_phone_control_deny">Ablehnen</string>

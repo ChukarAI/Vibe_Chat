@@ -813,6 +813,11 @@
     <string name="chat_grid_api_confirm_title">API 提供商</string>
     <string name="connectors_grid_title">Grid 与 API 提供商</string>
     <string name="connectors_grid_body">让模型向您的 Vibe Grid 设备请求它不具备的能力 — 图像生成、语音、更大的模型。能完成任务的本地设备始终由它运行。您在 Grid → API 提供商中添加的 API 提供商仅作回退，每次外部调用仍会先请求您的允许，并显示提供商和提示词。密钥绝不向模型展示。</string>
+    <string name="connectors_smart_home_title">智能家居</string>
+    <string name="connectors_smart_home_body">控制 Home Assistant 设备，包括已配对到 Home Assistant 的 Matter 设备。每次控制都会先征求你的允许。电水壶等加热设备还需要自动关闭定时。令牌在本机加密，永不向模型显示。</string>
+    <string name="smart_home_url">Home Assistant 地址</string>
+    <string name="smart_home_token">长期访问令牌</string>
+    <string name="smart_home_test">测试连接</string>
     <string name="chat_phone_control_body">模型想要这样做：\n\n%1$s</string>
     <string name="chat_phone_control_allow">允许</string>
     <string name="chat_phone_control_deny">拒绝</string>
