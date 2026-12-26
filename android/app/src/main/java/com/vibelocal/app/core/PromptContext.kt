@@ -27,6 +27,7 @@ enum class PromptConnector {
     GMAIL,
     PHONE,
     GRID,
+    CRON,
 }
 
 data class PromptContextNeeds(
@@ -234,6 +235,17 @@ private fun directNeeds(text: String): PromptContextNeeds {
             "مدل بزرگتر", "مدل بزرگ تر", "مدل قوی تر", "مدل دیگه", "مدل دیگر",
         )
     ) connectors += PromptConnector.GRID
+
+    if (containsAny(
+            text,
+            "schedule a job", "scheduled job", "every day at",
+            "every night at", "cron", "at 2am", "at 2 am",
+            "while i sleep", "overnight",
+            "زمان بندی کن", "زمانبندی", "کرون", "هر روز ساعت",
+            "هر شب ساعت", "ساعت ۲ شب", "ساعت دو شب",
+            "وقتی خوابم", "نصف شب انجام", "کار زمان بندی شده",
+        )
+    ) connectors += PromptConnector.CRON
 
     val profilePhoto = containsAny(
         text,

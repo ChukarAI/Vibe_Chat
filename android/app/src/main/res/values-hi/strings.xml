@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">संतुलित</string>
     <string name="pals_expressiveness_expressive">अभिव्यंजक</string>
     <string name="chat_voice_model_listening">मॉडल सुन रहा है…</string>
+    <string name="cron_title">निर्धारित कार्य</string>
+    <string name="cron_body">मॉडल तय समय पर जागकर आपके द्वारा स्वीकृत कार्य करता है।</string>
+    <string name="cron_running">निर्धारित कार्य चल रहा है</string>
+    <string name="cron_stop">रोकें</string>
 </resources>

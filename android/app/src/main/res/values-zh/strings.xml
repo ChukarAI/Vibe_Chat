@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">均衡</string>
     <string name="pals_expressiveness_expressive">丰富</string>
     <string name="chat_voice_model_listening">模型正在聆听…</string>
+    <string name="cron_title">定时任务</string>
+    <string name="cron_body">模型会在设定时间唤醒并执行你批准的任务。</string>
+    <string name="cron_running">正在运行定时任务</string>
+    <string name="cron_stop">停止</string>
 </resources>

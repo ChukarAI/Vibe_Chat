@@ -268,6 +268,35 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             ),
         ),
     ),
+    CRON(
+        listOf(
+            ToolSpec(
+                name = "cron_create",
+                description = "Create a scheduled agent job that " +
+                    "wakes the model at a local time and runs a " +
+                    "prompt, optionally with pre-approved phone " +
+                    "control. The user must Allow the exact job " +
+                    "first. time is HH:mm 24h, daily true/false.",
+                argumentsHint = "{\"title\":\"Night download\"," +
+                    "\"time\":\"02:00\",\"daily\":true," +
+                    "\"phone_scope\":true," +
+                    "\"prompt\":\"Open the download manager, " +
+                    "turn internet on, resume downloads\" }",
+            ),
+            ToolSpec(
+                name = "cron_list",
+                description = "List scheduled agent jobs with " +
+                    "their last result.",
+                argumentsHint = "{}",
+            ),
+            ToolSpec(
+                name = "cron_cancel",
+                description = "Cancel a scheduled job by id " +
+                    "from cron_list.",
+                argumentsHint = "{\"id\":\"...\"}",
+            ),
+        ),
+    ),
     ;
 
     val spec: ToolSpec get() = specs.first()
@@ -287,6 +316,7 @@ enum class DeviceTool(val specs: List<ToolSpec>) {
             GMAIL -> "Gmail"
             PHONE -> "Phone control"
             GRID -> "Grid & API providers"
+            CRON -> "Scheduled jobs"
         }
 }
 
@@ -317,6 +347,7 @@ class DeviceTools(
         DeviceTool.GMAIL -> prefs.connectorGmailEnabled
         DeviceTool.PHONE -> prefs.connectorPhoneControlEnabled
         DeviceTool.GRID -> prefs.connectorGridEnabled
+        DeviceTool.CRON -> prefs.connectorCronEnabled
     }
 
     fun setEnabled(tool: DeviceTool, enabled: Boolean) {
@@ -340,6 +371,12 @@ class DeviceTools(
             DeviceTool.PHONE ->
                 prefs.connectorPhoneControlEnabled = enabled
             DeviceTool.GRID -> prefs.connectorGridEnabled = enabled
+            DeviceTool.CRON -> {
+                prefs.connectorCronEnabled = enabled
+                if (enabled) {
+                    ScheduledJobStore.rearmAll(context)
+                }
+            }
         }
     }
 
@@ -377,6 +414,7 @@ class DeviceTools(
         // API provider are reached over the network, and
         // external calls still need the user's Allow.
         DeviceTool.GRID -> null
+        DeviceTool.CRON -> null
     }
 
     /**
@@ -407,6 +445,7 @@ class DeviceTools(
         // provider can actually serve a capability is answered
         // per call by grid_list/grid_run, honestly.
         DeviceTool.GRID -> true
+        DeviceTool.CRON -> true
         DeviceTool.FILES -> if (Build.VERSION.SDK_INT >= 30) {
             Environment.isExternalStorageManager()
         } else {
@@ -556,7 +595,10 @@ class DeviceTools(
         else -> "available"
     }
 
-    suspend fun execute(call: ToolCall): String = withContext(Dispatchers.IO) {
+    suspend fun execute(
+        call: ToolCall,
+        preauthorizedPhone: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
         val tool = DeviceTool.entries.firstOrNull { entry ->
             entry.specs.any { it.name == call.tool }
         } ?: return@withContext "Unknown tool: ${call.tool}"
@@ -593,7 +635,9 @@ class DeviceTools(
                     "only reads public web pages."
             }
         }
-        if (tool == DeviceTool.PHONE || tool == DeviceTool.WEB) {
+        if ((tool == DeviceTool.PHONE && !preauthorizedPhone) ||
+            tool == DeviceTool.WEB
+        ) {
             // Every phone action — reading the screen included
             // — and every web search/fetch waits for the
             // user's explicit Allow. The web half is the
@@ -678,6 +722,9 @@ class DeviceTools(
                 "files_read" -> filesRead(call)
                 "reminder_set" -> reminderSet(call)
                 "reminder_list" -> reminderList()
+                "cron_create" -> cronCreate(call)
+                "cron_list" -> cronList()
+                "cron_cancel" -> cronCancel(call)
                 "grid_list" -> gridList()
                 "grid_run" -> gridRun(call)
                 "location_current" -> locationCurrent()
@@ -759,6 +806,21 @@ class DeviceTools(
             }
             "web_fetch" -> if (call.stringArg("url") == null) {
                 "web_fetch needs a url."
+            } else {
+                null
+            }
+            "cron_create" -> when {
+                call.stringArg("title") == null ->
+                    "cron_create needs a title."
+                call.stringArg("prompt") == null ->
+                    "cron_create needs a prompt."
+                !com.vibelocal.app.core.validJobTime(
+                    call.stringArg("time").orEmpty(),
+                ) -> "cron_create needs time as HH:mm (24h)."
+                else -> null
+            }
+            "cron_cancel" -> if (call.stringArg("id") == null) {
+                "cron_cancel needs an id from cron_list."
             } else {
                 null
             }
@@ -1402,6 +1464,84 @@ class DeviceTools(
         return "Pending reminders:\n" + pending.joinToString("\n") {
             "- ${clean(it.title)} · ${formatDateTime(it.fireAtMs)}"
         }
+    }
+
+    // ---- Scheduled jobs (cron) -----------------------------
+    // Creation is the approval moment: the exact job (time,
+    // prompt, phone scope) is shown and the user Allows it.
+    // Inside the job, phone actions then run without a fresh
+    // Allow, bounded by that scope.
+
+    private suspend fun cronCreate(call: ToolCall): String {
+        val job = com.vibelocal.app.core.ScheduledJob(
+            id = ScheduledJobStore.newId(),
+            title = clean(call.stringArg("title").orEmpty()),
+            prompt = call.stringArg("prompt").orEmpty().take(2000),
+            time = call.stringArg("time").orEmpty(),
+            daily = call.arguments["daily"] != "false",
+            phoneScope = call.arguments["phone_scope"] == "true",
+            modelPath = prefs.lastLoadedModelPath,
+        )
+        if (job.phoneScope &&
+            !(isEnabled(DeviceTool.PHONE) &&
+                hasPermission(DeviceTool.PHONE))
+        ) {
+            return "Phone control is off or its accessibility " +
+                "service is not on, so a job with phone scope " +
+                "cannot run. Ask the user to enable Phone " +
+                "control in Connectors first."
+        }
+        val allowed = ToolConfirmationGate.confirm(
+            context,
+            ToolConfirmationGate.Kind.PHONE,
+            "Create scheduled job \"${job.title}\" at " +
+                "${job.time}${if (job.daily) " every day" else " once"}?" +
+                "\n\nPrompt: \"${job.prompt}\"" +
+                if (job.phoneScope) {
+                    "\n\nPhone control is pre-approved " +
+                        "inside this job only (never " +
+                        "passwords or payments)."
+                } else {
+                    ""
+                },
+            "Create a scheduled job",
+            appForeground,
+        )
+        if (!allowed) {
+            return "The user did not allow creating this " +
+                "scheduled job. Do not retry it."
+        }
+        ScheduledJobStore.add(context, prefs, job)
+        return "Scheduled job created: \"${job.title}\" at " +
+            "${job.time}${if (job.daily) " daily" else ""} " +
+            "(id ${job.id}). It wakes the model then; " +
+            "exact timing needs the exact-alarm grant, " +
+            "otherwise it may run minutes late."
+    }
+
+    private fun cronList(): String {
+        val jobs = ScheduledJobStore.list(prefs)
+        if (jobs.isEmpty()) return "No scheduled jobs."
+        return "Scheduled jobs:\n" + jobs.joinToString("\n") {
+            "- ${clean(it.title)} · ${it.time}" +
+                (if (it.daily) " daily" else " once") +
+                (if (it.phoneScope) " · phone scope" else "") +
+                (if (it.enabled) "" else " · done/off") +
+                " · id ${it.id}" +
+                if (it.lastResult.isNotBlank()) {
+                    "\n  last: ${clean(it.lastResult).take(200)}"
+                } else {
+                    ""
+                }
+        }
+    }
+
+    private fun cronCancel(call: ToolCall): String {
+        val id = call.stringArg("id") ?: return "cron_cancel needs an id."
+        val exists = ScheduledJobStore.list(prefs).any { it.id == id }
+        if (!exists) return "No scheduled job with id $id."
+        ScheduledJobStore.remove(context, prefs, id)
+        return "Scheduled job cancelled."
     }
 
     // ---- Grid & API providers ----------------------------------

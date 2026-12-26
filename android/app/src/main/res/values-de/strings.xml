@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">Ausgewogen</string>
     <string name="pals_expressiveness_expressive">Ausdrucksstark</string>
     <string name="chat_voice_model_listening">Das Modell hört zu…</string>
+    <string name="cron_title">Geplante Aufgaben</string>
+    <string name="cron_body">Das Modell wacht zur gesetzten Zeit auf und führt die genehmigte Aufgabe aus.</string>
+    <string name="cron_running">Geplante Aufgabe läuft</string>
+    <string name="cron_stop">Stopp</string>
 </resources>

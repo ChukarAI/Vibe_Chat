@@ -8,7 +8,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.data.ConnectorServer
+import com.vibelocal.app.core.ScheduledJob
 import com.vibelocal.app.data.DeviceTool
+import com.vibelocal.app.data.ScheduledJobStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,6 +27,7 @@ data class DeviceToolUiState(
 data class ConnectorsUiState(
     val servers: List<ConnectorServer> = emptyList(),
     val deviceTools: List<DeviceToolUiState> = emptyList(),
+    val jobs: List<ScheduledJob> = emptyList(),
 )
 
 class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
@@ -39,6 +42,7 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
     fun refresh() {
         _state.update {
             it.copy(
+                jobs = ScheduledJobStore.list(container.prefs),
                 deviceTools = DeviceTool.entries.map { tool ->
                     DeviceToolUiState(
                         tool = tool,
@@ -69,6 +73,13 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
      * backgrounded, so their toggles ask for it up front. */
     fun needsNotificationPermission(tool: DeviceTool): Boolean =
         container.deviceTools.needsNotificationPermission(tool)
+
+    fun cancelJob(id: String) {
+        ScheduledJobStore.remove(
+            container.appContext, container.prefs, id,
+        )
+        refresh()
+    }
 
     fun saveServer(server: ConnectorServer) {
         viewModelScope.launch {

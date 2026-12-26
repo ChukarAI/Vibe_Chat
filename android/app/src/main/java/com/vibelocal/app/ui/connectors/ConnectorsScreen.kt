@@ -427,6 +427,40 @@ fun ConnectorsScreen(
                     if (rowTools.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+            if (state.jobs.isNotEmpty()) {
+                item {
+                    Text(
+                        text = stringResource(R.string.cron_title),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+                items(state.jobs, key = { it.id }) { job ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "${job.time} · ${job.title}",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            if (job.lastResult.isNotBlank()) {
+                                Text(
+                                    text = job.lastResult.take(160),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                        }
+                        TextButton(onClick = {
+                            viewModel.cancelJob(job.id)
+                        }) {
+                            Text(stringResource(R.string.cron_stop))
+                        }
+                    }
+                }
+            }
             item {
                 Spacer(Modifier.height(8.dp))
                 Text(
@@ -769,6 +803,7 @@ private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.GMAIL -> R.drawable.ic_keyline_mail
     DeviceTool.PHONE -> R.drawable.ic_keyline_smartphone
     DeviceTool.GRID -> R.drawable.ic_keyline_grid_2x2
+    DeviceTool.CRON -> R.drawable.ic_keyline_calendar
 }
 
 private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
@@ -782,6 +817,7 @@ private fun toolTitleRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.GMAIL -> R.string.connectors_gmail_title
     DeviceTool.PHONE -> R.string.connectors_phone_title
     DeviceTool.GRID -> R.string.connectors_grid_title
+    DeviceTool.CRON -> R.string.cron_title
 }
 
 private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
@@ -795,6 +831,7 @@ private fun toolBodyRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.GMAIL -> R.string.connectors_gmail_body
     DeviceTool.PHONE -> R.string.connectors_phone_body
     DeviceTool.GRID -> R.string.connectors_grid_body
+    DeviceTool.CRON -> R.string.cron_body
 }
 
 private fun toolStatusRes(row: DeviceToolUiState): Int =

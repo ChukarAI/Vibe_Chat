@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">バランス</string>
     <string name="pals_expressiveness_expressive">豊か</string>
     <string name="chat_voice_model_listening">モデルが聞いています…</string>
+    <string name="cron_title">スケジュール済みタスク</string>
+    <string name="cron_body">モデルが設定時刻に起きて、承認したタスクを実行します。</string>
+    <string name="cron_running">スケジュール済みタスクを実行中</string>
+    <string name="cron_stop">停止</string>
 </resources>

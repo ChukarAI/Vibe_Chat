@@ -1699,4 +1699,8 @@
     <string name="pals_expressiveness_balanced">متعادل</string>
     <string name="pals_expressiveness_expressive">پربیان</string>
     <string name="chat_voice_model_listening">مدل دارد گوش می‌دهد…</string>
+    <string name="cron_title">کارهای زمان‌بندی‌شده</string>
+    <string name="cron_body">مدل سر ساعت بیدار می‌شود و کاری را که تأیید کرده‌ای انجام می‌دهد. زمان دقیق نیازمند اجازه زنگ دقیق است.</string>
+    <string name="cron_running">در حال انجام کار زمان‌بندی‌شده</string>
+    <string name="cron_stop">توقف</string>
 </resources>

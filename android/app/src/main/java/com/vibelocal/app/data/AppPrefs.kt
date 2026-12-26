@@ -669,6 +669,15 @@ class AppPrefs(context: Context) {
      * fallback, encoded by core/GridRouting.kt
      * (formatGridApiProviders). Contains API keys: never log
      * this value or show it to the model. */
+    var connectorCronEnabled: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_CRON, false)
+        set(value) = sp.edit().putBoolean(KEY_CONNECTOR_CRON, value).apply()
+
+    /** Scheduled agent jobs JSON (data/ScheduledJobs.kt). */
+    var scheduledJobs: String
+        get() = sp.getString(KEY_SCHEDULED_JOBS, "[]") ?: "[]"
+        set(value) = sp.edit().putString(KEY_SCHEDULED_JOBS, value).apply()
+
     var gridApiProviders: String
         get() = sp.getString(KEY_GRID_API_PROVIDERS, "") ?: ""
         set(value) = sp.edit()
@@ -900,6 +909,8 @@ class AppPrefs(context: Context) {
             "connector_phone_control_enabled"
         private const val KEY_CONNECTOR_REMINDER_LIST = "connector_reminder_list"
         private const val KEY_CONNECTOR_GRID = "connector_grid_enabled"
+        private const val KEY_CONNECTOR_CRON = "connector_cron_enabled"
+        private const val KEY_SCHEDULED_JOBS = "scheduled_jobs"
         private const val KEY_GRID_API_PROVIDERS = "grid_api_providers"
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"

@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">متوازن</string>
     <string name="pals_expressiveness_expressive">معبّر</string>
     <string name="chat_voice_model_listening">النموذج يستمع…</string>
+    <string name="cron_title">المهام المجدولة</string>
+    <string name="cron_body">يستيقظ النموذج في الوقت المحدد وينفذ المهمة التي وافقت عليها.</string>
+    <string name="cron_running">جارٍ تنفيذ المهمة المجدولة</string>
+    <string name="cron_stop">إيقاف</string>
 </resources>

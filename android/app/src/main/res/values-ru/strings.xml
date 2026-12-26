@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">Сбалансированно</string>
     <string name="pals_expressiveness_expressive">Выразительно</string>
     <string name="chat_voice_model_listening">Модель слушает…</string>
+    <string name="cron_title">Запланированные задачи</string>
+    <string name="cron_body">Модель просыпается в заданное время и выполняет одобренную задачу.</string>
+    <string name="cron_running">Выполняется запланированная задача</string>
+    <string name="cron_stop">Стоп</string>
 </resources>

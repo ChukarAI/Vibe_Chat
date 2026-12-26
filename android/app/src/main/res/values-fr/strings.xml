@@ -1693,4 +1693,8 @@
     <string name="pals_expressiveness_balanced">Équilibrée</string>
     <string name="pals_expressiveness_expressive">Expressive</string>
     <string name="chat_voice_model_listening">Le modèle écoute…</string>
+    <string name="cron_title">Tâches planifiées</string>
+    <string name="cron_body">Le modèle se réveille à l’heure fixée et exécute la tâche approuvée.</string>
+    <string name="cron_running">Tâche planifiée en cours</string>
+    <string name="cron_stop">Arrêter</string>
 </resources>

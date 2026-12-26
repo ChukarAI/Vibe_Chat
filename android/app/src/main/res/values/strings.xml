@@ -1778,4 +1778,8 @@
     <string name="pals_expressiveness_balanced">Balanced</string>
     <string name="pals_expressiveness_expressive">Expressive</string>
     <string name="chat_voice_model_listening">Listening with the model…</string>
+    <string name="cron_title">Scheduled jobs</string>
+    <string name="cron_body">The model wakes at the set time and runs the job you approved. Exact timing needs the exact-alarm grant.</string>
+    <string name="cron_running">Running scheduled job</string>
+    <string name="cron_stop">Stop</string>
 </resources>
