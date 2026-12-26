@@ -172,6 +172,18 @@ fun main() {
         decodeWebBytes(persian.toByteArray(Charsets.UTF_8), null) == persian,
     )
 
+    val lite = parseSearchResults(
+        "<a href=\"//duckduckgo.com/l/?uddg=" +
+            "https%3A%2F%2Fexample.com%2Fa\" class='result-link'>Lite Title</a>" +
+            "<td class='result-snippet'>Lite snippet</td>",
+        5,
+    )
+    check(
+        "lite results parse",
+        lite.size == 1 && lite[0].url == "https://example.com/a" &&
+            lite[0].snippet == "Lite snippet",
+    )
+
     println("web-text: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

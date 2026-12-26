@@ -383,6 +383,16 @@ private val RESULT_SNIPPET = Regex(
     """<a[^>]+class="result__snippet"[^>]*>(.*?)</a>""",
     RegexOption.DOT_MATCHES_ALL,
 )
+// lite.duckduckgo.com shape: the fallback endpoint when the
+// html endpoint answers a block/captcha page with no results.
+private val LITE_LINK = Regex(
+    """<a[^>]+class=['"]result-link['"][^>]+href=['"]([^'"]+)['"][^>]*>(.*?)</a>""",
+    RegexOption.DOT_MATCHES_ALL,
+)
+private val LITE_SNIPPET = Regex(
+    """<td[^>]+class=['"]result-snippet['"][^>]*>(.*?)</td>""",
+    RegexOption.DOT_MATCHES_ALL,
+)
 
 /**
  * Parse a DuckDuckGo HTML results page (no API key needed).
@@ -392,6 +402,24 @@ private val RESULT_SNIPPET = Regex(
  * had none onto the wrong title.
  */
 fun parseSearchResults(html: String, limit: Int): List<WebSearchHit> {
+    val lite = LITE_LINK.findAll(html).toList()
+    if (lite.isNotEmpty()) {
+        return lite.mapIndexed { i, m ->
+            val segmentEnd = lite.getOrNull(i + 1)?.range?.first
+                ?: html.length
+            val segment = html.substring(m.range.last + 1, segmentEnd)
+            WebSearchHit(
+                title = htmlToText(m.groupValues[2]),
+                url = unwrapSearchRedirect(
+                    decodeEntities(m.groupValues[1]),
+                ),
+                snippet = LITE_SNIPPET.find(segment)
+                    ?.let { htmlToText(it.groupValues[1]) }
+                    .orEmpty(),
+            )
+        }.filter { it.title.isNotBlank() && it.url.startsWith("http") }
+            .take(limit)
+    }
     val links = RESULT_LINK.findAll(html).toList()
     return links.mapIndexed { i, m ->
         val segmentEnd = links.getOrNull(i + 1)?.range?.first

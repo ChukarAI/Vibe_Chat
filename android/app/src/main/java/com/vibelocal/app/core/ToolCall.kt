@@ -36,13 +36,19 @@ data class ToolSpec(
 )
 
 fun parseToolCall(content: String, allowedTools: Set<String>): ToolCall? {
-    val text = content.trim()
-    if (!text.startsWith(TOOL_CALL_OPEN) || !text.endsWith(TOOL_CALL_CLOSE)) {
+    // Small models often add a short sentence or a code fence
+    // around the block despite the instruction. One single
+    // block anywhere in the reply still counts; two blocks or
+    // an unknown tool stay refused.
+    val openAt = content.indexOf(TOOL_CALL_OPEN)
+    val closeAt = content.indexOf(TOOL_CALL_CLOSE)
+    if (openAt < 0 || closeAt <= openAt ||
+        content.indexOf(TOOL_CALL_OPEN, openAt + 1) >= 0
+    ) {
         return null
     }
-    val body = text
-        .removePrefix(TOOL_CALL_OPEN)
-        .removeSuffix(TOOL_CALL_CLOSE)
+    val body = content
+        .substring(openAt + TOOL_CALL_OPEN.length, closeAt)
         .trim()
         .removePrefix("```json").removePrefix("```")
         .removeSuffix("```")
@@ -80,9 +86,8 @@ fun parseToolCall(content: String, allowedTools: Set<String>): ToolCall? {
  * [parseToolCall] rightly refuses to execute it.
  */
 fun isToolCallWrapper(content: String): Boolean {
-    val text = content.trim()
-    return text.startsWith(TOOL_CALL_OPEN) &&
-        text.endsWith(TOOL_CALL_CLOSE)
+    return TOOL_CALL_OPEN in content &&
+        TOOL_CALL_CLOSE in content
 }
 
 /** True while [text] could still become a tool call (streaming). */

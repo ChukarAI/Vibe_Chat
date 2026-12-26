@@ -44,6 +44,8 @@ import com.vibelocal.app.core.scanFiles
 import com.vibelocal.app.core.isBlockedAddress
 import com.vibelocal.app.core.isPrivateHost
 import com.vibelocal.app.core.parseSearchResults
+import com.vibelocal.app.core.ExtractResult
+import com.vibelocal.app.core.extractFileText
 import android.accessibilityservice.AccessibilityService
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
@@ -507,18 +509,25 @@ class DeviceTools(
         // cannot access your gallery" (2026-12-20): a small
         // model needs the available state stated plainly,
         // not only the tool spec.
-        val galleryNote = if (
-            PromptConnector.GALLERY in needs.connectors &&
-            isEnabled(DeviceTool.GALLERY) &&
-            hasPermission(DeviceTool.GALLERY)
-        ) {
-            "For this request only: Gallery access is ON " +
-                "and permission is granted. You CAN search " +
-                "the user's photos: call gallery_search " +
-                "(empty query = newest photos) instead of " +
-                "saying you cannot access the gallery."
-        } else {
+        // Every relevant granted connector gets the same
+        // plain statement (gallery was first, 2026-12-20):
+        // small models otherwise refuse access they have.
+        val granted = DeviceTool.entries.filter {
+            it.promptConnector in needs.connectors &&
+                it != DeviceTool.PHONE && it != DeviceTool.GRID &&
+                isEnabled(it) && hasPermission(it)
+        }
+        val galleryNote = if (granted.isEmpty()) {
             null
+        } else {
+            "For this request only: " +
+                granted.joinToString("; ") {
+                    "${it.displayName} access is ON and " +
+                        "permission is granted; call " +
+                        it.specs.joinToString("/") { s -> s.name }
+                } +
+                ". Do not say you cannot access these; " +
+                "use the tool and answer from its result."
         }
         if (unavailable.isEmpty()) {
             return listOfNotNull(galleryNote, gridNote)
@@ -1084,11 +1093,27 @@ class DeviceTools(
         val query = call.stringArg("query")
             ?: return "web_search needs a query."
         val limit = call.intArg("limit", default = 5, range = 1..10)
-        val url = "https://html.duckduckgo.com/html/?q=" +
-            URLEncoder.encode(query, "UTF-8")
-        val hits = parseSearchResults(fetchUrl(url), limit)
-        if (hits.isEmpty()) return "No web results for \"$query\"."
-        return "Web results for \"$query\":\n" + hits.joinToString("\n") {
+        val encoded = URLEncoder.encode(query, "UTF-8")
+        // The html endpoint sometimes answers a block page
+        // with zero parseable results; the lite endpoint is
+        // the same search in a plainer shape. Both fetches
+        // happen only after the user's Allow on this exact
+        // query.
+        var hits = parseSearchResults(
+            fetchUrl("https://html.duckduckgo.com/html/?q=$encoded"),
+            limit,
+        )
+        if (hits.isEmpty()) {
+            hits = parseSearchResults(
+                fetchUrl("https://lite.duckduckgo.com/lite/?q=$encoded"),
+                limit,
+            )
+        }
+        if (hits.isEmpty()) return "No web results for \"$query\". " +
+            "Say so plainly; do not invent results."
+        return "Web results for \"$query\" (cite the source " +
+            "URLs in your answer; claim nothing beyond " +
+            "these results):\n" + hits.joinToString("\n") {
             "- ${clean(it.title)}\n  ${clean(it.url)}" +
                 if (it.snippet.isNotBlank()) {
                     "\n  ${clean(it.snippet)}"
@@ -1118,7 +1143,8 @@ class DeviceTools(
         // resolved addresses on this and every redirect hop.
         val text = htmlToText(fetchUrl(url))
         if (text.isBlank()) return "No readable text at $url."
-        return "Page $url:\n" + text.take(MAX_PAGE_CHARS)
+        return "Page $url (cite this URL in your answer):\n" +
+            text.take(MAX_PAGE_CHARS)
     }
 
     /**
@@ -1293,16 +1319,25 @@ class DeviceTools(
                 "Documents can be read."
         }
         if (!file.isFile) return "No file at $path."
-        val ext = file.extension.lowercase()
-        if (ext !in setOf("txt", "md", "csv", "json", "log")) {
-            return "Refused: .$ext is not a text file the " +
-                "model can read."
-        }
-        if (file.length() > MAX_READ_BYTES) {
+        if (file.length() > MAX_DOC_BYTES) {
             return "Refused: the file is larger than " +
-                "${MAX_READ_BYTES / 1024} KB."
+                "${MAX_DOC_BYTES / (1024 * 1024)} MB."
         }
-        return "File $path:\n" + file.readText().take(MAX_PAGE_CHARS)
+        // Same extractor as chat attachments: txt/md/csv/
+        // html/pdf/docx and the rest, text layer only.
+        return when (val r = extractFileText(
+            file.name, null, file.readBytes(), MAX_PAGE_CHARS,
+        )) {
+            is ExtractResult.Success ->
+                "File $path:\n" + r.text +
+                    if (r.truncated) "\n[file truncated]" else ""
+            ExtractResult.NoText ->
+                "No readable text in $path (a scanned PDF " +
+                    "has no text layer)."
+            ExtractResult.Unsupported ->
+                "Refused: ${file.extension} is not a file " +
+                    "type the model can read."
+        }
     }
 
     // ---- Reminders ---------------------------------------------
@@ -1924,7 +1959,7 @@ class DeviceTools(
         private const val MAX_SCAN_MS = 3_000L
         private const val MAX_FETCH_BYTES = 256 * 1024
         private const val MAX_PAGE_CHARS = 3500
-        private const val MAX_READ_BYTES = 64 * 1024
+        private const val MAX_DOC_BYTES = 10 * 1024 * 1024
 
         private fun reminderPendingIntent(
             context: Context,

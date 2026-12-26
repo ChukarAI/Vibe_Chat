@@ -195,6 +195,16 @@ fun main() {
             promptContextNeeds("Show my recent photos").connectors,
     )
 
+    for ((fa, want) in listOf(
+        "تقویم رو ببین امروز چی دارم" to PromptConnector.CALENDAR,
+        "شماره علی چنده تو مخاطبین" to PromptConnector.CONTACTS,
+        "قیمت دلار چنده سرچ کن" to PromptConnector.WEB,
+        "خبر امروز چیه" to PromptConnector.WEB,
+        "پرونده هام رو ببین" to PromptConnector.FILES,
+        "یادآوری بذار یک ساعت دیگه" to PromptConnector.REMINDERS,
+        "الان کجام" to PromptConnector.LOCATION,
+    )) check("fa trigger $fa", want in promptContextNeeds(fa).connectors)
+
     println("prompt-context: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

@@ -104,10 +104,26 @@ fun main() {
         ),
     )
     check(
-        "prose is not a wrapper",
-        !isToolCallWrapper("Here is <tool_call>{}</tool_call> for you"),
+        "embedded block is a wrapper",
+        isToolCallWrapper("Here is <tool_call>{}</tool_call> for you"),
     )
 
+    check(
+        "prose around one block parses",
+        parseToolCall(
+            "باشه <tool_call>{\"tool\":\"web_search\"," +
+                "\"arguments\":{\"query\":\"قیمت دلار\"}}</tool_call>",
+            setOf("web_search"),
+        )?.stringArg("query") == "قیمت دلار",
+    )
+    check(
+        "two blocks refused",
+        parseToolCall(
+            "<tool_call>{\"tool\":\"web_search\",\"arguments\":{}}</tool_call>" +
+                "<tool_call>{\"tool\":\"web_search\",\"arguments\":{}}</tool_call>",
+            setOf("web_search"),
+        ) == null,
+    )
     check("streaming prefix", looksLikeToolCallStart("<tool"))
     check("streaming full marker", looksLikeToolCallStart("<tool_call>{"))
     check("streaming prose", !looksLikeToolCallStart("Hello <tool_call>"))
