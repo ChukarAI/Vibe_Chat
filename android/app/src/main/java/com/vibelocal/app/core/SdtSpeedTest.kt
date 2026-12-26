@@ -56,7 +56,7 @@ fun parseSdtBenchJson(
         measuredSecs += rows.getJSONObject(i).optDouble("avg_ns") * 3.0 / 1e9
     }
     val loadSecs = (wallSecs - measuredSecs).coerceAtLeast(0.0)
-    return listOf(4, 6).map { threads ->
+    return listOf(2, 4).map { threads ->
         var prefill: Pair<Double, Double>? = null
         var decode: Pair<Double, Double>? = null
         for (i in 0 until rows.length()) {

@@ -379,6 +379,8 @@ pub fn server_args(
     threads_batch: u32,
     cpu_mask: Option<&str>,
     cpu_mask_batch: Option<&str>,
+    cpu_strict: bool,
+    cpu_strict_batch: bool,
 ) -> Vec<String> {
     // Same parallel-chat shape as llama-server: the packaged
     // fork is a modern llama.cpp with --kv-unified (verified in
@@ -411,14 +413,18 @@ pub fn server_args(
     if let Some(mask) = cpu_mask {
         args.push("--cpu-mask".into());
         args.push(mask.to_string());
-        args.push("--cpu-strict".into());
-        args.push("1".into());
+        if cpu_strict {
+            args.push("--cpu-strict".into());
+            args.push("1".into());
+        }
     }
     if let Some(mask) = cpu_mask_batch {
         args.push("--cpu-mask-batch".into());
         args.push(mask.to_string());
-        args.push("--cpu-strict-batch".into());
-        args.push("1".into());
+        if cpu_strict_batch {
+            args.push("--cpu-strict-batch".into());
+            args.push("1".into());
+        }
     }
     args
 }
@@ -697,7 +703,17 @@ mod tests {
 
     #[test]
     fn server_args_match_llama_placement() {
-        let args = server_args("m.gguf", 20130, 2048, 2, 2, Some("c0"), Some("c0"));
+        let args = server_args(
+            "m.gguf",
+            20130,
+            2048,
+            2,
+            2,
+            Some("c0"),
+            Some("c0"),
+            true,
+            true,
+        );
         assert_eq!(
             args,
             vec![
@@ -726,8 +742,15 @@ mod tests {
                 "1",
             ]
         );
-        let args = server_args("m.gguf", 20130, 2048, 4, 6, None, None);
-        assert!(!args.iter().any(|a| a == "--cpu-mask"));
+        // SDT shape: 4 decode threads masked to the 2 big cores,
+        // no strict placement (workers share the mask), prefill
+        // unmasked.
+        let args = server_args("m.gguf", 20130, 2048, 4, 6, Some("c0"), None, false, false);
+        let joined = args.join(" ");
+        assert!(joined.contains("--threads 4"), "{joined}");
+        assert!(joined.contains("--cpu-mask c0"), "{joined}");
+        assert!(!joined.contains("--cpu-strict"), "{joined}");
+        assert!(!joined.contains("--cpu-mask-batch"), "{joined}");
         assert!(!args.iter().any(|a| a == "-ngl"));
         // Streaming flag is explicit both ways.
         let body = completion_body("p", 8, CompletionSampling::default(), true);

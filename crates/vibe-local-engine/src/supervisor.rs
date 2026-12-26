@@ -2513,6 +2513,8 @@ fn ensure_executable(path: &Path) {
         }
     }
 }
+#[cfg(not(unix))]
+fn ensure_executable(_path: &Path) {}
 
 fn worker_loop(
     rx: std::sync::mpsc::Receiver<EngineCommand>,
@@ -3109,7 +3111,7 @@ fn resolve_bitnet_batch_threads_for_host(requested: Option<u32>) -> u32 {
 /// shown is the number spawned.
 fn batch_threads_for(model: &LoadedModel) -> u32 {
     if model.engine == "sdt-server" {
-        sdt_threads(host_topology().cores).1
+        sdt_threads(model.req.n_threads, host_topology().cores).1
     } else if model.engine == "bitnet-server" {
         resolve_bitnet_batch_threads_for_host(model.req.n_threads)
     } else {
@@ -3117,17 +3119,45 @@ fn batch_threads_for(model: &LoadedModel) -> u32 {
     }
 }
 
-/// SDT thread shape: 4 decode / 6 prefill, clamped to the cores
-/// that exist. An explicit user thread setting does not override
-/// it: the generic topology default starved the SDT kernel on
-/// the two performance cores, and an Auto-tune value measured on
-/// a llama.cpp model says nothing about SDT.
-fn sdt_threads(cores: u32) -> (u32, u32) {
+/// SDT thread shape: 4 decode / 6 prefill by default, clamped
+/// to the cores that exist. The phone test options are explicit
+/// 2 or 4 decode threads (Settings n_threads); any other value
+/// is an Auto-tune number measured on a llama.cpp model and
+/// says nothing about SDT, so it keeps the default. Prefill
+/// stays 6 either way.
+fn sdt_threads(requested: Option<u32>, cores: u32) -> (u32, u32) {
     let cores = cores.max(1);
+    let decode = match requested {
+        Some(2) => 2,
+        Some(4) => 4,
+        _ => crate::bitnet::SDT_DECODE_THREADS,
+    };
     (
-        crate::bitnet::SDT_DECODE_THREADS.min(cores),
+        decode.min(cores),
         crate::bitnet::SDT_PREFILL_THREADS.min(cores),
     )
+}
+
+/// SDT decode affinity: always the performance cores when the
+/// topology is known, even when 4 decode threads oversubscribe
+/// the two big cores. The generic mask rule (no mask wider
+/// than the cluster) left SDT unmasked on the phone — metadata
+/// said "no core mask" at 4/6 threads, ui cores 0-5, 5.2 tok/s
+/// (2026-12-26) — so ggml workers migrated onto efficiency
+/// cores every token. Masking to the big cores keeps the kernel
+/// where its bandwidth is; strict placement only applies when
+/// the thread count fits (see load_bitnet_model).
+fn sdt_cpu_mask(topology: &CpuTopology) -> Option<String> {
+    if topology.perf_cores.is_empty() {
+        return None;
+    }
+    let mut mask: u128 = 0;
+    for cpu in &topology.perf_cores {
+        if *cpu < 128 {
+            mask |= 1u128 << cpu;
+        }
+    }
+    (mask != 0).then(|| format!("{mask:x}"))
 }
 
 /// Decode threads a loaded model actually spawned with, by
@@ -3135,7 +3165,7 @@ fn sdt_threads(cores: u32) -> (u32, u32) {
 /// number shown is the number spawned.
 fn decode_threads_for(model: &LoadedModel) -> u32 {
     if model.engine == "sdt-server" {
-        sdt_threads(host_topology().cores).0
+        sdt_threads(model.req.n_threads, host_topology().cores).0
     } else {
         resolve_threads_for_host(model.req.n_threads)
     }
@@ -3713,7 +3743,12 @@ fn parse_proc_stat_nice(stat: &str) -> Option<i32> {
 /// pool is wider than the performance cluster).
 fn masked_perf_cores(model: &LoadedModel) -> Vec<u32> {
     let threads = decode_threads_for(model);
-    if perf_cpu_mask(host_topology(), threads).is_some() {
+    let masked = if model.engine == "sdt-server" {
+        sdt_cpu_mask(host_topology()).is_some()
+    } else {
+        perf_cpu_mask(host_topology(), threads).is_some()
+    };
+    if masked {
         perf_cores_for_host()
     } else {
         Vec::new()
@@ -4676,7 +4711,7 @@ fn load_bitnet_model(
     // resolve_bitnet_batch_threads_topology); the batch mask then
     // only applies when that count still fits the perf cores.
     let (threads, threads_batch) = if is_sdt {
-        sdt_threads(topology.cores)
+        sdt_threads(req.n_threads, topology.cores)
     } else {
         (
             resolve_threads_for_host(req.n_threads),
@@ -4689,8 +4724,24 @@ fn load_bitnet_model(
         req.ctx,
         threads,
         threads_batch,
-        perf_cpu_mask(topology, threads).as_deref(),
-        perf_cpu_mask(topology, threads_batch).as_deref(),
+        if is_sdt {
+            sdt_cpu_mask(topology)
+        } else {
+            perf_cpu_mask(topology, threads)
+        }
+        .as_deref(),
+        // SDT prefill keeps spreading (6 threads); only decode
+        // is masked to the big cores.
+        if is_sdt {
+            None
+        } else {
+            perf_cpu_mask(topology, threads_batch)
+        }
+        .as_deref(),
+        // Strict placement only when workers fit the cluster;
+        // 4 SDT threads on 2 big cores share by mask alone.
+        threads as usize <= topology.perf_cores.len(),
+        threads_batch as usize <= topology.perf_cores.len(),
     ) {
         cmd.arg(arg);
     }
@@ -7357,10 +7408,29 @@ mod tests {
 
     #[test]
     fn sdt_threads_are_four_decode_six_prefill() {
-        assert_eq!(sdt_threads(8), (4, 6));
-        assert_eq!(sdt_threads(16), (4, 6));
-        assert_eq!(sdt_threads(2), (2, 2), "clamped to cores that exist");
-        assert_eq!(sdt_threads(0), (1, 1));
+        assert_eq!(sdt_threads(None, 8), (4, 6));
+        assert_eq!(sdt_threads(None, 16), (4, 6));
+        // Phone test options: explicit 2 or 4 decode threads.
+        assert_eq!(sdt_threads(Some(2), 8), (2, 6));
+        assert_eq!(sdt_threads(Some(4), 8), (4, 6));
+        // Other values are llama.cpp Auto-tune numbers: ignored.
+        assert_eq!(sdt_threads(Some(6), 8), (4, 6));
+        assert_eq!(sdt_threads(None, 2), (2, 2), "clamped to cores that exist");
+        assert_eq!(sdt_threads(None, 0), (1, 1));
+    }
+
+    #[test]
+    fn sdt_mask_covers_big_cores_even_oversubscribed() {
+        let topology = CpuTopology {
+            cores: 8,
+            perf_cores: vec![6, 7],
+        };
+        // 4 decode threads on 2 big cores: generic rule drops
+        // the mask, SDT keeps it (phone 2026-12-26: no core
+        // mask, 5.2 tok/s).
+        assert_eq!(perf_cpu_mask(&topology, 4), None);
+        assert_eq!(sdt_cpu_mask(&topology).as_deref(), Some("c0"));
+        assert_eq!(sdt_cpu_mask(&CpuTopology::homogeneous(8)), None);
     }
 
     #[test]

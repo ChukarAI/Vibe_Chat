@@ -283,7 +283,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * SDT phone speed test, inside the app with the packaged
      * SDT llama-bench engine. Same binary and settings for the
      * shape-identical SDT PTQ file and Q4_K_M of the same size:
-     * pp128, tg64, three repeats, 4 then 6 threads. Speed only;
+     * pp128, tg64, three repeats, 2 then 4 threads. Speed only;
      * PTQ quality is not checkpoint quality.
      */
     fun runSdtSpeedTest() {
@@ -318,7 +318,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                                 it.copy(
                                     sdtStage = container.appContext.getString(
                                         R.string.vb_sdt_stage,
-                                        pair.sizeLabel, kind, "4/6",
+                                        pair.sizeLabel, kind, "2/4",
                                     ),
                                 )
                             }
@@ -331,7 +331,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                                     "-p", "128",
                                     "-n", "64",
                                     "-r", "3",
-                                    "-t", "4,6",
+                                    "-t", "2,4",
                                     "-o", "json",
                                 ).redirectErrorStream(true).redirectOutput(outFile).start()
                                 try {
