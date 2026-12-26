@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Local</title>
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+<header>
+  <h1>Vibe Local</h1>
+  <p class="sub">Local inference engine and Vibe Grid node. Chat lives in Vibe Chat; this page only shows engine state.</p>
+</header>
+<main>
+  <section class="card" id="token-card" hidden>
+    <h2>LAN token</h2>
+    <p>This server runs in LAN mode. Paste the token printed by <code>vibe-local serve --lan</code>.</p>
+    <div class="row"><input id="token" type="password" autocomplete="off" placeholder="X-Vibe-Local-Token"><button id="token-save">Use token</button></div>
+  </section>
+  <section class="card"><h2>Engine</h2><div id="status" class="grid">Loading…</div></section>
+  <section class="card"><h2>Hardware</h2><div id="hardware" class="grid">Loading…</div></section>
+  <section class="card"><h2>Grid</h2><div id="grid" class="grid">Loading…</div></section>
+  <section class="card"><h2>Recent requests</h2><div id="activity">Loading…</div></section>
+</main>
+<footer>Loopback by default. No prompts or replies are recorded in the activity log.</footer>
+<script src="/dashboard.js"></script>
+</body>
+</html>

@@ -1455,6 +1455,39 @@ fn run_workers(
     });
 }
 
+/// Positional write without seeking the shared handle: `write_all_at`
+/// on Unix, `seek_write` loop on Windows, cloned-handle seek elsewhere.
+fn write_all_at(file: &std::fs::File, buf: &[u8], offset: u64) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.write_all_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        let mut written = 0usize;
+        while written < buf.len() {
+            let n = file.seek_write(&buf[written..], offset + written as u64)?;
+            if n == 0 {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "seek_write wrote zero bytes",
+                ));
+            }
+            written += n;
+        }
+        Ok(())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        use std::io::{Seek, SeekFrom, Write};
+        let mut handle = file.try_clone()?;
+        handle.seek(SeekFrom::Start(offset))?;
+        handle.write_all(buf)
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn worker_loop(
     peer: &mut Peer,
@@ -1469,7 +1502,6 @@ fn worker_loop(
     progress: Option<&ProgressCallback>,
     attempt: u32,
 ) {
-    use std::os::unix::fs::FileExt;
     let Ok(handle) = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -1518,7 +1550,7 @@ fn worker_loop(
             Ok(data) => {
                 let (skip, dest_start, len) = piece_slice(info, file, piece);
                 let slice = &data[skip as usize..(skip + len) as usize];
-                if handle.write_all_at(slice, dest_start).is_err() {
+                if write_all_at(&handle, slice, dest_start).is_err() {
                     shared.lock().unwrap().claimed[piece] = false;
                     return;
                 }

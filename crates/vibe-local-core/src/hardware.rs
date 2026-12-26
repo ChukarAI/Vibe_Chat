@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_os = "windows")]
+#[path = "npu_windows.rs"]
 mod npu_windows;
 
 use crate::device::NpuKind;

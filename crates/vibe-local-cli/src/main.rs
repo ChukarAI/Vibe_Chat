@@ -217,6 +217,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 if lan { "0.0.0.0" } else { "127.0.0.1" },
                 handle.port
             );
+            println!("  Dashboard:   http://127.0.0.1:{}/", handle.port);
             println!(
                 "  Leaderboard: http://127.0.0.1:{}/leaderboard",
                 handle.port

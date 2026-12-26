@@ -1018,7 +1018,19 @@ fn route(
                 json!({}),
             )?))
         }
-        (Method::Get, "/") | (Method::Get, "/leaderboard") => serve_static(state, "index.html"),
+        (Method::Get, "/") => Ok(embedded_asset(
+            include_str!("dashboard.html"),
+            "text/html; charset=utf-8",
+        )),
+        (Method::Get, "/dashboard.css") => Ok(embedded_asset(
+            include_str!("dashboard.css"),
+            "text/css; charset=utf-8",
+        )),
+        (Method::Get, "/dashboard.js") => Ok(embedded_asset(
+            include_str!("dashboard.js"),
+            "text/javascript; charset=utf-8",
+        )),
+        (Method::Get, "/leaderboard") => serve_static(state, "index.html"),
         (Method::Get, p) if !p.contains("..") => {
             let rel = p.trim_start_matches('/');
             if rel.is_empty() {
@@ -1563,6 +1575,21 @@ fn content_type_for(path: &str) -> &'static str {
         "woff2" => "font/woff2",
         _ => "application/octet-stream",
     }
+}
+
+/// Embedded light GUI assets (PC dashboard). Served from the binary so
+/// `vibe-local serve` needs no web root; CSP stays `script-src 'self'`
+/// because the script and style are separate same-origin routes.
+fn embedded_asset(
+    body: &'static str,
+    content_type: &'static str,
+) -> Response<std::io::Cursor<Vec<u8>>> {
+    Response::from_data(body.as_bytes().to_vec())
+        .with_status_code(200)
+        .with_header(header("Content-Type", content_type))
+        .with_header(header("Content-Security-Policy", CSP))
+        .with_header(header("X-Content-Type-Options", "nosniff"))
+        .with_header(header("Cache-Control", "no-cache"))
 }
 
 fn serve_static(state: &AppState, rel: &str) -> HttpResult {
