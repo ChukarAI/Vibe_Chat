@@ -412,6 +412,29 @@ pub fn strip_think(text: &str) -> String {
     out.trim().to_string()
 }
 
+/// Text inside `<think>...</think>` blocks (unclosed counts to
+/// the end). Used only when a length cut spent the whole reply
+/// thinking: that partial text is shown with a truncated note
+/// instead of a red error (user, 2026-12-27).
+pub fn think_text(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<think>") {
+        let after = &rest[start + "<think>".len()..];
+        match after.find("</think>") {
+            Some(end) => {
+                out.push_str(&after[..end]);
+                rest = &after[end + "</think>".len()..];
+            }
+            None => {
+                out.push_str(after);
+                break;
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
 /// Tokens inside `<think>...</think>` blocks, for the thinking-token
 /// count shown in the message details. 0 when there is no think
 /// block. Same whitespace tokenization as the prompt-token fallback,

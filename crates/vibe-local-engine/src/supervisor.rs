@@ -24,7 +24,9 @@ use vibe_local_types::{
 };
 
 use crate::backend::BackendKind;
-use crate::microeval::{MicroEval, strip_think, think_tokens, tokenize, truncate_to_tokens};
+use crate::microeval::{
+    MicroEval, strip_think, think_text, think_tokens, tokenize, truncate_to_tokens,
+};
 use crate::thermal::{ThermalGovernor, ThermalState};
 use crate::vibebench::{self, ProbeOutcome, VibeBenchResult};
 
@@ -5334,7 +5336,18 @@ fn chat_with(
         if let Some(on_delta) = on_delta {
             let streamed = read_chat_sse(BufReader::new(resp.into_reader()), strip, on_delta)?;
             let reasoning_tokens = tokenize(&streamed.reasoning).len() as u64;
-            if !streamed.cancelled && streamed.content.trim().is_empty() {
+            // Length cut spent thinking: the partial thinking
+            // is the reply, shown with a truncated note, not
+            // a red error (user, 2026-12-27).
+            let streamed_content = if streamed.content.trim().is_empty()
+                && streamed.finish_reason == "length"
+                && !streamed.reasoning.trim().is_empty()
+            {
+                streamed.reasoning.clone()
+            } else {
+                streamed.content.clone()
+            };
+            if !streamed.cancelled && streamed_content.trim().is_empty() {
                 anyhow::bail!("{}", empty_reply_error(&streamed.finish_reason));
             }
             let usage_json = serde_json::json!({
@@ -5355,10 +5368,10 @@ fn chat_with(
                 // server that ignores include_usage): estimate
                 // from the text actually received, like the
                 // builtin path does.
-                tokens = tokenize(&streamed.content).len() as u64 + reasoning_tokens;
+                tokens = tokenize(&streamed_content).len() as u64 + reasoning_tokens;
             }
             (
-                streamed.content,
+                streamed_content,
                 tokens,
                 prompt_tokens,
                 prompt_speed,
@@ -5385,10 +5398,19 @@ fn chat_with(
             // a length cut can spend the whole budget there and leave
             // content empty (the 2026-12-13 screenshot: 1024 tokens,
             // no answer). Count it, never show it as the answer.
-            let reasoning_tokens = json["choices"][0]["message"]["reasoning_content"]
+            let reasoning_text = json["choices"][0]["message"]["reasoning_content"]
                 .as_str()
-                .map(|r| tokenize(r).len() as u64)
-                .unwrap_or(0);
+                .unwrap_or("")
+                .to_string();
+            let reasoning_tokens = tokenize(&reasoning_text).len() as u64;
+            let text = if text.trim().is_empty()
+                && finish == "length"
+                && !reasoning_text.trim().is_empty()
+            {
+                reasoning_text
+            } else {
+                text
+            };
             if text.trim().is_empty() {
                 // An empty completion rendered as an empty bubble is
                 // silence. Name it honestly with the finish reason —
@@ -5444,13 +5466,25 @@ fn chat_with(
     // Count the thinking before stripping removes it — the visible
     // reply below no longer contains the think block.
     let thinking_tokens = think_tokens(&text) + reasoning_tokens;
-    let text = if strip { strip_think(&text) } else { text };
-    // A cancelled reply may legitimately be empty (stopped before
-    // the first visible token) — that is the user's stop, not an
-    // empty-reply failure.
+    let stripped = if strip {
+        strip_think(&text)
+    } else {
+        text.clone()
+    };
+    // Length cut spent entirely inside <think>: show that
+    // partial text with the truncated note instead of a red
+    // error (user, 2026-12-27). Other empty shapes stay errors.
+    let text = if stripped.trim().is_empty() && finish_reason == "length" {
+        let partial = think_text(&text);
+        if partial.is_empty() {
+            stripped
+        } else {
+            partial
+        }
+    } else {
+        stripped
+    };
     if !cancelled && text.trim().is_empty() {
-        // Everything generated was thinking and the strip left no
-        // answer (same length-cut shape, think block inline).
         anyhow::bail!("{}", empty_reply_error(&finish_reason));
     }
     // tokens_generated is the non-thinking visible count in
@@ -7683,7 +7717,7 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn llama_streaming_empty_length_reply_is_an_error() {
+    fn llama_streaming_thinking_only_length_reply_is_partial() {
         let dir = tempfile::tempdir().unwrap();
         let engine = fake_llama_engine(
             dir.path(),
@@ -7696,7 +7730,7 @@ mod tests {
              \x20       ])\n",
         );
         let (cb, seen) = collecting_deltas();
-        let err = engine
+        let reply = engine
             .chat_messages_streaming(
                 vec![ChatMessage::text("user", "hi")],
                 true,
@@ -7704,9 +7738,10 @@ mod tests {
                 SamplingParams::default(),
                 cb,
             )
-            .unwrap_err();
-        assert!(err.to_string().contains("length limit"), "got {err}");
-        // The thinking still streamed live before the honest error.
+            .unwrap();
+        // Partial thinking shown with truncated note, no error.
+        assert_eq!(reply.text, "thinking only");
+        assert!(reply.truncated);
         assert_eq!(thinking_text(&seen.lock().unwrap()), "thinking only");
         engine.shutdown();
     }

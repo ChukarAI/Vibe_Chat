@@ -2079,7 +2079,6 @@ fun ChatScreen(
                             startedAtMs = reply.startedAtMs,
                             firstChunkAtMs = reply.firstChunkAtMs,
                             chunks = reply.chunks,
-                            sdt = reply.sdt,
                             proMode = state.proMode,
                             thinkingExpanded = thinkingExpanded,
                             onThinkingExpandedChange = { thinkingExpanded = it },
@@ -3314,7 +3313,6 @@ private fun StreamingBubble(
     startedAtMs: Long,
     firstChunkAtMs: Long,
     chunks: Int,
-    sdt: Boolean,
     proMode: Boolean,
     // Hoisted to the chat screen: expanding the steps grows
     // the bubble, and the list follow loop up there pins the
@@ -3359,8 +3357,8 @@ private fun StreamingBubble(
     // threshold derived states only — no per-frame recomposition.
     val thinkingReveal = remember(startedAtMs) { Animatable(0f) }
     val reducedMotion = rememberReducedMotion()
-    LaunchedEffect(thinkingExpanded, proMode, reducedMotion) {
-        val target = if (thinkingExpanded && proMode) 1f else 0f
+    LaunchedEffect(thinkingExpanded, reducedMotion) {
+        val target = if (thinkingExpanded) 1f else 0f
         if (reducedMotion) {
             thinkingReveal.snapTo(target)
         } else {
@@ -3386,20 +3384,18 @@ private fun StreamingBubble(
     // (thinking or visible) flips it to Thinking... and arms
     // the tap. Non-streaming engines deliver one delta at
     // the end, so they read Reading... until the answer.
+    // Reading is prefill only: no token of any kind yet.
+    // The first delta, thinking included, flips to Thinking
+    // (user, 2026-12-27: SDT think tokens streamed for 34s
+    // under a Reading label, and the steps could not be read).
     val prefill = text.isEmpty() && thinking.isEmpty() && chunks == 0
-    // SDT thinking is off and its prefill is long: until the
-    // first visible token it shows the same Reading label as
-    // every other model (user, 2026-12-25), even if a stray
-    // thinking delta arrived. An empty Thinking header for
-    // minutes is what this avoids.
-    val sdtReading = sdt && text.isEmpty()
     // Speed/elapsed is Pro-mode information; beginners just
     // see the label and the skeleton lines.
     val speedLine = if (proMode && elapsedSecs >= 1L) {
         buildAnnotatedString {
             append(elapsedSecs.toString())
             withStyle(unitStyle) { append("s") }
-            if (speed != null) {
+            if (speed != null && !prefill) {
                 append("  " + kotlin.math.round(speed).toInt().toString())
                 withStyle(unitStyle) { append("t/s") }
             }
@@ -3452,13 +3448,25 @@ private fun StreamingBubble(
                     // for the thinking steps in their place;
                     // tapping the steps brings the lines back.
                     Row(
-                        modifier = Modifier.width(248.dp),
+                        modifier = Modifier
+                            .width(248.dp)
+                            .clickable(
+                                interactionSource = remember {
+                                    MutableInteractionSource()
+                                },
+                                indication = null,
+                                enabled = thinking.isNotEmpty(),
+                            ) {
+                                onThinkingExpandedChange(
+                                    !thinkingExpanded,
+                                )
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         DecodeText(
                             label = stringResource(
                                 when {
-                                    sdtReading || prefill ->
+                                    prefill ->
                                         R.string.chat_reading
                                     else -> R.string.chat_thinking
                                 },
@@ -3567,7 +3575,7 @@ private fun StreamingBubble(
                                             MutableInteractionSource()
                                         },
                                         indication = null,
-                                        // Tappable in Pro mode once
+                                        // Tappable once thinking
                                         // tokens are streaming. During
                                         // prefill there is nothing
                                         // under the lines, so the tap
@@ -3575,10 +3583,8 @@ private fun StreamingBubble(
                                         // 2026-12-14); the first delta
                                         // arms it and the steps fade
                                         // in as they stream.
-                                        enabled = proMode &&
-                                            !thinkingExpanded &&
-                                            !prefill &&
-                                            !sdtReading,
+                                        enabled = !thinkingExpanded &&
+                                            thinking.isNotEmpty(),
                                     ) { onThinkingExpandedChange(true) },
                                 slideOut = { thinkingReveal.value },
                             )
