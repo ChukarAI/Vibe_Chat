@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
@@ -41,12 +41,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -567,9 +570,11 @@ private fun ProfileFields(
 }
 
 /**
- * Profile avatar: the stored photo when set, else the person's
- * initial on the theme pastel, else a person icon. Circular by
- * default; the drawer profile card passes a rounded square.
+ * Profile avatar: the stored photo when set, else a thin
+ * person outline (head oval + shoulders arc, user 2026-12-26)
+ * on the theme pastel. No initial letter in the empty state.
+ * Circular by default; the drawer profile card passes a
+ * rounded square.
  */
 @Composable
 fun ProfileAvatar(
@@ -597,18 +602,56 @@ fun ProfileAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            displayName.isNotBlank() -> Text(
-                text = displayName.trim().first().uppercase(),
-                style = MaterialTheme.typography.headlineMedium,
+            else -> PersonOutlinePlaceholder(
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            else -> Icon(
-                painter = painterResource(R.drawable.ic_keyline_users),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(size * 0.5f),
+                modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/**
+ * Empty-photo placeholder (user reference, 2026-12-26): one
+ * thin outline only, a head oval over a shoulders arc, drawn
+ * as a vector shape on the theme background behind it. The
+ * stroke colour is the container's on-colour, so it stays
+ * readable on the pastel in light mode and dark mode alike;
+ * the reference's white line is that on-colour on a dark
+ * theme. Proportions follow the reference: head centred in
+ * the upper half, shoulders a wide shallow arc whose ends
+ * leave the frame at the bottom corners.
+ */
+@Composable
+private fun PersonOutlinePlaceholder(
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.022f)
+        // Head: tall oval, centred, upper half.
+        val headW = w * 0.34f
+        val headH = h * 0.42f
+        drawOval(
+            color = color,
+            topLeft = Offset((w - headW) / 2f, h * 0.14f),
+            size = Size(headW, headH),
+            style = stroke,
+        )
+        // Shoulders: wide arc opening downward, clipped by
+        // the avatar shape at the bottom like the reference.
+        val shoulderW = w * 0.92f
+        val shoulderH = h * 0.72f
+        drawArc(
+            color = color,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset((w - shoulderW) / 2f, h * 0.62f),
+            size = Size(shoulderW, shoulderH),
+            style = stroke,
+        )
     }
 }
 
