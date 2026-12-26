@@ -1,3 +1,5 @@
+import com.vibelocal.app.core.KnownError
+import com.vibelocal.app.core.classifyKnownError
 import com.vibelocal.app.core.cleanChatErrorDetail
 import com.vibelocal.app.core.isContextOverflowError
 import com.vibelocal.app.core.isLengthLimitError
@@ -69,6 +71,31 @@ fun main() {
         overflowClean,
     )
     check("real cause not overflow", !isContextOverflowError(http))
+
+    // Known-cause classification for localized errors.
+    check("mmproj hint", classifyKnownError(
+        "image input is not supported - hint: provide the mmproj") ==
+        KnownError.IMAGE_UNSUPPORTED)
+    check("oom", classifyKnownError("failed to allocate: out of memory") ==
+        KnownError.OUT_OF_MEMORY)
+    check("timeout", classifyKnownError("request timed out") ==
+        KnownError.TIMEOUT)
+    check("hf token", classifyKnownError(
+        "This model needs a Hugging Face token, or the token was rejected.") ==
+        KnownError.DOWNLOAD_TOKEN)
+    check("download 404", classifyKnownError(
+        "The file moved on Hugging Face (404).") ==
+        KnownError.DOWNLOAD_NOT_FOUND)
+    check("integrity", classifyKnownError(
+        "Downloaded file failed its integrity check and was deleted.") ==
+        KnownError.DOWNLOAD_INTEGRITY)
+    check("interrupted", classifyKnownError(
+        "Download ended early at 10 of 99 bytes") ==
+        KnownError.DOWNLOAD_INTERRUPTED)
+    check("network", classifyKnownError("Unable to resolve host") ==
+        KnownError.NETWORK)
+    check("unknown stays unknown", classifyKnownError("chat template not supported") ==
+        KnownError.UNKNOWN)
 
     println("chat-error-check: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)

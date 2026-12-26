@@ -9,6 +9,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vibelocal.app.ui.common.localizedErrorCause
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
@@ -452,7 +453,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                             searching = false,
                             searchResults = emptyList(),
                             searchNeedsToken = needsToken,
-                            searchError = if (needsToken) null else e.message,
+                            searchError = if (needsToken) null else localizedErrorCause(container.appContext, e.message),
                         )
                     }
                 },
@@ -479,7 +480,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(
                             detailLoading = false,
                             detailNeedsToken = needsToken,
-                            detailError = if (needsToken) null else e.message,
+                            detailError = if (needsToken) null else localizedErrorCause(container.appContext, e.message),
                         )
                     }
                 },
@@ -677,7 +678,9 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
             val imported = withContext(Dispatchers.IO) {
                 container.dataDirs.importModel(temp!!, filename)
             }
-            imported.exceptionOrNull()?.let { failureReason = it.message }
+            imported.exceptionOrNull()?.let {
+                failureReason = localizedErrorCause(container.appContext, it.message)
+            }
             imported.isSuccess
         }.getOrDefault(false)
         withContext(Dispatchers.IO) { runCatching { temp?.delete() } }
@@ -724,7 +727,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                     _state.update { it.copy(inspectJson = json.toString(2), inspectError = null) }
                 },
                 onFailure = { e ->
-                    _state.update { it.copy(inspectJson = null, inspectError = e.message) }
+                    _state.update { it.copy(inspectJson = null, inspectError = localizedErrorCause(container.appContext, e.message)) }
                 },
             )
         }
@@ -897,7 +900,9 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(
                             message = container.appContext.getString(
                                 R.string.chat_load_failed,
-                                e.message ?: "?",
+                                localizedErrorCause(
+                                    container.appContext, e.message,
+                                ),
                             ),
                         )
                     }

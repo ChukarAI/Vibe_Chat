@@ -24,6 +24,15 @@
     <string name="common_downloading">Wird heruntergeladen…</string>
     <string name="common_error">Fehler</string>
     <string name="common_unknown_error">Unbekannter Fehler</string>
+    <string name="error_cause_oom">zu wenig Speicher</string>
+    <string name="error_cause_model_missing">die Modelldatei fehlt</string>
+    <string name="error_cause_network">Netzwerkproblem</string>
+    <string name="error_cause_server_stopped">der Modellserver wurde gestoppt</string>
+    <string name="error_cause_download_token">dieses Modell braucht ein Hugging-Face-Token, oder das Token wurde abgelehnt</string>
+    <string name="error_cause_download_not_found">die Datei wurde verschoben oder entfernt (404)</string>
+    <string name="error_cause_download_integrity">die heruntergeladene Datei hat die Integritätsprüfung nicht bestanden</string>
+    <string name="error_cause_download_interrupted">der Download wurde unterbrochen; die Teildatei wurde behalten</string>
+    <string name="error_cause_unknown">unbekannte Ursache</string>
     <string name="common_not_available">k. A.</string>
     <string name="tender_card_show_actions">Aktionen anzeigen</string>
     <string name="tender_card_show_details">Details anzeigen</string>

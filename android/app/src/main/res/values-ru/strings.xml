@@ -24,6 +24,15 @@
     <string name="common_downloading">Скачивание…</string>
     <string name="common_error">Ошибка</string>
     <string name="common_unknown_error">Неизвестная ошибка</string>
+    <string name="error_cause_oom">не хватает памяти</string>
+    <string name="error_cause_model_missing">файл модели отсутствует</string>
+    <string name="error_cause_network">проблема сети</string>
+    <string name="error_cause_server_stopped">сервер модели остановился</string>
+    <string name="error_cause_download_token">этой модели нужен токен Hugging Face, или токен был отклонён</string>
+    <string name="error_cause_download_not_found">файл перемещён или удалён (404)</string>
+    <string name="error_cause_download_integrity">скачанный файл не прошёл проверку целостности</string>
+    <string name="error_cause_download_interrupted">загрузка прервана; частичный файл сохранён</string>
+    <string name="error_cause_unknown">неизвестная причина</string>
     <string name="common_not_available">н/д</string>
     <string name="tender_card_show_actions">Показать действия</string>
     <string name="tender_card_show_details">Показать подробности</string>

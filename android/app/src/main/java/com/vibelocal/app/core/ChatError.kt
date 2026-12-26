@@ -37,6 +37,76 @@ fun isContextOverflowError(raw: String): Boolean {
         l.contains("prompt is too long")
 }
 
+/**
+ * Known failure causes, classified from the raw (English)
+ * engine/server/download error so the UI can show the cause
+ * in the selected app language (user, 2026-12-26: Hindi UI,
+ * English Omni mmproj error). Unknown causes show only the
+ * localized base line; the raw text stays in logcat.
+ */
+enum class KnownError {
+    TIMEOUT,
+    IMAGE_UNSUPPORTED,
+    CONTEXT_OVERFLOW,
+    LENGTH_LIMIT,
+    OUT_OF_MEMORY,
+    MODEL_FILE_MISSING,
+    NETWORK,
+    SERVER_UNAVAILABLE,
+    DOWNLOAD_TOKEN,
+    DOWNLOAD_NOT_FOUND,
+    DOWNLOAD_INTEGRITY,
+    DOWNLOAD_INTERRUPTED,
+    UNKNOWN,
+}
+
+fun classifyKnownError(raw: String): KnownError {
+    val l = raw.lowercase()
+    return when {
+        l.contains("image input is not supported") ||
+            (l.contains("mmproj") &&
+                (l.contains("not supported") || l.contains("missing") ||
+                    l.contains("provide") || l.contains("no mmproj"))) ->
+            KnownError.IMAGE_UNSUPPORTED
+        isContextOverflowError(raw) -> KnownError.CONTEXT_OVERFLOW
+        isLengthLimitError(raw) -> KnownError.LENGTH_LIMIT
+        l.contains("timed out") || l.contains("timeout") ->
+            KnownError.TIMEOUT
+        l.contains("out of memory") || l.contains("oom") ||
+            l.contains("cannot allocate") || l.contains("bad_alloc") ||
+            l.contains("insufficient memory") || l.contains("not enough memory") ->
+            KnownError.OUT_OF_MEMORY
+        l.contains("integrity check") || l.contains("hash mismatch") ||
+            l.contains("checksum") ->
+            KnownError.DOWNLOAD_INTEGRITY
+        l.contains("hugging face token") || l.contains("http 401") ||
+            l.contains("http 403") || l.contains("401") && l.contains("token") ->
+            KnownError.DOWNLOAD_TOKEN
+        l.contains("moved on hugging face") || l.contains("http 404") ||
+            (l.contains("404") && l.contains("download")) ->
+            KnownError.DOWNLOAD_NOT_FOUND
+        l.contains("download ended early") ||
+            l.contains("download interrupted") ||
+            l.contains("partial file kept") ||
+            l.contains("too many redirects") ||
+            l.contains("content-range") ->
+            KnownError.DOWNLOAD_INTERRUPTED
+        l.contains("no such file") || l.contains("file not found") ||
+            l.contains("model file") && l.contains("missing") ||
+            l.contains("failed to open") && l.contains("gguf") ->
+            KnownError.MODEL_FILE_MISSING
+        l.contains("connection refused") || l.contains("server stopped") ||
+            l.contains("server is not running") || l.contains("broken pipe") ||
+            l.contains("connection reset") ->
+            KnownError.SERVER_UNAVAILABLE
+        l.contains("network") || l.contains("unable to resolve host") ||
+            l.contains("no internet") || l.contains("connection failed") ||
+            l.contains("connectexception") || l.contains("unknownhost") ->
+            KnownError.NETWORK
+        else -> KnownError.UNKNOWN
+    }
+}
+
 private val LOG_NOISE_MARKERS = listOf(
     "print_timing",
     "prompt eval time",

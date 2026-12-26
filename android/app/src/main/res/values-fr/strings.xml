@@ -24,6 +24,15 @@
     <string name="common_downloading">Téléchargement…</string>
     <string name="common_error">Erreur</string>
     <string name="common_unknown_error">Erreur inconnue</string>
+    <string name="error_cause_oom">mémoire insuffisante</string>
+    <string name="error_cause_model_missing">le fichier du modèle est manquant</string>
+    <string name="error_cause_network">problème de réseau</string>
+    <string name="error_cause_server_stopped">le serveur du modèle s\'est arrêté</string>
+    <string name="error_cause_download_token">ce modèle nécessite un jeton Hugging Face, ou le jeton a été rejeté</string>
+    <string name="error_cause_download_not_found">le fichier a été déplacé ou supprimé (404)</string>
+    <string name="error_cause_download_integrity">le fichier téléchargé a échoué au contrôle d\'intégrité</string>
+    <string name="error_cause_download_interrupted">le téléchargement a été interrompu ; le fichier partiel a été conservé</string>
+    <string name="error_cause_unknown">cause inconnue</string>
     <string name="common_not_available">n/a</string>
     <string name="tender_card_show_actions">Afficher les actions</string>
     <string name="tender_card_show_details">Afficher les détails</string>

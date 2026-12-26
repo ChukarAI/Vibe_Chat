@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import com.vibelocal.app.R
 import com.vibelocal.app.core.ModelCandidate
+import com.vibelocal.app.ui.common.localizedErrorCause
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -187,7 +188,7 @@ class DownloadController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    fail(filename, e.message ?: context.getString(R.string.common_unknown_error))
+                    fail(filename, localizedErrorCause(context, e.message))
                 } finally {
                     if (jobs[filename] === currentCoroutineContext()[Job]) {
                         jobs.remove(filename)
@@ -233,7 +234,7 @@ class DownloadController(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    fail(filename, e.message ?: context.getString(R.string.common_unknown_error))
+                    fail(filename, localizedErrorCause(context, e.message))
                 } finally {
                     // startViaDownloadManager replaces jobs[filename]
                     // with its poll job; only remove our own entry.
@@ -328,7 +329,7 @@ class DownloadController(
             scope.launch { resolveAndSavePlan(candidate, filename) }
             null
         } catch (e: Exception) {
-            e.message ?: context.getString(R.string.common_unknown_error)
+            localizedErrorCause(context, e.message)
         }
     }
 
@@ -517,7 +518,10 @@ class DownloadController(
                         refreshInterrupted()
                         fail(
                             filename,
-                            context.getString(R.string.download_import_failed, e.message ?: "?"),
+                            context.getString(
+                                R.string.download_import_failed,
+                                localizedErrorCause(context, e.message),
+                            ),
                         )
                     },
                 )
@@ -528,7 +532,7 @@ class DownloadController(
                     plans.deletePlan(filename)
                     plans.removeInterrupted(filename)
                     refreshInterrupted()
-                    fail(filename, e.message ?: context.getString(R.string.common_unknown_error))
+                    fail(filename, localizedErrorCause(context, e.message))
                 } else {
                     // The partial + plan are kept: pause with Resume.
                     recordInterruptedFor(filename)
@@ -537,7 +541,7 @@ class DownloadController(
                         filename,
                         DownloadState(
                             filename, Status.PAUSED, current?.progress,
-                            e.message ?: context.getString(R.string.common_unknown_error),
+                            localizedErrorCause(context, e.message),
                         ),
                     )
                 }
@@ -702,7 +706,10 @@ class DownloadController(
                                         refreshInterrupted()
                                         fail(
                                             filename,
-                                            context.getString(R.string.download_import_failed, e.message ?: "?"),
+                                            context.getString(
+                                R.string.download_import_failed,
+                                localizedErrorCause(context, e.message),
+                            ),
                                         )
                                     },
                                 )
@@ -732,7 +739,7 @@ class DownloadController(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            fail(filename, e.message ?: context.getString(R.string.download_error_generic))
+            fail(filename, localizedErrorCause(context, e.message))
         } finally {
             activeIds.remove(filename)
             jobs.remove(filename)

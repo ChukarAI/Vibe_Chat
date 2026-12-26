@@ -30,6 +30,15 @@
     <string name="common_downloading">Downloading…</string>
     <string name="common_error">Error</string>
     <string name="common_unknown_error">Unknown error</string>
+    <string name="error_cause_oom">out of memory</string>
+    <string name="error_cause_model_missing">the model file is missing</string>
+    <string name="error_cause_network">network problem</string>
+    <string name="error_cause_server_stopped">the model server stopped</string>
+    <string name="error_cause_download_token">this model needs a Hugging Face token, or the token was rejected</string>
+    <string name="error_cause_download_not_found">the file moved or was removed (404)</string>
+    <string name="error_cause_download_integrity">the downloaded file failed its integrity check</string>
+    <string name="error_cause_download_interrupted">the download was interrupted; the partial file was kept</string>
+    <string name="error_cause_unknown">unknown cause</string>
     <string name="common_not_available">n/a</string>
     <string name="tender_card_show_actions">Show actions</string>
     <string name="tender_card_show_details">Show details</string>

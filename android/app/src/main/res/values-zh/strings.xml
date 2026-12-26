@@ -24,6 +24,15 @@
     <string name="common_downloading">下载中…</string>
     <string name="common_error">错误</string>
     <string name="common_unknown_error">未知错误</string>
+    <string name="error_cause_oom">内存不足</string>
+    <string name="error_cause_model_missing">模型文件缺失</string>
+    <string name="error_cause_network">网络问题</string>
+    <string name="error_cause_server_stopped">模型服务器已停止</string>
+    <string name="error_cause_download_token">此模型需要 Hugging Face 令牌，或令牌被拒绝</string>
+    <string name="error_cause_download_not_found">文件已移动或删除 (404)</string>
+    <string name="error_cause_download_integrity">下载的文件未通过完整性检查</string>
+    <string name="error_cause_download_interrupted">下载已中断；部分文件已保留</string>
+    <string name="error_cause_unknown">未知原因</string>
     <string name="common_not_available">无</string>
     <string name="tender_card_show_actions">显示操作</string>
     <string name="tender_card_show_details">显示详情</string>

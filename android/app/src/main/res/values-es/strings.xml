@@ -24,6 +24,15 @@
     <string name="common_downloading">Descargando…</string>
     <string name="common_error">Error</string>
     <string name="common_unknown_error">Error desconocido</string>
+    <string name="error_cause_oom">memoria insuficiente</string>
+    <string name="error_cause_model_missing">falta el archivo del modelo</string>
+    <string name="error_cause_network">problema de red</string>
+    <string name="error_cause_server_stopped">el servidor del modelo se detuvo</string>
+    <string name="error_cause_download_token">este modelo necesita un token de Hugging Face, o el token fue rechazado</string>
+    <string name="error_cause_download_not_found">el archivo se movió o se eliminó (404)</string>
+    <string name="error_cause_download_integrity">el archivo descargado no superó la comprobación de integridad</string>
+    <string name="error_cause_download_interrupted">la descarga se interrumpió; se conservó el archivo parcial</string>
+    <string name="error_cause_unknown">causa desconocida</string>
     <string name="common_not_available">n/d</string>
     <string name="tender_card_show_actions">Mostrar acciones</string>
     <string name="tender_card_show_details">Mostrar detalles</string>

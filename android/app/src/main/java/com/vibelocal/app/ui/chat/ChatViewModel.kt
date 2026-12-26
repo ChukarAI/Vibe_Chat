@@ -16,7 +16,9 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ChatMessage
-import com.vibelocal.app.core.cleanChatErrorDetail
+import com.vibelocal.app.core.KnownError
+import com.vibelocal.app.core.classifyKnownError
+import com.vibelocal.app.ui.common.localizedErrorCause
 import com.vibelocal.app.core.isContextOverflowError
 import com.vibelocal.app.core.isLengthLimitError
 import com.vibelocal.app.core.ChatRoles
@@ -3136,14 +3138,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         if (isLengthLimitError(raw)) {
             return container.appContext.getString(R.string.chat_error_length)
         }
-        // Show the real cause, cleaned: the engine error is a nested
-        // blob (anyhow chain, URL, stderr tail) — keep the server's
-        // own message, drop URLs/paths and log-noise segments, cap
-        // the length. A bare "Couldn't get a reply" hid why a
-        // reacted-to turn failed.
-        val detail = cleanChatErrorDetail(raw)
+        // Known causes in the selected app language; unknown
+        // causes get the localized base line only. The raw
+        // English engine error stays in logcat (user,
+        // 2026-12-26: Hindi UI, English mmproj error).
         val base = container.appContext.getString(R.string.chat_error_send_failed)
-        return if (detail.isBlank() || detail == base) base else "$base ($detail)"
+        return if (classifyKnownError(raw) == KnownError.UNKNOWN) {
+            base
+        } else {
+            "$base (${localizedErrorCause(container.appContext, raw)})"
+        }
     }
 
     fun toggleStripThink() {
@@ -3571,7 +3575,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             } else {
                                 container.appContext.getString(
                                     R.string.chat_load_failed,
-                                    e.message ?: "?",
+                                    localizedErrorCause(
+                                        container.appContext, e.message,
+                                    ),
                                 )
                             },
                         )
@@ -3622,7 +3628,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(
                         loadError = container.appContext.getString(
                             R.string.chat_unload_failed,
-                            e.message ?: "?",
+                            localizedErrorCause(
+                                container.appContext, e.message,
+                            ),
                         ),
                     )
                 }

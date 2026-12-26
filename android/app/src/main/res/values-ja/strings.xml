@@ -24,6 +24,15 @@
     <string name="common_downloading">ダウンロード中…</string>
     <string name="common_error">エラー</string>
     <string name="common_unknown_error">不明なエラー</string>
+    <string name="error_cause_oom">メモリ不足</string>
+    <string name="error_cause_model_missing">モデルファイルがありません</string>
+    <string name="error_cause_network">ネットワークの問題</string>
+    <string name="error_cause_server_stopped">モデルサーバーが停止しました</string>
+    <string name="error_cause_download_token">このモデルには Hugging Face トークンが必要か、トークンが拒否されました</string>
+    <string name="error_cause_download_not_found">ファイルが移動または削除されました (404)</string>
+    <string name="error_cause_download_integrity">ダウンロードしたファイルの整合性チェックに失敗しました</string>
+    <string name="error_cause_download_interrupted">ダウンロードが中断されました。部分ファイルは保持されています</string>
+    <string name="error_cause_unknown">不明な原因</string>
     <string name="common_not_available">n/a</string>
     <string name="tender_card_show_actions">アクションを表示</string>
     <string name="tender_card_show_details">詳細を表示</string>

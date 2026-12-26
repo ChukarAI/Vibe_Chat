@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.vibelocal.app.ui.common.localizedErrorCause
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
@@ -167,7 +168,9 @@ class DownloadsViewModel(private val container: AppContainer) : ViewModel() {
                         it.copy(
                             message = container.appContext.getString(
                                 R.string.chat_load_failed,
-                                e.message ?: "?",
+                                localizedErrorCause(
+                                    container.appContext, e.message,
+                                ),
                             ),
                         )
                     }

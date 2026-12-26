@@ -24,6 +24,15 @@
     <string name="common_downloading">جارٍ التنزيل…</string>
     <string name="common_error">خطأ</string>
     <string name="common_unknown_error">خطأ غير معروف</string>
+    <string name="error_cause_oom">نفدت الذاكرة</string>
+    <string name="error_cause_model_missing">ملف النموذج مفقود</string>
+    <string name="error_cause_network">مشكلة في الشبكة</string>
+    <string name="error_cause_server_stopped">توقف خادم النموذج</string>
+    <string name="error_cause_download_token">يحتاج هذا النموذج إلى رمز Hugging Face، أو تم رفض الرمز</string>
+    <string name="error_cause_download_not_found">نُقل الملف أو حُذف (404)</string>
+    <string name="error_cause_download_integrity">فشل الملف الذي تم تنزيله في فحص السلامة</string>
+    <string name="error_cause_download_interrupted">انقطع التنزيل؛ وتم الاحتفاظ بالملف الجزئي</string>
+    <string name="error_cause_unknown">سبب غير معروف</string>
     <string name="common_not_available">غير متاح</string>
     <string name="tender_card_show_actions">إظهار الإجراءات</string>
     <string name="tender_card_show_details">إظهار التفاصيل</string>
