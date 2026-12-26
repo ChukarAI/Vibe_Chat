@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ScheduledJob
+import com.vibelocal.app.core.MissedJobAction
+import com.vibelocal.app.core.missedJobAction
 import com.vibelocal.app.core.nextFireMs
 import com.vibelocal.app.core.parseToolCall
 import com.vibelocal.app.core.toolPrompt
@@ -23,7 +25,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -58,6 +63,7 @@ object ScheduledJobStore {
                     enabled = o.optBoolean("enabled", true),
                     lastRunMs = o.optLong("last_run_ms"),
                     lastResult = o.optString("last_result"),
+                    armedForMs = o.optLong("armed_for_ms"),
                 )
             }
         }.getOrDefault(emptyList())
@@ -74,15 +80,20 @@ object ScheduledJobStore {
                     .put("model_path", j.modelPath ?: "")
                     .put("enabled", j.enabled)
                     .put("last_run_ms", j.lastRunMs)
-                    .put("last_result", j.lastResult.take(2000)),
+                    .put("last_result", j.lastResult.take(2000))
+                    .put("armed_for_ms", j.armedForMs),
             )
         }
         prefs.scheduledJobs = arr.toString()
     }
 
-    fun add(context: Context, prefs: AppPrefs, job: ScheduledJob) {
+    fun add(
+        context: Context,
+        prefs: AppPrefs,
+        job: ScheduledJob,
+    ): Boolean {
         save(prefs, list(prefs).filter { it.id != job.id } + job)
-        arm(context, job)
+        return arm(context, job)
     }
 
     fun remove(context: Context, prefs: AppPrefs, id: String) {
@@ -102,7 +113,7 @@ object ScheduledJobStore {
         val alarms = context.getSystemService(AlarmManager::class.java)
             ?: return false
         val pending = pendingIntent(context, job.id)
-        return runCatching {
+        val armed = runCatching {
             if (Build.VERSION.SDK_INT < 31 ||
                 alarms.canScheduleExactAlarms()
             ) {
@@ -116,12 +127,77 @@ object ScheduledJobStore {
             }
             true
         }.getOrDefault(false)
+        if (armed) {
+            val prefs = AppPrefs(context)
+            save(
+                prefs,
+                list(prefs).map {
+                    if (it.id == job.id) {
+                        it.copy(armedForMs = fireAt)
+                    } else {
+                        it
+                    }
+                },
+            )
+        }
+        return armed
+    }
+
+    /** Arm to fire almost immediately (missed-job catch-up). */
+    fun armNow(context: Context, job: ScheduledJob): Boolean {
+        val alarms = context.getSystemService(AlarmManager::class.java)
+            ?: return false
+        val fireAt = System.currentTimeMillis() + 5_000
+        return runCatching {
+            if (Build.VERSION.SDK_INT < 31 ||
+                alarms.canScheduleExactAlarms()
+            ) {
+                alarms.setExactAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, fireAt,
+                    pendingIntent(context, job.id),
+                )
+            } else {
+                alarms.setAndAllowWhileIdle(
+                    AlarmManager.RTC_WAKEUP, fireAt,
+                    pendingIntent(context, job.id),
+                )
+            }
+            true
+        }.getOrDefault(false)
     }
 
     fun rearmAll(context: Context) {
         val prefs = AppPrefs(context)
         if (!prefs.connectorCronEnabled) return
-        list(prefs).forEach { arm(context, it) }
+        val now = System.currentTimeMillis()
+        list(prefs).filter { it.enabled }.forEach { job ->
+            when (missedJobAction(job.armedForMs, now)) {
+                MissedJobAction.RUN_NOW -> armNow(context, job)
+                MissedJobAction.MARK_MISSED -> {
+                    save(
+                        prefs,
+                        list(prefs).map {
+                            if (it.id == job.id) {
+                                it.copy(
+                                    lastRunMs = now,
+                                    lastResult = "Missed: phone " +
+                                        "was off or the app " +
+                                        "could not run it in " +
+                                        "time.",
+                                    enabled = it.enabled &&
+                                        it.daily,
+                                    armedForMs = 0,
+                                )
+                            } else {
+                                it
+                            }
+                        },
+                    )
+                    if (job.daily) arm(context, job)
+                }
+                MissedJobAction.NOT_MISSED -> arm(context, job)
+            }
+        }
     }
 
     private fun pendingIntent(context: Context, id: String): PendingIntent {
@@ -139,7 +215,10 @@ object ScheduledJobStore {
 
 class ScheduledJobReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED ||
+            intent.action == Intent.ACTION_TIME_CHANGED
+        ) {
             ScheduledJobStore.rearmAll(context)
             return
         }
@@ -162,27 +241,57 @@ class ScheduledJobReceiver : BroadcastReceiver() {
  * action cancels the run. */
 class ScheduledJobService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var run: Job? = null
+    private val runMutex = Mutex()
+    private val activeIds = mutableSetOf<String>()
+    private var activeCount = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            run?.cancel()
-            stopSelf()
+            // Cancel every queued/running job; each records
+            // its own stopped result. Daily jobs re-arm.
+            scope.coroutineContext[Job]?.children
+                ?.forEach { it.cancel() }
             return START_NOT_STICKY
         }
         val id = intent?.getStringExtra(ScheduledJobStore.EXTRA_JOB_ID)
         startForeground(NOTIF_ID, notification(getString(R.string.cron_running)))
         if (id == null) {
-            stopSelf()
+            if (activeCount == 0) stopSelf()
             return START_NOT_STICKY
         }
-        run = scope.launch {
-            val result = runCatching { runJob(id) }
-                .getOrElse { "Failed: ${it.message ?: "unknown error"}" }
-            notifyResult(result)
-            stopSelf()
+        synchronized(activeIds) {
+            if (!activeIds.add(id)) {
+                // Same job fired twice (alarm + catch-up):
+                // one run only.
+                return START_NOT_STICKY
+            }
+            activeCount++
+        }
+        scope.launch {
+            try {
+                // Jobs queue instead of overlapping: one
+                // model, one phone screen.
+                val result = runMutex.withLock {
+                    try {
+                        runJob(id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        "Failed: ${e.message ?: "unknown error"}"
+                    }
+                }
+                notifyResult(result)
+            } catch (e: CancellationException) {
+                notifyResult("Scheduled job stopped.")
+            } finally {
+                val last = synchronized(activeIds) {
+                    activeIds.remove(id)
+                    --activeCount == 0
+                }
+                if (last) stopSelf()
+            }
         }
         return START_NOT_STICKY
     }
@@ -205,7 +314,12 @@ class ScheduledJobService : Service() {
         try {
             val modelPath = job.modelPath ?: prefs.lastLoadedModelPath
             val status = container.repository.status().getOrNull()
-            if (status?.loadedModel == null) {
+            val loadedName = status?.loadedModel
+                ?.substringAfterLast('/')
+            val wantedName = modelPath?.substringAfterLast('/')
+            if (loadedName == null ||
+                (wantedName != null && loadedName != wantedName)
+            ) {
                 if (modelPath.isNullOrBlank()) {
                     return finish(job, "No model to load: load one " +
                         "in Vibe Chat first, then the job can reuse it.")
@@ -268,19 +382,80 @@ class ScheduledJobService : Service() {
                     JSONObject().put("role", "assistant")
                         .put("content", reply.trim()),
                 )
-                payload.put(
-                    JSONObject().put("role", "user").put(
-                        "content",
-                        "[Tool result: ${call.tool}]\n$result\n\n" +
-                            "Continue the job or finish with a " +
-                            "short summary.",
-                    ),
-                )
+                val shotFile = if (
+                    call.tool == "phone_screenshot"
+                ) {
+                    Regex("Screenshot saved: (\\S+)")
+                        .find(result)?.groupValues?.get(1)
+                        ?.let { java.io.File(it) }
+                        ?.takeIf {
+                            it.isFile && it.length() in 1..2_000_000
+                        }
+                } else {
+                    null
+                }
+                if (shotFile != null) {
+                    // Vision models actually see the shot;
+                    // text models read the text part only.
+                    val b64 = android.util.Base64.encodeToString(
+                        shotFile.readBytes(),
+                        android.util.Base64.NO_WRAP,
+                    )
+                    payload.put(
+                        JSONObject().put("role", "user").put(
+                            "content",
+                            JSONArray()
+                                .put(
+                                    JSONObject()
+                                        .put("type", "text")
+                                        .put(
+                                            "text",
+                                            "[Tool result: " +
+                                                "phone_screenshot] " +
+                                                "Screenshot attached. " +
+                                                "Continue the job " +
+                                                "or finish with a " +
+                                                "short summary.",
+                                        ),
+                                )
+                                .put(
+                                    JSONObject()
+                                        .put("type", "image_url")
+                                        .put(
+                                            "image_url",
+                                            JSONObject().put(
+                                                "url",
+                                                "data:image/png;" +
+                                                    "base64,$b64",
+                                            ),
+                                        ),
+                                ),
+                        ),
+                    )
+                } else {
+                    payload.put(
+                        JSONObject().put("role", "user").put(
+                            "content",
+                            "[Tool result: ${call.tool}]\n" +
+                                "$result\n\nContinue the job " +
+                                "or finish with a short summary.",
+                        ),
+                    )
+                }
             }
             return finish(job, log.toString().trim())
+        } catch (e: CancellationException) {
+            finish(job, log.toString() +
+                "Stopped by the user.")
+            throw e
         } finally {
-            if (job.daily) {
-                ScheduledJobStore.arm(this, job)
+            val current = ScheduledJobStore.list(
+                AppPrefs(this),
+            ).firstOrNull { it.id == job.id }
+            if (current != null && current.daily &&
+                current.enabled
+            ) {
+                ScheduledJobStore.arm(this, current)
             }
         }
     }
