@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -223,19 +224,27 @@ fun ModelPalPickerSheet(
     }
     // Swipe-up dismiss through nested scroll, so it composes with
     // the card's own list instead of fighting it: a swipe up first
-    // scrolls the list (long model lists stay reachable); only the
-    // movement the list cannot take — a short list, or the list
-    // already at its bottom — pulls the card itself up, following
-    // the finger. Swiping back down returns the card before the
-    // list scrolls again. Taps are untouched: rows, the Load/
-    // Unload disc, the Thinking toggle and the context row all
-    // keep their clicks, since nested scroll only sees drags.
+    // scrolls the list (long model lists stay reachable); only a
+    // fresh swipe that starts with the list already at its bottom
+    // (or a list too short to scroll) pulls the card itself up,
+    // following the finger. A swipe that scrolled the list never
+    // turns into a dismiss when it reaches the bottom: the rest
+    // of that same gesture, and its fling, are swallowed at the
+    // end of the list instead of closing the panel (user,
+    // 2026-12-27: scrolling to the last model closed the picker).
+    // Swiping back down returns the card before the list scrolls
+    // again. Taps are untouched: rows, the Load/Unload disc, the
+    // Thinking toggle and the context row all keep their clicks,
+    // since nested scroll only sees drags.
+    var listScrolledThisGesture by remember { mutableStateOf(false) }
     val swipeDismiss = object : NestedScrollConnection {
         override fun onPreScroll(
             available: Offset,
             source: NestedScrollSource,
         ): Offset {
-            if (closing || dragOffsetY >= 0f || available.y <= 0f) {
+            if (closing || source != NestedScrollSource.Drag ||
+                dragOffsetY >= 0f || available.y <= 0f
+            ) {
                 return Offset.Zero
             }
             // Finger moving down while the card is pulled up:
@@ -251,15 +260,40 @@ fun ModelPalPickerSheet(
             available: Offset,
             source: NestedScrollSource,
         ): Offset {
-            if (closing || available.y >= 0f) return Offset.Zero
-            // Leftover upward movement the list could not
-            // scroll: the card follows the finger up.
+            // Fling momentum is never the card's: a list fling
+            // that lands on the bottom must not drag the card
+            // up with its leftover movement.
+            if (closing || source != NestedScrollSource.Drag) {
+                return Offset.Zero
+            }
+            if (consumed.y != 0f) {
+                // The list itself scrolled in this gesture, so
+                // this gesture belongs to the list alone.
+                listScrolledThisGesture = true
+                return Offset.Zero
+            }
+            if (available.y >= 0f) return Offset.Zero
+            if (listScrolledThisGesture) {
+                // The list reached its bottom mid-gesture:
+                // swallow the rest of the swipe here instead
+                // of pulling the card up and dismissing.
+                return Offset(0f, available.y)
+            }
+            // Leftover upward movement from a fresh swipe at
+            // the bottom (or a list too short to scroll): the
+            // card follows the finger up.
             settleJob?.cancel()
             dragOffsetY += available.y
             return Offset(0f, available.y)
         }
 
         override suspend fun onPreFling(available: Velocity): Velocity {
+            if (listScrolledThisGesture) {
+                // The fling belongs to the list; its speed must
+                // not dismiss the card it just scrolled.
+                listScrolledThisGesture = false
+                return Velocity.Zero
+            }
             if (closing || dragOffsetY >= 0f) return Velocity.Zero
             val dismissPx = with(density) { SWIPE_DISMISS_DP.toPx() }
             if (dragOffsetY <= -dismissPx ||
@@ -272,6 +306,14 @@ fun ModelPalPickerSheet(
             // The card took the gesture; the list must not
             // fling on top of the settle/dismiss.
             return Velocity(0f, available.y)
+        }
+
+        override suspend fun onPostFling(
+            consumed: Velocity,
+            available: Velocity,
+        ): Velocity {
+            listScrolledThisGesture = false
+            return Velocity.Zero
         }
     }
     LaunchedEffect(Unit) {
@@ -355,6 +397,25 @@ fun ModelPalPickerSheet(
                     .fillMaxWidth()
                     .heightIn(max = sheetMaxHeight)
                     .nestedScroll(swipeDismiss)
+                    // Observe-only gesture boundary: when the
+                    // finger lifts, the next swipe is a fresh
+                    // gesture again, so a deliberate swipe up
+                    // from the bottom can dismiss even after a
+                    // slow release that produced no fling. This
+                    // never consumes anything; rows and the list
+                    // keep every touch.
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(
+                                    PointerEventPass.Initial,
+                                )
+                                if (event.changes.all { !it.pressed }) {
+                                    listScrolledThisGesture = false
+                                }
+                            }
+                        }
+                    }
                     // 24 dp side padding, measured: Kimi's row text
                     // starts at x91 px, card edge x36 px = 24.6 dp.
                     // Top 24 / bottom 28 dp (breathing-space step
