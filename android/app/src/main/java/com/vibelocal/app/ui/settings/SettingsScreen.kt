@@ -507,11 +507,14 @@ fun SettingsScreen(
             }
             // Scroll fade (user, 2026-12-13): content scrolling
             // under the top edge fades out like the chat list
-            // instead of being hard-clipped. Taller here because
-            // the landing header scrolls with the list.
+            // instead of being hard-clipped. Compact since
+            // 2026-12-27 (was 72 dp, which washed the first
+            // card out far too low); the header scrolls with
+            // the list, so a touch taller than the shared
+            // 32 dp band, still dissolving near the top.
             SettingsTopFade(
                 offsetPx = { landingFade.offsetPx },
-                height = 72.dp,
+                height = 44.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
             // Floating "Search settings" pill, ChatGPT-style: a pill
@@ -746,7 +749,7 @@ private class SettingsScrollFade {
                 available.y > 0.5f -> 0f
                 // Upward movement it could not consume: at the
                 // bottom, so the fade is certainly saturated
-                // (the band is 36 dp, well under this bound).
+                // (the band is 32 dp, well under this bound).
                 available.y < -0.5f ->
                     maxOf(offsetPx, 400f)
                 // Finger up (content moving up) consumes
@@ -798,7 +801,8 @@ private fun SettingsTopFade(
                 drawRect(
                     brush = Brush.verticalGradient(
                         0f to background.copy(alpha = alpha),
-                        0.55f to background.copy(alpha = alpha * 0.72f),
+                        0.38f to background.copy(alpha = alpha * 0.42f),
+                        0.72f to background.copy(alpha = alpha * 0.14f),
                         1f to background.copy(alpha = 0f),
                     ),
                 )
@@ -921,7 +925,7 @@ private fun SettingsSubPage(
             }
             SettingsTopFade(
                 offsetPx = { contentFade.offsetPx },
-                height = 36.dp,
+                height = 32.dp,
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }

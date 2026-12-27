@@ -2854,6 +2854,10 @@ private fun Modifier.chatListFadingEdges(
     fadeTop: Boolean,
     fadeBottom: Boolean,
     fadeHeight: Dp = 24.dp,
+    // Top band a touch taller than the bottom one: the
+    // compact curve needs the extra strip to dissolve
+    // smoothly near the status bar (2026-12-27).
+    topFadeHeight: Dp = 28.dp,
     // When the surface behind is a known solid colour (the
     // chat page), the fade is a gradient overlay of that
     // colour — no full-screen saveLayer offscreen pass every
@@ -2885,14 +2889,21 @@ private fun Modifier.chatListFadingEdges(
     // alpha instead of the gradient stops — same picture.
     return drawWithCache {
         val fadePx = fadeHeight.toPx()
+        val topFadePx = topFadeHeight.toPx()
         val topBrush = fadeColor?.let { color ->
             // Gradient of the page colour itself (transparent
             // stop keeps the same hue — no grey fringe).
+            // Same compact curve as the shared top fade
+            // (2026-12-27): alpha concentrated at the very
+            // top, tail nearly clear, so bubbles stay
+            // readable almost to the status bar.
             Brush.verticalGradient(
                 0f to color,
+                0.38f to color.copy(alpha = 0.42f),
+                0.72f to color.copy(alpha = 0.14f),
                 1f to color.copy(alpha = 0f),
                 startY = 0f,
-                endY = fadePx,
+                endY = topFadePx,
             )
         }
         val bottomBrush = fadeColor?.let { color ->
@@ -2917,7 +2928,7 @@ private fun Modifier.chatListFadingEdges(
                     brush = topBrush,
                     alpha = top,
                     size = androidx.compose.ui.geometry.Size(
-                        size.width, fadePx,
+                        size.width, topFadePx,
                     ),
                 )
             }
@@ -2942,7 +2953,7 @@ private fun Modifier.chatListFadingEdges(
                         0f to Color.Black.copy(alpha = 1f - top),
                         1f to Color.Black,
                         startY = 0f,
-                        endY = fadePx,
+                        endY = topFadePx,
                     ),
                     blendMode = BlendMode.DstIn,
                 )

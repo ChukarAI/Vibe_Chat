@@ -481,6 +481,13 @@ fun PalColorDot(colorHex: String, modifier: Modifier = Modifier) {
  * the page background by default, the sheet/dialog/card
  * container colour for a list nested inside one.
  *
+ * The band is deliberately compact (32 dp, user 2026-12-27,
+ * from the X app's top edge): content stays readable almost
+ * to the top and only dissolves in the last strip, a little
+ * lower than X so it never fights the status bar. Most of
+ * the alpha sits in the first third; the tail is nearly
+ * clear, so rows do not wash out early while scrolling.
+ *
  * [horizontalBleed] extends the fade rect past both sides of
  * the list. Needed when list content paints outside the
  * list's own width — the model picker's selected-row glider
@@ -495,7 +502,7 @@ fun PalColorDot(colorHex: String, modifier: Modifier = Modifier) {
 fun Modifier.topScrollFade(
     lazyListState: LazyListState,
     background: Color = MaterialTheme.colorScheme.background,
-    height: Dp = 40.dp,
+    height: Dp = 32.dp,
     horizontalBleed: Dp = 0.dp,
 ): Modifier = topScrollFadePx(background, height, horizontalBleed) { heightPx ->
     if (lazyListState.firstVisibleItemIndex > 0) {
@@ -511,7 +518,7 @@ fun Modifier.topScrollFade(
 fun Modifier.topScrollFade(
     scrollState: ScrollState,
     background: Color = MaterialTheme.colorScheme.background,
-    height: Dp = 40.dp,
+    height: Dp = 32.dp,
     horizontalBleed: Dp = 0.dp,
 ): Modifier = topScrollFadePx(background, height, horizontalBleed) { heightPx ->
     scrollState.value.toFloat().coerceIn(0f, heightPx)
@@ -535,7 +542,8 @@ private fun Modifier.topScrollFadePx(
         drawRect(
             brush = Brush.verticalGradient(
                 0f to background.copy(alpha = alpha),
-                0.55f to background.copy(alpha = alpha * 0.72f),
+                0.38f to background.copy(alpha = alpha * 0.42f),
+                0.72f to background.copy(alpha = alpha * 0.14f),
                 1f to background.copy(alpha = 0f),
                 startY = 0f,
                 endY = heightPx,
