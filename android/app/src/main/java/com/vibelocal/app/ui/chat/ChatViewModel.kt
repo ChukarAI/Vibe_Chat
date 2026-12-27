@@ -1655,9 +1655,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // model-row tap changing the loaded levels)
                 // change later rounds while the details line
                 // still reported the first round's level and
-                // sampling. The thinking level label is the
-                // model's own level when one is sent, else the
-                // app level the wheel/switch stands at.
+                // sampling. The thinking metadata label is the
+                // app mode the user actually stands at
+                // (Standard/Harder/Deep), never the wire effort:
+                // Standard sends "off" to switch/level models
+                // and SDT forces thinking off, but neither makes
+                // the mode "Off" in the details line.
                 val sentGeneration = generationAtSend.forSend(
                     loadedThinkingLevels(), contextLimit(),
                     proMode = proModeAtSend,
@@ -1684,27 +1687,22 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         sent
                     }
                 }
-                val sentThinkingLevel = if (sdt) {
-                    container.appContext
-                        .getString(R.string.thinking_level_off)
-                } else {
-                    sentGeneration.reasoningEffort
-                        ?.let { ThinkingLevels.label(it) }
-                        ?: if (proModeAtSend) {
-                            listOf(
-                                R.string.picker_thinking_standard,
-                                R.string.picker_thinking_harder,
-                                R.string.picker_thinking_deep,
-                            )[generationAtSend.thinkingLevel.coerceIn(0, 2)]
-                                .let { container.appContext.getString(it) }
-                        } else if (generationAtSend.thinkHarder) {
-                            container.appContext
-                                .getString(R.string.picker_thinking_harder)
-                        } else {
-                            container.appContext
-                                .getString(R.string.picker_thinking_standard)
-                        }
-                }
+                // Canonical English, localised at display time
+                // (thinkingLevelLabelRes): Pro reads the wheel's
+                // budget index, simple mode the Think harder
+                // switch. SDT keeps the user's mode here even
+                // though the wire effort above is forced off.
+                val sentThinkingLevel = listOf(
+                    "Standard", "Harder", "Deep",
+                )[
+                    if (proModeAtSend) {
+                        generationAtSend.thinkingLevel.coerceIn(0, 2)
+                    } else if (generationAtSend.thinkHarder) {
+                        1
+                    } else {
+                        0
+                    }
+                ]
                 if (activeGenerations[key] === active) {
                     updateStreaming(key) {
                         it.copy(

@@ -1418,6 +1418,11 @@ private fun modelDetailLine(
  */
 internal fun thinkingLevelLabelRes(level: String): Int? =
     when (level.lowercase()) {
+        // App modes stored on new messages; the model-level
+        // ids below remain for older stored labels.
+        "standard" -> R.string.picker_thinking_standard
+        "harder" -> R.string.picker_thinking_harder
+        "deep" -> R.string.picker_thinking_deep
         "off" -> R.string.thinking_level_off
         "none" -> R.string.thinking_level_none
         "minimal" -> R.string.thinking_level_minimal
