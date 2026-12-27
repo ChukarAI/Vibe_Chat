@@ -20,6 +20,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -87,11 +88,33 @@ import kotlin.math.sqrt
  * scene with no clock at all.
  */
 
-internal val BalloonBlack = Color(0xFF05070A)
-internal val BalloonText = Color(0xFFF4F7FA)
-internal val BalloonMuted = Color(0xFFB9C4D0)
-internal val BalloonGlass = Color(0xFF141A22)
-internal val BalloonHairline = Color(0x33FFFFFF)
+/** Theme-aware onboarding palette: prism on near-black in
+ * dark, prism pastels on porcelain in light. Text colours
+ * keep AA contrast on both backgrounds. */
+internal data class BalloonPalette(
+    val dark: Boolean,
+    val background: Color,
+    val text: Color,
+    val muted: Color,
+    val glass: Color,
+    val hairline: Color,
+    val ctaBackground: Color,
+    val ctaText: Color,
+)
+internal val BalloonDarkPalette = BalloonPalette(
+    true, Color(0xFF05070A), Color(0xFFF4F7FA), Color(0xFFB9C4D0),
+    Color(0xFF141A22), Color(0x33FFFFFF), Color.White, Color(0xFF0B0F14),
+)
+internal val BalloonLightPalette = BalloonPalette(
+    false, Color(0xFFF5F1FA), Color(0xFF141A22), Color(0xFF4E5A68),
+    Color.White, Color(0x24141A22), Color(0xFF141A22), Color.White,
+)
+internal val LocalBalloonPalette = compositionLocalOf { BalloonDarkPalette }
+internal val BalloonBlack: Color @Composable get() = LocalBalloonPalette.current.background
+internal val BalloonText: Color @Composable get() = LocalBalloonPalette.current.text
+internal val BalloonMuted: Color @Composable get() = LocalBalloonPalette.current.muted
+internal val BalloonGlass: Color @Composable get() = LocalBalloonPalette.current.glass
+internal val BalloonHairline: Color @Composable get() = LocalBalloonPalette.current.hairline
 
 private const val TWO_PI = (2.0 * PI).toFloat()
 
@@ -121,6 +144,7 @@ internal fun rememberBalloonClock(reduced: Boolean): State<Float> {
 /** Deterministic starfield: same sky every launch. */
 @Composable
 internal fun Starfield(modifier: Modifier = Modifier) {
+    val starColor = if (LocalBalloonPalette.current.dark) Color.White else Color(0xFF7A6AA8)
     // x, y, radius, alpha per star, normalised; built once.
     val stars = remember {
         FloatArray(240 * 4).also { arr ->
@@ -140,7 +164,7 @@ internal fun Starfield(modifier: Modifier = Modifier) {
     Canvas(modifier) {
         for (i in 0 until 240) {
             drawCircle(
-                color = Color.White,
+                color = starColor,
                 radius = stars[i * 4 + 2],
                 center = Offset(stars[i * 4] * size.width, stars[i * 4 + 1] * size.height),
                 alpha = stars[i * 4 + 3],
@@ -311,7 +335,8 @@ private val GlobeLongitudes = floatArrayOf(0.18f, 0.42f, 0.66f, 0.88f)
 /** Thin wireframe globe: outline + latitude/longitude ellipses. */
 @Composable
 internal fun WireGlobe(modifier: Modifier = Modifier, alpha: Float = 1f) {
-    val line = remember(alpha) { Color.White.copy(alpha = 0.26f * alpha) }
+    val dark = LocalBalloonPalette.current.dark
+    val line = remember(alpha, dark) { (if (dark) Color.White else Color(0xFF5E7FA3)).copy(alpha = (if (dark) 0.26f else 0.34f) * alpha) }
     val stroke = remember { Stroke(1f) }
     // Latitude offset -> half-width factor, sqrt done once.
     val latitudes = remember {
@@ -347,6 +372,11 @@ private val BubbleBodyColors = listOf(
     Color(0xFF3D5875).copy(alpha = 0.85f),
     Color(0xFF16222F).copy(alpha = 0.92f),
     Color(0xFF0A1119).copy(alpha = 0.96f),
+)
+private val BubbleBodyColorsLight = listOf(
+    Color(0xFFFFFFFF).copy(alpha = 0.92f),
+    Color(0xFFE9D9FF).copy(alpha = 0.88f),
+    Color(0xFFC9F1FF).copy(alpha = 0.92f),
 )
 private val BubbleRimColors = listOf(
     Color.White.copy(alpha = 0.85f),
@@ -391,6 +421,7 @@ internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
             }
         }
     }
+    val dark = LocalBalloonPalette.current.dark
     Canvas(modifier) {
         val p = progress().coerceIn(0f, 1f)
         val startR = size.width * 0.58f
@@ -405,7 +436,7 @@ internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
         // Body: deep blue-grey glass, lighter toward the top.
         drawCircle(
             brush = Brush.radialGradient(
-                colors = BubbleBodyColors,
+                colors = if (dark) BubbleBodyColors else BubbleBodyColorsLight,
                 center = Offset(c.x, c.y - r * 0.35f),
                 radius = r * 1.15f,
             ),
@@ -535,8 +566,8 @@ internal fun FloatingDisc(
     clock: State<Float>,
     reduced: Boolean,
     modifier: Modifier = Modifier,
-    discColor: Color = BalloonGlass,
-    iconTint: Color = BalloonText,
+    discColor: Color = Color.Unspecified,
+    iconTint: Color = Color.Unspecified,
     discSizeDp: Float = 42f,
 ) {
     val density = LocalDensity.current
@@ -562,14 +593,14 @@ internal fun FloatingDisc(
             }
             .size(discSizeDp.dp)
             .clip(CircleShape)
-            .background(discColor)
+            .background(if (discColor == Color.Unspecified) BalloonGlass else discColor)
             .border(1.2.dp, Color.White.copy(alpha = 0.85f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(iconRes),
             contentDescription = null,
-            tint = iconTint,
+            tint = if (iconTint == Color.Unspecified) BalloonText else iconTint,
             modifier = Modifier.size((discSizeDp * 0.46f).dp),
         )
     }

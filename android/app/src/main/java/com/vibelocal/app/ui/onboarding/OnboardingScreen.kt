@@ -39,7 +39,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
@@ -140,6 +143,10 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
 
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    CompositionLocalProvider(
+        LocalBalloonPalette provides if (dark) BalloonDarkPalette else BalloonLightPalette,
+    ) {
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -171,7 +178,13 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
                 horizontalArrangement = Arrangement.End,
             ) {
                 if (step != OnboardingStep.MORPH) {
-                    TextButton(onClick = finish) {
+                    TextButton(
+                        onClick = finish,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(BalloonGlass.copy(alpha = 0.72f))
+                            .border(0.5.dp, BalloonHairline, RoundedCornerShape(50)),
+                    ) {
                         Text(
                             stringResource(R.string.onboarding_skip_short),
                             color = BalloonMuted,
@@ -242,6 +255,7 @@ fun OnboardingScreen(onDone: () -> Unit, modifier: Modifier = Modifier) {
             }
         }
     }
+    }
 }
 
 /**
@@ -292,16 +306,16 @@ private fun BalloonCta(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(56.dp)
+            .height(58.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (enabled) Color.White else Color.White.copy(alpha = 0.35f))
+            .background(if (enabled) LocalBalloonPalette.current.ctaBackground else LocalBalloonPalette.current.ctaBackground.copy(alpha = 0.35f))
             .border(1.dp, PrismCtaBrush, RoundedCornerShape(50))
             .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
-            color = Color(0xFF0B0F14),
+            color = LocalBalloonPalette.current.ctaText,
             fontSize = 16.sp,
             fontWeight = FontWeight.Medium,
         )
@@ -331,7 +345,6 @@ private fun WelcomeStep(
     // and stickers included, every frame.
     val reduced = rememberReducedMotion()
     val clock = rememberBalloonClock(reduced)
-    val logoVisible by remember { derivedStateOf { bubble.value < 0.53f } }
     val swipeVisible by remember { derivedStateOf { bubble.value < 0.4f } }
     val revealed by remember { derivedStateOf { bubble.value > 0.962f } }
     // Rotating third headline line, like the reference.
@@ -359,19 +372,21 @@ private fun WelcomeStep(
             },
     ) {
         // Wordmark, upper-middle, dissolves on entry.
-        if (logoVisible) {
+        run {
             VibeChatBalloonLogo(
                 clock = clock,
                 reduced = reduced,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .offset(y = 118.dp)
+                    .offset(y = 92.dp)
                     .graphicsLayer {
                         val p = bubble.value.coerceIn(0f, 1f)
-                        alpha = (1f - p * 1.9f).coerceIn(0f, 1f)
-                        val swell = 1f + p * 0.16f
-                        scaleX = swell
-                        scaleY = swell
+                        // The wordmark settles smaller above
+                        // the orb instead of dissolving away.
+                        val settle = 1f - p * 0.42f
+                        scaleX = settle
+                        scaleY = settle
+                        translationY = -p * 150f
                     },
             )
         }
@@ -379,7 +394,7 @@ private fun WelcomeStep(
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .offset(y = 300.dp)
+                .offset(y = 336.dp)
                 .graphicsLayer {
                     val reveal = ((bubble.value - 0.62f) / 0.38f).coerceIn(0f, 1f)
                     alpha = reveal
@@ -414,27 +429,6 @@ private fun WelcomeStep(
                 angleDeg = -18f, radiusDp = 122f, phase = 0.25f, rotationDeg = 7f,
                 clock = clock, reduced = reduced,
             )
-            FloatingDisc(
-                R.drawable.ic_keyline_brain,
-                angleDeg = -96f, radiusDp = 168f, phase = 0.3f,
-                clock = clock, reduced = reduced,
-                discColor = Color(0xFFFDCC02), iconTint = Color(0xFF10151C),
-                discSizeDp = 46f,
-            )
-            FloatingDisc(
-                R.drawable.ic_keyline_image,
-                angleDeg = -72f, radiusDp = 104f, phase = 0.6f,
-                clock = clock, reduced = reduced,
-                discColor = Color(0xFFFF7A45), iconTint = Color.White,
-                discSizeDp = 38f,
-            )
-            FloatingDisc(
-                R.drawable.ic_keyline_smartphone,
-                angleDeg = -110f, radiusDp = 96f, phase = 0.85f,
-                clock = clock, reduced = reduced,
-                discColor = Color(0xFF2E4A63), iconTint = BalloonText,
-                discSizeDp = 34f,
-            )
         }
         // Swipe hint inside the dome.
         if (swipeVisible) {
@@ -466,16 +460,16 @@ private fun WelcomeStep(
             Text(
                 stringResource(R.string.onboarding_welcome_line1),
                 color = BalloonText,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
+                fontSize = 27.sp,
+                lineHeight = 33.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
             )
             Text(
                 stringResource(R.string.onboarding_welcome_line2),
                 color = BalloonText,
-                fontSize = 25.sp,
-                lineHeight = 31.sp,
+                fontSize = 27.sp,
+                lineHeight = 33.sp,
                 fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
             )
@@ -496,7 +490,16 @@ private fun WelcomeStep(
                     textAlign = TextAlign.Center,
                 )
             }
-            Spacer(Modifier.height(64.dp))
+            Spacer(Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.onboarding_welcome_sub),
+                color = BalloonMuted,
+                fontSize = 14.5.sp,
+                lineHeight = 21.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 18.dp),
+            )
+            Spacer(Modifier.height(30.dp))
             BalloonCta(
                 stringResource(R.string.onboarding_lets_go),
                 onStart,
