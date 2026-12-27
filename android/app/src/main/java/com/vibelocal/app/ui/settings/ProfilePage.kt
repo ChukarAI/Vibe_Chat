@@ -45,6 +45,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -617,15 +618,17 @@ fun ProfileAvatar(
 }
 
 /**
- * Empty-photo placeholder (user reference, 2026-12-26): one
- * thin outline only, a head oval over a shoulders arc, drawn
- * as a vector shape on the theme background behind it. The
- * stroke colour is the container's on-colour, so it stays
- * readable on the pastel in light mode and dark mode alike;
- * the reference's white line is that on-colour on a dark
- * theme. Proportions follow the reference: head centred in
- * the upper half, shoulders a wide shallow arc whose ends
- * leave the frame at the bottom corners.
+ * Empty-photo placeholder (user reference, 2026-12-26; redrawn
+ * 2026-12-27 after two rejections): one thin outline only on
+ * the theme background, no fill. The earlier versions drew the
+ * shoulders as a half-ellipse dome, which read as a bell under
+ * a ball. A person is not a dome: the shoulder line rises from
+ * the bottom corners, slopes up to the neck, and dips slightly
+ * between the two sides, so the outline below is that curve
+ * with a head oval above it. The stroke colour is the
+ * container's on-colour, readable on the pastel in light mode
+ * and dark mode alike; the reference's white line is that
+ * on-colour on a dark theme.
  */
 @Composable
 private fun PersonOutlinePlaceholder(
@@ -636,42 +639,39 @@ private fun PersonOutlinePlaceholder(
         val w = size.width
         val h = size.height
         val unit = minOf(w, h)
-        val stroke = Stroke(width = unit * 0.032f, cap = StrokeCap.Round)
-        val fill = color.copy(alpha = 0.16f)
-        // A calm, balanced silhouette: a round head with
-        // breathing room, then broad shoulders that meet the
-        // lower edge without looking cropped mid-arc. The
-        // soft fill gives the empty state presence at drawer
-        // size while the outline keeps it light.
-        val headR = unit * 0.155f
-        val headCenter = Offset(w / 2f, h * 0.375f)
-        drawCircle(color = fill, radius = headR, center = headCenter)
-        drawCircle(
-            color = color.copy(alpha = 0.82f),
-            radius = headR,
-            center = headCenter,
+        val line = color.copy(alpha = 0.78f)
+        val stroke = Stroke(width = unit * 0.034f, cap = StrokeCap.Round)
+        // Head: a gentle oval, wider than the first attempt so
+        // it reads as a head and not an egg, centred in the
+        // upper half with clear air above it.
+        drawOval(
+            color = line,
+            topLeft = Offset(w * 0.365f, h * 0.20f),
+            size = Size(w * 0.27f, h * 0.31f),
             style = stroke,
         )
-        val shoulderW = unit * 0.66f
-        val shoulderH = unit * 0.46f
-        val shoulderTop = h * 0.60f
-        drawArc(
-            color = fill,
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = true,
-            topLeft = Offset((w - shoulderW) / 2f, shoulderTop),
-            size = Size(shoulderW, shoulderH),
-        )
-        drawArc(
-            color = color.copy(alpha = 0.82f),
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset((w - shoulderW) / 2f, shoulderTop),
-            size = Size(shoulderW, shoulderH),
-            style = stroke,
-        )
+        // Shoulders: one open curve cropped by the frame at
+        // the bottom corners, rising to the neck on both
+        // sides with a shallow dip in the middle.
+        val shoulders = Path().apply {
+            moveTo(w * 0.13f, h * 1.02f)
+            cubicTo(
+                w * 0.15f, h * 0.76f,
+                w * 0.26f, h * 0.64f,
+                w * 0.40f, h * 0.615f,
+            )
+            cubicTo(
+                w * 0.46f, h * 0.665f,
+                w * 0.54f, h * 0.665f,
+                w * 0.60f, h * 0.615f,
+            )
+            cubicTo(
+                w * 0.74f, h * 0.64f,
+                w * 0.85f, h * 0.76f,
+                w * 0.87f, h * 1.02f,
+            )
+        }
+        drawPath(path = shoulders, color = line, style = stroke)
     }
 }
 
