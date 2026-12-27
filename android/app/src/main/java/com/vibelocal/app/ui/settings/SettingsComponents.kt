@@ -29,6 +29,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.ui.theme.VibeSpacing
@@ -128,7 +129,7 @@ fun SettingsGroupCard(
 @Composable
 fun NumberField(label: String, value: String, onChange: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, modifier = Modifier.weight(1f))
+        Text(text = label, modifier = Modifier.weight(1f), textAlign = TextAlign.Left)
         OutlinedTextField(
             value = value,
             onValueChange = onChange,
@@ -149,7 +150,7 @@ fun OptionDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, modifier = Modifier.weight(1f))
+        Text(text = label, modifier = Modifier.weight(1f), textAlign = TextAlign.Left)
         Box {
             TextButton(onClick = { expanded = true }) {
                 Text(options.firstOrNull { it.first == value }?.second ?: value ?: "")

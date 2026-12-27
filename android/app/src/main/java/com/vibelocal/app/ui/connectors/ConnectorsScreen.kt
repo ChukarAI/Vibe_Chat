@@ -259,6 +259,7 @@ fun ConnectorsScreen(
                     text = stringResource(R.string.connectors_device_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             // Two-column card grid, same form and margins as
@@ -356,6 +357,7 @@ fun ConnectorsScreen(
                                             .bodySmall,
                                         color = MaterialTheme.colorScheme
                                             .onSurfaceVariant,
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                     Row(
                                         verticalAlignment =
@@ -486,6 +488,7 @@ fun ConnectorsScreen(
                                                 color = MaterialTheme
                                                     .colorScheme
                                                     .onSurfaceVariant,
+                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
                                     }
@@ -511,6 +514,7 @@ fun ConnectorsScreen(
                                             color = MaterialTheme
                                                 .colorScheme
                                                 .onSurfaceVariant,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         TextField(
                                             value = allowlist,
@@ -665,6 +669,7 @@ fun ConnectorsScreen(
                                             color = MaterialTheme
                                                 .colorScheme
                                                 .onSurfaceVariant,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         Text(
                                             text = stringResource(
@@ -799,6 +804,7 @@ fun ConnectorsScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme
                                         .onSurfaceVariant,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -816,6 +822,7 @@ fun ConnectorsScreen(
                     text = stringResource(R.string.connectors_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 InfoBanner(
                     text = stringResource(R.string.connectors_no_runtime),
@@ -907,6 +914,7 @@ fun ConnectorsScreen(
                                             color = MaterialTheme
                                                 .colorScheme
                                                 .onSurfaceVariant,
+                                            modifier = Modifier.fillMaxWidth(),
                                         )
                                         Row(
                                             verticalAlignment =

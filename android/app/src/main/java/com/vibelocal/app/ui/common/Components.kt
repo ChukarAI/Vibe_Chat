@@ -294,7 +294,17 @@ fun Banner(
             if (icon != null) {
                 Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
             }
-            Text(text = text, color = contentColor, style = MaterialTheme.typography.bodyMedium)
+            // Weight, not wrap: a short Persian/Arabic banner
+            // right-aligns inside the card (TextDirection.Content
+            // in the typography), English stays left, and the
+            // icon keeps its left slot — text aligns, UI does
+            // not mirror.
+            Text(
+                text = text,
+                color = contentColor,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -350,6 +360,10 @@ fun KeyValueRow(
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            // Structural label anchors left in every language;
+            // without this a Persian label right-aligned into
+            // the value and the pair read as one blob.
+            textAlign = TextAlign.Left,
         )
         Column(horizontalAlignment = Alignment.End) {
             Text(
@@ -357,14 +371,18 @@ fun KeyValueRow(
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Normal,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.End,
+                // Physical right, not End: End flips with the
+                // paragraph, so a Persian value left-aligned
+                // inside its right-side column. Numbers and
+                // model names stay LTR and right-anchored.
+                textAlign = TextAlign.Right,
             )
             valueDetail?.let {
                 Text(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.End,
+                    textAlign = TextAlign.Right,
                 )
             }
         }

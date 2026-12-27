@@ -282,6 +282,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 NumberField(
                     label = stringResource(R.string.settings_n_threads),
@@ -295,6 +296,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_n_threads_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 // Warn only, never cap: the user's 1..256 choice is
                 // honoured exactly, SDT included (2026-12-27).
@@ -329,6 +331,7 @@ fun GeneralPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_reset_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 VibePrimaryButton(onClick = { showReset = true }) {
                     Text(stringResource(R.string.settings_reset_confirm))
@@ -419,6 +422,7 @@ fun ProvidersPage(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -484,6 +488,7 @@ fun ProvidersPage(
                         text = stringResource(R.string.model_settings_mmproj_empty),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -506,6 +511,7 @@ fun ProvidersPage(
                     text = stringResource(R.string.settings_advanced_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (!showAdvanced) {
                     TextButton(onClick = { showAdvanced = true }) {
@@ -527,6 +533,7 @@ fun ProvidersPage(
                         text = stringResource(R.string.settings_n_batch_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     NumberField(
                         label = stringResource(R.string.settings_n_ubatch),
@@ -540,6 +547,7 @@ fun ProvidersPage(
                         text = stringResource(R.string.settings_n_ubatch_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     NumberField(
                         label = stringResource(R.string.settings_n_threads),
@@ -553,6 +561,7 @@ fun ProvidersPage(
                         text = stringResource(R.string.settings_n_threads_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     // Warn only, never cap: the user's 1..256 choice is
                     // honoured exactly, SDT included (2026-12-27).
@@ -632,6 +641,7 @@ fun ProvidersPage(
                     text = stringResource(R.string.settings_hf_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -713,6 +723,7 @@ fun AttachmentsPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_attachments_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(VibeSpacing.rowVertical))
                 Text(text = stringResource(R.string.settings_attachments_limit))
@@ -882,6 +893,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_voice_engine_system),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -891,11 +903,13 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_voice_models_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     text = stringResource(R.string.settings_voice_models_folder, state.voiceFolderDisplay),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 if (state.voiceModels.isEmpty()) {
@@ -910,6 +924,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     // "No voice model": read-aloud falls back to the
@@ -968,6 +983,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -978,6 +994,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_voice_stt_engine_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -987,12 +1004,14 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_voice_stt_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = stringResource(R.string.settings_voice_models_folder, state.sttFolderDisplay),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
                 if (state.sttModels.isEmpty()) {
@@ -1007,6 +1026,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 } else {
                     // "No speech-to-text model": the mic uses the
@@ -1052,6 +1072,7 @@ fun VoicePage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_voice_formats_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -1079,6 +1100,7 @@ private fun VoiceModelRow(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         VibeRadio(selected = selected, onClick = onSelect)
@@ -1214,6 +1236,7 @@ fun InterfacePage(
                     text = stringResource(R.string.settings_temp_unit_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 ThemeOption(
                     iconRes = R.drawable.ic_keyline_thermometer,
@@ -1253,6 +1276,7 @@ fun InterfacePage(
                     text = stringResource(R.string.settings_temp_ceiling_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 VibeSlider(
                     value = state.tempRingCeilingCelsius.toFloat(),
@@ -1307,6 +1331,7 @@ fun InterfacePage(
                             text = stringResource(R.string.settings_npu_sub),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     Spacer(Modifier.width(16.dp))
@@ -1323,6 +1348,7 @@ fun InterfacePage(
                     text = stringResource(R.string.settings_interface_reset_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 VibePrimaryButton(onClick = {
                     viewModel.setThemeMode(ThemeMode.AUTO)
@@ -1654,6 +1680,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
             text = stringResource(R.string.settings_reactions_body),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1663,6 +1690,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                     text = stringResource(R.string.settings_reactions_double_tap_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -1785,6 +1813,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
             text = stringResource(R.string.settings_reactions_order_auto_body),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         OptionRow(
             label = stringResource(R.string.settings_reactions_order_manual),
@@ -1795,6 +1824,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
             text = stringResource(R.string.settings_reactions_order_manual_body),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         if (state.reactionOrderManual) {
             Spacer(Modifier.height(4.dp))
@@ -1957,6 +1987,7 @@ private fun ReactionSection(state: SettingsUiState, viewModel: SettingsViewModel
                     text = stringResource(R.string.settings_reactions_ai_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Spacer(Modifier.width(16.dp))
@@ -3154,6 +3185,7 @@ fun LanguagePage() {
                     text = stringResource(R.string.settings_language_note),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -3172,6 +3204,7 @@ fun PrivacyPage() {
                     text = stringResource(R.string.settings_privacy_analytics),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -3357,6 +3390,7 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                             ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
                             maxLines = 2,
                         )
                     }
@@ -3383,6 +3417,7 @@ fun HardwarePage(onNavigateMonitor: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme
                                     .onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
                                 maxLines = 2,
                             )
                         }
@@ -3741,6 +3776,7 @@ private fun HwSpecCard(
                     text = it,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                     maxLines = 2,
                 )
             }
@@ -3782,6 +3818,7 @@ private fun HwUsageCard(
                 text = detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
                 maxLines = 1,
             )
         }
@@ -4164,11 +4201,13 @@ fun ExtensionsPage(state: SettingsUiState) {
                     text = stringResource(R.string.settings_ext_builtin_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     text = stringResource(R.string.settings_ext_empty),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -4202,6 +4241,7 @@ fun LanServerCard(state: SettingsUiState, viewModel: SettingsViewModel) {
                 text = stringResource(R.string.settings_api_endpoints),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
             lan.token?.let { token ->
                 Row(
@@ -4251,6 +4291,7 @@ fun HttpsProxyPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_proxy_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -4295,6 +4336,7 @@ fun RemoteLanPage(state: SettingsUiState, viewModel: SettingsViewModel) {
                     text = stringResource(R.string.settings_remote_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -4342,6 +4384,7 @@ fun ArchivedChatsPage(
                         text = stringResource(R.string.settings_archived_empty_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -4351,6 +4394,7 @@ fun ArchivedChatsPage(
                     text = stringResource(R.string.settings_archived_hint),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             items(chatState.archivedSessions, key = { it.id }) { session ->
@@ -4367,6 +4411,7 @@ fun ArchivedChatsPage(
                                 text = dateFormat.format(Date(session.updatedAtMs)),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                         IconButton(onClick = { chatViewModel.unarchiveSession(session.id) }) {

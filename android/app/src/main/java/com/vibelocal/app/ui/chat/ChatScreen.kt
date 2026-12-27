@@ -205,6 +205,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -4638,6 +4639,7 @@ private fun ReplyQuoteCard(
             color = cardTextColor,
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -5706,6 +5708,24 @@ private fun MessageContent(
     }
 }
 
+/**
+ * First strong character decides paragraph direction, matching
+ * TextDirection.Content in the typography: Persian/Arabic text
+ * is RTL even inside the always-LTR layout, English, numbers
+ * and model names stay LTR.
+ */
+private fun isRtlText(text: String): Boolean {
+    for (ch in text) {
+        when (Character.getDirectionality(ch)) {
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT,
+            Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC,
+            -> return true
+            Character.DIRECTIONALITY_LEFT_TO_RIGHT -> return false
+        }
+    }
+    return false
+}
+
 @Composable
 private fun MessageContentBlocks(
     text: String,
@@ -5731,7 +5751,14 @@ private fun MessageContentBlocks(
     val bodyStyle = MaterialTheme.typography.bodyLarge.copy(
         fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale,
     )
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Intrinsic width: the column is as wide as its widest
+    // block, so fillMaxWidth paragraphs right-align Persian
+    // inside the bubble without stretching every bubble to
+    // the 320 dp cap.
+    Column(
+        modifier = Modifier.width(IntrinsicSize.Max),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         for ((segmentIndex, segment) in segments.withIndex()) {
             val (isCode, content) = segment
             if (isCode) {
@@ -5754,6 +5781,10 @@ private fun MessageContentBlocks(
                                         fontWeight = FontWeight.Medium,
                                         fontSize = style.fontSize * fontScale,
                                     ),
+                                    // Full bubble width: a short
+                                    // Persian header right-aligns,
+                                    // English stays left.
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
                             }
                         }
@@ -5761,17 +5792,40 @@ private fun MessageContentBlocks(
                             Column(modifier = Modifier.padding(start = 8.dp)) {
                                 for (item in block.items) {
                                     CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
-                                        Row {
-                                            Text(
-                                                text = item.marker,
-                                                style = bodyStyle,
-                                                modifier = Modifier.width(24.dp),
-                                            )
-                                            Text(
-                                                text = remember(item.text) { MarkdownCache.annotated(item.text) },
-                                                style = bodyStyle,
-                                                modifier = Modifier.weight(1f),
-                                            )
+                                        // RTL item: marker sits at
+                                        // the right, where the text
+                                        // starts; LTR item keeps
+                                        // marker left. The bubble
+                                        // itself never mirrors.
+                                        if (isRtlText(item.text)) {
+                                            Row {
+                                                Text(
+                                                    text = remember(item.text) { MarkdownCache.annotated(item.text) },
+                                                    style = bodyStyle,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    text = item.marker,
+                                                    style = bodyStyle.copy(
+                                                        textDirection = TextDirection.Ltr,
+                                                    ),
+                                                    textAlign = TextAlign.Right,
+                                                    modifier = Modifier.width(24.dp),
+                                                )
+                                            }
+                                        } else {
+                                            Row {
+                                                Text(
+                                                    text = item.marker,
+                                                    style = bodyStyle,
+                                                    modifier = Modifier.width(24.dp),
+                                                )
+                                                Text(
+                                                    text = remember(item.text) { MarkdownCache.annotated(item.text) },
+                                                    style = bodyStyle,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -5789,7 +5843,15 @@ private fun MessageContentBlocks(
                         }
                         is MarkdownBlock.Paragraph -> {
                             CascadeMaybe(index = cascadeUnit++, elapsedMs = cascadeElapsed) {
-                                Text(text = remember(block.text) { MarkdownCache.annotated(block.text) }, style = bodyStyle)
+                                Text(
+                                    text = remember(block.text) { MarkdownCache.annotated(block.text) },
+                                    style = bodyStyle,
+                                    // Full bubble width so a short
+                                    // Persian paragraph right-aligns
+                                    // instead of hugging the left
+                                    // edge of the assistant bubble.
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                             }
                         }
                     }
@@ -5965,9 +6027,13 @@ private fun TableRow(
                 textAlign = when (alignments.getOrElse(col) {
                     TableAlignment.LEFT
                 }) {
-                    TableAlignment.LEFT -> TextAlign.Start
+                    // Physical, not Start/End: Start/End flip
+                    // with the cell paragraph, so a Persian
+                    // left-aligned column rendered right and a
+                    // right-aligned column rendered left.
+                    TableAlignment.LEFT -> TextAlign.Left
                     TableAlignment.CENTER -> TextAlign.Center
-                    TableAlignment.RIGHT -> TextAlign.End
+                    TableAlignment.RIGHT -> TextAlign.Right
                 },
                 maxLines = 1,
                 softWrap = false,
@@ -6203,7 +6269,12 @@ private fun CodeBlock(content: String, fontScale: Float, onShareText: (String) -
             style = MaterialTheme.typography.bodyLarge.copy(
                 fontFamily = FontFamily.Monospace,
                 fontSize = MaterialTheme.typography.bodyLarge.fontSize * fontScale,
+                // Code is LTR even when a Persian comment
+                // opens the block.
+                textDirection = TextDirection.Ltr,
             ),
+            textAlign = TextAlign.Left,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -7238,11 +7309,17 @@ private fun Composer(
                                     },
                                     color = kimiMutedTextColor(),
                                     maxLines = 1,
-                                    modifier = if (onHintTap != null) {
-                                        Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
-                                    } else {
-                                        Modifier
-                                    },
+                                    // Full field width: the Persian
+                                    // hint right-aligns where typed
+                                    // Persian lands, no jump on the
+                                    // first character.
+                                    modifier = Modifier.fillMaxWidth().then(
+                                        if (onHintTap != null) {
+                                            Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 )
                             }
                             innerTextField()
@@ -7351,11 +7428,13 @@ private fun Composer(
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
-                                    modifier = if (onHintTap != null) {
-                                        Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
-                                    } else {
-                                        Modifier
-                                    },
+                                    modifier = Modifier.fillMaxWidth().then(
+                                        if (onHintTap != null) {
+                                            Modifier.clickable(interactionSource = null, indication = null, onClick = onHintTap)
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
                                 )
                             }
                             innerTextField()

@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.vibelocal.app.R
 import com.vibelocal.app.data.GenerationSettings
@@ -207,7 +208,7 @@ private fun SliderRow(
 @Composable
 private fun NumberRow(label: String, value: String, onChange: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, modifier = Modifier.weight(1f))
+        Text(text = label, modifier = Modifier.weight(1f), textAlign = TextAlign.Left)
         OutlinedTextField(
             value = value,
             onValueChange = onChange,

@@ -1573,7 +1573,8 @@ private fun DrawerContent(
                             text = stringResource(R.string.projects_empty),
                             style = MaterialTheme.typography.bodyMedium,
                             color = kimiDrawerMutedTextColor(),
-                            modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(top = 8.dp, bottom = 8.dp),
                         )
                         }
                     }
@@ -1782,6 +1783,10 @@ private fun DrawerContent(
                                         color = kimiMutedTextColor(),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
+                                        // Full width: Persian hint
+                                        // right-aligns where typed
+                                        // Persian lands.
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                                 innerTextField()

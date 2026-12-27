@@ -284,6 +284,7 @@ fun ProfilePage() {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme
                                 .onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     Spacer(Modifier.width(16.dp))
@@ -448,6 +449,7 @@ fun ProfilePage() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme
                             .onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
                         text = stringResource(
@@ -456,6 +458,7 @@ fun ProfilePage() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme
                             .onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
             }
@@ -468,6 +471,7 @@ fun ProfilePage() {
                     text = stringResource(R.string.profile_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -538,6 +542,7 @@ private fun ProfileFields(
                     text = stringResource(R.string.profile_share_photo_body),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Spacer(Modifier.width(16.dp))

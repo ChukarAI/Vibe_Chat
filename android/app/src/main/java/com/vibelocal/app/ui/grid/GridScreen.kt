@@ -206,6 +206,7 @@ private fun ConnectionCard(state: GridUiState, vm: GridViewModel) {
                     stringResource(R.string.grid_discovering),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -237,6 +238,7 @@ private fun WorkerCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_worker_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         Text(
             stringResource(R.string.grid_capabilities),
@@ -259,6 +261,7 @@ private fun WorkerCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_capabilities_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         Text(
             stringResource(R.string.grid_workers_label, state.workers),
@@ -301,6 +304,7 @@ private fun SetupSwitchRow(
                 help,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         Spacer(Modifier.width(8.dp))
@@ -366,6 +370,7 @@ private fun SetupCard(state: GridUiState, vm: GridViewModel) {
                 stringResource(R.string.grid_wifi_tile_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         SetupSwitchRow(
@@ -431,6 +436,7 @@ private fun NodeStatusCard(state: GridUiState) {
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }
@@ -470,6 +476,7 @@ private fun ApiProvidersCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_api_providers_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         state.apiProviders.forEach { provider ->
             Row(
@@ -489,6 +496,7 @@ private fun ApiProvidersCard(state: GridUiState, vm: GridViewModel) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme
                             .onSurfaceVariant,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
                 OutlinedButton(
@@ -570,12 +578,14 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_devices_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         if (state.nodes.isEmpty()) {
             Text(
                 stringResource(R.string.grid_no_nodes),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         state.nodes.forEach { n ->
@@ -666,6 +676,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                         " · $ram$battery$temp",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 Text(
                     stringResource(
@@ -676,6 +687,7 @@ private fun DevicesCard(state: GridUiState, vm: GridViewModel) {
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 // Models on this device, by task. Loaded = resident
                 // now; the rest load on demand, one at a time.
@@ -851,6 +863,7 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_nearby_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (state.bleScanning) {
@@ -890,6 +903,7 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                 stringResource(R.string.grid_ble_pairing_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         state.bleError?.let { err ->
@@ -908,6 +922,7 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                 stringResource(R.string.grid_ble_none),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
         state.bleDevices.forEach { d ->
@@ -949,6 +964,7 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                     "${d.address} · ${d.rssi} dBm",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 if (selected) {
                     state.blePairingCode?.let { code ->
@@ -962,6 +978,7 @@ private fun NearbyCard(state: GridUiState, vm: GridViewModel) {
                             stringResource(R.string.grid_ble_pairing_help),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                     if (paired) {
@@ -996,6 +1013,7 @@ private fun TransportTestCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_transport_test_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = host,
@@ -1033,6 +1051,7 @@ private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
             stringResource(R.string.grid_chat_help),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxWidth(),
         )
         OutlinedTextField(
             value = prompt,
@@ -1058,6 +1077,7 @@ private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
                     stringResource(R.string.grid_chat_submitting),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 GridChatPhase.WAITING -> Text(
                     stringResource(
@@ -1066,6 +1086,7 @@ private fun GridChatCard(state: GridUiState, vm: GridViewModel) {
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
                 GridChatPhase.FAILED -> Text(
                     stringResource(
@@ -1219,6 +1240,7 @@ private fun PlannerCard(state: GridUiState, vm: GridViewModel) {
                     stringResource(R.string.grid_draft_nodes, plan.draftNodes.joinToString(", ")),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             plan.warnings.forEach { w ->
@@ -1401,6 +1423,7 @@ private fun CoordinatorCard(state: GridUiState, vm: GridViewModel) {
                 stringResource(R.string.grid_coordinator_help),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
             )
             OutlinedTextField(
                 value = addr,
