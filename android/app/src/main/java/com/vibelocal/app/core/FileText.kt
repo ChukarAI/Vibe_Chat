@@ -38,6 +38,12 @@ private val TEXT_EXTENSIONS = setOf(
     "dockerfile", "makefile", "cmake", "proto", "graphql", "vue",
     "svelte", "ex", "exs", "erl", "hs", "ml", "clj", "scala",
     "groovy", "ps1", "bat", "cmd", "asm", "s", "svg",
+    "ipynb", "rst", "adoc", "org", "xhtml", "json5", "jsonc",
+    "ndjson", "psv", "asc", "me",
+    // Extensionless well-known names (matched against the
+    // whole file name in classifyFile).
+    "readme", "license", "licence", "changelog", "authors",
+    "notice", "todo", "copying", "install", "news",
 )
 
 private val ZIP_XML_EXTENSIONS = setOf(
@@ -65,6 +71,11 @@ fun classifyFile(name: String, mimeType: String?): FileKind {
         ext in ZIP_XML_EXTENSIONS -> FileKind.ZIP_XML
         mime.contains("officedocument") || mime.contains("opendocument") ||
             mime == "application/epub+zip" -> FileKind.ZIP_XML
+        // A plain zip attaches through its readable text entries
+        // (txt/md/csv/... inside); a zip with none reports
+        // NoText honestly instead of refusing the pick outright.
+        ext == "zip" || mime == "application/zip" ||
+            mime == "application/x-zip-compressed" -> FileKind.ZIP_XML
         ext in TEXT_EXTENSIONS -> FileKind.TEXT
         // Extensionless well-known text files (Dockerfile, Makefile).
         name.lowercase() in TEXT_EXTENSIONS -> FileKind.TEXT
@@ -87,7 +98,11 @@ fun extractFileText(
 ): ExtractResult {
     val kind = classifyFile(name, mimeType)
     val raw: String = when (kind) {
-        FileKind.UNSUPPORTED -> return ExtractResult.Unsupported
+        // Name and mime both useless (no extension, octet-stream
+        // from a share cache, ...): sniff the bytes before
+        // refusing, so a readable file still attaches.
+        FileKind.UNSUPPORTED -> sniffFileText(bytes)
+            ?: return ExtractResult.Unsupported
         FileKind.TEXT -> decodeTextBytes(bytes)
         FileKind.HTML -> htmlToText(decodeWebBytes(bytes, mimeType))
         FileKind.RTF -> rtfToText(decodeTextBytes(bytes))
@@ -101,6 +116,60 @@ fun extractFileText(
     } else {
         ExtractResult.Success(text, truncated = false)
     }
+}
+
+/**
+ * Content sniff for files whose name and mime classify as
+ * [FileKind.UNSUPPORTED]: PDF and zip by magic bytes, HTML by
+ * its opening tag, anything else that is plainly text as text.
+ * Null when the bytes are genuinely binary, so the caller can
+ * refuse honestly.
+ */
+fun sniffFileText(bytes: ByteArray): String? {
+    if (bytes.size >= 5 &&
+        String(bytes, 0, 5, Charsets.ISO_8859_1) == "%PDF-"
+    ) {
+        return pdfToText(bytes)
+    }
+    if (bytes.size >= 4 &&
+        bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
+        bytes[2] == 3.toByte() && bytes[3] == 4.toByte()
+    ) {
+        return zipXmlToText(bytes)
+    }
+    if (!looksLikeText(bytes)) return null
+    val text = decodeTextBytes(bytes)
+    val head = text.trimStart().take(64).lowercase()
+    return if (head.startsWith("<!doctype html") ||
+        head.startsWith("<html")
+    ) {
+        htmlToText(text)
+    } else {
+        text
+    }
+}
+
+/** Mostly-printable sample test; UTF-16 BOMs count as text
+ * even though their bytes are half NUL. */
+fun looksLikeText(bytes: ByteArray): Boolean {
+    if (bytes.isEmpty()) return false
+    if (bytes.size >= 2 &&
+        ((bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) ||
+            (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()))
+    ) {
+        return true
+    }
+    val sample = minOf(bytes.size, 8192)
+    var bad = 0
+    for (i in 0 until sample) {
+        val b = bytes[i].toInt() and 0xFF
+        if (b == 0 || (b < 32 && b != 9 && b != 10 && b != 13) ||
+            b == 127
+        ) {
+            bad++
+        }
+    }
+    return bad * 20 < sample
 }
 
 /** BOM-aware decode; UTF-8 default, windows-1256 fallback for
@@ -151,6 +220,10 @@ fun rtfToText(rtf: String): String {
 
 private fun zipXmlToText(bytes: ByteArray): String? {
     val wanted = mutableListOf<Pair<String, String>>()
+    // Plain-text entries of an ordinary zip, used only when no
+    // Office/OpenDocument/EPUB entry exists (a .docx must not
+    // leak its internal XML parts as "text files").
+    val textEntries = mutableListOf<Pair<String, String>>()
     runCatching {
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             var entry = zip.nextEntry
@@ -168,12 +241,26 @@ private fun zipXmlToText(bytes: ByteArray): String? {
                 if (take && !entry.isDirectory) {
                     val data = zip.readBytesCapped(8_000_000)
                     wanted += path to decodeTextBytes(data)
+                } else if (!entry.isDirectory &&
+                    fileExtension(path) in TEXT_EXTENSIONS &&
+                    textEntries.size < 32
+                ) {
+                    val data = zip.readBytesCapped(2_000_000)
+                    if (looksLikeText(data)) {
+                        textEntries += entry.name to decodeTextBytes(data)
+                    }
                 }
                 entry = zip.nextEntry
             }
         }
     }.getOrElse { return null }
-    if (wanted.isEmpty()) return null
+    if (wanted.isEmpty()) {
+        val parts = textEntries.mapNotNull { (path, text) ->
+            text.trim().takeIf { it.isNotEmpty() }
+                ?.let { "--- $path ---\n$it" }
+        }
+        return parts.joinToString("\n\n").takeIf { it.isNotBlank() }
+    }
     // Reading order: shared strings carry spreadsheet text; sheet
     // XML only references them by index, so prefer sharedStrings
     // and skip sheet bodies when both exist.

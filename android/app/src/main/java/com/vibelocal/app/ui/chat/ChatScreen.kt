@@ -1052,22 +1052,38 @@ fun ChatScreen(
     val photoPicker5 = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5),
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+        if (uris.isNotEmpty()) {
+            viewModel.attachImages(uris, onError = { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            })
+        }
     }
     val photoPicker10 = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10),
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+        if (uris.isNotEmpty()) {
+            viewModel.attachImages(uris, onError = { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            })
+        }
     }
     val photoPicker20 = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20),
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+        if (uris.isNotEmpty()) {
+            viewModel.attachImages(uris, onError = { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            })
+        }
     }
     val photoPickerUnlimited = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(maxItems = 100),
     ) { uris ->
-        if (uris.isNotEmpty()) viewModel.attachImages(uris)
+        if (uris.isNotEmpty()) {
+            viewModel.attachImages(uris, onError = { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            })
+        }
     }
     val photoPicker = when (state.attachmentImageLimit) {
         10 -> photoPicker10
@@ -1112,17 +1128,41 @@ fun ChatScreen(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { uris ->
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
-        // Images attach as images; every other file goes to the
-        // local text extractor (txt/md/csv/html/pdf/Office/...),
-        // which refuses unsupported or text-less files honestly
-        // via toast instead of silently dropping them.
+        // Images attach as images, videos as videos; every other
+        // file goes to the local text extractor
+        // (txt/md/csv/html/pdf/Office/...), which refuses
+        // unsupported or text-less files honestly via toast
+        // instead of silently dropping them. Mime can be missing
+        // or octet-stream from some providers, so the extension
+        // gets a vote too.
         val images = ArrayList<Uri>()
+        val videos = ArrayList<Uri>()
         val files = ArrayList<Uri>()
+        val imageExts = setOf(
+            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic",
+            "heif", "avif",
+        )
+        val videoExts = setOf("mp4", "mkv", "webm", "mov", "3gp", "avi")
         for (uri in uris) {
-            val type = context.contentResolver.getType(uri).orEmpty()
-            if (type.startsWith("image/")) images += uri else files += uri
+            val type = runCatching {
+                context.contentResolver.getType(uri)
+            }.getOrNull().orEmpty()
+            val ext = uri.lastPathSegment.orEmpty()
+                .substringAfterLast('.', "").lowercase()
+            when {
+                type.startsWith("image/") ||
+                    (type.isEmpty() && ext in imageExts) -> images += uri
+                type.startsWith("video/") ||
+                    (type.isEmpty() && ext in videoExts) -> videos += uri
+                else -> files += uri
+            }
         }
-        if (images.isNotEmpty()) viewModel.attachImages(images)
+        if (images.isNotEmpty()) {
+            viewModel.attachImages(images, onError = { resId ->
+                Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()
+            })
+        }
+        if (videos.isNotEmpty()) viewModel.attachVideos(videos)
         if (files.isNotEmpty()) {
             viewModel.attachFiles(files) { resId ->
                 Toast.makeText(context, resId, Toast.LENGTH_SHORT).show()

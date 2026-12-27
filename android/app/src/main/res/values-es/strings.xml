@@ -584,6 +584,8 @@
     <string name="chat_file_unsupported">Ese tipo de archivo no se puede adjuntar. Imágenes, texto, PDF y archivos de Office sí.</string>
     <string name="chat_file_too_large">Ese archivo es demasiado grande para adjuntarlo.</string>
     <string name="chat_file_no_text">No hay texto legible en ese archivo. Un PDF escaneado no tiene capa de texto.</string>
+    <string name="chat_file_unreadable">No se pudo leer ese archivo. Intenta elegirlo de nuevo.</string>
+    <string name="chat_file_limit">Límite de adjuntos alcanzado. Quita uno primero.</string>
     <string name="chat_camera_unavailable">No se pudo abrir la cámara.</string>
     <string name="chat_camera_permission">Se necesita permiso de cámara para hacer una foto.</string>
     <string name="chat_remove_attachment">Eliminar adjunto</string>

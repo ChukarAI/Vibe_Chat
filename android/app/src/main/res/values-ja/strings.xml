@@ -584,6 +584,8 @@
     <string name="chat_file_unsupported">そのファイル形式は添付できません。画像、テキスト、PDF、Office ファイルが使えます。</string>
     <string name="chat_file_too_large">そのファイルは大きすぎて添付できません。</string>
     <string name="chat_file_no_text">そのファイルに読み取れるテキストがありません。スキャンした PDF にはテキスト層がありません。</string>
+    <string name="chat_file_unreadable">そのファイルを読み取れませんでした。もう一度選んでください。</string>
+    <string name="chat_file_limit">添付の上限に達しました。先に1つ削除してください。</string>
     <string name="chat_camera_unavailable">カメラを開けませんでした。</string>
     <string name="chat_camera_permission">写真を撮るにはカメラの権限が必要です。</string>
     <string name="chat_remove_attachment">添付を削除</string>

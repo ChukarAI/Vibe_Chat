@@ -584,6 +584,8 @@
     <string name="chat_file_unsupported">无法添加该文件类型。可以添加图片、文本、PDF 和 Office 文件。</string>
     <string name="chat_file_too_large">该文件太大，无法添加。</string>
     <string name="chat_file_no_text">该文件中没有可读文本。扫描的 PDF 没有文本层。</string>
+    <string name="chat_file_unreadable">无法读取该文件。请重新选择。</string>
+    <string name="chat_file_limit">已达到附件上限。请先移除一个。</string>
     <string name="chat_camera_unavailable">无法打开相机。</string>
     <string name="chat_camera_permission">拍照需要相机权限。</string>
     <string name="chat_remove_attachment">移除附件</string>

@@ -584,6 +584,8 @@
     <string name="chat_file_unsupported">Этот тип файла нельзя прикрепить. Можно изображения, текст, PDF и файлы Office.</string>
     <string name="chat_file_too_large">Этот файл слишком большой для вложения.</string>
     <string name="chat_file_no_text">В этом файле нет читаемого текста. У отсканированного PDF нет текстового слоя.</string>
+    <string name="chat_file_unreadable">Не удалось прочитать этот файл. Выберите его ещё раз.</string>
+    <string name="chat_file_limit">Достигнут лимит вложений. Сначала удалите одно.</string>
     <string name="chat_camera_unavailable">Не удалось открыть камеру.</string>
     <string name="chat_camera_permission">Чтобы сделать фото, нужно разрешение камеры.</string>
     <string name="chat_remove_attachment">Убрать вложение</string>

@@ -590,6 +590,8 @@
     <string name="chat_file_unsupported">این نوع پرونده پیوست نمی‌شه. عکس، متن، PDF و پرونده آفیس می‌شه.</string>
     <string name="chat_file_too_large">اون پرونده برای پیوست کردن خیلی بزرگه.</string>
     <string name="chat_file_no_text">متن خوانایی تو اون پرونده نیست. PDF پویش‌شده لایه متن نداره.</string>
+    <string name="chat_file_unreadable">اون پرونده خوانده نشد. دوباره انتخابش کن.</string>
+    <string name="chat_file_limit">به سقف پیوست رسیدی. اول یکی را بردار.</string>
     <string name="chat_camera_unavailable">دوربین باز نشد.</string>
     <string name="chat_camera_permission">برای عکس گرفتن به اجازه دوربین نیاز هست.</string>
     <string name="chat_remove_attachment">حذف پیوست</string>

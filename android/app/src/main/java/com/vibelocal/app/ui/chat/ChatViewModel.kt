@@ -3250,21 +3250,51 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             _state.value.attachedTextFiles.size).coerceAtLeast(0)
 
     /** Display name of a picked document, or its last path segment. */
-    private fun displayName(uri: Uri): String? = runCatching {
+    private fun displayName(uri: Uri): String? {
+        val queried = runCatching {
+            container.appContext.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx =
+                        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (idx >= 0) cursor.getString(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+        // A provider that will not answer the name query must not
+        // silently drop the pick: fall back to the path segment.
+        return queried?.takeIf { it.isNotBlank() }
+            ?: uri.lastPathSegment?.substringAfterLast('/')
+                ?.takeIf { it.isNotBlank() }
+    }
+
+    /** Provider-reported size of a picked document, if it says. */
+    private fun pickedFileSize(uri: Uri): Long? = runCatching {
         container.appContext.contentResolver.query(
             uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME),
+            arrayOf(OpenableColumns.SIZE),
             null,
             null,
             null,
         )?.use { cursor ->
             if (cursor.moveToFirst()) {
-                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (idx >= 0) cursor.getString(idx) else null
+                val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                if (idx >= 0 && !cursor.isNull(idx)) {
+                    cursor.getLong(idx)
+                } else {
+                    null
+                }
             } else {
                 null
             }
-        } ?: uri.lastPathSegment
+        }
     }.getOrNull()
 
     /**
@@ -3272,9 +3302,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      * image limit; downscaled to the user's resize cap (never
      * upscaled), or original dimensions when the cap is unlimited.
      */
-    fun attachImages(uris: List<Uri>, onDone: (() -> Unit)? = null) {
+    fun attachImages(
+        uris: List<Uri>,
+        onError: ((Int) -> Unit)? = null,
+        onDone: (() -> Unit)? = null,
+    ) {
         val remaining = remainingImageSlots()
         if (remaining <= 0) {
+            onError?.invoke(R.string.chat_file_limit)
             onDone?.invoke()
             return
         }
@@ -3291,6 +3326,10 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 }
                 if (added.isNotEmpty()) {
                     _state.update { it.copy(attachedImages = it.attachedImages + added) }
+                } else if (uris.isNotEmpty()) {
+                    // Picked but undecodable: say so instead of
+                    // silently attaching nothing.
+                    onError?.invoke(R.string.chat_file_unreadable)
                 }
             } finally {
                 // Camera captures live in cacheDir only until their
@@ -3431,27 +3470,45 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
      */
     fun attachFiles(uris: List<Uri>, onError: (Int) -> Unit) {
         val remaining = remainingOtherSlots()
-        if (remaining <= 0) return
+        if (remaining <= 0) {
+            onError(R.string.chat_file_limit)
+            return
+        }
         viewModelScope.launch {
             val added = mutableListOf<AttachedTextFile>()
             for (uri in uris.take(remaining)) {
-                val name = displayName(uri) ?: continue
-                val mime = container.appContext.contentResolver.getType(uri)
+                val name = displayName(uri) ?: "file"
+                val mime = runCatching {
+                    container.appContext.contentResolver.getType(uri)
+                }.getOrNull()
                 val kind = classifyFile(name, mime)
-                if (kind == FileKind.UNSUPPORTED) {
-                    onError(R.string.chat_file_unsupported)
+                // UNSUPPORTED by name/mime still gets read (capped)
+                // so the extractor can sniff the bytes: a readable
+                // file with a useless name or octet-stream mime
+                // attaches instead of being refused outright.
+                val cap = if (kind == FileKind.TEXT ||
+                    kind == FileKind.HTML || kind == FileKind.RTF
+                ) {
+                    MAX_TEXT_FILE_BYTES
+                } else {
+                    MAX_DOCUMENT_FILE_BYTES
+                }
+                val declaredSize = pickedFileSize(uri)
+                if (declaredSize != null && declaredSize > cap) {
+                    onError(R.string.chat_file_too_large)
                     continue
                 }
-                val cap = if (kind == FileKind.PDF || kind == FileKind.ZIP_XML) {
-                    MAX_DOCUMENT_FILE_BYTES
-                } else {
-                    MAX_TEXT_FILE_BYTES
-                }
-                val bytes = withContext(Dispatchers.IO) {
+                val (bytes, tooLarge) = withContext(Dispatchers.IO) {
                     readFileBytesCapped(uri, cap)
                 }
                 if (bytes == null) {
-                    onError(R.string.chat_file_too_large)
+                    onError(
+                        if (tooLarge) {
+                            R.string.chat_file_too_large
+                        } else {
+                            R.string.chat_file_unreadable
+                        },
+                    )
                     continue
                 }
                 when (val result = withContext(Dispatchers.IO) {
@@ -3476,9 +3533,17 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    /** Bytes up to [cap], or null when the file is larger. */
-    private fun readFileBytesCapped(uri: Uri, cap: Int): ByteArray? =
-        runCatching {
+    /**
+     * Bytes up to [cap]. Second value says whether a null result
+     * means over-cap (true) or unreadable (false), so the toast
+     * names the real failure.
+     */
+    private fun readFileBytesCapped(
+        uri: Uri,
+        cap: Int,
+    ): Pair<ByteArray?, Boolean> {
+        var tooLarge = false
+        val bytes = runCatching {
             container.appContext.contentResolver.openInputStream(uri)?.use { input ->
                 val out = java.io.ByteArrayOutputStream()
                 val buf = ByteArray(8192)
@@ -3487,9 +3552,16 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     if (n < 0) break
                     out.write(buf, 0, n)
                 }
-                if (out.size() > cap) null else out.toByteArray()
+                if (out.size() > cap) {
+                    tooLarge = true
+                    null
+                } else {
+                    out.toByteArray()
+                }
             }
         }.getOrNull()
+        return bytes to tooLarge
+    }
 
     fun removeAttachment(index: Int) {
         val images = _state.value.attachedImages
@@ -4336,8 +4408,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         private const val STATUS_POLL_GENERATING_MS = 15_000L
         private const val MAX_ATTACHMENTS = 5
 
-        /** Plain-text-like attachments (txt/md/csv/html/code). */
-        const val MAX_TEXT_FILE_BYTES = 1_000_000
+        /** Plain-text-like attachments (txt/md/csv/html/code).
+         * Same ceiling as documents: the extracted text is
+         * capped separately, so a big log/CSV/HTML attaches
+         * (truncated, and the model is told) instead of being
+         * refused at 1 MB. */
+        const val MAX_TEXT_FILE_BYTES = 10_000_000
 
         /** Binary documents whose text is extracted (PDF, Office). */
         const val MAX_DOCUMENT_FILE_BYTES = 10_000_000

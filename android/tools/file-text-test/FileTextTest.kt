@@ -61,7 +61,9 @@ fun main() {
     check("pdf", classifyFile("doc.pdf", null) == FileKind.PDF)
     check("docx", classifyFile("doc.docx", null) == FileKind.ZIP_XML)
     check("exe unsupported", classifyFile("x.exe", "application/octet-stream") == FileKind.UNSUPPORTED)
-    check("zip unsupported", classifyFile("x.zip", "application/zip") == FileKind.UNSUPPORTED)
+    check("zip readable entries", classifyFile("x.zip", "application/zip") == FileKind.ZIP_XML)
+    check("ipynb text", classifyFile("nb.ipynb", "application/octet-stream") == FileKind.TEXT)
+    check("extensionless readme", classifyFile("README", null) == FileKind.TEXT)
 
     check("txt as-is", text("a.txt", "text/plain", "hello\nworld") == "hello\nworld")
     check("md as-is", text("a.md", null, "# Title\n\n- item")!!.contains("# Title"))
@@ -152,6 +154,51 @@ fun main() {
     check(
         "empty text no-text",
         extractFileText("a.txt", "text/plain", ByteArray(0), 100) ==
+            ExtractResult.NoText,
+    )
+
+    // Sniffing: useless name + octet-stream still attaches when
+    // the bytes are readable; binary stays refused.
+    check(
+        "sniff plain text",
+        text("download", "application/octet-stream", "hello sniff") ==
+            "hello sniff",
+    )
+    check(
+        "sniff html",
+        text(
+            "page", "application/octet-stream",
+            "<!DOCTYPE html><html><body><p>Hi</p></body></html>",
+        ) == "Hi",
+    )
+    val sniffPdf = (extractFileText(
+        "download", "application/octet-stream",
+        pdfWithStream(content, false), 100_000,
+    ) as? ExtractResult.Success)?.text
+    check("sniff pdf magic", sniffPdf == "Hello PDF\nWorld !")
+    check(
+        "sniff binary refused",
+        extractFileText(
+            "blob", "application/octet-stream",
+            byteArrayOf(0, 1, 2, 3, 0, 5, 6, 7), 100,
+        ) == ExtractResult.Unsupported,
+    )
+    // Plain zip: text entries attach, named; binary-only zip
+    // reports NoText.
+    val plainZip = zipOf(
+        mapOf("notes.txt" to "inside zip", "data.csv" to "a,b\n1,2"),
+    )
+    val zipGot = (extractFileText("a.zip", "application/zip", plainZip, 100_000)
+        as? ExtractResult.Success)?.text
+    check(
+        "zip text entries",
+        zipGot != null && zipGot.contains("inside zip") &&
+            zipGot.contains("notes.txt"),
+    )
+    val binaryZip = zipOf(mapOf("x.bin" to ""))
+    check(
+        "zip no readable entry",
+        extractFileText("a.zip", "application/zip", binaryZip, 100_000) ==
             ExtractResult.NoText,
     )
 

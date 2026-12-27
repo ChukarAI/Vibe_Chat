@@ -618,6 +618,8 @@
     <string name="chat_file_unsupported">That file type cannot be attached. Images, text, PDF and Office files work.</string>
     <string name="chat_file_too_large">That file is too large to attach.</string>
     <string name="chat_file_no_text">No readable text in that file. A scanned PDF has no text layer.</string>
+    <string name="chat_file_unreadable">That file could not be read. Try picking it again.</string>
+    <string name="chat_file_limit">Attachment limit reached. Remove one first.</string>
     <string name="chat_camera_unavailable">Couldn’t open the camera.</string>
     <string name="chat_camera_permission">Camera permission is needed to take a photo.</string>
     <string name="chat_remove_attachment">Remove attachment</string>
