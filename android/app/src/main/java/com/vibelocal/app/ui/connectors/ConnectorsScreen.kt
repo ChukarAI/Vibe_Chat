@@ -1151,7 +1151,7 @@ private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
     // Real product logos, vector only (SVG sources in
     // each drawable header). Grid is our own ChukarAI
     // mark; cron has no Google Clock logo SVG, so it
-    // uses the Material Symbols schedule SVG.
+    // uses a vector clock face in Google Clock colours.
     DeviceTool.GALLERY -> R.drawable.ic_connector_gallery
     DeviceTool.CALENDAR -> R.drawable.ic_connector_calendar
     DeviceTool.CONTACTS -> R.drawable.ic_connector_contacts
@@ -1161,7 +1161,7 @@ private fun toolIconRes(tool: DeviceTool): Int = when (tool) {
     DeviceTool.LOCATION -> R.drawable.ic_connector_location
     DeviceTool.GMAIL -> R.drawable.ic_connector_gmail
     DeviceTool.PHONE -> R.drawable.ic_connector_phone_use
-    DeviceTool.GRID -> R.drawable.ic_maker_chukarai
+    DeviceTool.GRID -> R.drawable.ic_connector_grid
     DeviceTool.CRON -> R.drawable.ic_connector_cron
     DeviceTool.SMART_HOME -> R.drawable.ic_connector_smart_home
 }

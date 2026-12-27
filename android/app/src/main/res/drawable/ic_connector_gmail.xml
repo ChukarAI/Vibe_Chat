@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Gmail logo via gilbarbara/logos SVG, gradient paths in dominant brand colors. Vector only; trademark of its owner, nominative identification. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="256.0" android:viewportHeight="256.0">
-<group android:translateX="-0.0" android:translateY="26.0">
-<group android:scaleX="1.454542" android:scaleY="1.454542" android:translateX="-11.636063" android:translateY="-37.817696">
-<path android:pathData="M146 44h38v110c0 6.627-5.373 12-12 12h-20a6 6 0 0 1-6-6z" android:fillColor="#00A9BB"/>
-<path android:pathData="M46 44H8v110c0 6.627 5.373 12 12 12h20a6 6 0 0 0 6-6z" android:fillColor="#FC413D"/>
-<path android:pathData="M39.226 30.456c-8.033-6.752-20.018-5.714-26.77 2.319-6.752 8.032-5.714 20.017 2.319 26.77l76.078 63.949a8 8 0 0 0 10.295 0l76.078-63.95c8.032-6.752 9.07-18.737 2.318-26.77-6.752-8.032-18.737-9.07-26.769-2.318L96 78.18z" android:fillColor="#FC413D"/>
-</group>
+<!-- Gmail logo via gilbarbara/logos SVG (CC0), full multicolor. Vector only; trademark of its owner, nominative identification. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="256" android:viewportHeight="256">
+<group android:translateY="31.5">
+<path android:pathData="M58.182 192.05V93.14L27.507 65.077 0 49.504v125.091c0 9.658 7.825 17.455 17.455 17.455h40.727Z" android:fillColor="#4285F4"/>
+<path android:pathData="M197.818 192.05h40.727c9.659 0 17.455-7.826 17.455-17.455V49.505l-31.156 17.837-27.026 25.798v98.91Z" android:fillColor="#34A853"/>
+<path android:pathData="m58.182 93.14-4.174-38.647 4.174-36.989L128 69.868l69.818-52.364 4.67 34.992-4.67 40.644L128 145.504z" android:fillColor="#EA4335"/>
+<path android:pathData="M197.818 17.504V93.14L256 49.504V26.231c0-21.585-24.64-33.89-41.89-20.945l-16.292 12.218Z" android:fillColor="#FBBC04"/>
+<path android:pathData="m0 49.504 26.759 20.07L58.182 93.14V17.504L41.89 5.286C24.61-7.66 0 4.646 0 26.23z" android:fillColor="#C5221F"/>
 </group>
 </vector>
