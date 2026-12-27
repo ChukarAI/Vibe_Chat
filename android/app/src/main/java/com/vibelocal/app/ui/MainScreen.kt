@@ -1670,20 +1670,38 @@ private fun DrawerContent(
                     }
                 } else {
                     // Plain list, no date buckets. Pinned chats keep
-                    // one small faint header so the pin order reads;
+                    // their own header — pin mark + label at reading
+                    // strength, not the old faint tiny caps (user,
+                    // 2026-12-28: pinned rows read like the rest);
+                    // each pinned row also carries the pin mark, and
                     // the rest follow with no header at all.
                     if (pinnedSessions.isNotEmpty()) {
                         item(key = "chat_group_pinned") {
                             SectionEntrance(0, chatAnimation) {
-                            Text(
-                                text = stringResource(R.string.drawer_group_pinned).uppercase(),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = kimiDrawerMutedTextColor(),
-                                textAlign = TextAlign.Left,
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 2.dp),
-                            )
+                                    .padding(top = 10.dp, bottom = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_keyline_pin),
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.drawer_group_pinned),
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.Normal,
+                                    ),
+                                    color = sidebarForeground(),
+                                    textAlign = TextAlign.Left,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                             }
                         }
                         itemsIndexed(pinnedSessions, key = { _, it -> it.id }, contentType = { _, _ -> "drawer_chat" }) { index, session ->

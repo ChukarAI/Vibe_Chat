@@ -120,6 +120,20 @@ internal fun ChatHistoryThreadRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            // A pinned chat carries the pin mark on its own row
+            // (user, 2026-12-28): the faint group header alone did
+            // not say which rows were pinned, and it scrolls away.
+            // Theme primary so it reads at a glance in both themes,
+            // in the same right-side cluster as the status dot.
+            if (session.pinned) {
+                Spacer(Modifier.width(8.dp))
+                Icon(
+                    painter = painterResource(R.drawable.ic_keyline_pin),
+                    contentDescription = stringResource(R.string.drawer_group_pinned),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
             if (generating || unread) {
                 Spacer(Modifier.width(8.dp))
                 ChatHistoryStatusDot(generating = generating)
