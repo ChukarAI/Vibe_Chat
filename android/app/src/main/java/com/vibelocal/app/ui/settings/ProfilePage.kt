@@ -46,6 +46,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -634,26 +635,40 @@ private fun PersonOutlinePlaceholder(
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val stroke = Stroke(width = w * 0.022f)
-        // Head: tall oval, centred, upper half.
-        val headW = w * 0.34f
-        val headH = h * 0.42f
-        drawOval(
-            color = color,
-            topLeft = Offset((w - headW) / 2f, h * 0.14f),
-            size = Size(headW, headH),
+        val unit = minOf(w, h)
+        val stroke = Stroke(width = unit * 0.032f, cap = StrokeCap.Round)
+        val fill = color.copy(alpha = 0.16f)
+        // A calm, balanced silhouette: a round head with
+        // breathing room, then broad shoulders that meet the
+        // lower edge without looking cropped mid-arc. The
+        // soft fill gives the empty state presence at drawer
+        // size while the outline keeps it light.
+        val headR = unit * 0.155f
+        val headCenter = Offset(w / 2f, h * 0.375f)
+        drawCircle(color = fill, radius = headR, center = headCenter)
+        drawCircle(
+            color = color.copy(alpha = 0.82f),
+            radius = headR,
+            center = headCenter,
             style = stroke,
         )
-        // Shoulders: wide arc opening downward, clipped by
-        // the avatar shape at the bottom like the reference.
-        val shoulderW = w * 0.92f
-        val shoulderH = h * 0.72f
+        val shoulderW = unit * 0.66f
+        val shoulderH = unit * 0.46f
+        val shoulderTop = h * 0.60f
         drawArc(
-            color = color,
+            color = fill,
+            startAngle = 180f,
+            sweepAngle = 180f,
+            useCenter = true,
+            topLeft = Offset((w - shoulderW) / 2f, shoulderTop),
+            size = Size(shoulderW, shoulderH),
+        )
+        drawArc(
+            color = color.copy(alpha = 0.82f),
             startAngle = 180f,
             sweepAngle = 180f,
             useCenter = false,
-            topLeft = Offset((w - shoulderW) / 2f, h * 0.62f),
+            topLeft = Offset((w - shoulderW) / 2f, shoulderTop),
             size = Size(shoulderW, shoulderH),
             style = stroke,
         )
