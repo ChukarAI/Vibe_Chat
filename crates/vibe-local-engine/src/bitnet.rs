@@ -63,8 +63,11 @@ pub const SDT_MAX_TOKENS: u32 = 256;
 /// (2026-12-27). An explicit user thread count overrides it
 /// exactly, 1..=256, with no SDT-only limit.
 pub const SDT_DECODE_THREADS: u32 = 2;
-/// SDT prefill (batch) threads: prefill is the long phase, so it
-/// spreads wider than decode, like BitNet batch threads.
+/// SDT prefill (batch) thread CAP. The actual count is the
+/// pinned core width (see supervisor::sdt_threads_topology):
+/// the child pin bounds every pool to the decode mask, so a
+/// fixed 6 batch threads oversubscribed the {6,7} pin 3:1
+/// and collapsed prefill (39 tok / 26.4 s, 2026-12-28).
 pub const SDT_PREFILL_THREADS: u32 = 6;
 /// Most recent turns an SDT chat payload may carry.
 pub const SDT_MAX_TURNS: usize = 6;
@@ -383,6 +386,8 @@ pub fn server_args(
     cpu_mask_batch: Option<&str>,
     cpu_strict: bool,
     cpu_strict_batch: bool,
+    n_batch: Option<u32>,
+    n_ubatch: Option<u32>,
 ) -> Vec<String> {
     // Same parallel-chat shape as llama-server: the packaged
     // fork is a modern llama.cpp with --kv-unified (verified in
@@ -412,6 +417,14 @@ pub fn server_args(
         "--threads-batch".to_string(),
         threads_batch.to_string(),
     ];
+    if let Some(n) = n_batch {
+        args.push("--batch-size".into());
+        args.push(n.to_string());
+    }
+    if let Some(n) = n_ubatch {
+        args.push("--ubatch-size".into());
+        args.push(n.to_string());
+    }
     if let Some(mask) = cpu_mask {
         args.push("--cpu-mask".into());
         args.push(mask.to_string());
@@ -715,6 +728,8 @@ mod tests {
             Some("c0"),
             true,
             true,
+            Some(512),
+            Some(512),
         );
         assert_eq!(
             args,
@@ -734,6 +749,10 @@ mod tests {
                 "2",
                 "--threads-batch",
                 "2",
+                "--batch-size",
+                "512",
+                "--ubatch-size",
+                "512",
                 "--cpu-mask",
                 "c0",
                 "--cpu-strict",
@@ -747,7 +766,19 @@ mod tests {
         // Oversubscribed shape: more workers than masked cores,
         // no strict placement (workers share the mask), prefill
         // unmasked.
-        let args = server_args("m.gguf", 20130, 2048, 4, 6, Some("c0"), None, false, false);
+        let args = server_args(
+            "m.gguf",
+            20130,
+            2048,
+            4,
+            6,
+            Some("c0"),
+            None,
+            false,
+            false,
+            None,
+            None,
+        );
         let joined = args.join(" ");
         assert!(joined.contains("--threads 4"), "{joined}");
         assert!(joined.contains("--cpu-mask c0"), "{joined}");

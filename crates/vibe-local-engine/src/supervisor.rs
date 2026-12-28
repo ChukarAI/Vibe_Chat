@@ -3205,7 +3205,7 @@ fn resolve_bitnet_batch_threads_for_host(requested: Option<u32>) -> u32 {
 /// shown is the number spawned.
 fn batch_threads_for(model: &LoadedModel) -> u32 {
     if model.engine == "sdt-server" {
-        sdt_threads(model.req.n_threads, host_topology().cores).1
+        sdt_threads_topology(model.req.n_threads, host_topology()).1
     } else if model.engine == "bitnet-server" {
         resolve_bitnet_batch_threads_for_host(model.req.n_threads)
     } else {
@@ -3213,19 +3213,42 @@ fn batch_threads_for(model: &LoadedModel) -> u32 {
     }
 }
 
-/// SDT thread shape: 2 decode / 6 prefill by default (2 decode
-/// measured 6.4 tok/s on the phone 2026-12-27, 4 measured 5.7).
-/// An explicit Settings n_threads is honoured exactly, 1..=256,
-/// like every other engine — no SDT-only limit, warn only when
-/// it oversubscribes the cores (see load_model_inner). Prefill
-/// stays 6 either way, clamped to the cores that exist.
-fn sdt_threads(requested: Option<u32>, cores: u32) -> (u32, u32) {
-    let cores = cores.max(1);
+/// SDT thread shape: 2 decode by default (measured 6.4 tok/s
+/// on the phone 2026-12-27, 4 measured 5.7). An explicit
+/// Settings n_threads is honoured exactly, 1..=256, like every
+/// other engine — no SDT-only limit, warn only when it
+/// oversubscribes the cores (see load_model_inner).
+///
+/// Prefill (batch) threads are capped by the cores the child
+/// process is actually pinned to, never by the physical core
+/// count alone. The pin (see sdt_child_affinity_cores) bounds
+/// EVERY pool in the child to the decode mask — {6,7} by
+/// default on the 2a — so the old fixed 6 batch threads ran
+/// oversubscribed 3:1 on two cores, spinning on the ggml
+/// barrier: prefill collapsed to 39 tokens in 26.4 s
+/// (1.5 tok/s, 2026-12-28) against 10-12 tok/s before the pin,
+/// when those 6 threads spread over all 8 cores. Batch now
+/// equals the pinned width (2 by default, wider exactly when
+/// an explicit decode count widens the pin), capped at
+/// SDT_PREFILL_THREADS. Homogeneous hosts have no pin, so
+/// batch keeps the old min(6, cores) shape there.
+fn sdt_threads_topology(requested: Option<u32>, topology: &CpuTopology) -> (u32, u32) {
+    let cores = topology.cores.max(1);
     let decode = match requested {
         Some(n) => n.clamp(1, 256),
         None => crate::bitnet::SDT_DECODE_THREADS.min(cores),
     };
-    (decode, crate::bitnet::SDT_PREFILL_THREADS.min(cores))
+    let pinned = mask_cores(topology, decode).len() as u32;
+    let batch_cap = if pinned > 0 { pinned } else { cores };
+    (
+        decode,
+        crate::bitnet::SDT_PREFILL_THREADS.min(batch_cap).max(1),
+    )
+}
+
+#[cfg(test)]
+fn sdt_threads(requested: Option<u32>, cores: u32) -> (u32, u32) {
+    sdt_threads_topology(requested, &CpuTopology::homogeneous(cores))
 }
 
 /// Cores in placement order: performance cores first, then the
@@ -3280,7 +3303,7 @@ fn cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
 /// inherited that mask, so decode workers migrated onto the
 /// little cores while metadata claimed {6,7}.
 fn sdt_child_affinity_cores(topology: &CpuTopology, requested: Option<u32>) -> Vec<u32> {
-    mask_cores(topology, sdt_threads(requested, topology.cores).0)
+    mask_cores(topology, sdt_threads_topology(requested, topology).0)
 }
 
 /// Pin a child process to `cores` before exec, so every
@@ -3321,7 +3344,7 @@ fn pin_child_affinity(_cmd: &mut Command, _cores: &[u32]) {}
 /// number shown is the number spawned.
 fn decode_threads_for(model: &LoadedModel) -> u32 {
     if model.engine == "sdt-server" {
-        sdt_threads(model.req.n_threads, host_topology().cores).0
+        sdt_threads_topology(model.req.n_threads, host_topology()).0
     } else {
         resolve_threads_for_host(model.req.n_threads)
     }
@@ -5005,7 +5028,7 @@ fn load_bitnet_model(
     // resolve_bitnet_batch_threads_topology); the batch mask then
     // only applies when that count still fits the perf cores.
     let (threads, threads_batch) = if is_sdt {
-        sdt_threads(req.n_threads, topology.cores)
+        sdt_threads_topology(req.n_threads, topology)
     } else {
         (
             resolve_threads_for_host(req.n_threads),
@@ -5032,6 +5055,22 @@ fn load_bitnet_model(
         // past that the mask alone bounds the pool.
         threads <= topology.cores,
         threads_batch <= topology.cores,
+        // Exact batch shape, never the fork's silent default:
+        // SDT prefills one 512-token micro-batch at a time (a
+        // short chat prompt is a single ubatch, so prefill is
+        // one pass over the weights, not per-token batches).
+        // An explicit user batch/ubatch is honoured; the
+        // ubatch never exceeds the batch it rides in.
+        if is_sdt {
+            Some(req.n_batch.unwrap_or(512))
+        } else {
+            req.n_batch
+        },
+        if is_sdt {
+            Some(req.n_ubatch.unwrap_or(512).min(req.n_batch.unwrap_or(512)))
+        } else {
+            req.n_ubatch
+        },
     ) {
         cmd.arg(arg);
     }
@@ -5105,6 +5144,20 @@ fn load_bitnet_model(
             stderr_tail_text(&stderr_tail)
         );
     }
+    // Exact stage record for the next phone test: spawn ->
+    // health-ready elapsed (model load + SDT weight conversion
+    // happen inside the child before /health turns 200, so
+    // neither is inside the first prefill's prompt_ms), the
+    // thread shape actually spawned, and the affinity read
+    // back from the child. One line, no guessing from metadata.
+    eprintln!(
+        "[vibe-engine] {} load ready in {:.2}s threads={} threads_batch={} ctx={} affinity_intended={affinity_cores:?} affinity_applied={applied_cores:?}",
+        if is_sdt { "sdt" } else { "bitnet" },
+        load_started.elapsed().as_secs_f64(),
+        threads,
+        threads_batch,
+        req.ctx,
+    );
     // Status/chat surfaces read `backend` + `engine`: name the real
     // engine so Settings/System Monitor show bitnet, not llama.
     // A GPU/NPU/offload request is not silently dropped: the
@@ -5178,6 +5231,14 @@ fn chat_completions_body(
     let mut body = serde_json::json!({
         "messages": wire_messages,
         "max_tokens": max_tokens,
+        // Explicit, never the fork's default: reuse the slot KV
+        // for the common prefix so a follow-up turn prefills
+        // only its new tokens. The BitNet /completion body has
+        // always sent this; the chat body relied on the server
+        // default, which is exactly the kind of silent shape
+        // that turns a 39-token prefill into a full re-prefill
+        // when a fork changes its default.
+        "cache_prompt": true,
         // Unreachable fallback: resolution always sets temperature from
         // the canonical defaults. It mirrors that default so the body
         // stays well-formed if the table ever shrinks.
@@ -6547,6 +6608,8 @@ mod tests {
             serde_json::json!({
                 "messages": [{"role": "user", "content": "hi"}],
                 "max_tokens": 512,
+                // Explicit KV prefix reuse, never the fork default.
+                "cache_prompt": true,
                 "temperature": 0.7,
                 "stream": false,
                 "top_p": 0.8,
@@ -7847,6 +7910,21 @@ mod tests {
         for n in [1, 2, 3, 4, 6, 8, 16, 256] {
             assert_eq!(sdt_threads(Some(n), 8), (n, 6), "n={n}");
         }
+        // Heterogeneous phone (2a: perf {6,7}): batch threads
+        // never exceed the pinned width. The old fixed 6 ran
+        // 3:1 oversubscribed on the {6,7} pin and prefill
+        // collapsed to 1.5 tok/s (2026-12-28).
+        let phone = CpuTopology {
+            cores: 8,
+            perf_cores: vec![6, 7],
+        };
+        assert_eq!(sdt_threads_topology(None, &phone), (2, 2));
+        assert_eq!(sdt_threads_topology(Some(1), &phone), (1, 1));
+        assert_eq!(sdt_threads_topology(Some(3), &phone), (3, 3));
+        assert_eq!(sdt_threads_topology(Some(4), &phone), (4, 4));
+        assert_eq!(sdt_threads_topology(Some(6), &phone), (6, 6));
+        assert_eq!(sdt_threads_topology(Some(8), &phone), (8, 6));
+        assert_eq!(sdt_threads_topology(Some(256), &phone), (256, 6));
         assert_eq!(sdt_threads(None, 2), (2, 2), "clamped to cores that exist");
         assert_eq!(sdt_threads(None, 0), (1, 1));
         // Generic engines: explicit honoured exactly too.
