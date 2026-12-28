@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">اشرح هذه الدالة</string>
     <string name="pals_builtin_code_prompt2">اعثر على الخطأ في هذا الكود</string>
     <string name="pals_builtin_code_prompt3">اكتب مثالًا صغيرًا</string>
+    <string name="pals_builtin_everyday_name">مساعد يومي</string>
+    <string name="pals_builtin_everyday_desc">مساعدة يومية سريعة، تفكير خفيف في الأسئلة البسيطة.</string>
+    <string name="pals_builtin_everyday_greeting">مرحباً! اسألني أي شيء عن يومك.</string>
+    <string name="pals_builtin_everyday_prompt1">ماذا أطبخ الليلة؟</string>
+    <string name="pals_builtin_everyday_prompt2">ساعدني في كتابة رسالة قصيرة</string>
+    <string name="pals_builtin_everyday_prompt3">اشرح هذا ببساطة</string>
     <string name="vb_memory">الذاكرة</string>
     <string name="vb_sustained">مستمر</string>
     <string name="vb_block_too_few_tokens">جمع التشغيل رموزًا قليلة جدًا</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">نادر</string>
     <string name="pals_expressiveness_balanced">متوازن</string>
     <string name="pals_expressiveness_expressive">معبّر</string>
+    <string name="pals_field_thinking">التفكير</string>
+    <string name="pals_thinking_light">خفيف</string>
+    <string name="pals_thinking_standard">قياسي</string>
+    <string name="pals_thinking_deep">عميق</string>
     <string name="chat_voice_model_listening">النموذج يستمع…</string>
     <string name="cron_title">المهام المجدولة</string>
     <string name="cron_body">يستيقظ النموذج في الوقت المحدد وينفذ المهمة التي وافقت عليها.</string>

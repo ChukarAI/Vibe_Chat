@@ -1660,6 +1660,12 @@
     <string name="pals_builtin_code_prompt1">Explain this function</string>
     <string name="pals_builtin_code_prompt2">Find the bug in this code</string>
     <string name="pals_builtin_code_prompt3">Write a small example</string>
+    <string name="pals_builtin_everyday_name">Everyday Help</string>
+    <string name="pals_builtin_everyday_desc">Fast everyday help, light thinking on simple questions.</string>
+    <string name="pals_builtin_everyday_greeting">Hello! Ask me anything about your day.</string>
+    <string name="pals_builtin_everyday_prompt1">What should I cook tonight?</string>
+    <string name="pals_builtin_everyday_prompt2">Help me write a short message</string>
+    <string name="pals_builtin_everyday_prompt3">Explain this simply</string>
     <string name="vb_memory">Memory</string>
     <string name="vb_sustained">Sustained</string>
     <string name="vb_block_too_few_tokens">run collected too few tokens</string>
@@ -1788,6 +1794,10 @@
     <string name="pals_expressiveness_rare">Rare</string>
     <string name="pals_expressiveness_balanced">Balanced</string>
     <string name="pals_expressiveness_expressive">Expressive</string>
+    <string name="pals_field_thinking">Thinking</string>
+    <string name="pals_thinking_light">Light</string>
+    <string name="pals_thinking_standard">Standard</string>
+    <string name="pals_thinking_deep">Deep</string>
     <string name="chat_voice_model_listening">Listening with the model…</string>
     <string name="cron_title">Scheduled jobs</string>
     <string name="cron_body">The model wakes at the set time and runs the job you approved. Exact timing needs the exact-alarm grant.</string>

@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">Erkläre diese Funktion</string>
     <string name="pals_builtin_code_prompt2">Finde den Fehler in diesem Code</string>
     <string name="pals_builtin_code_prompt3">Schreibe ein kleines Beispiel</string>
+    <string name="pals_builtin_everyday_name">Alltagshilfe</string>
+    <string name="pals_builtin_everyday_desc">Schnelle Hilfe im Alltag, leichtes Nachdenken bei einfachen Fragen.</string>
+    <string name="pals_builtin_everyday_greeting">Hallo! Frag mich alles zu deinem Tag.</string>
+    <string name="pals_builtin_everyday_prompt1">Was soll ich heute Abend kochen?</string>
+    <string name="pals_builtin_everyday_prompt2">Hilf mir, eine kurze Nachricht zu schreiben</string>
+    <string name="pals_builtin_everyday_prompt3">Erkläre das einfach</string>
     <string name="vb_memory">Speicher</string>
     <string name="vb_sustained">Dauerhaft</string>
     <string name="vb_block_too_few_tokens">Lauf hat zu wenige Tokens gesammelt</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">Selten</string>
     <string name="pals_expressiveness_balanced">Ausgewogen</string>
     <string name="pals_expressiveness_expressive">Ausdrucksstark</string>
+    <string name="pals_field_thinking">Nachdenken</string>
+    <string name="pals_thinking_light">Leicht</string>
+    <string name="pals_thinking_standard">Standard</string>
+    <string name="pals_thinking_deep">Tief</string>
     <string name="chat_voice_model_listening">Das Modell hört zu…</string>
     <string name="cron_title">Geplante Aufgaben</string>
     <string name="cron_body">Das Modell wacht zur gesetzten Zeit auf und führt die genehmigte Aufgabe aus.</string>

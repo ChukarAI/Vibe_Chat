@@ -1581,6 +1581,12 @@
     <string name="pals_builtin_code_prompt1">این تابع را توضیح بده</string>
     <string name="pals_builtin_code_prompt2">باگ این کد را پیدا کن</string>
     <string name="pals_builtin_code_prompt3">یک مثال کوچک بنویس</string>
+    <string name="pals_builtin_everyday_name">کمک روزانه</string>
+    <string name="pals_builtin_everyday_desc">کمک سریع روزانه، اندیشیدن سبک برای پرسش‌های ساده.</string>
+    <string name="pals_builtin_everyday_greeting">درود! هر چه درباره روزت می‌خواهی بپرس.</string>
+    <string name="pals_builtin_everyday_prompt1">امشب چه بپزم؟</string>
+    <string name="pals_builtin_everyday_prompt2">کمک کن یک پیام کوتاه بنویسم</string>
+    <string name="pals_builtin_everyday_prompt3">این را ساده توضیح بده</string>
     <string name="vb_memory">حافظه</string>
     <string name="vb_sustained">پایدار</string>
     <string name="vb_block_too_few_tokens">اجرا توکن کافی جمع نکرد</string>
@@ -1709,6 +1715,10 @@
     <string name="pals_expressiveness_rare">کم</string>
     <string name="pals_expressiveness_balanced">متعادل</string>
     <string name="pals_expressiveness_expressive">پربیان</string>
+    <string name="pals_field_thinking">اندیشیدن</string>
+    <string name="pals_thinking_light">سبک</string>
+    <string name="pals_thinking_standard">استاندارد</string>
+    <string name="pals_thinking_deep">عمیق</string>
     <string name="chat_voice_model_listening">مدل دارد گوش می‌دهد…</string>
     <string name="cron_title">کارهای زمان‌بندی‌شده</string>
     <string name="cron_body">مدل سر ساعت بیدار می‌شود و کاری را که تأیید کرده‌ای انجام می‌دهد. زمان دقیق نیازمند اجازه زنگ دقیق است.</string>

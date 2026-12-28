@@ -534,6 +534,9 @@ private fun PalEditorSheet(
     var expressiveness by rememberSaveable(pal.id) {
         mutableStateOf(pal.expressiveness)
     }
+    var thinkingMode by rememberSaveable(pal.id) {
+        mutableStateOf(pal.thinkingMode)
+    }
     var useTemperature by rememberSaveable(pal.id) { mutableStateOf(pal.temperature != null) }
     var temperature by rememberSaveable(pal.id) {
         mutableStateOf(pal.temperature ?: 0.7f)
@@ -703,6 +706,53 @@ private fun PalEditorSheet(
                                             R.string.pals_expressiveness_expressive
                                         else ->
                                             R.string.pals_expressiveness_balanced
+                                    },
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+                // Thinking mode: light caps reasoning on simple
+                // turns only (tools, code and hard prompts keep
+                // full thinking), deep starts Think harder.
+                Text(
+                    text = stringResource(R.string.pals_field_thinking),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                ) {
+                    PalStore.THINKING_MODES.forEach { key ->
+                        val selected = key == thinkingMode
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    },
+                                )
+                                .clickable(interactionSource = null, indication = null) {
+                                    thinkingMode = key
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    when (key) {
+                                        "light" -> R.string.pals_thinking_light
+                                        "deep" -> R.string.pals_thinking_deep
+                                        else -> R.string.pals_thinking_standard
                                     },
                                 ),
                                 style = MaterialTheme.typography.labelLarge,
@@ -907,6 +957,7 @@ private fun PalEditorSheet(
                             icon = icon,
                             character = character,
                             expressiveness = expressiveness,
+                            thinkingMode = thinkingMode,
                             temperature = if (useTemperature) temperature else null,
                         ),
                     )

@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">解释这个函数</string>
     <string name="pals_builtin_code_prompt2">找出这段代码中的错误</string>
     <string name="pals_builtin_code_prompt3">写一个小例子</string>
+    <string name="pals_builtin_everyday_name">日常助手</string>
+    <string name="pals_builtin_everyday_desc">快速的日常帮助，简单问题轻思考。</string>
+    <string name="pals_builtin_everyday_greeting">你好！关于你的一天，尽管问我。</string>
+    <string name="pals_builtin_everyday_prompt1">今晚做什么菜？</string>
+    <string name="pals_builtin_everyday_prompt2">帮我写一条简短的消息</string>
+    <string name="pals_builtin_everyday_prompt3">简单地解释一下这个</string>
     <string name="vb_memory">内存</string>
     <string name="vb_sustained">持续</string>
     <string name="vb_block_too_few_tokens">运行收集的 token 太少</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">很少</string>
     <string name="pals_expressiveness_balanced">均衡</string>
     <string name="pals_expressiveness_expressive">丰富</string>
+    <string name="pals_field_thinking">思考</string>
+    <string name="pals_thinking_light">轻量</string>
+    <string name="pals_thinking_standard">标准</string>
+    <string name="pals_thinking_deep">深入</string>
     <string name="chat_voice_model_listening">模型正在聆听…</string>
     <string name="cron_title">定时任务</string>
     <string name="cron_body">模型会在设定时间唤醒并执行你批准的任务。</string>

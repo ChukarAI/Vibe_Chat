@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">この関数を説明して</string>
     <string name="pals_builtin_code_prompt2">このコードのバグを見つけて</string>
     <string name="pals_builtin_code_prompt3">小さな例を書いて</string>
+    <string name="pals_builtin_everyday_name">日常ヘルプ</string>
+    <string name="pals_builtin_everyday_desc">日常の素早いお手伝い。簡単な質問には軽い思考で。</string>
+    <string name="pals_builtin_everyday_greeting">こんにちは！今日のこと、何でも聞いてください。</string>
+    <string name="pals_builtin_everyday_prompt1">今夜は何を作ろう？</string>
+    <string name="pals_builtin_everyday_prompt2">短いメッセージを書くのを手伝って</string>
+    <string name="pals_builtin_everyday_prompt3">これを簡単に説明して</string>
     <string name="vb_memory">メモリ</string>
     <string name="vb_sustained">継続実行</string>
     <string name="vb_block_too_few_tokens">実行で収集したトークンが少なすぎました</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">まれ</string>
     <string name="pals_expressiveness_balanced">バランス</string>
     <string name="pals_expressiveness_expressive">豊か</string>
+    <string name="pals_field_thinking">思考</string>
+    <string name="pals_thinking_light">軽い</string>
+    <string name="pals_thinking_standard">標準</string>
+    <string name="pals_thinking_deep">深い</string>
     <string name="chat_voice_model_listening">モデルが聞いています…</string>
     <string name="cron_title">スケジュール済みタスク</string>
     <string name="cron_body">モデルが設定時刻に起きて、承認したタスクを実行します。</string>

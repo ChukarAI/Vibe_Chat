@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">इस फ़ंक्शन को समझाएँ</string>
     <string name="pals_builtin_code_prompt2">इस कोड में बग खोजें</string>
     <string name="pals_builtin_code_prompt3">छोटा उदाहरण लिखें</string>
+    <string name="pals_builtin_everyday_name">रोज़मर्रा की मदद</string>
+    <string name="pals_builtin_everyday_desc">रोज़ की तेज़ मदद, आसान सवालों पर हल्की सोच।</string>
+    <string name="pals_builtin_everyday_greeting">नमस्ते! अपने दिन के बारे में कुछ भी पूछिए।</string>
+    <string name="pals_builtin_everyday_prompt1">आज रात क्या बनाऊँ?</string>
+    <string name="pals_builtin_everyday_prompt2">एक छोटा संदेश लिखने में मदद करें</string>
+    <string name="pals_builtin_everyday_prompt3">इसे आसान शब्दों में समझाएँ</string>
     <string name="vb_memory">मेमोरी</string>
     <string name="vb_sustained">निरंतर</string>
     <string name="vb_block_too_few_tokens">रन ने बहुत कम token एकत्र किए</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">दुर्लभ</string>
     <string name="pals_expressiveness_balanced">संतुलित</string>
     <string name="pals_expressiveness_expressive">अभिव्यंजक</string>
+    <string name="pals_field_thinking">सोच</string>
+    <string name="pals_thinking_light">हल्की</string>
+    <string name="pals_thinking_standard">मानक</string>
+    <string name="pals_thinking_deep">गहरी</string>
     <string name="chat_voice_model_listening">मॉडल सुन रहा है…</string>
     <string name="cron_title">निर्धारित कार्य</string>
     <string name="cron_body">मॉडल तय समय पर जागकर आपके द्वारा स्वीकृत कार्य करता है।</string>

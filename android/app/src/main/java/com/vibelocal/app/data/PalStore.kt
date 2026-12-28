@@ -13,9 +13,11 @@ import java.util.UUID
  * Named assistants ("pals"): a system prompt plus a default model, an
  * optional greeting with suggested-prompt chips, and a colour.
  *
- * Stored as one JSON document at `<dataDir>/pals.json`. Two built-in
+ * Stored as one JSON document at `<dataDir>/pals.json`. Built-in
  * assistants are seeded on first launch; they are ordinary rows afterwards
- * (editable and deletable like any other).
+ * (editable and deletable like any other). Everyday Help is the
+ * default: light thinking for everyday questions, full thinking
+ * kept for tools, code and hard prompts (core AssistantThinking).
  */
 data class Pal(
     val id: String,
@@ -39,6 +41,10 @@ data class Pal(
      * this agent's model may react with emoji + character
      * animation. Idle/thinking/listening always play. */
     val expressiveness: String = "balanced",
+    /** Thinking mode key (core AssistantThinking): "light"
+     * caps reasoning on simple turns only, "standard" is
+     * today's behaviour, "deep" starts chats Think harder. */
+    val thinkingMode: String = "standard",
 ) {
     /** System prompt with the tone preset folded in. */
     val effectiveSystemPrompt: String
@@ -65,10 +71,25 @@ class PalStore(
             runCatching { saveAll(seeded) }
             return@withContext seeded
         }
-        runCatching {
-            val arr = JSONObject(f.readText()).optJSONArray("pals") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i -> parse(arr.optJSONObject(i)) }
-        }.getOrDefault(emptyList())
+        val root = runCatching { JSONObject(f.readText()) }
+            .getOrNull()
+        val stored = root?.let {
+            val arr = it.optJSONArray("pals") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { i ->
+                parse(arr.optJSONObject(i))
+            }
+        } ?: emptyList()
+        // Existing installs predate Everyday Help: seed it at
+        // the front once, flagged in the document root so a
+        // later delete of the row itself stays deleted.
+        if (root?.optBoolean("everyday_seeded") != true &&
+            stored.none { it.id == EVERYDAY_ID }
+        ) {
+            val migrated = listOf(everydayPal()) + stored
+            runCatching { saveAll(migrated) }
+            return@withContext migrated
+        }
+        stored
     }
 
     suspend fun save(pal: Pal) = withContext(Dispatchers.IO) {
@@ -94,6 +115,7 @@ class PalStore(
                 .put("icon", p.icon)
                 .put("character", p.character)
                 .put("expressiveness", p.expressiveness)
+                .put("thinking_mode", p.thinkingMode)
             p.defaultModelPath?.let { o.put("default_model_path", it) }
             p.temperature?.let { o.put("temperature", it.toDouble()) }
             val prompts = JSONArray()
@@ -101,7 +123,14 @@ class PalStore(
             o.put("suggested_prompts", prompts)
             arr.put(o)
         }
-        runCatching { file().writeText(JSONObject().put("pals", arr).toString()) }
+        runCatching {
+            file().writeText(
+                JSONObject()
+                    .put("pals", arr)
+                    .put("everyday_seeded", true)
+                    .toString(),
+            )
+        }
     }
 
     private fun parse(o: JSONObject?): Pal? {
@@ -129,6 +158,12 @@ class PalStore(
             character = o.optString("character").takeIf { it in CHARACTERS } ?: "pipo",
             expressiveness = o.optString("expressiveness")
                 .takeIf { it in EXPRESSIVENESS } ?: "balanced",
+            // Rows saved before thinking modes existed: the
+            // Code Helper builtin becomes deep, the rest
+            // standard, exactly the new seeded shape.
+            thinkingMode = o.optString("thinking_mode")
+                .takeIf { it in THINKING_MODES }
+                ?: if (id == "pal-code") "deep" else "standard",
             temperature = if (o.isNull("temperature")) {
                 null
             } else {
@@ -166,13 +201,43 @@ class PalStore(
         /** Expressiveness keys (mirror core EXPRESSIVENESS_LEVELS). */
         val EXPRESSIVENESS = listOf("off", "rare", "balanced", "expressive")
 
+        /** Thinking mode keys (mirror core AssistantThinking). */
+        val THINKING_MODES = listOf("light", "standard", "deep")
+
+        const val EVERYDAY_ID = "pal-everyday"
+
         val ICONS = listOf(
             "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",
         )
     }
 
-    /** Seeded assistants; visible text in the app language. */
+    /** The default profile: everyday help for the 90% who
+     * never need heavy coding. Light thinking on simple
+     * turns; tools, code and hard prompts keep full
+     * thinking (core AssistantThinking), and Code Helper
+     * stays one tap away in My Assistant for heavy work. */
+    private fun everydayPal(): Pal = Pal(
+        id = EVERYDAY_ID,
+        name = context.getString(R.string.pals_builtin_everyday_name),
+        description = context.getString(R.string.pals_builtin_everyday_desc),
+        systemPrompt = "You are a friendly everyday assistant running locally on the user's phone. Answer directly and briefly in plain language. For greetings and simple questions reply at once without long reasoning. When a question is hard, take the time it needs. Say when you do not know something.",
+        defaultModelPath = null,
+        greeting = context.getString(R.string.pals_builtin_everyday_greeting),
+        suggestedPrompts = listOf(
+            context.getString(R.string.pals_builtin_everyday_prompt1),
+            context.getString(R.string.pals_builtin_everyday_prompt2),
+            context.getString(R.string.pals_builtin_everyday_prompt3),
+        ),
+        colorHex = "#3DDC97",
+        tone = "friendly",
+        icon = "sparkles",
+        thinkingMode = "light",
+    )
+
+    /** Seeded assistants; visible text in the app language.
+     * Everyday Help first: it is the default new chats use. */
     private fun builtIns(): List<Pal> = listOf(
+        everydayPal(),
         Pal(
             id = "pal-assistant",
             name = context.getString(R.string.pals_builtin_assistant_name),
@@ -205,6 +270,7 @@ class PalStore(
             tone = "concise",
             icon = "code",
             temperature = 0.4f,
+            thinkingMode = "deep",
         ),
     )
 }

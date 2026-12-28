@@ -782,6 +782,14 @@ class AppPrefs(context: Context) {
         get() = sp.getString(KEY_ACTIVE_ASSISTANT, null)?.takeIf { it.isNotBlank() }
         set(value) = sp.edit().putString(KEY_ACTIVE_ASSISTANT, value).apply()
 
+    /** One-time move of the default assistant to Everyday
+     * Help (2026-12-28): installs still on the old builtin
+     * default switch once; any later pick in My Assistant,
+     * including back to Assistant, is the user's and stays. */
+    var everydayDefaultMigrated: Boolean
+        get() = sp.getBoolean(KEY_EVERYDAY_DEFAULT, false)
+        set(value) = sp.edit().putBoolean(KEY_EVERYDAY_DEFAULT, value).apply()
+
     /** Clears every stored preference back to its default. Model files,
      * chats, assistants and downloads are untouched. */
     fun resetToDefaults() {
@@ -975,6 +983,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DEFAULT_CACHE_K = "default_cache_type_k"
         private const val KEY_DEFAULT_CACHE_V = "default_cache_type_v"
         private const val KEY_ACTIVE_ASSISTANT = "active_assistant_id"
+        private const val KEY_EVERYDAY_DEFAULT = "everyday_default_migrated"
         private const val KEY_AGENT_MODE = "agent_mode_enabled"
         private const val KEY_PIPO_SIZE = "pipo_size"
 

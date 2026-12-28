@@ -144,7 +144,19 @@ data class GenerationSettings(
         contextTokens: Int = 32768,
         proMode: Boolean,
         promptTokensEstimate: Int = 0,
+        // Everyday Help light profile (core AssistantThinking):
+        // a reasoning-token cap for this turn only, 0 = off.
+        // Null = untouched. The caller already excluded tool
+        // turns, attachments and complex prompts; an explicit
+        // user raise is re-checked here so it always wins.
+        lightReasoningCap: Int? = null,
     ): GenerationSettings {
+        val userRaised = if (proMode) {
+            thinkingLevel > 0
+        } else {
+            thinkHarder
+        }
+        val lightCap = lightReasoningCap?.takeIf { !userRaised }
         val switchOnly = modelLevels == listOf("off", "on")
         val budget = if (proMode) {
             THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
@@ -238,7 +250,41 @@ data class GenerationSettings(
         val reasoningBudget = (levelBudget ?: switchBudget)?.let { cap ->
             minOf(cap, maxOf(0, remaining - 512)).takeIf { it > 0 }
         }
-        val base = copy(reasoningEffort = effort, reasoningBudgetTokens = reasoningBudget)
+        // Light profile override. Standard alone sent nothing
+        // for a model with no declared levels, so it thought
+        // at its own default on a plain "Hi" — the light cap
+        // always sends an explicit off/low effort plus the
+        // token cap, which the engine turns into
+        // enable_thinking=false / reasoning_budget_tokens.
+        // Answer room below is unchanged, so the reply itself
+        // is never shortened, only the thinking before it.
+        val lightEffort = when {
+            lightCap == null -> effort
+            lightCap == 0 -> when {
+                "off" in modelLevels -> "off"
+                "none" in modelLevels -> "none"
+                modelLevels.isEmpty() -> "off"
+                else -> modelLevels.first()
+            }
+            else -> when {
+                "low" in modelLevels -> "low"
+                switchOnly -> "on"
+                modelLevels.isEmpty() -> "low"
+                else -> modelLevels.firstOrNull {
+                    it != "off" && it != "none"
+                } ?: modelLevels.first()
+            }
+        }
+        val lightBudget = when {
+            lightCap == null -> reasoningBudget
+            lightCap == 0 -> 0
+            else -> minOf(lightCap, maxOf(0, remaining - 512))
+                .takeIf { it > 0 } ?: 0
+        }
+        val base = copy(
+            reasoningEffort = lightEffort,
+            reasoningBudgetTokens = lightBudget,
+        )
         // Answer-room floor: with no explicit session budget
         // the reply gets at least 2,048 tokens, not the
         // engine's 1,024 — a model that thinks by default
@@ -251,7 +297,7 @@ data class GenerationSettings(
         val wanted = maxOf(
             budget,
             floor,
-            (reasoningBudget ?: 0).let { if (it > 0) it + 1024 else 0 },
+            (lightBudget ?: 0).let { if (it > 0) it + 1024 else 0 },
         )
         // Never ask for more generation than the window can hold
         // beside a minimal prompt; an explicitly larger session

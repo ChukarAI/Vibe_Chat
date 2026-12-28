@@ -15,6 +15,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
+import com.vibelocal.app.core.AssistantThinking
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.KnownError
 import com.vibelocal.app.core.classifyKnownError
@@ -81,6 +82,7 @@ import com.vibelocal.app.data.ChatSessionMeta
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.Pal
+import com.vibelocal.app.data.PalStore
 import com.vibelocal.app.data.PipoSize
 import com.vibelocal.app.data.ReplyNotifier
 import com.vibelocal.app.data.ToolConfirmationGate
@@ -505,6 +507,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val systemPrompt: String?,
         val generation: GenerationSettings,
         val expressiveness: String,
+        val thinkingMode: String,
         var compressedSummary: String?,
         var compressedCount: Int,
     )
@@ -559,6 +562,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             systemPrompt = s.systemPrompt,
             generation = s.generation,
             expressiveness = s.activePal?.expressiveness ?: "balanced",
+            thinkingMode = s.activePal?.thinkingMode
+                ?: AssistantThinking.STANDARD,
             compressedSummary = s.compressedSummary,
             compressedCount = s.compressedCount,
         )
@@ -1662,11 +1667,33 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // Standard sends "off" to switch/level models
                 // and SDT forces thinking off, but neither makes
                 // the mode "Off" in the details line.
+                // Everyday Help light profile: cap reasoning
+                // only on simple turns. Tool turns keep full
+                // thinking so connector intelligence does not
+                // drop; attachments, code and hard prompts
+                // likewise (core AssistantThinking). Reactions
+                // and expressiveness are not touched.
+                val lastUser = cleanedHistory.lastOrNull {
+                    it.role == ChatRoles.USER
+                }
+                val lightCap = AssistantThinking.reasoningCap(
+                    mode = origin.thinkingMode,
+                    prompt = lastUser?.content ?: "",
+                    toolsRelevant = toolNames.isNotEmpty(),
+                    hasAttachments = lastUser?.hasAttachments == true ||
+                        images.isNotEmpty(),
+                    userRaisedThinking = if (proModeAtSend) {
+                        generationAtSend.thinkingLevel > 0
+                    } else {
+                        generationAtSend.thinkHarder
+                    },
+                )
                 val sentGeneration = generationAtSend.forSend(
                     loadedThinkingLevels(), contextLimit(),
                     proMode = proModeAtSend,
                     promptTokensEstimate =
                         estimatePayloadTokens(payload).toInt(),
+                    lightReasoningCap = lightCap,
                 ).let { sent ->
                     // SDT: thinking off, short reply cap and
                     // fixed sampling, whatever the wheel or
@@ -3828,6 +3855,29 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     // ------------------------------------------------------------------ pals
 
+    /** Generation as a profile's thinking mode starts it:
+     * light begins at Standard (simple turns then cap in
+     * AssistantThinking), deep begins Think harder, standard
+     * leaves the user's setting alone. A stored Pro wheel
+     * pick is never stomped; in Pro the wheel still wins at
+     * send time over the light cap. */
+    private fun generationForPal(
+        generation: GenerationSettings,
+        pal: Pal?,
+        proMode: Boolean,
+    ): GenerationSettings = when (pal?.thinkingMode) {
+        AssistantThinking.LIGHT -> if (proMode) {
+            generation
+        } else {
+            generation.copy(thinkHarder = false, thinkingLevel = 0)
+        }
+        AssistantThinking.DEEP -> generation.copy(
+            thinkHarder = true,
+            thinkingLevel = maxOf(1, generation.thinkingLevel),
+        )
+        else -> generation
+    }
+
     /** Applies an assistant: its system prompt steers every next turn. */
     fun setPal(pal: Pal?) {
         if (pal != null) container.prefs.activeAssistantId = pal.id
@@ -3839,9 +3889,13 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 activePal = pal,
                 systemPrompt = pal?.effectiveSystemPrompt,
                 selectedPath = selected,
-                generation = pal?.temperature?.let { temp ->
-                    it.generation.copy(temperature = temp)
-                } ?: it.generation,
+                generation = generationForPal(
+                    pal?.temperature?.let { temp ->
+                        it.generation.copy(temperature = temp)
+                    } ?: it.generation,
+                    pal,
+                    it.proMode,
+                ),
             )
         }
         _state.value.selectedPath?.let { refreshThinkingLevelsFor(it) }
@@ -3849,9 +3903,23 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     /** The assistant new chats start with: the stored active one,
-     * else the first assistant (which then becomes active). */
+     * else the first assistant (which then becomes active).
+     * Everyday Help is that first assistant and the default;
+     * installs still on the old Assistant default move to it
+     * once, then any pick of theirs stands. */
     private fun defaultPal(): Pal? {
         val pals = _state.value.pals
+        if (!container.prefs.everydayDefaultMigrated &&
+            pals.isNotEmpty()
+        ) {
+            container.prefs.everydayDefaultMigrated = true
+            val stored = container.prefs.activeAssistantId
+            if ((stored == null || stored == "pal-assistant") &&
+                pals.any { it.id == PalStore.EVERYDAY_ID }
+            ) {
+                container.prefs.activeAssistantId = PalStore.EVERYDAY_ID
+            }
+        }
         val active = pals.firstOrNull { it.id == container.prefs.activeAssistantId }
             ?: pals.firstOrNull()
         if (active != null && container.prefs.activeAssistantId != active.id) {
@@ -3882,10 +3950,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 sessionTitle = container.appContext.getString(R.string.chat_new),
                 activePal = pal,
                 systemPrompt = pal?.effectiveSystemPrompt,
-                generation = generationForMode(
-                    pal?.temperature?.let { temp ->
-                        preset.copy(temperature = temp)
-                    } ?: preset,
+                generation = generationForPal(
+                    generationForMode(
+                        pal?.temperature?.let { temp ->
+                            preset.copy(temperature = temp)
+                        } ?: preset,
+                        it.proMode,
+                    ),
+                    pal,
                     it.proMode,
                 ),
                 attachedImages = emptyList(),
@@ -4382,6 +4454,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     it.copy(
                         activePal = pal,
                         systemPrompt = pal.effectiveSystemPrompt,
+                        generation = generationForPal(
+                            it.generation, pal, it.proMode,
+                        ),
                     )
                 }
             } else if (pal != null) {

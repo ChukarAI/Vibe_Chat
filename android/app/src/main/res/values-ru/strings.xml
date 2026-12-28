@@ -1575,6 +1575,12 @@
     <string name="pals_builtin_code_prompt1">Объясни эту функцию</string>
     <string name="pals_builtin_code_prompt2">Найди баг в этом коде</string>
     <string name="pals_builtin_code_prompt3">Напиши маленький пример</string>
+    <string name="pals_builtin_everyday_name">Помощник на каждый день</string>
+    <string name="pals_builtin_everyday_desc">Быстрая помощь на каждый день, лёгкие размышления над простыми вопросами.</string>
+    <string name="pals_builtin_everyday_greeting">Привет! Спросите меня о чём угодно про ваш день.</string>
+    <string name="pals_builtin_everyday_prompt1">Что приготовить сегодня вечером?</string>
+    <string name="pals_builtin_everyday_prompt2">Помоги написать короткое сообщение</string>
+    <string name="pals_builtin_everyday_prompt3">Объясни это просто</string>
     <string name="vb_memory">Память</string>
     <string name="vb_sustained">Устойчивый</string>
     <string name="vb_block_too_few_tokens">запуск собрал слишком мало токенов</string>
@@ -1703,6 +1709,10 @@
     <string name="pals_expressiveness_rare">Редко</string>
     <string name="pals_expressiveness_balanced">Сбалансированно</string>
     <string name="pals_expressiveness_expressive">Выразительно</string>
+    <string name="pals_field_thinking">Мышление</string>
+    <string name="pals_thinking_light">Лёгкое</string>
+    <string name="pals_thinking_standard">Стандартное</string>
+    <string name="pals_thinking_deep">Глубокое</string>
     <string name="chat_voice_model_listening">Модель слушает…</string>
     <string name="cron_title">Запланированные задачи</string>
     <string name="cron_body">Модель просыпается в заданное время и выполняет одобренную задачу.</string>
