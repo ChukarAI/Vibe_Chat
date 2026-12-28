@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -719,12 +720,39 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
 
     // -------------------------------------------------------------- inspect
 
+    private var inspectJob: Job? = null
+
     fun inspect(path: String) {
-        viewModelScope.launch {
-            val result = container.repository.inspectGguf(path)
+        inspectJob?.cancel()
+        _state.update { it.copy(inspectJson = null, inspectError = null) }
+        inspectJob = viewModelScope.launch {
+            // Native inspect of a large GGUF must never pin the
+            // dialog forever: bounded wait, Close cancels, and
+            // the pretty-print runs off the main thread capped
+            // so one huge Text cannot hang composition.
+            val result = withTimeoutOrNull(15_000) {
+                container.repository.inspectGguf(path)
+            }
+            if (result == null) {
+                _state.update {
+                    it.copy(
+                        inspectJson = null,
+                        inspectError = localizedErrorCause(container.appContext, "inspect timed out"),
+                    )
+                }
+                return@launch
+            }
             result.fold(
                 onSuccess = { json ->
-                    _state.update { it.copy(inspectJson = json.toString(2), inspectError = null) }
+                    val pretty = withContext(Dispatchers.Default) {
+                        val text = json.toString(2)
+                        if (text.length > 200_000) {
+                            text.take(200_000) + "\n…"
+                        } else {
+                            text
+                        }
+                    }
+                    _state.update { it.copy(inspectJson = pretty, inspectError = null) }
                 },
                 onFailure = { e ->
                     _state.update { it.copy(inspectJson = null, inspectError = localizedErrorCause(container.appContext, e.message)) }
@@ -734,6 +762,8 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun clearInspect() {
+        inspectJob?.cancel()
+        inspectJob = null
         _state.update { it.copy(inspectJson = null, inspectError = null) }
     }
 

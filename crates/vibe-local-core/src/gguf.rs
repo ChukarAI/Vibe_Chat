@@ -277,6 +277,20 @@ impl<R: Read> Reader<R> {
     fn f64(&mut self) -> anyhow::Result<f64> {
         Ok(f64::from_bits(self.u64()?))
     }
+    fn skip(&mut self, mut n: u64) -> anyhow::Result<()> {
+        if n > self.remaining_budget {
+            anyhow::bail!("GGUF header exceeds 64MB safety budget");
+        }
+        let mut buf = [0u8; 8192];
+        while n > 0 {
+            let chunk = n.min(buf.len() as u64) as usize;
+            self.inner.read_exact(&mut buf[..chunk])?;
+            self.remaining_budget -= chunk as u64;
+            self.consumed += chunk as u64;
+            n -= chunk as u64;
+        }
+        Ok(())
+    }
     fn string(&mut self) -> anyhow::Result<String> {
         let len = self.u64()?;
         if len > 1024 * 1024 {
@@ -309,9 +323,18 @@ impl<R: Read> Reader<R> {
                 if count > 1 << 20 {
                     anyhow::bail!("GGUF array count {count} exceeds limit");
                 }
-                let mut items = Vec::with_capacity(count.min(4096) as usize);
-                for _ in 0..count {
-                    items.push(self.value_depth(elem_ty, depth + 1)?);
+                // Tokenizer vocab/merges arrays hold 100k+ strings.
+                // Materialising them made Inspect build a multi-MB
+                // JSON and hang the phone rendering it. Keep a
+                // bounded prefix, skip the rest by bytes.
+                const KEEP: u64 = 256;
+                let mut items = Vec::with_capacity(count.min(KEEP) as usize);
+                for i in 0..count {
+                    if i < KEEP {
+                        items.push(self.value_depth(elem_ty, depth + 1)?);
+                    } else {
+                        self.skip_value(elem_ty, depth + 1)?;
+                    }
                 }
                 GgufValue::Array(items)
             }
@@ -320,6 +343,34 @@ impl<R: Read> Reader<R> {
             12 => GgufValue::F64(self.f64()?),
             other => anyhow::bail!("unknown GGUF value type {other}"),
         })
+    }
+    fn skip_value(&mut self, ty: u32, depth: u32) -> anyhow::Result<()> {
+        anyhow::ensure!(depth <= 16, "GGUF array nesting too deep");
+        match ty {
+            0 | 1 | 7 => self.skip(1),
+            2 | 3 => self.skip(2),
+            4 | 5 | 6 => self.skip(4),
+            8 => {
+                let len = self.u64()?;
+                if len > 1024 * 1024 {
+                    anyhow::bail!("GGUF string length {len} exceeds 1MB limit");
+                }
+                self.skip(len)
+            }
+            9 => {
+                let elem_ty = self.u32()?;
+                let count = self.u64()?;
+                if count > 1 << 20 {
+                    anyhow::bail!("GGUF array count {count} exceeds limit");
+                }
+                for _ in 0..count {
+                    self.skip_value(elem_ty, depth + 1)?;
+                }
+                Ok(())
+            }
+            10 | 11 | 12 => self.skip(8),
+            other => anyhow::bail!("unknown GGUF value type {other}"),
+        }
     }
 }
 
@@ -603,6 +654,30 @@ mod tests {
         // the aligned end of the header.
         assert!(info.data_offset > 0);
         assert_eq!(info.data_offset % 32, 0);
+    }
+
+    #[test]
+    fn large_tokenizer_array_is_capped() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(&GGUF_MAGIC.to_le_bytes());
+        buf.extend_from_slice(&3u32.to_le_bytes());
+        buf.extend_from_slice(&0u64.to_le_bytes());
+        buf.extend_from_slice(&1u64.to_le_bytes());
+        let key = b"tokenizer.ggml.tokens";
+        buf.extend_from_slice(&(key.len() as u64).to_le_bytes());
+        buf.extend_from_slice(key);
+        buf.extend_from_slice(&9u32.to_le_bytes());
+        buf.extend_from_slice(&8u32.to_le_bytes());
+        buf.extend_from_slice(&100_000u64.to_le_bytes());
+        for _ in 0..100_000 {
+            buf.extend_from_slice(&3u64.to_le_bytes());
+            buf.extend_from_slice(b"tok");
+        }
+        let info = parse_reader(&buf[..]).unwrap();
+        match info.kv.get("tokenizer.ggml.tokens") {
+            Some(GgufValue::Array(items)) => assert_eq!(items.len(), 256),
+            other => panic!("unexpected {other:?}"),
+        }
     }
 
     #[test]
