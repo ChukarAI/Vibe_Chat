@@ -2096,6 +2096,13 @@ struct LoadedModel {
     gpu_layers_total: Option<u32>,
     /// "llama-server", "bitnet-server" or "builtin-microeval"
     engine: String,
+    /// Affinity cores read back from the SDT child process
+    /// after spawn (empty for other engines, or when the read
+    /// failed). Metadata reports this, never the intended
+    /// mask: the packaged server parses --cpu-mask but never
+    /// attaches a masked threadpool, so the intended mask
+    /// alone proved nothing on the phone.
+    applied_cores: Vec<u32>,
     /// Modalities probed from the model + projector GGUF
     /// metadata at load (vision/audio/video). Default = none,
     /// filled in before the model becomes the loaded one.
@@ -2122,6 +2129,7 @@ impl LoadedModel {
             gpu_layers_offloaded: self.gpu_layers_offloaded,
             gpu_layers_total: self.gpu_layers_total,
             engine: self.engine.clone(),
+            applied_cores: self.applied_cores.clone(),
             capabilities: self.capabilities,
             load_secs: self.load_secs,
             last_activity: self.last_activity,
@@ -3020,7 +3028,7 @@ fn perf_cores_from_cpuinfo(text: &str, cores: u32) -> Vec<u32> {
 }
 
 fn detect_cpu_topology() -> CpuTopology {
-    let cores = host_cores();
+    let cores = physical_cores();
     let mut freqs = Vec::new();
     for cpu in 0..cores {
         let base = format!("/sys/devices/system/cpu/cpu{cpu}/cpufreq");
@@ -3035,27 +3043,69 @@ fn detect_cpu_topology() -> CpuTopology {
             freqs.push((cpu, freq));
         }
     }
+    let cpuinfo = std::fs::read_to_string("/proc/cpuinfo").ok();
+    topology_from_maps(cores, &freqs, cpuinfo.as_deref())
+}
+
+/// Resolve a topology from the physical core count and the two
+/// maps. Split out for the regression test: the count must be
+/// the physical span (8 on the 2a), never the calling thread's
+/// affinity width. Detection used to read
+/// `available_parallelism`, which honours the current mask: a
+/// first detection while the UI guard held the app on the
+/// efficiency cores (0-5) resolved 6 cores, the cpuinfo map
+/// (8 processors) then failed the completeness check, the
+/// topology cached homogeneous for the process lifetime, and
+/// no SDT mask was ever spawned again.
+fn topology_from_maps(cores: u32, freqs: &[(u32, u64)], cpuinfo: Option<&str>) -> CpuTopology {
     // Only trust a complete map: a partial read could pin
     // inference to the wrong cores. When cpufreq is unreadable
     // or partial, fall back to the cpuinfo part map instead of
     // silently giving up on placement.
+    let from_cpuinfo = || {
+        cpuinfo
+            .map(|text| perf_cores_from_cpuinfo(text, cores))
+            .unwrap_or_default()
+    };
     let perf_cores = if freqs.len() == cores as usize {
-        let perf = perf_cores_from_freqs(&freqs);
+        let perf = perf_cores_from_freqs(freqs);
         if perf.is_empty() {
             // Flat frequencies may just be a capped policy; the
             // part map still knows the clusters.
-            std::fs::read_to_string("/proc/cpuinfo")
-                .map(|text| perf_cores_from_cpuinfo(&text, cores))
-                .unwrap_or_default()
+            from_cpuinfo()
         } else {
             perf
         }
     } else {
-        std::fs::read_to_string("/proc/cpuinfo")
-            .map(|text| perf_cores_from_cpuinfo(&text, cores))
-            .unwrap_or_default()
+        from_cpuinfo()
     };
     CpuTopology { cores, perf_cores }
+}
+
+/// Span of a Linux CPU list ("0-7", "0-3,6-7"): one past the
+/// highest CPU id, so placement ids stay addressable even
+/// when a middle core is offline. None on any malformed part.
+fn cpu_list_span(text: &str) -> Option<u32> {
+    let mut span = 0u32;
+    for part in text.trim().split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            return None;
+        }
+        let hi = match part.split_once('-') {
+            Some((lo, hi)) => {
+                let lo: u32 = lo.trim().parse().ok()?;
+                let hi: u32 = hi.trim().parse().ok()?;
+                if hi < lo {
+                    return None;
+                }
+                hi
+            }
+            None => part.parse::<u32>().ok()?,
+        };
+        span = span.max(hi.checked_add(1)?);
+    }
+    (span > 0).then_some(span)
 }
 
 /// Performance cores the host topology resolved to (empty =
@@ -3218,6 +3268,53 @@ fn cpu_mask(topology: &CpuTopology, threads: u32) -> Option<String> {
     }
     (mask != 0).then(|| format!("{mask:x}"))
 }
+
+/// Affinity cores for the SDT child process: the decode mask
+/// (default 2 threads on the big cores, {6,7} on the 2a; an
+/// explicit thread count widens big-first, as everywhere).
+/// The mask is enforced on the child process itself, not
+/// only passed as --cpu-mask: the packaged server parses that
+/// flag but never attaches a masked threadpool (its context
+/// runs the default pool), and a child spawned while the UI
+/// guard held the app on the efficiency cores simply
+/// inherited that mask, so decode workers migrated onto the
+/// little cores while metadata claimed {6,7}.
+fn sdt_child_affinity_cores(topology: &CpuTopology, requested: Option<u32>) -> Vec<u32> {
+    mask_cores(topology, sdt_threads(requested, topology.cores).0)
+}
+
+/// Pin a child process to `cores` before exec, so every
+/// thread it creates inherits the mask. Best-effort inside
+/// the forked child: a refusal (cpuset/task profile) must
+/// not fail the load, the caller reads the actual mask back
+/// after spawn and reports that instead.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn pin_child_affinity(cmd: &mut Command, cores: &[u32]) {
+    use std::os::unix::process::CommandExt;
+    if cores.is_empty() {
+        return;
+    }
+    let cores: Vec<u32> = cores.to_vec();
+    // SAFETY: the closure runs in the forked child before
+    // exec; it only builds a cpu_set_t on the stack and calls
+    // sched_setaffinity, no allocation or locking.
+    unsafe {
+        cmd.pre_exec(move || {
+            let mut set: libc::cpu_set_t = std::mem::zeroed();
+            libc::CPU_ZERO(&mut set);
+            for cpu in &cores {
+                if (*cpu as usize) < libc::CPU_SETSIZE as usize {
+                    libc::CPU_SET(*cpu as usize, &mut set);
+                }
+            }
+            let _ = libc::sched_setaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &set);
+            Ok(())
+        });
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn pin_child_affinity(_cmd: &mut Command, _cores: &[u32]) {}
 
 /// Decode threads a loaded model actually spawned with, by
 /// engine: status and chat metadata read it from here so the
@@ -3826,7 +3923,30 @@ fn set_thread_uclamp_min(_tid: i32, _util_min: u32) -> bool {
     false
 }
 
-fn host_cores() -> u32 {
+/// Physical CPU id span, independent of this thread's current
+/// affinity mask. `available_parallelism` is affinity-aware:
+/// while the UI guard holds the app on the efficiency cores
+/// it reports 6 on an 8-core phone, and a topology resolved
+/// from that width never sees the performance cores at all
+/// (see topology_from_maps). The sysfs online/present lists
+/// and `_SC_NPROCESSORS_CONF` describe the machine, not the
+/// mask; available_parallelism is only the last fallback.
+fn physical_cores() -> u32 {
+    for name in ["online", "present"] {
+        if let Ok(text) = std::fs::read_to_string(format!("/sys/devices/system/cpu/{name}"))
+            && let Some(span) = cpu_list_span(&text)
+        {
+            return span;
+        }
+    }
+    #[cfg(unix)]
+    {
+        // SAFETY: plain libc query, no pointers.
+        let conf = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_CONF) };
+        if conf > 0 {
+            return conf as u32;
+        }
+    }
     std::thread::available_parallelism()
         .map(|n| n.get() as u32)
         .unwrap_or(4)
@@ -3896,8 +4016,13 @@ fn parse_proc_stat_nice(stat: &str) -> Option<i32> {
 /// the `perf_cores` metadata field for compatibility; with an
 /// explicit thread count past the big cluster it includes the
 /// efficiency cores the pool widened onto, so the metadata
-/// shows the real placement, not just the big cores.
+/// shows the real placement, not just the big cores. SDT
+/// reports the mask read back from its child process, so a
+/// refused pin shows the cores that really ran.
 fn masked_cores(model: &LoadedModel) -> Vec<u32> {
+    if model.engine == "sdt-server" {
+        return model.applied_cores.clone();
+    }
     mask_cores(host_topology(), decode_threads_for(model))
 }
 
@@ -4355,6 +4480,7 @@ fn load_model_inner(
                     gpu_layers_offloaded: engagement.as_ref().map(|e| e.offloaded_layers),
                     gpu_layers_total: engagement.as_ref().and_then(|e| e.total_layers),
                     engine: "llama-server".into(),
+                    applied_cores: Vec::new(),
                     capabilities: ModalCapabilities::default(),
                     load_secs: None,
 
@@ -4407,6 +4533,7 @@ fn load_model_inner(
             gpu_layers_offloaded: None,
             gpu_layers_total: None,
             engine: "builtin-microeval".into(),
+            applied_cores: Vec::new(),
             capabilities: ModalCapabilities::default(),
             load_secs: None,
 
@@ -4531,6 +4658,7 @@ fn load_model_inner(
         gpu_layers_offloaded,
         gpu_layers_total,
         engine: "llama-server".into(),
+        applied_cores: Vec::new(),
         capabilities: ModalCapabilities::default(),
         load_secs: None,
 
@@ -4566,6 +4694,7 @@ fn load_cpu_fallback(
                 gpu_layers_offloaded: None,
                 gpu_layers_total: None,
                 engine: "llama-server".into(),
+                applied_cores: Vec::new(),
                 capabilities: ModalCapabilities::default(),
                 load_secs: None,
 
@@ -4586,6 +4715,7 @@ fn load_cpu_fallback(
                 gpu_layers_offloaded: None,
                 gpu_layers_total: None,
                 engine: "builtin-microeval".into(),
+                applied_cores: Vec::new(),
                 capabilities: ModalCapabilities::default(),
                 load_secs: None,
 
@@ -4889,8 +5019,9 @@ fn load_bitnet_model(
         threads,
         threads_batch,
         cpu_mask(topology, threads).as_deref(),
-        // SDT prefill keeps spreading (6 threads); only decode
-        // is masked to the big cores.
+        // No batch mask argument for SDT: the child-process
+        // pin below bounds every pool to the decode cores, so
+        // a batch mask could only widen what the pin allows.
         if is_sdt {
             None
         } else {
@@ -4911,10 +5042,34 @@ fn load_bitnet_model(
     cmd.env_remove("LLAMA_ARG_DEVICE");
     cmd.env("GGML_VK_VISIBLE_DEVICES", "");
     cmd.stdout(Stdio::null()).stderr(Stdio::piped());
+    // Enforce the SDT decode mask on the child process itself
+    // (see sdt_child_affinity_cores): --cpu-mask alone never
+    // reached a threadpool in the packaged server, and the
+    // child otherwise inherits whatever mask the spawning
+    // app thread carried, efficiency cores included.
+    let affinity_cores = if is_sdt {
+        sdt_child_affinity_cores(topology, req.n_threads)
+    } else {
+        Vec::new()
+    };
+    pin_child_affinity(&mut cmd, &affinity_cores);
     let mut child = cmd
         .spawn()
         .map_err(|e| anyhow::anyhow!("failed to spawn bitnet.cpp server: {e}"))?;
     prioritise_inference_child(&child);
+    // Read the mask back from the child: metadata must show
+    // the cores that actually stuck, not the intended ones.
+    let applied_cores = if is_sdt {
+        let actual = thread_affinity(child.id() as i32).unwrap_or_default();
+        if actual != affinity_cores {
+            eprintln!(
+                "[vibe-engine] SDT affinity intended {affinity_cores:?}, child runs on {actual:?}"
+            );
+        }
+        actual
+    } else {
+        Vec::new()
+    };
     let stderr_tail = capture_stderr(&mut child);
     emit_stage(on_stage, "loading");
     let health_url = format!("http://127.0.0.1:{}/health", config.internal_port);
@@ -4988,6 +5143,7 @@ fn load_bitnet_model(
         } else {
             "bitnet-server".into()
         },
+        applied_cores,
         capabilities: ModalCapabilities::default(),
         load_secs: Some(load_started.elapsed().as_secs_f64()),
 
@@ -7723,6 +7879,47 @@ mod tests {
         assert_eq!(cpu_mask(&topology, 8).as_deref(), Some("ff"));
         assert_eq!(cpu_mask(&CpuTopology::homogeneous(8), 4), None);
         assert!(mask_cores(&CpuTopology::homogeneous(8), 4).is_empty());
+    }
+
+    #[test]
+    fn sdt_affinity_mask_survives_restricted_app_mask() {
+        // Regression (2026-12-28): topology detection read the
+        // affinity-aware available_parallelism, so a first
+        // detection while the UI guard held the app on the
+        // efficiency cores resolved 6 cores, the 8-processor
+        // cpuinfo map failed completeness, homogeneous cached
+        // for the process lifetime and SDT spawned with no
+        // mask at all. The physical span resolves {6,7} even
+        // when cpufreq only answers for the little cluster.
+        assert_eq!(cpu_list_span("0-7\n"), Some(8));
+        assert_eq!(cpu_list_span("0-3,6-7"), Some(8));
+        assert_eq!(cpu_list_span("0"), Some(1));
+        assert_eq!(cpu_list_span(""), None);
+        assert_eq!(cpu_list_span("7-0"), None);
+        assert_eq!(cpu_list_span("x"), None);
+        let mut cpuinfo = String::new();
+        for cpu in 0..8 {
+            let part = if cpu < 6 { "0xd46" } else { "0xd4d" };
+            cpuinfo.push_str(&format!(
+                "processor\t: {cpu}\nCPU implementer\t: 0x41\nCPU part\t: {part}\n\n"
+            ));
+        }
+        let little_freqs: Vec<(u32, u64)> = (0..6).map(|cpu| (cpu, 2_000_000)).collect();
+        let topology = topology_from_maps(8, &little_freqs, Some(&cpuinfo));
+        assert_eq!(topology.perf_cores, vec![6, 7]);
+        // Default SDT child pin is exactly the big cores; an
+        // explicit thread count widens big-first, never drops.
+        assert_eq!(sdt_child_affinity_cores(&topology, None), vec![6, 7]);
+        assert_eq!(sdt_child_affinity_cores(&topology, Some(2)), vec![6, 7]);
+        assert_eq!(
+            sdt_child_affinity_cores(&topology, Some(4)),
+            vec![0, 1, 6, 7]
+        );
+        assert_eq!(
+            sdt_child_affinity_cores(&topology, Some(6)),
+            vec![0, 1, 2, 3, 6, 7]
+        );
+        assert!(sdt_child_affinity_cores(&CpuTopology::homogeneous(8), None).is_empty());
     }
 
     #[test]
