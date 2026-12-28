@@ -1,7 +1,7 @@
 package com.vibelocal.app.core
 
 // Standalone check for core/SdtChat.kt: the minimal SDT payload.
-// System, tool and agent machinery must never ride, the recent
+// Pal, tool and agent machinery must never ride, the recent
 // conversation is hard-capped, and the newest question survives.
 
 private var passed = 0
@@ -33,8 +33,11 @@ fun main() {
         ),
     )
     check(
-        "system and tool dropped",
-        machinery == listOf(SdtChatTurn("user", "hello")),
+        "pal system and tool dropped, short system rides",
+        machinery == listOf(
+            SdtChatTurn("system", SDT_SYSTEM_PROMPT),
+            SdtChatTurn("user", "hello\n/no_think"),
+        ),
     )
 
     // Only the most recent turns ride, in order.
@@ -45,8 +48,8 @@ fun main() {
         )
     } + SdtChatTurn("user", "latest question")
     val recent = sdtChatTurns(history)
-    check("turn cap", recent.size <= SDT_MAX_TURNS)
-    check("newest kept", recent.last().content == "latest question")
+    check("turn cap", recent.size <= SDT_MAX_TURNS + 1)
+    check("newest kept", recent.last().content == "latest question\n/no_think")
     check(
         "oldest dropped",
         recent.none { it.content == "question 1" },
@@ -75,10 +78,10 @@ fun main() {
     val longAsk = sdtChatTurns(
         listOf(SdtChatTurn("user", "x".repeat(4000) + " THE ASK")),
     )
-    check("newest tail kept", longAsk.single().content.endsWith("THE ASK"))
+    check("newest tail kept", longAsk.last().content.contains("THE ASK"))
     check(
         "newest capped",
-        longAsk.single().content.length <= SDT_MAX_TURN_CHARS,
+        longAsk.last().content.length <= SDT_MAX_TURN_CHARS,
     )
 
     // Stored thinking in an old reply is not conversation.
@@ -94,7 +97,7 @@ fun main() {
     )
     check(
         "think block stripped",
-        thought[1].content == "Hello there.",
+        thought[2].content == "Hello there.",
     )
     val unclosed = sdtChatTurns(
         listOf(
@@ -102,7 +105,7 @@ fun main() {
             SdtChatTurn("user", "again"),
         ),
     )
-    check("unclosed think stripped", unclosed[0].content == "Visible.")
+    check("unclosed think stripped", unclosed[1].content == "Visible.")
 
     // Consecutive same-role turns merge for the chat template.
     val merged = sdtChatTurns(
@@ -113,8 +116,8 @@ fun main() {
             SdtChatTurn("user", "three"),
         ),
     )
-    check("same role merged", merged.size == 3)
-    check("merged content", merged[0].content == "one\n\ntwo")
+    check("same role merged", merged.size == 4)
+    check("merged content", merged[1].content == "one\n\ntwo")
 
     // Blank and machinery-only histories produce no payload.
     check("empty history", sdtChatTurns(emptyList()).isEmpty())

@@ -502,6 +502,13 @@ data class ChatReplyStats(
     val completionTokens: Long?,
     val tokensPerSec: Double?,
     val elapsedSecs: Double?,
+    /** Exact numerator/denominator behind [tokensPerSec]
+     * (server predicted_n/predicted_ms, or generated/elapsed
+     * fallback). Null on old replies. Recorded so the rate
+     * audits against token count and time, and a burst window
+     * is not compared with a sustained one unlabelled. */
+    val decodeTokens: Long? = null,
+    val decodeSecs: Double? = null,
     val thinkingTokens: Long?,
     /** Prefill: prompt tokens actually processed, its time and
      * rate (assistant only; null = server reported no timings). */
@@ -551,15 +558,29 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
     } else {
         usage?.takeUnless { it.isNull("completion_tokens") }?.optLong("completion_tokens")
     }
-    val tokensPerSec = if (!o.isNull("tok_per_sec")) {
-        o.optDouble("tok_per_sec").takeIf { it > 0.0 }
-    } else if (timings != null && !timings.isNull("predicted_n") && !timings.isNull("predicted_ms")) {
-        val n = timings.optLong("predicted_n")
-        val ms = timings.optDouble("predicted_ms")
-        if (n > 0 && ms > 0.0) n * 1000.0 / ms else null
-    } else {
-        null
+    val decodeTokens = when {
+        !o.isNull("decode_tokens") ->
+            o.optLong("decode_tokens").takeIf { it > 0 }
+        timings != null && !timings.isNull("predicted_n") ->
+            timings.optLong("predicted_n").takeIf { it > 0 }
+        else -> null
     }
+    val decodeSecs = when {
+        !o.isNull("decode_secs") ->
+            o.optDouble("decode_secs").takeIf { it > 0.0 }
+        timings != null && !timings.isNull("predicted_ms") ->
+            (timings.optDouble("predicted_ms") / 1000.0).takeIf { it > 0.0 }
+        else -> null
+    }
+    // Rate derives from its recorded basis when both halves
+    // exist, so tok/s always equals decode tokens / decode
+    // seconds in the details line.
+    val tokensPerSec = decodeTokensPerSec(decodeTokens, decodeSecs)
+        ?: if (!o.isNull("tok_per_sec")) {
+            o.optDouble("tok_per_sec").takeIf { it > 0.0 }
+        } else {
+            null
+        }
     val elapsedSecs = if (!o.isNull("elapsed_secs")) {
         o.optDouble("elapsed_secs").takeIf { it > 0.0 }
     } else if (timings != null && !timings.isNull("predicted_ms")) {
@@ -641,6 +662,8 @@ fun parseChatReply(data: Any?): ChatReplyStats? {
         completionTokens = completionTokens,
         tokensPerSec = tokensPerSec,
         elapsedSecs = elapsedSecs,
+        decodeTokens = decodeTokens,
+        decodeSecs = decodeSecs,
         thinkingTokens = thinkingTokens,
         prefillTokens = prefillTokens,
         prefillSecs = prefillSecs,
@@ -687,6 +710,10 @@ data class ChatMessage(
     val tokensPerSec: Double? = null,
     /** How long the reply took, seconds (assistant only). */
     val elapsedSecs: Double? = null,
+    /** Exact decode numerator/denominator behind
+     * [tokensPerSec]; null on old messages. */
+    val decodeTokens: Long? = null,
+    val decodeSecs: Double? = null,
     /** Tokens spent thinking, for thinking models (assistant only;
      * shown only when > 0). */
     val thinkingTokens: Long? = null,

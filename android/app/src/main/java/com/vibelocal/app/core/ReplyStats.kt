@@ -31,3 +31,26 @@ fun aggregateDecodeTokensPerSec(parts: List<Pair<Double, Long>>): Double? {
         null
     }
 }
+
+/** Chat decode window at/above this many seconds is recorded
+ * as sustained; shorter is a burst. This is a chat-metadata
+ * label, not the 60 s Auto-tune sustained benchmark: it stops
+ * a 3 s burst rate being compared with a 40 s throttled run as
+ * if both measured the same thing. The exact decode seconds
+ * are recorded beside it either way. */
+const val SUSTAINED_DECODE_SECS: Double = 30.0
+
+fun isSustainedDecode(decodeSecs: Double?): Boolean =
+    decodeSecs != null && decodeSecs.isFinite() &&
+        decodeSecs >= SUSTAINED_DECODE_SECS
+
+/** Rate from its recorded basis, so displayed tok/s always
+ * equals decode tokens / decode seconds. */
+fun decodeTokensPerSec(decodeTokens: Long?, decodeSecs: Double?): Double? =
+    if (decodeTokens != null && decodeTokens > 0L &&
+        decodeSecs != null && decodeSecs.isFinite() && decodeSecs > 0.0
+    ) {
+        decodeTokens / decodeSecs
+    } else {
+        null
+    }

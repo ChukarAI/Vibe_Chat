@@ -551,6 +551,18 @@ pub struct ChatReply {
     /// tokens over elapsed (still prefill-inclusive, the best
     /// honest number available there).
     pub tok_per_sec: f64,
+    /// Exact numerator/denominator behind `tok_per_sec`:
+    /// server `predicted_n` / `predicted_ms` when timings were
+    /// reported, else generated tokens / elapsed. Recorded so
+    /// the rate can be audited against token count and time
+    /// (elapsed alone includes prefill, and visible+thinking
+    /// whitespace counts need not equal predicted_n), and so
+    /// a short burst window is not compared with a long
+    /// sustained/throttled one as if they were the same.
+    #[serde(default)]
+    pub decode_tokens: u64,
+    #[serde(default)]
+    pub decode_secs: f64,
     /// Prompt tokens for this turn: llama-server's `usage.prompt_tokens`
     /// when it reports one, else the same whitespace-token estimate the
     /// builtin path uses (see [`parse_llama_chat_usage`]).
@@ -1019,13 +1031,14 @@ fn emit_single_delta(on_delta: Option<&ChatDeltaCallback>, text: &str, strip: bo
 /// measure it, but nothing records it yet, so the activity log
 /// keeps it absent, never 0.
 /// (prompt tokens, completion tokens, prompt tok/s, decode
-/// tok/s, prefill tokens processed, prefill seconds).
+/// tok/s, prefill tokens processed, prefill seconds, decode
+/// tokens, decode seconds).
 /// Speeds/times are 0 when timings are absent — unknown,
 /// never fabricated.
 fn parse_llama_chat_usage(
     json: &serde_json::Value,
     prompt_text: &str,
-) -> (u64, u64, f64, f64, u64, f64) {
+) -> (u64, u64, f64, f64, u64, f64, u64, f64) {
     let completion = json["usage"]["completion_tokens"].as_u64().unwrap_or(0);
     let prompt = json["usage"]["prompt_tokens"]
         .as_u64()
@@ -1034,7 +1047,7 @@ fn parse_llama_chat_usage(
         json["timings"]["prompt_n"].as_u64(),
         json["timings"]["prompt_ms"].as_f64(),
     );
-    let (_, _, decode_speed) = timing_rate(
+    let (decode_tokens, decode_secs, decode_speed) = timing_rate(
         json["timings"]["predicted_n"].as_u64(),
         json["timings"]["predicted_ms"].as_f64(),
     );
@@ -1045,6 +1058,8 @@ fn parse_llama_chat_usage(
         decode_speed,
         prefill_tokens,
         prefill_secs,
+        decode_tokens,
+        decode_secs,
     )
 }
 
@@ -1183,8 +1198,17 @@ impl ChatMessage {
     }
 }
 
-/// The minimal SDT chat payload: user and assistant turns only
-/// (system, tool and agent machinery never rides), at most the
+/// The one short system turn SDT chat carries. No pal/profile/
+/// tool machinery, but a bare "Hi" with no system at all left
+/// the degraded quant to free-associate into long math think
+/// on device; a direct-answer instruction is ~20 prefill
+/// tokens against a 256-token decode.
+pub const SDT_SYSTEM_PROMPT: &str =
+    "You are a helpful assistant. Answer directly and briefly. Do not think aloud.";
+
+/// The minimal SDT chat payload: the short system turn above
+/// plus user and assistant turns only (pal, tool and agent
+/// machinery never rides), at most the
 /// most recent `SDT_MAX_TURNS`, hard-capped in total and per
 /// turn. Mirrors `sdtChatTurns` in the app (core/SdtChat.kt);
 /// enforced here too so no client can re-inflate the prompt
@@ -1213,14 +1237,21 @@ fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     }
     // Reserve room for merge separators so the hard cap holds
     // for the merged payload too.
-    let mut remaining =
-        crate::bitnet::SDT_MAX_PROMPT_CHARS - 2 * (crate::bitnet::SDT_MAX_TURNS - 1);
+    // System turn and the /no_think suffix ride inside the
+    // same hard cap.
+    let mut remaining = crate::bitnet::SDT_MAX_PROMPT_CHARS
+        - 2 * (crate::bitnet::SDT_MAX_TURNS - 1)
+        - SDT_SYSTEM_PROMPT.chars().count()
+        - "\n/no_think".chars().count();
     let mut kept: VecDeque<ChatMessage> = VecDeque::new();
     for (index, turn) in recent.iter().enumerate().rev() {
         if remaining == 0 {
             break;
         }
-        let allowance = crate::bitnet::SDT_MAX_TURN_CHARS.min(remaining);
+        let mut allowance = crate::bitnet::SDT_MAX_TURN_CHARS.min(remaining);
+        if index == recent.len() - 1 && turn.role == "user" {
+            allowance = allowance.saturating_sub("\n/no_think".chars().count());
+        }
         let chars = turn.content.chars().count();
         // An older turn that would arrive as a tiny fragment is
         // dropped whole; the newest always rides.
@@ -1260,7 +1291,17 @@ fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
             _ => merged.push(turn),
         }
     }
-    merged
+    // Qwen3 soft switch on the newest user turn, beside
+    // enable_thinking=false and reasoning budget 0: templates
+    // or forks that ignore the kwarg still see /no_think.
+    if let Some(last) = merged.iter_mut().rev().find(|m| m.role == "user") {
+        if !last.content.contains("/no_think") {
+            last.content.push_str("\n/no_think");
+        }
+    }
+    let mut out = vec![ChatMessage::text("system", SDT_SYSTEM_PROMPT)];
+    out.extend(merged);
+    out
 }
 
 /// Concatenate the text of OpenAI content parts: every
@@ -4927,12 +4968,12 @@ fn chat_completions_body(
             "off" | "on" => {
                 body["chat_template_kwargs"] =
                     serde_json::json!({ "enable_thinking": effort == "on" });
-                // Thinking on still needs the reasoning cap when
-                // one was sent, or a small reasoner loops inside
-                // <think> past max_tokens and answers nothing.
-                if effort == "on"
-                    && let Some(cap) = resolved.reasoning_budget_tokens
-                {
+                // A reasoning cap rides even when off: SDT sends
+                // budget 0 as a second lock beside
+                // enable_thinking=false, for templates/forks
+                // that ignore the kwarg (a plain "Hi" still
+                // spent 132 tokens thinking on device).
+                if let Some(cap) = resolved.reasoning_budget_tokens {
                     body["reasoning_budget_tokens"] = serde_json::json!(cap);
                 }
             }
@@ -4963,8 +5004,9 @@ fn chat_completions_body(
 /// One chat turn's raw outcome: (reply text, completion
 /// tokens, prompt tokens, prompt tok/s, decode tok/s,
 /// prefill tokens, prefill seconds, finish reason,
-/// reasoning tokens beside the content).
-type ChatOutcome = (String, u64, u64, f64, f64, u64, f64, String, u64);
+/// reasoning tokens beside the content, decode tokens,
+/// decode seconds).
+type ChatOutcome = (String, u64, u64, f64, f64, u64, f64, String, u64, u64, f64);
 
 /// BitNet chat via raw `/completion` with the model's own template
 /// (see `crate::bitnet::completion_prompt` for why the OpenAI chat
@@ -5122,7 +5164,7 @@ fn bitnet_chat(
         json["timings"]["prompt_n"].as_u64(),
         json["timings"]["prompt_ms"].as_f64(),
     );
-    let (_, _, decode_speed) = timing_rate(
+    let (decode_tokens, decode_secs, decode_speed) = timing_rate(
         json["timings"]["predicted_n"].as_u64(),
         json["timings"]["predicted_ms"].as_f64(),
     );
@@ -5144,6 +5186,8 @@ fn bitnet_chat(
             prefill_secs,
             finish,
             0,
+            decode_tokens,
+            decode_secs,
         ),
         cancelled,
     ))
@@ -5208,10 +5252,23 @@ fn chat_with(
     };
     let sdt_sampling;
     let sampling = if sdt {
+        // SDT sampling is fixed, not the general preset: the
+        // degraded quant at temperature 0.7 with repeat
+        // penalty 1.12 wandered into nonsense math on a plain
+        // "Hi". Qwen3 non-thinking shape (0.7/0.8/20) with the
+        // repeat penalty removed, reasoning budget 0 as the
+        // second think lock. Seed stays the user's.
         sdt_sampling = SamplingParams {
+            temperature: Some(0.7),
+            top_p: Some(0.8),
+            top_k: Some(20),
+            min_p: None,
+            repeat_penalty: Some(1.0),
+            presence_penalty: None,
+            frequency_penalty: None,
+            seed: sampling.seed,
             reasoning_effort: Some("off".to_string()),
-            reasoning_budget_tokens: None,
-            ..sampling.clone()
+            reasoning_budget_tokens: Some(0),
         };
         &sdt_sampling
     } else {
@@ -5234,6 +5291,8 @@ fn chat_with(
         cancelled,
         draft_tokens,
         draft_accepted,
+        decode_tokens,
+        decode_secs,
     ) = if model.engine == "bitnet-server" {
         // Streamed like llama.cpp (raw /completion SSE): tokens
         // reach the UI as they decode and Stop closes the stream.
@@ -5248,6 +5307,8 @@ fn chat_with(
                 prefill_secs,
                 finish,
                 reasoning,
+                decode_tokens,
+                decode_secs,
             ),
             cancelled,
         ) = bitnet_chat(model, messages, max_tokens, sampling, port, strip, on_delta)?;
@@ -5264,6 +5325,8 @@ fn chat_with(
             cancelled,
             None,
             None,
+            decode_tokens,
+            decode_secs,
         )
     } else if model.engine != "builtin-microeval" {
         let url = format!("http://127.0.0.1:{port}/v1/chat/completions");
@@ -5361,6 +5424,8 @@ fn chat_with(
                 decode_speed,
                 prefill_tokens,
                 prefill_secs,
+                decode_tokens,
+                decode_secs,
             ) = parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
             let (draft_tokens, draft_accepted) = parse_draft_stats(&usage_json["timings"]);
             if tokens == 0 {
@@ -5383,6 +5448,8 @@ fn chat_with(
                 streamed.cancelled,
                 draft_tokens,
                 draft_accepted,
+                decode_tokens,
+                decode_secs,
             )
         } else {
             let json: serde_json::Value = resp.into_json()?;
@@ -5418,8 +5485,16 @@ fn chat_with(
                 // slot timing printout, not an error cause.
                 anyhow::bail!("{}", empty_reply_error(&finish));
             }
-            let (prompt_tokens, tokens, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
-                parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
+            let (
+                prompt_tokens,
+                tokens,
+                prompt_speed,
+                decode_speed,
+                prefill_tokens,
+                prefill_secs,
+                decode_tokens,
+                decode_secs,
+            ) = parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
             let (draft_tokens, draft_accepted) = parse_draft_stats(&json["timings"]);
             (
                 text,
@@ -5434,6 +5509,8 @@ fn chat_with(
                 false,
                 draft_tokens,
                 draft_accepted,
+                decode_tokens,
+                decode_secs,
             )
         }
     } else {
@@ -5460,6 +5537,8 @@ fn chat_with(
             false,
             None,
             None,
+            0,
+            0.0,
         )
     };
     let elapsed = start.elapsed().as_secs_f64();
@@ -5505,14 +5584,24 @@ fn chat_with(
     // elapsed time. Visible tokens alone over total elapsed
     // was the 0.4 tok/s screenshot.
     let generated = tokens + thinking_tokens;
-    Ok(ChatReply {
-        tok_per_sec: if decode_speed > 0.0 {
-            decode_speed
-        } else if elapsed > 0.0 {
-            generated as f64 / elapsed
+    // Recorded basis must reproduce the rate exactly: server
+    // predicted pair when present, else generated/elapsed.
+    let (decode_tokens, decode_secs, tok_per_sec) =
+        if decode_speed > 0.0 && decode_tokens > 0 && decode_secs > 0.0 {
+            (
+                decode_tokens,
+                decode_secs,
+                decode_tokens as f64 / decode_secs,
+            )
+        } else if elapsed > 0.0 && generated > 0 {
+            (generated, elapsed, generated as f64 / elapsed)
         } else {
-            0.0
-        },
+            (0, 0.0, 0.0)
+        };
+    Ok(ChatReply {
+        tok_per_sec,
+        decode_tokens,
+        decode_secs,
         text,
         tokens_generated: tokens,
         prompt_tokens,
@@ -6546,8 +6635,16 @@ mod tests {
             "usage": {"prompt_tokens": 17, "completion_tokens": 42, "total_tokens": 59},
             "timings": {"prompt_n": 17, "prompt_ms": 85.0, "predicted_n": 42, "predicted_ms": 4200.0},
         });
-        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
-            parse_llama_chat_usage(&json, "fallback text here");
+        let (
+            prompt,
+            completion,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            decode_tokens,
+            decode_secs,
+        ) = parse_llama_chat_usage(&json, "fallback text here");
         assert_eq!(prompt, 17);
         assert_eq!(completion, 42);
         assert!((prompt_speed - 200.0).abs() < 1e-6, "got {prompt_speed}");
@@ -6556,6 +6653,10 @@ mod tests {
         assert!((decode_speed - 10.0).abs() < 1e-6, "got {decode_speed}");
         assert_eq!(prefill_tokens, 17);
         assert!((prefill_secs - 0.085).abs() < 1e-9, "got {prefill_secs}");
+        // Recorded basis reproduces the rate exactly.
+        assert_eq!(decode_tokens, 42);
+        assert!((decode_secs - 4.2).abs() < 1e-9, "got {decode_secs}");
+        assert!((decode_tokens as f64 / decode_secs - decode_speed).abs() < 1e-9);
     }
 
     #[test]
@@ -6564,21 +6665,39 @@ mod tests {
         // estimate of the prompt text; no timings: prompt speed is 0.0
         // (unknown), never a fabricated measurement.
         let json = serde_json::json!({"choices": []});
-        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
-            parse_llama_chat_usage(&json, "one two three four");
+        let (
+            prompt,
+            completion,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            decode_tokens,
+            decode_secs,
+        ) = parse_llama_chat_usage(&json, "one two three four");
         assert_eq!(prompt, 4);
         assert_eq!(completion, 0);
         assert_eq!(prompt_speed, 0.0);
         assert_eq!(decode_speed, 0.0);
         assert_eq!(prefill_tokens, 0);
         assert_eq!(prefill_secs, 0.0);
+        assert_eq!(decode_tokens, 0);
+        assert_eq!(decode_secs, 0.0);
         // Timings present but prompt_ms is 0: still 0.0, no division.
         let json = serde_json::json!({
             "usage": {"prompt_tokens": 9, "completion_tokens": 3},
             "timings": {"prompt_n": 9, "prompt_ms": 0.0},
         });
-        let (prompt, completion, prompt_speed, decode_speed, prefill_tokens, prefill_secs) =
-            parse_llama_chat_usage(&json, "ignored");
+        let (
+            prompt,
+            completion,
+            prompt_speed,
+            decode_speed,
+            prefill_tokens,
+            prefill_secs,
+            decode_tokens,
+            decode_secs,
+        ) = parse_llama_chat_usage(&json, "ignored");
         assert_eq!(
             (
                 prompt,
@@ -6590,6 +6709,8 @@ mod tests {
             (9, 3, 0.0, 0.0, 0)
         );
         assert_eq!(prefill_secs, 0.0);
+        assert_eq!(decode_tokens, 0);
+        assert_eq!(decode_secs, 0.0);
     }
 
     #[test]
@@ -7413,12 +7534,16 @@ mod tests {
         }
         messages.push(ChatMessage::text("user", "latest question"));
         let out = sdt_chat_messages(&messages);
-        assert!(out.len() <= crate::bitnet::SDT_MAX_TURNS);
+        // System turn plus at most SDT_MAX_TURNS conversation.
+        assert!(out.len() <= crate::bitnet::SDT_MAX_TURNS + 1);
+        assert_eq!(out[0].role, "system");
+        assert_eq!(out[0].content, SDT_SYSTEM_PROMPT);
         assert!(
-            out.iter()
+            out[1..]
+                .iter()
                 .all(|m| m.role == "user" || m.role == "assistant")
         );
-        assert_eq!(out.last().unwrap().content, "latest question");
+        assert_eq!(out.last().unwrap().content, "latest question\n/no_think");
         assert!(out.iter().all(|m| !m.content.contains("pal prompt")));
         assert!(out.iter().all(|m| !m.content.contains("<think>")));
 
@@ -7438,7 +7563,7 @@ mod tests {
             huge.iter()
                 .all(|m| m.content.chars().count() <= crate::bitnet::SDT_MAX_TURN_CHARS)
         );
-        assert!(huge.last().unwrap().content.ends_with("THE ASK"));
+        assert!(huge.last().unwrap().content.contains("THE ASK"));
     }
 
     #[test]
@@ -7489,6 +7614,7 @@ mod tests {
     fn sdt_body_has_thinking_off_and_short_cap() {
         let sampling = SamplingParams {
             reasoning_effort: Some("off".to_string()),
+            reasoning_budget_tokens: Some(0),
             ..SamplingParams::default()
         };
         let body = chat_completions_body(
@@ -7502,8 +7628,14 @@ mod tests {
         );
         assert_eq!(body["max_tokens"], 256);
         assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
-        assert_eq!(body["messages"].as_array().unwrap().len(), 1);
-        assert_eq!(body["messages"][0]["role"], "user");
+        assert_eq!(body["reasoning_budget_tokens"], 0);
+        // Short direct system turn rides; machinery does not.
+        // Newest user turn carries the /no_think soft switch.
+        assert_eq!(body["messages"].as_array().unwrap().len(), 2);
+        assert_eq!(body["messages"][0]["role"], "system");
+        assert_eq!(body["messages"][0]["content"], SDT_SYSTEM_PROMPT);
+        assert_eq!(body["messages"][1]["role"], "user");
+        assert_eq!(body["messages"][1]["content"], "hi\n/no_think");
     }
 
     #[test]

@@ -517,6 +517,9 @@
     <string name="chat_details_tokens">%1$d トークン</string>
     <string name="chat_details_speed">%.1f tok/s</string>
     <string name="chat_details_duration">%.1fs</string>
+    <string name="chat_details_decode_basis">decode %1$d tok / %2$.1fs %3$s</string>
+    <string name="chat_details_burst">バースト</string>
+    <string name="chat_details_sustained">継続</string>
     <string name="chat_details_thinking">think %1$d</string>
     <string name="chat_details_thinking_level">思考 %1$s</string>
     <string name="chat_details_prefill">プリフィル %1$s</string>

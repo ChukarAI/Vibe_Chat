@@ -68,6 +68,7 @@ import com.vibelocal.app.core.ThermalGovernor
 import com.vibelocal.app.core.shortModelName
 import com.vibelocal.app.core.ThinkingLevels
 import com.vibelocal.app.core.aggregateDecodeTokensPerSec
+import com.vibelocal.app.core.decodeTokensPerSec
 import com.vibelocal.app.core.ExtractResult
 import com.vibelocal.app.core.FileKind
 import com.vibelocal.app.core.classifyFile
@@ -1667,19 +1668,32 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     promptTokensEstimate =
                         estimatePayloadTokens(payload).toInt(),
                 ).let { sent ->
-                    // SDT: thinking off and a short reply cap,
-                    // whatever the wheel or switch stands at.
-                    // Qwen3 thinks by default, and on the SDT
-                    // CPU path that thinking is minutes of
-                    // empty bubble before any answer.
+                    // SDT: thinking off, short reply cap and
+                    // fixed sampling, whatever the wheel or
+                    // switch stands at. Qwen3 thinks by
+                    // default, and on the SDT CPU path that
+                    // thinking is minutes of empty bubble;
+                    // the general preset (repeat penalty 1.12)
+                    // also sent the degraded quant into
+                    // nonsense math on a plain "Hi". Qwen3
+                    // non-thinking shape, repeat penalty off,
+                    // reasoning budget 0 as second think lock.
+                    // Engine enforces the same again.
                     if (sdt) {
                         sent.copy(
                             maxTokens = minOf(
                                 sent.maxTokens ?: SDT_MAX_TOKENS,
                                 SDT_MAX_TOKENS,
                             ),
+                            temperature = 0.7f,
+                            topP = 0.8f,
+                            topK = 20,
+                            minP = null,
+                            repeatPenalty = 1.0f,
+                            presencePenalty = null,
+                            frequencyPenalty = null,
                             reasoningEffort = "off",
-                            reasoningBudgetTokens = null,
+                            reasoningBudgetTokens = 0,
                             thinkHarder = false,
                             thinkingLevel = 0,
                         )
@@ -1707,10 +1721,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     updateStreaming(key) {
                         it.copy(
                             thinkingLevel = sentThinkingLevel,
-                            temperature = generationAtSend.temperature?.toDouble(),
-                            topP = generationAtSend.topP?.toDouble(),
-                            topK = generationAtSend.topK,
-                            repeatPenalty = generationAtSend.repeatPenalty?.toDouble(),
+                            // Sent values, not stored preset:
+                            // SDT overrides sampling on the wire.
+                            temperature = sentGeneration.temperature?.toDouble(),
+                            topP = sentGeneration.topP?.toDouble(),
+                            topK = sentGeneration.topK,
+                            repeatPenalty = sentGeneration.repeatPenalty?.toDouble(),
                         )
                     }
                 }
@@ -1903,6 +1919,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             elapsedSecs = listOfNotNull(
                                 stats.elapsedSecs, n.elapsedSecs,
                             ).sum().takeIf { it > 0 },
+                            decodeTokens = listOfNotNull(
+                                stats.decodeTokens, n.decodeTokens,
+                            ).sum().takeIf { it > 0 },
+                            decodeSecs = listOfNotNull(
+                                stats.decodeSecs, n.decodeSecs,
+                            ).sum().takeIf { it > 0 },
                             thinkingTokens = listOfNotNull(
                                 stats.thinkingTokens, n.thinkingTokens,
                             ).sum().takeIf { it > 0 },
@@ -1917,7 +1939,14 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             // in both strip modes, and the HTTP
                             // shape reports no thinking count
                             // beside its completion total.
-                            tokensPerSec = aggregateDecodeTokensPerSec(
+                            tokensPerSec = decodeTokensPerSec(
+                                listOfNotNull(
+                                    stats.decodeTokens, n.decodeTokens,
+                                ).sum().takeIf { it > 0 },
+                                listOfNotNull(
+                                    stats.decodeSecs, n.decodeSecs,
+                                ).sum().takeIf { it > 0 },
+                            ) ?: aggregateDecodeTokensPerSec(
                                 listOf(stats, n).mapNotNull { r ->
                                     val rate = r.tokensPerSec
                                         ?: return@mapNotNull null
@@ -1997,7 +2026,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         }
                         // Sampling metadata is what was sent, not
                         // whatever the settings stand at now.
-                        val gen = generationAtSend
+                        val gen = sentGeneration
                         // AI reaction (item 3): a well-formed
                         // trailing marker on the reply is parsed
                         // off and, when AI reactions are enabled,
@@ -2087,6 +2116,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                                 completionTokens = stats.completionTokens,
                                 tokensPerSec = stats.tokensPerSec,
                                 elapsedSecs = stats.elapsedSecs,
+                                decodeTokens = stats.decodeTokens,
+                                decodeSecs = stats.decodeSecs,
                                 thinkingTokens = stats.thinkingTokens,
                                 prefillTokens = stats.prefillTokens,
                                 prefillSecs = stats.prefillSecs,
@@ -2375,12 +2406,19 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             } else {
                 null
             }
-            val tokensPerSec = if (stream.chunks > 1 && stream.firstChunkAtMs > 0L) {
-                val decodeSecs = (nowMs - stream.firstChunkAtMs) / 1000.0
-                if (decodeSecs > 0.0) stream.chunks / decodeSecs else null
+            // Same definition as the live speed line:
+            // (chunks - 1) over time since first chunk. The
+            // old chunks/decodeSecs overstated the rate the
+            // user had just been watching.
+            val decodeTokens = (stream.chunks - 1).takeIf { it > 0 }
+                ?.toLong()
+            val decodeSecs = if (stream.firstChunkAtMs > 0L) {
+                ((nowMs - stream.firstChunkAtMs) / 1000.0)
+                    .takeIf { it > 0.0 }
             } else {
                 null
             }
+            val tokensPerSec = decodeTokensPerSec(decodeTokens, decodeSecs)
             clearStreaming(active.key)
             activeGenerations.remove(active.key)
             syncGeneratingState()
@@ -2398,6 +2436,8 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                             modelName = currentModelName(),
                             tokensPerSec = tokensPerSec,
                             elapsedSecs = elapsedSecs,
+                            decodeTokens = decodeTokens,
+                            decodeSecs = decodeSecs,
                             thinkingLevel = stream.thinkingLevel,
                             temperature = stream.temperature,
                             topP = stream.topP,
@@ -2960,8 +3000,9 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     ): JSONArray {
         val arr = JSONArray()
         if (sdt) {
-            // Minimal SDT prompt: short recent conversation
-            // only. No system or pal prompt, no profile, no
+            // Minimal SDT prompt: short direct system turn
+            // plus short recent conversation. No pal prompt,
+            // no profile, no
             // connector or agent machinery, no reaction invite
             // or notes, no compressed summary, no profile
             // photo. Attached images never reach here: the

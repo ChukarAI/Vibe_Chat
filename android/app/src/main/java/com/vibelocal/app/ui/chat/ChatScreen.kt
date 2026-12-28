@@ -250,6 +250,7 @@ import com.vibelocal.app.ui.common.rememberReducedMotion
 import com.vibelocal.app.ui.common.rmsToLevel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.ChatMessage
+import com.vibelocal.app.core.isSustainedDecode
 import com.vibelocal.app.core.oneShotDurationMs
 import com.vibelocal.app.core.ChatRoles
 import com.vibelocal.app.core.ContextTurn
@@ -4723,6 +4724,28 @@ private fun messageDetailsLine(message: ChatMessage): String {
     if (message.role == ChatRoles.ASSISTANT) {
         message.tokensPerSec?.takeIf { it > 0.0 }?.let {
             parts += stringResource(R.string.chat_details_speed, it)
+        }
+        // Recorded basis behind the rate: decode tokens over
+        // decode seconds (elapsed below includes prefill), with
+        // burst/sustained window label so unlike runs are not
+        // compared as equals.
+        val decodeTokens = message.decodeTokens
+        val decodeSecs = message.decodeSecs
+        if (decodeTokens != null && decodeTokens > 0 &&
+            decodeSecs != null && decodeSecs > 0.0
+        ) {
+            parts += stringResource(
+                R.string.chat_details_decode_basis,
+                decodeTokens,
+                decodeSecs,
+                stringResource(
+                    if (isSustainedDecode(decodeSecs)) {
+                        R.string.chat_details_sustained
+                    } else {
+                        R.string.chat_details_burst
+                    },
+                ),
+            )
         }
         val prompt = message.promptTokens
         val completion = message.completionTokens

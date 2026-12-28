@@ -1,4 +1,6 @@
 import com.vibelocal.app.core.aggregateDecodeTokensPerSec
+import com.vibelocal.app.core.decodeTokensPerSec
+import com.vibelocal.app.core.isSustainedDecode
 import kotlin.math.abs
 
 /**
@@ -59,6 +61,15 @@ fun main() {
         aggregateDecodeTokensPerSec(listOf(0.0 to 0L)),
         null,
     )
+
+    // Recorded basis reproduces the rate: 116 tok / 17.8 s.
+    check("basis rate", decodeTokensPerSec(116L, 17.8), 116.0 / 17.8)
+    check("basis missing tokens", decodeTokensPerSec(null, 17.8), null)
+    check("basis zero secs", decodeTokensPerSec(116L, 0.0), null)
+    // Burst vs sustained window label at 30 s.
+    check("burst window", if (isSustainedDecode(17.8)) 1.0 else 0.0, 0.0)
+    check("sustained window", if (isSustainedDecode(40.6)) 1.0 else 0.0, 1.0)
+    check("unknown window", if (isSustainedDecode(null)) 1.0 else 0.0, 0.0)
 
     println("reply-stats-check: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
