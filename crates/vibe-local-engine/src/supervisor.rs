@@ -1198,17 +1198,72 @@ impl ChatMessage {
     }
 }
 
-/// The one short system turn SDT chat carries. No pal/profile/
-/// tool machinery, but a bare "Hi" with no system at all left
-/// the degraded quant to free-associate into long math think
-/// on device; a direct-answer instruction is ~20 prefill
-/// tokens against a 256-token decode.
-pub const SDT_SYSTEM_PROMPT: &str =
-    "You are a helpful assistant. Answer directly and briefly. Do not think aloud.";
+/// Base of the short SDT system turn when no profile rides.
+/// No connector/profile-photo/tool machinery, but a bare "Hi"
+/// with no system at all left the degraded quant to
+/// free-associate into long math think on device.
+pub const SDT_SYSTEM_BASE: &str =
+    "You are a friendly everyday assistant. Answer directly and briefly.";
+/// Locks appended to every SDT system turn: think stays off
+/// and inline emoji are welcome, not suppressed (dropping
+/// the profile and every emoji word made Everyday Help not
+/// apply on SDT and replies come back flat, 2026-12-28).
+pub const SDT_SYSTEM_LOCK: &str = "Do not think aloud. Emoji welcome when fitting.";
+/// The default short system turn SDT chat carries. Mirrors
+/// `SDT_SYSTEM_PROMPT` in the app (core/SdtChat.kt).
+pub const SDT_SYSTEM_PROMPT: &str = "You are a friendly everyday assistant. Answer directly and briefly. \
+     Do not think aloud. Emoji welcome when fitting.";
+/// Hard cap on the profile paragraph inside the SDT system
+/// turn, in characters. Everyday Help's prompt is 175.
+pub const SDT_MAX_PROFILE_CHARS: usize = 200;
+/// Hard cap on the whole SDT system turn, in characters
+/// (profile paragraph + lock + the app's one-line reaction
+/// invite when it rides).
+pub const SDT_MAX_SYSTEM_CHARS: usize = 340;
+
+/// Cap `text` at `max` chars, preferring the last sentence
+/// end inside the cap over a mid-sentence cut.
+fn cap_at_sentence(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let cut: String = text.chars().take(max).collect();
+    match cut.rfind(". ") {
+        Some(end) if cut[..end].chars().count() >= 80 => cut[..=end].to_string(),
+        _ => cut.trim_end().to_string(),
+    }
+}
+
+/// The SDT system turn for a raw profile prompt: its first
+/// paragraph only, capped, plus the lock. No profile means
+/// the everyday default. Idempotent: a system turn already
+/// carrying the lock (built by the app, possibly with its
+/// one-line reaction invite) passes through capped, never
+/// re-locked. Mirrors `sdtSystemPrompt` in the app.
+fn sdt_system_prompt(raw: Option<&str>) -> String {
+    let raw = raw.unwrap_or_default().trim();
+    let collapsed = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.contains("Do not think aloud") {
+        return cap_at_sentence(&collapsed, SDT_MAX_SYSTEM_CHARS);
+    }
+    let first_paragraph = raw
+        .split("\n\n")
+        .next()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    let base = if first_paragraph.is_empty() {
+        SDT_SYSTEM_BASE.to_string()
+    } else {
+        cap_at_sentence(&first_paragraph, SDT_MAX_PROFILE_CHARS)
+    };
+    format!("{base} {SDT_SYSTEM_LOCK}")
+}
 
 /// The minimal SDT chat payload: the short system turn above
-/// plus user and assistant turns only (pal, tool and agent
-/// machinery never rides), at most the
+/// (profile first paragraph + locks) plus user and assistant
+/// turns only (tool and agent machinery never rides), at most the
 /// most recent `SDT_MAX_TURNS`, hard-capped in total and per
 /// turn. Mirrors `sdtChatTurns` in the app (core/SdtChat.kt);
 /// enforced here too so no client can re-inflate the prompt
@@ -1218,6 +1273,15 @@ pub const SDT_SYSTEM_PROMPT: &str =
 /// assistant turn its head, and stored thinking is stripped.
 /// Consecutive same-role turns merge for the chat template.
 fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
+    // The incoming system turn is the assistant profile (the
+    // app sends nothing else there on this path); only its
+    // first paragraph rides, capped, with the locks.
+    let system_prompt = sdt_system_prompt(
+        messages
+            .iter()
+            .find(|m| m.role == "system")
+            .map(|m| m.content.as_str()),
+    );
     let recent: Vec<ChatMessage> = messages
         .iter()
         .filter(|m| m.role == "user" || m.role == "assistant")
@@ -1241,7 +1305,7 @@ fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     // same hard cap.
     let mut remaining = crate::bitnet::SDT_MAX_PROMPT_CHARS
         - 2 * (crate::bitnet::SDT_MAX_TURNS - 1)
-        - SDT_SYSTEM_PROMPT.chars().count()
+        - system_prompt.chars().count()
         - "\n/no_think".chars().count();
     let mut kept: VecDeque<ChatMessage> = VecDeque::new();
     for (index, turn) in recent.iter().enumerate().rev() {
@@ -1299,7 +1363,7 @@ fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     {
         last.content.push_str("\n/no_think");
     }
-    let mut out = vec![ChatMessage::text("system", SDT_SYSTEM_PROMPT)];
+    let mut out = vec![ChatMessage::text("system", &system_prompt)];
     out.extend(merged);
     out
 }
@@ -4404,6 +4468,7 @@ fn load_model_inner(
             config,
             info.context_length,
             crate::bitnet::is_sdt(&info),
+            crate::bitnet::sdt_needs_qwen3_template(&info),
             on_stage,
         )?;
         emit_stage(on_stage, "ready");
@@ -4930,6 +4995,7 @@ fn load_bitnet_model(
     config: &EngineConfig,
     trained_context: Option<u64>,
     is_sdt: bool,
+    sdt_qwen3_template: bool,
     on_stage: Option<&LoadStageCallback>,
 ) -> anyhow::Result<LoadedModel> {
     let load_started = Instant::now();
@@ -5070,6 +5136,18 @@ fn load_bitnet_model(
             Some(req.n_ubatch.unwrap_or(512).min(req.n_batch.unwrap_or(512)))
         } else {
             req.n_ubatch
+        },
+        // Explicit Qwen3 template only when the SDT GGUF
+        // carries none of its own; a file with an embedded
+        // template keeps it untouched.
+        if sdt_qwen3_template {
+            eprintln!(
+                "[vibe-engine] sdt load: no tokenizer.chat_template in GGUF, \
+                 explicit Qwen3 chat template applied"
+            );
+            Some(crate::bitnet::SDT_QWEN3_CHAT_TEMPLATE)
+        } else {
+            None
         },
     ) {
         cmd.arg(arg);
@@ -5543,8 +5621,9 @@ fn chat_with(
     let (strip, max_tokens, sampling, on_delta) =
         (turn.strip, turn.max_tokens, turn.sampling, turn.on_delta);
     // SDT chat shape, enforced in the engine so every client
-    // gets it: minimal recent-conversation prompt (no system,
-    // tool or agent machinery), thinking off, short reply cap,
+    // gets it: minimal recent-conversation prompt (short
+    // profile system turn, no tool or agent machinery),
+    // thinking off, short reply cap,
     // think blocks stripped. The app builds the same minimal
     // payload; this is the backstop, not a second opinion.
     let sdt = model.engine == "sdt-server";
@@ -7871,14 +7950,19 @@ mod tests {
         // System turn plus at most SDT_MAX_TURNS conversation.
         assert!(out.len() <= crate::bitnet::SDT_MAX_TURNS + 1);
         assert_eq!(out[0].role, "system");
-        assert_eq!(out[0].content, SDT_SYSTEM_PROMPT);
+        // Profile first paragraph rides capped, with the
+        // no-think + emoji lock; tool machinery never rides.
+        assert_eq!(
+            out[0].content,
+            format!("pal prompt, profile, tools {SDT_SYSTEM_LOCK}")
+        );
         assert!(
             out[1..]
                 .iter()
                 .all(|m| m.role == "user" || m.role == "assistant")
         );
         assert_eq!(out.last().unwrap().content, "latest question\n/no_think");
-        assert!(out.iter().all(|m| !m.content.contains("pal prompt")));
+        assert!(out[1..].iter().all(|m| !m.content.contains("pal prompt")));
         assert!(out.iter().all(|m| !m.content.contains("<think>")));
 
         // Hard caps: total and per turn, newest tail kept.
@@ -7898,6 +7982,52 @@ mod tests {
                 .all(|m| m.content.chars().count() <= crate::bitnet::SDT_MAX_TURN_CHARS)
         );
         assert!(huge.last().unwrap().content.contains("THE ASK"));
+    }
+
+    #[test]
+    fn sdt_system_carries_everyday_profile_and_emoji() {
+        // Everyday Help effective prompt: profile paragraph +
+        // tone paragraph. Only the profile rides, capped, and
+        // emoji are welcomed, not suppressed (2026-12-28).
+        let everyday = "You are a friendly everyday assistant on the user's phone. \
+                        Answer directly and briefly; simple questions at once, \
+                        hard ones with the time they need. Say when you do not know.\n\n\
+                        Tone: warm and friendly.";
+        let out = sdt_chat_messages(&[
+            ChatMessage::text("system", everyday),
+            ChatMessage::text("user", "hi"),
+        ]);
+        assert!(
+            out[0]
+                .content
+                .starts_with("You are a friendly everyday assistant")
+        );
+        assert!(out[0].content.contains("Emoji welcome when fitting"));
+        assert!(out[0].content.contains("Do not think aloud"));
+        assert!(!out[0].content.contains("Tone:"));
+        assert!(out[0].content.chars().count() <= SDT_MAX_SYSTEM_CHARS);
+        // No profile: everyday default, same locks.
+        let out = sdt_chat_messages(&[ChatMessage::text("user", "hi")]);
+        assert_eq!(out[0].content, SDT_SYSTEM_PROMPT);
+        // App-built system (lock + one-line reaction invite)
+        // passes through once, never re-locked or truncated
+        // at the profile cap.
+        let app_system = format!(
+            "{SDT_SYSTEM_PROMPT} You may end with one reaction marker \
+             like [react:❤️] when it fits."
+        );
+        let out = sdt_chat_messages(&[
+            ChatMessage::text("system", &app_system),
+            ChatMessage::text("user", "hi"),
+        ]);
+        assert_eq!(out[0].content, app_system);
+        assert_eq!(out[0].content.matches("Do not think aloud").count(), 1);
+        // An over-long profile paragraph caps at a sentence
+        // boundary inside the profile budget.
+        let long = format!("{}. {}", "word ".repeat(60), "tail sentence here.");
+        let system = sdt_system_prompt(Some(&long));
+        assert!(system.chars().count() <= SDT_MAX_PROFILE_CHARS + SDT_SYSTEM_LOCK.len() + 1);
+        assert!(system.ends_with(SDT_SYSTEM_LOCK));
     }
 
     #[test]
@@ -8019,11 +8149,14 @@ mod tests {
         assert_eq!(body["max_tokens"], 256);
         assert_eq!(body["chat_template_kwargs"]["enable_thinking"], false);
         assert_eq!(body["reasoning_budget_tokens"], 0);
-        // Short direct system turn rides; machinery does not.
+        // Short profile system turn rides with the locks.
         // Newest user turn carries the /no_think soft switch.
         assert_eq!(body["messages"].as_array().unwrap().len(), 2);
         assert_eq!(body["messages"][0]["role"], "system");
-        assert_eq!(body["messages"][0]["content"], SDT_SYSTEM_PROMPT);
+        assert_eq!(
+            body["messages"][0]["content"],
+            format!("machinery {SDT_SYSTEM_LOCK}")
+        );
         assert_eq!(body["messages"][1]["role"], "user");
         assert_eq!(body["messages"][1]["content"], "hi\n/no_think");
     }

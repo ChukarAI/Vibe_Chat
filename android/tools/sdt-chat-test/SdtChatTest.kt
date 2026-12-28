@@ -1,7 +1,8 @@
 package com.vibelocal.app.core
 
 // Standalone check for core/SdtChat.kt: the minimal SDT payload.
-// Pal, tool and agent machinery must never ride, the recent
+// The profile's first paragraph rides capped with the locks;
+// tool and agent machinery must never ride, the recent
 // conversation is hard-capped, and the newest question survives.
 
 private var passed = 0
@@ -24,7 +25,8 @@ fun main() {
     check("null is not sdt", !isSdtEngine(null))
     check("short reply cap", SDT_MAX_TOKENS == 256)
 
-    // Machinery roles never ride the payload.
+    // Machinery roles never ride the payload; with no
+    // profile the everyday default system rides.
     val machinery = sdtChatTurns(
         listOf(
             SdtChatTurn("system", "You are a pal. Profile: secret."),
@@ -33,12 +35,68 @@ fun main() {
         ),
     )
     check(
-        "pal system and tool dropped, short system rides",
+        "tool dropped, default system rides",
         machinery == listOf(
             SdtChatTurn("system", SDT_SYSTEM_PROMPT),
             SdtChatTurn("user", "hello\n/no_think"),
         ),
     )
+    check(
+        "default system welcomes emoji",
+        SDT_SYSTEM_PROMPT.contains("Emoji welcome when fitting"),
+    )
+
+    // Everyday Help profile: first paragraph rides capped,
+    // tone paragraph does not, locks and emoji welcome ride.
+    val everyday = sdtChatTurns(
+        listOf(SdtChatTurn("user", "hi")),
+        profilePrompt = "You are a friendly everyday assistant on the " +
+            "user's phone. Answer directly and briefly; simple questions " +
+            "at once, hard ones with the time they need. Say when you " +
+            "do not know.\n\nTone: warm and friendly.",
+    )
+    check(
+        "everyday profile rides",
+        everyday[0].content.startsWith(
+            "You are a friendly everyday assistant",
+        ),
+    )
+    check("tone paragraph dropped", !everyday[0].content.contains("Tone:"))
+    check(
+        "emoji welcome rides",
+        everyday[0].content.contains("Emoji welcome when fitting"),
+    )
+    check(
+        "no-think lock rides",
+        everyday[0].content.contains("Do not think aloud"),
+    )
+    check(
+        "system capped",
+        everyday[0].content.length <= SDT_MAX_SYSTEM_CHARS,
+    )
+    check(
+        "no marker invite by default",
+        !everyday[0].content.contains("[react:"),
+    )
+
+    // Reaction invite is one line, only when asked for.
+    val invited = sdtChatTurns(
+        listOf(SdtChatTurn("user", "hi")),
+        inviteReaction = true,
+    )
+    check(
+        "marker invite rides when enabled",
+        invited[0].content.contains("[react:❤️]"),
+    )
+    check(
+        "invited system capped",
+        invited[0].content.length <= SDT_MAX_SYSTEM_CHARS,
+    )
+
+    // Idempotent: an already-locked system passes through
+    // once, never re-locked (engine mirror relies on this).
+    val locked = sdtSystemPrompt(invited[0].content, inviteReaction = true)
+    check("system idempotent", locked == invited[0].content)
 
     // Only the most recent turns ride, in order.
     val history = (1..10).flatMap { i ->

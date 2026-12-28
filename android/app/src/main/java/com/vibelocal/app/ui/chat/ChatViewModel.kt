@@ -3034,17 +3034,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         val arr = JSONArray()
         if (sdt) {
             // Minimal SDT prompt: short direct system turn
-            // plus short recent conversation. No pal prompt,
-            // no profile, no
-            // connector or agent machinery, no reaction invite
-            // or notes, no compressed summary, no profile
-            // photo. Attached images never reach here: the
-            // image gate in send() already refused them for a
-            // text-only model, so [images] is empty on this
-            // path and nothing is silently dropped.
+            // plus short recent conversation. The assistant
+            // profile's first paragraph rides capped (Everyday
+            // Help must actually apply on SDT), with the
+            // no-think lock, an emoji welcome and, when AI
+            // reactions or agent mode are on, the one-line
+            // marker invite. No user profile, no connector or
+            // agent machinery, no reaction notes, no
+            // compressed summary, no profile photo. Attached
+            // images never reach here: the image gate in
+            // send() already refused them for a text-only
+            // model, so [images] is empty on this path and
+            // nothing is silently dropped.
             for (turn in sdtChatTurns(
                 history.filter { !it.isError }
                     .map { SdtChatTurn(it.role, it.content) },
+                profilePrompt = origin.systemPrompt,
+                inviteReaction = (_state.value.agentMode ||
+                    _state.value.aiReactionsEnabled) &&
+                    origin.expressiveness != EXPRESSIVENESS_OFF,
             )) {
                 arr.put(
                     JSONObject()

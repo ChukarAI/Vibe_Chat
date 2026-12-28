@@ -18,15 +18,93 @@ package com.vibelocal.app.core
  * reply cap. The engine enforces the same caps again
  * (crates/vibe-local-engine), so no other client can re-inflate
  * the prompt either.
+ *
+ * The assistant profile is NOT machinery: dropping it made
+ * Everyday Help silently not apply on SDT, and with no emoji
+ * word anywhere the reply came back flat (2026-12-28). The
+ * profile's first paragraph rides, hard-capped, with the
+ * no-think lock and an emoji welcome appended; connector,
+ * profile-photo and reaction-note machinery still never rides.
  */
 
 /** Engine name the supervisor reports for an SDT load. */
 const val SDT_ENGINE: String = "sdt-server"
 
-/** The one short system turn SDT chat carries. Mirrors
+/** Base of the short SDT system turn when no profile rides. */
+const val SDT_SYSTEM_BASE: String =
+    "You are a friendly everyday assistant. Answer directly and briefly."
+
+/** Locks appended to every SDT system turn: think stays off
+ * and inline emoji are welcome, not suppressed. */
+const val SDT_SYSTEM_LOCK: String =
+    "Do not think aloud. Emoji welcome when fitting."
+
+/** Compact reaction-marker invite for SDT, only when the
+ * user has AI reactions or agent mode on. The full invite
+ * looped BitNet; this one line is the whole machinery. */
+const val SDT_REACTION_INVITE: String =
+    "You may end with one reaction marker like [react:❤️] when it fits."
+
+/** The default short system turn SDT chat carries. Mirrors
  * `SDT_SYSTEM_PROMPT` in the engine. */
-const val SDT_SYSTEM_PROMPT: String =
-    "You are a helpful assistant. Answer directly and briefly. Do not think aloud."
+const val SDT_SYSTEM_PROMPT: String = "$SDT_SYSTEM_BASE $SDT_SYSTEM_LOCK"
+
+/** Hard cap on the profile paragraph inside the SDT system
+ * turn, in characters. Everyday Help's prompt is 175. */
+const val SDT_MAX_PROFILE_CHARS: Int = 200
+
+/** Hard cap on the whole SDT system turn, in characters. */
+const val SDT_MAX_SYSTEM_CHARS: Int = 340
+
+/**
+ * The SDT system turn for [profilePrompt] (the assistant
+ * profile's effective prompt, tone included): its first
+ * paragraph only, capped at [SDT_MAX_PROFILE_CHARS] on a
+ * sentence boundary, plus [SDT_SYSTEM_LOCK] and, when
+ * [inviteReaction], the one-line marker invite. No profile
+ * means the everyday default. Idempotent: a system turn
+ * already carrying the lock (built here, mirrored by the
+ * engine backstop) passes through capped, never re-locked.
+ * Mirrors `sdt_system_prompt` in the engine.
+ */
+fun sdtSystemPrompt(
+    profilePrompt: String?,
+    inviteReaction: Boolean = false,
+): String {
+    val raw = profilePrompt?.trim().orEmpty()
+    if (raw.contains("Do not think aloud")) {
+        return capAtSentence(raw.replace(Regex("\\s+"), " "), SDT_MAX_SYSTEM_CHARS)
+    }
+    val firstParagraph = raw.split(Regex("\\n\\s*\\n")).firstOrNull()
+        ?.replace(Regex("\\s+"), " ")?.trim().orEmpty()
+    val base = if (firstParagraph.isEmpty()) {
+        SDT_SYSTEM_BASE
+    } else {
+        capAtSentence(firstParagraph, SDT_MAX_PROFILE_CHARS)
+    }
+    return buildString {
+        append(base)
+        append(' ')
+        append(SDT_SYSTEM_LOCK)
+        if (inviteReaction) {
+            append(' ')
+            append(SDT_REACTION_INVITE)
+        }
+    }
+}
+
+/** Cap [text] at [max] chars, preferring the last sentence
+ * end inside the cap over a mid-sentence cut. */
+private fun capAtSentence(text: String, max: Int): String {
+    if (text.length <= max) return text
+    val cut = text.take(max)
+    val sentenceEnd = cut.lastIndexOf(". ")
+    return if (sentenceEnd >= 80) {
+        cut.take(sentenceEnd + 1)
+    } else {
+        cut.trimEnd()
+    }
+}
 
 /** Short reply cap for SDT chat, in tokens. */
 const val SDT_MAX_TOKENS: Int = 256
@@ -51,7 +129,8 @@ fun isSdtEngine(engine: String?): Boolean = engine == SDT_ENGINE
 
 /**
  * The minimal SDT payload turns for [turns]: the short system
- * turn, then user and assistant turns only (pal, tool and
+ * turn (profile first paragraph + locks, see [sdtSystemPrompt]),
+ * then user and assistant turns only (tool and
  * error machinery never rides),
  * at most the [SDT_MAX_TURNS] most recent, at most
  * [SDT_MAX_PROMPT_CHARS] characters in total and
@@ -69,7 +148,12 @@ fun isSdtEngine(engine: String?): Boolean = engine == SDT_ENGINE
  * same role merge into one, so the chat template always sees
  * alternating roles.
  */
-fun sdtChatTurns(turns: List<SdtChatTurn>): List<SdtChatTurn> {
+fun sdtChatTurns(
+    turns: List<SdtChatTurn>,
+    profilePrompt: String? = null,
+    inviteReaction: Boolean = false,
+): List<SdtChatTurn> {
+    val systemPrompt = sdtSystemPrompt(profilePrompt, inviteReaction)
     val recent = turns
         .filter { it.role == "user" || it.role == "assistant" }
         .map { turn ->
@@ -88,7 +172,7 @@ fun sdtChatTurns(turns: List<SdtChatTurn>): List<SdtChatTurn> {
     // the /no_think suffix: the hard cap holds for the whole
     // payload, not just the conversation turns.
     var remaining = SDT_MAX_PROMPT_CHARS - 2 * (SDT_MAX_TURNS - 1) -
-        SDT_SYSTEM_PROMPT.length - "\n/no_think".length
+        systemPrompt.length - "\n/no_think".length
     val kept = ArrayDeque<SdtChatTurn>()
     for ((index, turn) in recent.withIndex().reversed()) {
         if (remaining <= 0) break
@@ -116,7 +200,7 @@ fun sdtChatTurns(turns: List<SdtChatTurn>): List<SdtChatTurn> {
         kept.addFirst(SdtChatTurn(turn.role, content))
     }
 
-    val merged = mutableListOf(SdtChatTurn("system", SDT_SYSTEM_PROMPT))
+    val merged = mutableListOf(SdtChatTurn("system", systemPrompt))
     for (turn in kept) {
         val last = merged.lastOrNull()
         if (last != null && last.role == turn.role) {

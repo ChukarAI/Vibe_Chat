@@ -365,6 +365,41 @@ pub fn route_backend(info: &GgufInfo, path: &Path) -> BackendKind {
     BackendKind::Llama
 }
 
+/// Qwen3 ChatML chat template, the shape SDT qwen3 models
+/// were trained on, with the non-thinking empty think block
+/// when `enable_thinking` is false. Passed explicitly via
+/// `--chat-template` only when the GGUF carries no
+/// `tokenizer.chat_template` of its own: without one the
+/// server fell back to a generic template with no think
+/// handling, and a plain "Hi" looped on device (2026-12-28).
+/// Text content only — SDT chat rejects image/audio parts
+/// before this template ever renders.
+pub const SDT_QWEN3_CHAT_TEMPLATE: &str = concat!(
+    "{%- for message in messages -%}",
+    "{{- '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>' + '\\n' -}}",
+    "{%- endfor -%}",
+    "{%- if add_generation_prompt -%}",
+    "{{- '<|im_start|>assistant\\n' -}}",
+    "{%- if enable_thinking is defined and enable_thinking == false -%}",
+    "{{- '<think>\\n\\n</think>\\n\\n' -}}",
+    "{%- endif -%}",
+    "{%- endif -%}",
+);
+
+/// True when this SDT file needs the explicit Qwen3 template
+/// above: SDT metadata, qwen3 architecture, and no usable
+/// embedded `tokenizer.chat_template`. A file carrying its
+/// own template keeps it — never overridden.
+pub fn sdt_needs_qwen3_template(info: &GgufInfo) -> bool {
+    is_sdt(info)
+        && info.architecture.eq_ignore_ascii_case("qwen3")
+        && info
+            .kv
+            .get("tokenizer.chat_template")
+            .and_then(|v| v.as_str())
+            .is_none_or(|t| t.trim().is_empty())
+}
+
 /// Command-line arguments for the bitnet.cpp server. The packaged
 /// fork is a modern llama.cpp (verified in the shipped binary's
 /// strings: --threads-batch/--cpu-mask/--cpu-strict all exist), so
@@ -388,6 +423,7 @@ pub fn server_args(
     cpu_strict_batch: bool,
     n_batch: Option<u32>,
     n_ubatch: Option<u32>,
+    chat_template: Option<&str>,
 ) -> Vec<String> {
     // Same parallel-chat shape as llama-server: the packaged
     // fork is a modern llama.cpp with --kv-unified (verified in
@@ -440,6 +476,14 @@ pub fn server_args(
             args.push("--cpu-strict-batch".into());
             args.push("1".into());
         }
+    }
+    if let Some(template) = chat_template {
+        // Explicit template for a GGUF with none of its own
+        // (SDT qwen3): jinja on, template exact, so the
+        // server never guesses a generic shape.
+        args.push("--jinja".into());
+        args.push("--chat-template".into());
+        args.push(template.to_string());
     }
     args
 }
@@ -575,6 +619,28 @@ mod tests {
             route_backend(&model, Path::new("qwen3-1.7b-sdt-ptq.gguf")),
             BackendKind::Bitnet
         );
+        // No embedded template: explicit Qwen3 template rides.
+        assert!(sdt_needs_qwen3_template(&model));
+        // A file carrying its own template keeps it.
+        model.kv.insert(
+            "tokenizer.chat_template".into(),
+            vibe_local_core::gguf::GgufValue::String("{{ messages }}".into()),
+        );
+        assert!(!sdt_needs_qwen3_template(&model));
+        // Blank template counts as none.
+        model.kv.insert(
+            "tokenizer.chat_template".into(),
+            vibe_local_core::gguf::GgufValue::String("  ".into()),
+        );
+        assert!(sdt_needs_qwen3_template(&model));
+        // Non-SDT and non-qwen3 never get the override.
+        assert!(!sdt_needs_qwen3_template(&info("qwen3")));
+        let mut other = info("llama");
+        other.kv.insert(
+            "sdt.format_version".into(),
+            vibe_local_core::gguf::GgufValue::U32(3),
+        );
+        assert!(!sdt_needs_qwen3_template(&other));
     }
 
     #[test]
@@ -730,6 +796,7 @@ mod tests {
             true,
             Some(512),
             Some(512),
+            None,
         );
         assert_eq!(
             args,
@@ -778,13 +845,38 @@ mod tests {
             false,
             None,
             None,
+            None,
         );
         let joined = args.join(" ");
         assert!(joined.contains("--threads 4"), "{joined}");
         assert!(joined.contains("--cpu-mask c0"), "{joined}");
         assert!(!joined.contains("--cpu-strict"), "{joined}");
         assert!(!joined.contains("--cpu-mask-batch"), "{joined}");
+        assert!(!joined.contains("--chat-template"), "{joined}");
         assert!(!args.iter().any(|a| a == "-ngl"));
+        // Explicit template rides only when handed one (SDT
+        // GGUF with no embedded template): jinja on, exact
+        // Qwen3 shape with the empty-think non-thinking block.
+        let args = server_args(
+            "m.gguf",
+            20130,
+            2048,
+            2,
+            2,
+            None,
+            None,
+            false,
+            false,
+            Some(512),
+            Some(512),
+            Some(SDT_QWEN3_CHAT_TEMPLATE),
+        );
+        let pos = args.iter().position(|a| a == "--chat-template").unwrap();
+        assert_eq!(args[pos - 1], "--jinja");
+        assert_eq!(args[pos + 1], SDT_QWEN3_CHAT_TEMPLATE);
+        assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("<|im_start|>"));
+        assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("enable_thinking == false"));
+        assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("<think>\\n\\n</think>"));
         // Streaming flag is explicit both ways.
         let body = completion_body("p", 8, CompletionSampling::default(), true);
         assert_eq!(body["stream"], true);
