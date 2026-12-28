@@ -1294,10 +1294,10 @@ fn sdt_chat_messages(messages: &[ChatMessage]) -> Vec<ChatMessage> {
     // Qwen3 soft switch on the newest user turn, beside
     // enable_thinking=false and reasoning budget 0: templates
     // or forks that ignore the kwarg still see /no_think.
-    if let Some(last) = merged.iter_mut().rev().find(|m| m.role == "user") {
-        if !last.content.contains("/no_think") {
-            last.content.push_str("\n/no_think");
-        }
+    if let Some(last) = merged.iter_mut().rev().find(|m| m.role == "user")
+        && !last.content.contains("/no_think")
+    {
+        last.content.push_str("\n/no_think");
     }
     let mut out = vec![ChatMessage::text("system", SDT_SYSTEM_PROMPT)];
     out.extend(merged);

@@ -349,7 +349,7 @@ impl<R: Read> Reader<R> {
         match ty {
             0 | 1 | 7 => self.skip(1),
             2 | 3 => self.skip(2),
-            4 | 5 | 6 => self.skip(4),
+            4..=6 => self.skip(4),
             8 => {
                 let len = self.u64()?;
                 if len > 1024 * 1024 {
@@ -368,7 +368,7 @@ impl<R: Read> Reader<R> {
                 }
                 Ok(())
             }
-            10 | 11 | 12 => self.skip(8),
+            10..=12 => self.skip(8),
             other => anyhow::bail!("unknown GGUF value type {other}"),
         }
     }
