@@ -2696,7 +2696,7 @@ fn worker_loop(
                                         port,
                                     );
                                     if let Ok(reply) = &mut result {
-                                        reply.ui_cores = ui_guard.applied_cores.clone();
+                                        reply.ui_cores = ui_guard.applied_cores();
                                     }
                                     drop(ui_guard);
                                     active.fetch_sub(1, Ordering::SeqCst);
@@ -3282,8 +3282,18 @@ fn efficiency_cores(topology: &CpuTopology) -> Vec<u32> {
 /// low frequency a spread-out, bursty load otherwise earns;
 /// display priority -4, already Android's, now uncontested
 /// by inference on those cores;
-/// the continuous raster work deprioritised (RASTER_NICE)
-/// so it yields the efficiency cores to frame bursts.
+/// the continuous raster work and every background thread
+/// deprioritised (RASTER_NICE / BACKGROUND_NICE) so GC, JIT,
+/// binder and coroutine bursts yield the efficiency cores to
+/// frame work instead of competing with it at equal weight;
+/// a watcher re-scans while the generation runs, because the
+/// engage-time snapshot alone missed every thread created
+/// after it (hwui raster tasks on first glass, GC/JIT pools,
+/// coroutine workers): those escaped onto the performance
+/// cores and gated the inference barrier, or landed on the
+/// efficiency cores at full weight beside the frame band —
+/// the lag that survived the first affinity rounds
+/// (user, 2026-12-28: phone still lags during a response).
 /// The UI work itself also got lighter (same visuals):
 /// animation clocks sleep between ticks instead of waking
 /// every vsync, and the glass re-record window shrank so
@@ -3310,15 +3320,52 @@ enum UiBand {
 
 /// Nice level for hwui raster tasks during a generation:
 /// below everything interactive, restored afterwards.
-const RASTER_NICE: i32 = 3;
+const RASTER_NICE: i32 = 5;
+
+/// Nice level for background app threads (GC, JIT, binder,
+/// coroutine pools) during a generation. They share the
+/// efficiency cores with the frame band; at their stock nice
+/// 0 a GC or JIT burst took a full core beside main and
+/// RenderThread and the frame missed. +5 keeps them running
+/// whenever the frame band is idle — nothing is starved or
+/// removed — but a frame burst always wins the core.
+/// Restored afterwards.
+const BACKGROUND_NICE: i32 = 5;
+
+/// Nice level for the deadline band (main + RenderThread)
+/// during a generation: Android display priority. Asserted
+/// explicitly because a thread created after the engage
+/// snapshot (RenderThread on first glass) may not carry it
+/// yet; never raised above it, restored afterwards.
+const DEADLINE_NICE: i32 = -4;
+
+/// Nice target for one band during a generation. Deadline is
+/// only ever lowered toward DEADLINE_NICE, raster/background
+/// only ever raised toward their yield levels — the guard
+/// never makes a thread more important than its band, and
+/// never less important than it already was.
+fn band_nice_target(band: UiBand, current: i32) -> Option<i32> {
+    match band {
+        UiBand::Deadline => (current > DEADLINE_NICE).then_some(DEADLINE_NICE),
+        UiBand::Raster => (current < RASTER_NICE).then_some(RASTER_NICE),
+        UiBand::Background => (current < BACKGROUND_NICE).then_some(BACKGROUND_NICE),
+    }
+}
+
+/// How often the watcher re-scans for threads created after
+/// the engage snapshot. Half a second catches a new pool
+/// before it can gate more than a token or two; the scan is
+/// a /proc listing plus one syscall per new thread.
+const UI_WATCH_INTERVAL: Duration = Duration::from_millis(500);
 
 /// uclamp_min for the deadline band during a generation
-/// (0..=1024): asks EAS for ~75% of a big core's capacity,
-/// which on an A55 means its top frequencies — the difference
-/// between a frame fitting the 120 Hz deadline on a weak core
-/// and missing it at the cluster's idle frequency. Restored
-/// afterwards; a refusal is logged and ignored.
-const UI_UCLAMP_MIN: u32 = 768;
+/// (0..=1024): asks EAS for a big core's full capacity,
+/// which on an A510 means its top frequencies — the
+/// difference between a frame fitting the 120 Hz deadline
+/// on a weak core and missing it at the cluster's idle
+/// frequency. Restored afterwards; a refusal is logged and
+/// ignored.
+const UI_UCLAMP_MIN: u32 = 1024;
 
 /// One moved thread: (tid, original mask, applied mask, comm
 /// at engage time, original nice / uclamp_min when this guard
@@ -3328,6 +3375,11 @@ type SavedThread = (i32, Vec<u32>, Vec<u32>, String, Option<i32>, Option<u32>);
 struct UiAffinityGuard {
     saved: Vec<SavedThread>,
     applied_cores: Vec<u32>,
+    mask: Vec<u32>,
+    /// Set when the last lease ends: the watcher sees it and
+    /// exits without touching another thread, and restore
+    /// runs exactly once under the same lock.
+    stopped: bool,
 }
 
 /// Refcounted lease on the shared UI-affinity guard: parallel
@@ -3335,31 +3387,74 @@ struct UiAffinityGuard {
 /// the UI threads (a second engage must not record the already
 /// masked affinity as the "original" to restore).
 struct UiAffinityLease {
-    applied_cores: Vec<u32>,
+    guard: Arc<Mutex<UiAffinityGuard>>,
 }
 
-static UI_AFFINITY: Mutex<(usize, Option<UiAffinityGuard>)> = Mutex::new((0, None));
+static UI_AFFINITY: Mutex<(usize, Option<Arc<Mutex<UiAffinityGuard>>>)> = Mutex::new((0, None));
 
 impl UiAffinityLease {
     fn engage() -> Self {
         let mut state = UI_AFFINITY.lock().unwrap();
         if state.1.is_none() {
-            state.1 = Some(UiAffinityGuard::engage_once());
+            let guard = Arc::new(Mutex::new(UiAffinityGuard::engage_once()));
+            // Watcher: threads created after the engage
+            // snapshot (hwui raster on first glass, GC/JIT
+            // pools, coroutine workers) escaped the mask and
+            // either gated inference on a performance core or
+            // competed with the frame band at full weight.
+            // Re-scan until the last lease stops the guard;
+            // the watcher itself is masked and deprioritised
+            // by its first refresh like any background thread.
+            if !guard.lock().unwrap().mask.is_empty() {
+                let watch = Arc::clone(&guard);
+                let _ = std::thread::Builder::new()
+                    .name("vibe-ui-watch".into())
+                    .spawn(move || {
+                        loop {
+                            std::thread::sleep(UI_WATCH_INTERVAL);
+                            let mut guard = watch.lock().unwrap();
+                            if guard.stopped {
+                                break;
+                            }
+                            guard.refresh();
+                        }
+                    });
+            }
+            state.1 = Some(guard);
         }
         state.0 += 1;
         Self {
-            applied_cores: state.1.as_ref().unwrap().applied_cores.clone(),
+            guard: Arc::clone(state.1.as_ref().unwrap()),
         }
+    }
+
+    /// Deadline-band cores that actually stuck, read at the
+    /// end of the generation so a RenderThread caught by the
+    /// watcher mid-generation counts too.
+    fn applied_cores(&self) -> Vec<u32> {
+        self.guard.lock().unwrap().applied_cores.clone()
     }
 }
 
 impl Drop for UiAffinityLease {
     fn drop(&mut self) {
-        let mut state = UI_AFFINITY.lock().unwrap();
-        state.0 = state.0.saturating_sub(1);
-        if state.0 == 0 {
-            // Dropping the guard restores the UI threads.
-            state.1 = None;
+        let last = {
+            let mut state = UI_AFFINITY.lock().unwrap();
+            state.0 = state.0.saturating_sub(1);
+            if state.0 == 0 {
+                state.1 = None;
+                true
+            } else {
+                false
+            }
+        };
+        if last {
+            // Stop the watcher and restore under the guard
+            // lock, so a refresh can never interleave with
+            // the restore and re-mask a thread being freed.
+            let mut guard = self.guard.lock().unwrap();
+            guard.stopped = true;
+            guard.restore();
         }
     }
 }
@@ -3371,11 +3466,26 @@ impl UiAffinityGuard {
         let mut guard = Self {
             saved: Vec::new(),
             applied_cores: Vec::new(),
+            mask,
+            stopped: false,
         };
-        if mask.is_empty() {
-            return guard;
+        guard.refresh();
+        guard
+    }
+
+    /// Mask and band-prioritise every app thread not already
+    /// saved. Runs at engage and then from the watcher, so a
+    /// thread created mid-generation is caught within one
+    /// watch interval instead of escaping for the whole reply.
+    fn refresh(&mut self) {
+        if self.mask.is_empty() || self.stopped {
+            return;
         }
+        let mask = self.mask.clone();
         for (tid, band) in ui_thread_ids() {
+            if self.saved.iter().any(|saved| saved.0 == tid) {
+                continue;
+            }
             let Some(original) = thread_affinity(tid) else {
                 continue;
             };
@@ -3392,20 +3502,20 @@ impl UiAffinityGuard {
                     // actually stuck.
                     if band == UiBand::Deadline {
                         for cpu in &now {
-                            if !guard.applied_cores.contains(cpu) {
-                                guard.applied_cores.push(*cpu);
+                            if !self.applied_cores.contains(cpu) {
+                                self.applied_cores.push(*cpu);
                             }
                         }
+                        self.applied_cores.sort_unstable();
                     }
                     // Band scheduling, best-effort: only a
                     // change that actually landed is recorded
                     // for restore.
-                    let original_nice = if band == UiBand::Raster {
-                        thread_nice(tid)
-                            .filter(|nice| *nice < RASTER_NICE && set_thread_nice(tid, RASTER_NICE))
-                    } else {
-                        None
-                    };
+                    let original_nice = thread_nice(tid).and_then(|nice| {
+                        band_nice_target(band, nice)
+                            .filter(|target| set_thread_nice(tid, *target))
+                            .map(|_| nice)
+                    });
                     let original_uclamp = if band == UiBand::Deadline {
                         thread_uclamp_min(tid).filter(|util| {
                             *util < UI_UCLAMP_MIN && set_thread_uclamp_min(tid, UI_UCLAMP_MIN)
@@ -3413,7 +3523,7 @@ impl UiAffinityGuard {
                     } else {
                         None
                     };
-                    guard.saved.push((
+                    self.saved.push((
                         tid,
                         original,
                         now,
@@ -3430,13 +3540,12 @@ impl UiAffinityGuard {
                 }
             }
         }
-        guard.applied_cores.sort_unstable();
-        guard
     }
-}
 
-impl Drop for UiAffinityGuard {
-    fn drop(&mut self) {
+    /// Restore every saved thread's original mask/priorities.
+    /// Idempotent: the saved list drains, so a second call
+    /// (drop after an explicit restore) touches nothing.
+    fn restore(&mut self) {
         let pid = std::process::id() as i32;
         for (tid, original, applied, comm, original_nice, original_uclamp) in self.saved.drain(..) {
             // A thread can die during a long generation and its
@@ -3466,6 +3575,12 @@ impl Drop for UiAffinityGuard {
                 _ => {}
             }
         }
+    }
+}
+
+impl Drop for UiAffinityGuard {
+    fn drop(&mut self) {
+        self.restore();
     }
 }
 
@@ -8205,6 +8320,21 @@ mod tests {
         assert_eq!(ui_thread_band("com.vibelocal.a"), UiBand::Background);
         assert_eq!(ui_thread_band("llama-server"), UiBand::Background);
         const { assert!(UI_UCLAMP_MIN > 0 && UI_UCLAMP_MIN <= 1024) };
+        // Band priorities: deadline asserted to display
+        // priority but never above it; raster/background yield
+        // to the frame band; a thread already past its band
+        // target is left exactly as it was.
+        assert_eq!(band_nice_target(UiBand::Deadline, 0), Some(-4));
+        assert_eq!(band_nice_target(UiBand::Deadline, -4), None);
+        assert_eq!(band_nice_target(UiBand::Deadline, -8), None);
+        assert_eq!(band_nice_target(UiBand::Raster, 0), Some(RASTER_NICE));
+        assert_eq!(
+            band_nice_target(UiBand::Background, 0),
+            Some(BACKGROUND_NICE)
+        );
+        assert_eq!(band_nice_target(UiBand::Background, 10), None);
+        const { assert!(BACKGROUND_NICE > 0 && RASTER_NICE > 0) };
+        const { assert!(DEADLINE_NICE >= -4) };
     }
 
     #[test]

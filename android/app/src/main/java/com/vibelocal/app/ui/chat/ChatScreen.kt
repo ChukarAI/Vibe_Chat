@@ -1658,11 +1658,18 @@ fun ChatScreen(
         // start/stop never recomposes chat.
         LocalGlassContentMoving provides {
             val now = SystemClock.elapsedRealtime()
-            // A future stamp is a slide window (thinking reveal /
-            // halo): slices follow the throttled backdrop record
-            // then, not every frame.
-            now - glassContentChangedAtMs in 0L..20L ||
-                now - lastBackdropRecordMs.value < 20L
+            // Slices re-record only right after the shared
+            // backdrop itself re-recorded (publish records are
+            // coalesced below, scroll/slide records throttled):
+            // a publish whose backdrop record was coalesced
+            // away must not still re-run every slice's
+            // blur/shader over the unchanged backdrop — that
+            // was frame work on the efficiency cores for an
+            // identical picture (lag during a response,
+            // 2026-12-28). The glass itself never fades or
+            // freezes; only the refraction sample refreshes at
+            // the backdrop's cadence, invisible under blur.
+            now - lastBackdropRecordMs.value < 20L
         },
     ) {
     Box(
@@ -1911,8 +1918,25 @@ fun ChatScreen(
                         // lands it exact. Frosted: no backdrop
                         // recording at all.
                         val now = SystemClock.elapsedRealtime()
+                        // Publish-triggered records coalesce to
+                        // ~5 fps while a reply streams: recording
+                        // the full ~2.4 MP list plus every glass
+                        // slice's blur/shader on every 100 ms
+                        // publish was itself a frame cost on the
+                        // efficiency cores beside inference (lag
+                        // during a response, 2026-12-28). The
+                        // bubble text still publishes at ~10 fps
+                        // and the glass stays live; only the
+                        // refraction sample refreshes every
+                        // second publish, invisible under blur.
+                        // Scroll and slide windows keep ~20 fps
+                        // so moving content refracts smoothly,
+                        // and a content change that lands after
+                        // the coalesce window records at once.
                         val recordBackdrop = glassBackdropActive &&
-                            (now - glassContentChangedAtMs in 0L..20L ||
+                            ((now - glassContentChangedAtMs in 0L..20L &&
+                                (!state.sending ||
+                                    now - lastBackdropRecordMs.value >= 180L)) ||
                                 ((listState.isScrollInProgress ||
                                     glassContentChangedAtMs > now) &&
                                     now - lastBackdropRecordMs.value >= 50L))
