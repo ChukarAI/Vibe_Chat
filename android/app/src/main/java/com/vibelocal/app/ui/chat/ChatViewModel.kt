@@ -1729,21 +1729,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 // Canonical English, localised at display time
-                // (thinkingLevelLabelRes): Pro reads the wheel's
-                // budget index, simple mode the Think harder
-                // switch. SDT keeps the user's mode here even
-                // though the wire effort above is forced off.
-                val sentThinkingLevel = listOf(
-                    "Standard", "Harder", "Deep",
-                )[
-                    if (proModeAtSend) {
-                        generationAtSend.thinkingLevel.coerceIn(0, 2)
-                    } else if (generationAtSend.thinkHarder) {
-                        1
-                    } else {
-                        0
-                    }
-                ]
+                // (thinkingLevelLabelRes). A model with its own
+                // levels (Qwen3 off/on, LFM3 low..max) reports
+                // the level actually sent, never the app mode:
+                // the picker showed On while this line said
+                // Standard (user screenshot, 2026-12-28). The
+                // Everyday light cap is included because it is
+                // already folded into sentGeneration. Models
+                // with no declared levels keep the app mode,
+                // and SDT keeps the user's mode even though
+                // its wire effort above is forced off.
+                val sentThinkingLevel = sentGeneration.reasoningEffort
+                    ?.takeIf { !sdt && it in loadedThinkingLevels() }
+                    ?: listOf("Standard", "Harder", "Deep")[
+                        if (proModeAtSend) {
+                            generationAtSend.thinkingLevel.coerceIn(0, 2)
+                        } else if (generationAtSend.thinkHarder) {
+                            1
+                        } else {
+                            0
+                        }
+                    ]
                 if (activeGenerations[key] === active) {
                     updateStreaming(key) {
                         it.copy(

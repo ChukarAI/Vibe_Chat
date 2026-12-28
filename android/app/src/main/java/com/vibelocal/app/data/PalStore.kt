@@ -146,7 +146,17 @@ class PalStore(
             id = id,
             name = name,
             description = o.optString("description"),
-            systemPrompt = o.optString("system_prompt"),
+            // Exact-match migration: the first Everyday Help
+            // seed carried a long system prompt that inflated
+            // every prefill; a user-edited prompt never matches
+            // and is kept untouched.
+            systemPrompt = o.optString("system_prompt").let { stored ->
+                if (id == EVERYDAY_ID && stored == LEGACY_EVERYDAY_PROMPT) {
+                    EVERYDAY_PROMPT
+                } else {
+                    stored
+                }
+            },
             defaultModelPath = o.optString("default_model_path").takeIf { it.isNotBlank() },
             greeting = o.optString("greeting").takeIf { it.isNotBlank() },
             suggestedPrompts = prompts,
@@ -206,6 +216,18 @@ class PalStore(
 
         const val EVERYDAY_ID = "pal-everyday"
 
+        const val EVERYDAY_PROMPT =
+            "You are a friendly everyday assistant on the user's phone. " +
+                "Answer directly and briefly; simple questions at once, " +
+                "hard ones with the time they need. Say when you do not know."
+
+        private const val LEGACY_EVERYDAY_PROMPT =
+            "You are a friendly everyday assistant running locally on the " +
+                "user's phone. Answer directly and briefly in plain language. " +
+                "For greetings and simple questions reply at once without " +
+                "long reasoning. When a question is hard, take the time it " +
+                "needs. Say when you do not know something."
+
         val ICONS = listOf(
             "bot", "sparkles", "brain", "message", "code", "palette", "shield", "rocket",
         )
@@ -220,7 +242,7 @@ class PalStore(
         id = EVERYDAY_ID,
         name = context.getString(R.string.pals_builtin_everyday_name),
         description = context.getString(R.string.pals_builtin_everyday_desc),
-        systemPrompt = "You are a friendly everyday assistant running locally on the user's phone. Answer directly and briefly in plain language. For greetings and simple questions reply at once without long reasoning. When a question is hard, take the time it needs. Say when you do not know something.",
+        systemPrompt = EVERYDAY_PROMPT,
         defaultModelPath = null,
         greeting = context.getString(R.string.pals_builtin_everyday_greeting),
         suggestedPrompts = listOf(

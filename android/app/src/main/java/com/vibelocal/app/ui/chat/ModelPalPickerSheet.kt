@@ -1530,8 +1530,18 @@ private fun ThinkingLevelWheel(
     val ownLevels = modelLevels.isNotEmpty()
     val selectedIndex = if (ownLevels) {
         modelLevels.indexOf(selectedEffort).takeIf { it >= 0 }
-            ?: modelLevels.indexOf("medium").takeIf { it >= 0 }
-            ?: modelLevels.lastIndex.coerceAtMost(1)
+            // A switch model (Qwen3: off/on) with no stored
+            // pick follows the app level, exactly as forSend
+            // does. The old fallback chose index 1, so the
+            // wheel showed On while Standard sent thinking
+            // off and the details line said Standard
+            // (user screenshot, 2026-12-28).
+            ?: if (modelLevels == listOf("off", "on")) {
+                if (level > 0) 1 else 0
+            } else {
+                modelLevels.indexOf("medium").takeIf { it >= 0 }
+                    ?: modelLevels.lastIndex.coerceAtMost(1)
+            }
     } else {
         level.coerceIn(0, 2)
     }
@@ -1795,7 +1805,7 @@ private fun ThinkingLevelWheel(
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(-1.6f, 0.5f)
                             rotationZ = -distance * 13f
                             translationY = distance * 38.dp.toPx()
-                            alpha = if (absDistance <= 1f) {
+                            alpha = (if (absDistance <= 1f) {
                                 0.14f + 0.86f * closeness
                             } else {
                                 // Taper the neighbour ghost to
@@ -1803,6 +1813,20 @@ private fun ThinkingLevelWheel(
                                 // where its copy is dropped.
                                 0.14f * (1f - (absDistance - 1f) * 2f)
                                     .coerceIn(0f, 1f)
+                            }) * if (
+                                labels.size == 2 && distance < -0.9f
+                            ) {
+                                // Two-level wheel: both neighbours
+                                // are the same other label. At rest
+                                // show it once (below); fade the
+                                // upper copy in only while turning,
+                                // so Off does not appear twice
+                                // around On (2026-12-28).
+                                (kotlin.math.abs(
+                                    animated - animated.roundToInt(),
+                                ) * 2f).coerceIn(0f, 1f)
+                            } else {
+                                1f
                             }
                             val s = 0.78f + 0.22f * closeness
                             scaleX = s

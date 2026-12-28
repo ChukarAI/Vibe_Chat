@@ -110,32 +110,29 @@ val EXPRESSIVENESS_LEVELS: List<String> = listOf(
 
 /** Marker invite at the agent's chosen frequency. */
 fun aiReactionInvite(expressiveness: String): String {
+    // Compact wording, same rules: this invite rides every
+    // payload, and at ~140 words it was most of a plain
+    // "Hi" prefill (244 tokens on device, 2026-12-28).
+    // Emoji reactions stay fully on; only the fixed
+    // instruction shrinks.
     val frequency = when (expressiveness) {
         EXPRESSIVENESS_RARE ->
-            "react only rarely. Most of your replies should have no reaction " +
-                "at all — reacting to every message is wrong. Only when the user's latest message " +
-                "genuinely calls for one — something funny, sad, impressive, warm, or worth " +
-                "celebrating — you may end your reply with exactly one marker on its own at the " +
-                "very end, like [react:❤️]."
+            "react only rarely: most replies have no reaction at all, and " +
+                "reacting to every message is wrong. Only when a message " +
+                "genuinely calls for one, end with one marker, like [react:❤️]."
         EXPRESSIVENESS_EXPRESSIVE ->
-            "react expressively. Most of your replies should end with exactly one marker " +
-                "on its own at the very end, like [react:❤️], choosing the emoji that best " +
-                "matches the feeling of the user's latest message or your reply — funny, sad, " +
-                "impressive, warm, surprising, or worth celebrating. Skip it only when no " +
-                "feeling fits at all."
+            "react expressively: most replies end with one marker, like " +
+                "[react:❤️], matching the feeling. Skip only if none fits."
         else ->
-            "react when it fits. When the user's latest message or your reply carries a " +
-                "clear feeling — something funny, sad, impressive, warm, surprising, or worth " +
-                "celebrating — end your reply with exactly one marker on its own at the very " +
-                "end, like [react:❤️]. Plain factual exchanges need no marker."
+            "react when it fits: a clear feeling may end with one marker, " +
+                "like [react:❤️]. Plain factual exchanges need none."
     }
-    return "Reaction instruction: $frequency Choose only from 👍 ❤️ 😂 😮 😢 🙏 🔥. " +
-        "If none of them fits, add nothing at all after your last sentence. Never put the " +
-        "marker anywhere except the very end of your reply, and never explain it. If the " +
-        "user reacted to one of your messages, read what it means — a negative reaction " +
-        "means they disagreed or did not like it — but treat it as a weak signal: the " +
-        "user's own words carry more weight than a reaction, and refer to it only very " +
-        "lightly, now and then."
+    return "Reaction instruction: $frequency Choose only from 👍 ❤️ 😂 😮 😢 🙏 🔥; " +
+        "if none fits, add nothing at all. Marker only at the very end, " +
+        "never explained. A user reaction: read what it means (a negative " +
+        "reaction means they disagreed or did not like it), treat it as a " +
+        "weak signal, the user's own words carry more weight, and refer " +
+        "to it only very lightly, now and then."
 }
 
 /**
