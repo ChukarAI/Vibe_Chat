@@ -2488,7 +2488,6 @@ fun ChatScreen(
                     ?.substringAfterLast('/')
                     ?.takeIf { it.isNotEmpty() }
                     ?.let(::parseModelDisplayName)
-            val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
             // Top bar is either the model pill or the agent
             // presentation, never both (user, 2026-12-23).
             if (!state.agentMode) {
@@ -2505,13 +2504,10 @@ fun ChatScreen(
                 fallbackMark = pillModel != null,
                 shortName = pillParsed?.short
                     ?: stringResource(R.string.chat_select_model),
-                // While a model loads, the size slot carries
-                // the real stage + elapsed instead.
-                size = if (state.loadingModel) {
-                    loadStageLabel(state.loadingStage, state.loadingStartedAtMs, loadNowMs)
-                } else {
-                    pillParsed?.size
-                },
+                // While a model loads, a simple hollow circle
+                // replaces the size text (user, 2026-12-29).
+                size = if (state.loadingModel) null else pillParsed?.size,
+                loading = state.loadingModel,
                 onClick = { viewModel.refreshProMode(); pickerSheet = true },
                 // Sleeping breathing lives on the model pill
                 // now (user, 2026-12-12), not the last message.
@@ -3235,6 +3231,7 @@ private fun ModelPill(
     fallbackMark: Boolean = false,
     shortName: String,
     size: String?,
+    loading: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     // Wake/asleep: the pill breathes slowly in its sleep
@@ -3338,6 +3335,20 @@ private fun ModelPill(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             )
+            if (loading) {
+                Spacer(Modifier.width(8.dp))
+                val loadingDescription =
+                    stringResource(R.string.chat_loading_model)
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .semantics {
+                            contentDescription = loadingDescription
+                        },
+                    color = muted,
+                    strokeWidth = 1.5.dp,
+                )
+            }
         }
     }
 }
