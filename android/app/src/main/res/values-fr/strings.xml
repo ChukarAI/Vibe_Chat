@@ -1765,12 +1765,12 @@
     <string name="grid_wifi_tile_help">Ouvre les réglages rapides, touche la tuile Wi-Fi/Internet et vérifie. Les noms varient selon le fabricant.</string>
     <string name="vb_ngram_title">SDT n-gramme</string>
     <string name="vb_ngram_toggle">n-gramme spéculatif (SDT)</string>
-    <string name="vb_ngram_detail">Brouillon issu du texte répété, vérification exacte (map-k, n=3, m=4). S'applique au prochain chargement SDT.</string>
+    <string name="vb_ngram_detail">Brouillon issu du texte répété, vérification exacte (map-k, n=3, m=4). S\'applique au prochain chargement SDT.</string>
     <string name="vb_ngram_test_run">Test même prompt (désactivé, puis activé)</string>
     <string name="vb_ngram_stage_off">Même prompt en cours, n-gramme désactivé…</string>
     <string name="vb_ngram_stage_on">Même prompt en cours, n-gramme activé…</string>
     <string name="vb_ngram_result">%1$s · décodage %2$.1f tok/s · prefill %3$.1f tok/s · brouillon %4$d/%5$d accepté (%6$.0f%%)</string>
     <string name="vb_ngram_on">n-gramme activé</string>
     <string name="vb_ngram_off">n-gramme désactivé</string>
-    <string name="vb_ngram_not_sdt">Choisissez d'abord un modèle SDT</string>
+    <string name="vb_ngram_not_sdt">Choisissez d\'abord un modèle SDT</string>
 </resources>
