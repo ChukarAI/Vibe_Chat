@@ -10,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,13 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -63,6 +64,7 @@ import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
+import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import java.io.File
 import kotlinx.coroutines.launch
@@ -577,9 +579,13 @@ private fun ProfileFields(
 }
 
 /**
- * Profile avatar: the stored photo when set, else a thin
- * person outline (head oval + shoulders arc, user 2026-12-26)
- * on the theme pastel. No initial letter in the empty state.
+ * Profile avatar: the stored photo when set, else a filled
+ * neutral person silhouette. Colour and shape were both
+ * rejected 2026-12-29 (accent pastel ground + thin outline),
+ * so the empty state carries no theme colour at all: a soft
+ * neutral silver ground with a solid grey silhouette, the
+ * same in every accent theme, readable at 104 dp on the
+ * profile page and 44 dp in the drawer. No initial letter.
  * Circular by default; the drawer profile card passes a
  * rounded square.
  */
@@ -595,11 +601,24 @@ fun ProfileAvatar(
     val bitmap = remember(photoPath, photoVersion) {
         photoPath?.let { path -> profileAvatarBitmap(path, photoVersion) }
     }
+    val ink = MaterialTheme.colorScheme.onSurface
+    val dark = LocalVibeDark.current
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.primaryContainer),
+            .background(
+                Brush.verticalGradient(
+                    // Neutral silver ground, lighter at the top
+                    // in both modes; never the accent pastel.
+                    if (dark) {
+                        listOf(ink.copy(alpha = 0.16f), ink.copy(alpha = 0.09f))
+                    } else {
+                        listOf(ink.copy(alpha = 0.05f), ink.copy(alpha = 0.12f))
+                    },
+                ),
+            )
+            .border(1.dp, ink.copy(alpha = 0.10f), shape),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -609,8 +628,8 @@ fun ProfileAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> PersonOutlinePlaceholder(
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            else -> PersonSilhouettePlaceholder(
+                color = ink.copy(alpha = if (dark) 0.42f else 0.34f),
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -618,60 +637,49 @@ fun ProfileAvatar(
 }
 
 /**
- * Empty-photo placeholder (user reference, 2026-12-26; redrawn
- * 2026-12-27 after two rejections): one thin outline only on
- * the theme background, no fill. The earlier versions drew the
- * shoulders as a half-ellipse dome, which read as a bell under
- * a ball. A person is not a dome: the shoulder line rises from
- * the bottom corners, slopes up to the neck, and dips slightly
- * between the two sides, so the outline below is that curve
- * with a head oval above it. The stroke colour is the
- * container's on-colour, readable on the pastel in light mode
- * and dark mode alike; the reference's white line is that
- * on-colour on a dark theme.
+ * Empty-photo placeholder (redrawn 2026-12-29 after the thin
+ * outline on the accent pastel was rejected for both colour
+ * and shape): a solid silhouette, not a line drawing. A round
+ * head with clear air above it, a gap of ground between head
+ * and shoulders so the two shapes never merge into a bell,
+ * and wide shallow shoulders cropped by the frame at the
+ * bottom. Filled grey on neutral silver reads instantly at
+ * drawer size, where a 1.5 dp outline disappeared.
  */
 @Composable
-private fun PersonOutlinePlaceholder(
+private fun PersonSilhouettePlaceholder(
     color: Color,
     modifier: Modifier = Modifier,
 ) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val unit = minOf(w, h)
-        val line = color.copy(alpha = 0.78f)
-        val stroke = Stroke(width = unit * 0.034f, cap = StrokeCap.Round)
-        // Head: a gentle oval, wider than the first attempt so
-        // it reads as a head and not an egg, centred in the
-        // upper half with clear air above it.
-        drawOval(
-            color = line,
-            topLeft = Offset(w * 0.365f, h * 0.20f),
-            size = Size(w * 0.27f, h * 0.31f),
-            style = stroke,
+        // Head: a plain circle, centred in the upper half.
+        drawCircle(
+            color = color,
+            radius = w * 0.15f,
+            center = Offset(w * 0.5f, h * 0.35f),
         )
-        // Shoulders: one open curve cropped by the frame at
-        // the bottom corners, rising to the neck on both
-        // sides with a shallow dip in the middle.
+        // Shoulders: the top half of a wide ellipse whose
+        // centre sits below the frame, closed along the
+        // bottom edge; the frame crops the sides.
         val shoulders = Path().apply {
-            moveTo(w * 0.13f, h * 1.02f)
-            cubicTo(
-                w * 0.15f, h * 0.76f,
-                w * 0.26f, h * 0.64f,
-                w * 0.40f, h * 0.615f,
+            arcTo(
+                rect = Rect(
+                    left = w * 0.10f,
+                    top = h * 0.38f,
+                    right = w * 0.90f,
+                    bottom = h * 1.18f,
+                ),
+                startAngleDegrees = 180f,
+                sweepAngleDegrees = 180f,
+                forceMoveTo = true,
             )
-            cubicTo(
-                w * 0.46f, h * 0.665f,
-                w * 0.54f, h * 0.665f,
-                w * 0.60f, h * 0.615f,
-            )
-            cubicTo(
-                w * 0.74f, h * 0.64f,
-                w * 0.85f, h * 0.76f,
-                w * 0.87f, h * 1.02f,
-            )
+            lineTo(w * 0.90f, h)
+            lineTo(w * 0.10f, h)
+            close()
         }
-        drawPath(path = shoulders, color = line, style = stroke)
+        drawPath(path = shoulders, color = color)
     }
 }
 
