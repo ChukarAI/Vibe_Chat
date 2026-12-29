@@ -655,6 +655,89 @@ internal fun SpeculativeToolCard(
     }
 }
 
+/**
+ * SDT n-gram card (Settings → Performance): the on/off toggle
+ * for the next SDT load plus the same-prompt A/B test (off leg,
+ * on leg, identical prompt and sampling) with the verify cost
+ * of each leg.
+ */
+@Composable
+internal fun SdtNgramToolCard(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    SectionCard(
+        title = stringResource(R.string.vb_ngram_title),
+        shape = shape,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.vb_ngram_toggle),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            VibeSwitch(
+                checked = state.sdtNgramEnabled,
+                onCheckedChange = vm::setSdtNgramEnabled,
+                enabled = !state.running && !state.ngramTestRunning,
+            )
+        }
+        Text(
+            text = stringResource(R.string.vb_ngram_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        VibePrimaryButton(
+            onClick = vm::runNgramSamePromptTest,
+            enabled = !state.running && !state.ngramTestRunning &&
+                state.selectedPath != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.vb_ngram_test_run))
+        }
+        state.ngramTestStage?.let { stage ->
+            Text(
+                text = stage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        state.ngramTestResults.forEach { result ->
+            Text(
+                text = stringResource(
+                    R.string.vb_ngram_result,
+                    stringResource(
+                        if (result.enabled) {
+                            R.string.vb_ngram_on
+                        } else {
+                            R.string.vb_ngram_off
+                        },
+                    ),
+                    result.decodeTokS ?: 0.0,
+                    result.prefillTokS ?: 0.0,
+                    result.draftAccepted ?: 0L,
+                    result.draftProposed ?: 0L,
+                    result.acceptancePct ?: 0.0,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        state.ngramTestError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
 /** Auto-tune sweep points + Fastest/Coolest cards. */
 internal fun LazyListScope.autotunePointsItem(
     state: VibeBenchUiState,

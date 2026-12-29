@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">小さな命令はBluetooth、大きな転送はWi-Fi。</string>
     <string name="grid_wifi_tile">Wi-Fiタイル</string>
     <string name="grid_wifi_tile_help">クイック設定を開きWi-Fiタイルを押して確認します。名称はメーカーで異なります。</string>
+    <string name="vb_ngram_title">SDT n-gram</string>
+    <string name="vb_ngram_toggle">n-gram投機デコード（SDT）</string>
+    <string name="vb_ngram_detail">繰り返しテキストからの下書き、厳密検証（map-k、n=3、m=4）。次回SDT読み込みから適用。</string>
+    <string name="vb_ngram_test_run">同一プロンプトテスト（オフ→オン）</string>
+    <string name="vb_ngram_stage_off">同一プロンプト実行中、n-gramオフ…</string>
+    <string name="vb_ngram_stage_on">同一プロンプト実行中、n-gramオン…</string>
+    <string name="vb_ngram_result">%1$s · デコード %2$.1f tok/s · プリフィル %3$.1f tok/s · 下書き %4$d/%5$d 受理（%6$.0f%%）</string>
+    <string name="vb_ngram_on">n-gramオン</string>
+    <string name="vb_ngram_off">n-gramオフ</string>
+    <string name="vb_ngram_not_sdt">まずSDTモデルを選んでください</string>
 </resources>

@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">小命令和唤醒走蓝牙；大传输走 Wi-Fi。</string>
     <string name="grid_wifi_tile">Wi-Fi 磁贴</string>
     <string name="grid_wifi_tile_help">打开快捷设置并点 Wi-Fi/互联网磁贴，然后验证状态。各厂商名称不同。</string>
+    <string name="vb_ngram_title">SDT n-gram</string>
+    <string name="vb_ngram_toggle">n-gram 推测解码（SDT）</string>
+    <string name="vb_ngram_detail">来自重复文本的草稿，精确验证（map-k，n=3，m=4）。下次加载 SDT 时生效。</string>
+    <string name="vb_ngram_test_run">运行同一提示测试（关，然后开）</string>
+    <string name="vb_ngram_stage_off">正在运行同一提示，n-gram 关…</string>
+    <string name="vb_ngram_stage_on">正在运行同一提示，n-gram 开…</string>
+    <string name="vb_ngram_result">%1$s · 解码 %2$.1f tok/s · 预填充 %3$.1f tok/s · 草稿 %4$d/%5$d 已接受（%6$.0f%%）</string>
+    <string name="vb_ngram_on">n-gram 开</string>
+    <string name="vb_ngram_off">n-gram 关</string>
+    <string name="vb_ngram_not_sdt">请先选择 SDT 模型</string>
 </resources>

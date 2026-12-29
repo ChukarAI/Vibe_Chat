@@ -221,6 +221,13 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_SPECULATIVE_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_SPECULATIVE_ENABLED, value).apply()
 
+    /** SDT n-gram speculative decoding (map-k n=3, m=4),
+     *  default on. Takes effect on the next SDT model load;
+     *  off sends spec_type "none" to the engine. */
+    var sdtNgramEnabled: Boolean
+        get() = sp.getBoolean(KEY_SDT_NGRAM_ENABLED, true)
+        set(value) = sp.edit().putBoolean(KEY_SDT_NGRAM_ENABLED, value).apply()
+
     /** Draft length: one of 2/4/6/8 (default 4). */
     var draftLength: Int
         get() = sp.getInt(KEY_DRAFT_LENGTH, 4).takeIf { it in listOf(2, 4, 6, 8) } ?: 4
@@ -924,6 +931,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ADVANCED_THINKING = "advanced_thinking"
         private const val KEY_DRAFT_MODEL = "draft_model_path"
         private const val KEY_SPECULATIVE_ENABLED = "speculative_enabled"
+        private const val KEY_SDT_NGRAM_ENABLED = "sdt_ngram_enabled"
         private const val KEY_DRAFT_LENGTH = "draft_length"
         private const val KEY_DRAFT_BACKEND = "draft_backend"
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"

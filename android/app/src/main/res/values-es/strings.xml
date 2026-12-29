@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">Comandos pequeños por Bluetooth; grandes por Wi-Fi.</string>
     <string name="grid_wifi_tile">Mosaico Wi-Fi</string>
     <string name="grid_wifi_tile_help">Abre ajustes rápidos, toca Wi-Fi/Internet y verifica. Los nombres varían.</string>
+    <string name="vb_ngram_title">SDT n-gram</string>
+    <string name="vb_ngram_toggle">n-gram especulativo (SDT)</string>
+    <string name="vb_ngram_detail">Borrador de texto repetido con verificación exacta (map-k, n=3, m=4). Se aplica en la próxima carga SDT.</string>
+    <string name="vb_ngram_test_run">Probar mismo prompt (apagado, luego encendido)</string>
+    <string name="vb_ngram_stage_off">Ejecutando el mismo prompt, n-gram apagado…</string>
+    <string name="vb_ngram_stage_on">Ejecutando el mismo prompt, n-gram encendido…</string>
+    <string name="vb_ngram_result">%1$s · decodificación %2$.1f tok/s · prefill %3$.1f tok/s · borrador %4$d/%5$d aceptado (%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-gram encendido</string>
+    <string name="vb_ngram_off">n-gram apagado</string>
+    <string name="vb_ngram_not_sdt">Elige primero un modelo SDT</string>
 </resources>

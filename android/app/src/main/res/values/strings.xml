@@ -1848,4 +1848,14 @@
     <string name="grid_ble_command_help">Small commands and wake go over Bluetooth; large transfers fall back to Wi-Fi.</string>
     <string name="grid_wifi_tile">Wi-Fi tile</string>
     <string name="grid_wifi_tile_help">Opens quick settings and taps the Wi-Fi/Internet tile, then verifies the state. Tile names differ by phone maker.</string>
+    <string name="vb_ngram_title">SDT n-gram</string>
+    <string name="vb_ngram_toggle">n-gram speculative (SDT)</string>
+    <string name="vb_ngram_detail">Exact-verify draft from repeated text (map-k, n=3, m=4). Applies on the next SDT model load.</string>
+    <string name="vb_ngram_test_run">Run same-prompt test (off, then on)</string>
+    <string name="vb_ngram_stage_off">Running same prompt, n-gram off…</string>
+    <string name="vb_ngram_stage_on">Running same prompt, n-gram on…</string>
+    <string name="vb_ngram_result">%1$s · decode %2$.1f tok/s · prefill %3$.1f tok/s · draft %4$d/%5$d accepted (%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-gram on</string>
+    <string name="vb_ngram_off">n-gram off</string>
+    <string name="vb_ngram_not_sdt">Pick an SDT model first</string>
 </resources>

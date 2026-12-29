@@ -1769,4 +1769,14 @@
     <string name="grid_ble_command_help">فرمان‌های کوچک و بیداری با بلوتوث می‌روند؛ انتقال بزرگ با وای‌فای است.</string>
     <string name="grid_wifi_tile">کاشی وای‌فای</string>
     <string name="grid_wifi_tile_help">تنظیمات سریع را باز می‌کند و کاشی وای‌فای یا اینترنت را می‌زند و بعد وضعیت را چک می‌کند. نام کاشی در هر سازنده فرق دارد.</string>
+    <string name="vb_ngram_title">‏n-gram مدل SDT</string>
+    <string name="vb_ngram_toggle">رمزگشایی حدسی n-gram ‏(SDT)</string>
+    <string name="vb_ngram_detail">پیش‌نویس از متن تکراری با بررسی دقیق (map-k، ‏n=3، ‏m=4). از بارگذاری بعدی مدل SDT اعمال می‌شود.</string>
+    <string name="vb_ngram_test_run">اجرای تست هم‌پرامپت (خاموش، بعد روشن)</string>
+    <string name="vb_ngram_stage_off">در حال اجرای همان پرامپت، n-gram خاموش…</string>
+    <string name="vb_ngram_stage_on">در حال اجرای همان پرامپت، n-gram روشن…</string>
+    <string name="vb_ngram_result">%1$s · ساختن ‏%2$.1f tok/s · پردازش ورودی ‏%3$.1f tok/s · پیش‌نویس ‏%4$d/%5$d پذیرفته ‏(%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-gram روشن</string>
+    <string name="vb_ngram_off">n-gram خاموش</string>
+    <string name="vb_ngram_not_sdt">اول یک مدل SDT انتخاب کنید</string>
 </resources>

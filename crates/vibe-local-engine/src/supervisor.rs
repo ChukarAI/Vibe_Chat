@@ -674,6 +674,29 @@ pub fn parse_draft_stats(timings: &serde_json::Value) -> (Option<u64>, Option<u6
     }
 }
 
+/// One verify-cost log line for a speculative generation, or
+/// None when the server reported no draft stats. Rejected
+/// proposals are the wasted verify work: proposed - accepted.
+pub fn speculative_cost_log(
+    draft_tokens: Option<u64>,
+    draft_accepted: Option<u64>,
+    decode_tokens: u64,
+    decode_secs: f64,
+) -> Option<String> {
+    let (proposed, accepted) = match (draft_tokens, draft_accepted) {
+        (Some(p), Some(a)) if p > 0 && a <= p => (p, a),
+        _ => return None,
+    };
+    Some(format!(
+        "[vibe-engine] speculative cost: draft_proposed={proposed} \
+         draft_accepted={accepted} draft_rejected={} \
+         acceptance_pct={:.1} decode_tokens={decode_tokens} \
+         decode_secs={decode_secs:.3}",
+        proposed - accepted,
+        accepted as f64 * 100.0 / proposed as f64,
+    ))
+}
+
 /// Streaming delta sink for [`Engine::chat_messages_streaming`]:
 /// called with each piece of generated text as it arrives —
 /// `(text, thinking)` where `thinking` marks reasoning content
@@ -5177,6 +5200,9 @@ fn load_bitnet_model(
             eprintln!("[vibe-engine] sdt load: ngram-map-k speculative on (n=3, m=4)");
             Some((3, 4))
         } else {
+            if is_sdt {
+                eprintln!("[vibe-engine] sdt load: ngram speculative off");
+            }
             None
         },
     ) {
@@ -5869,6 +5895,11 @@ fn chat_with(
                 decode_secs,
             ) = parse_llama_chat_usage(&usage_json, &flatten_prompt_text(messages));
             let (draft_tokens, draft_accepted) = parse_draft_stats(&usage_json["timings"]);
+            if let Some(line) =
+                speculative_cost_log(draft_tokens, draft_accepted, decode_tokens, decode_secs)
+            {
+                eprintln!("{line}");
+            }
             if tokens == 0 {
                 // No usage chunk (cancelled before it, or a
                 // server that ignores include_usage): estimate
@@ -5937,6 +5968,11 @@ fn chat_with(
                 decode_secs,
             ) = parse_llama_chat_usage(&json, &flatten_prompt_text(messages));
             let (draft_tokens, draft_accepted) = parse_draft_stats(&json["timings"]);
+            if let Some(line) =
+                speculative_cost_log(draft_tokens, draft_accepted, decode_tokens, decode_secs)
+            {
+                eprintln!("{line}");
+            }
             (
                 text,
                 tokens,
@@ -9028,6 +9064,13 @@ mod tests {
         let timings = serde_json::json!({"draft_n": 40, "draft_n_accepted": 25});
         assert_eq!(parse_draft_stats(&timings), (Some(40), Some(25)));
         assert_eq!(parse_draft_stats(&serde_json::json!({})), (None, None));
+        let line = speculative_cost_log(Some(40), Some(25), 90, 12.5).unwrap();
+        assert!(line.contains("draft_proposed=40"), "{line}");
+        assert!(line.contains("draft_accepted=25"), "{line}");
+        assert!(line.contains("draft_rejected=15"), "{line}");
+        assert!(line.contains("acceptance_pct=62.5"), "{line}");
+        assert!(speculative_cost_log(None, None, 90, 12.5).is_none());
+        assert!(speculative_cost_log(Some(4), Some(9), 90, 12.5).is_none());
         assert_eq!(
             parse_draft_stats(&serde_json::json!({"draft_n": 4, "draft_n_accepted": 9})),
             (None, None)

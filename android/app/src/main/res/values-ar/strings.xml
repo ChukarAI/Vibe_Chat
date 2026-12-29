@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">الأوامر الصغيرة بالبلوتوث؛ الكبيرة بالواي فاي.</string>
     <string name="grid_wifi_tile">بلاط الواي فاي</string>
     <string name="grid_wifi_tile_help">يفتح الإعدادات السريعة ويلمس بلاط الواي فاي ويتحقق. تختلف الأسماء حسب الشركة.</string>
+    <string name="vb_ngram_title">SDT n-gram</string>
+    <string name="vb_ngram_toggle">تخمين n-gram ‏(SDT)</string>
+    <string name="vb_ngram_detail">مسودة من نص متكرر مع تحقق دقيق (map-k، n=3، m=4). يُطبق عند تحميل نموذج SDT التالي.</string>
+    <string name="vb_ngram_test_run">تشغيل اختبار نفس المطالبة (إيقاف ثم تشغيل)</string>
+    <string name="vb_ngram_stage_off">جارٍ تشغيل نفس المطالبة، n-gram متوقف…</string>
+    <string name="vb_ngram_stage_on">جارٍ تشغيل نفس المطالبة، n-gram يعمل…</string>
+    <string name="vb_ngram_result">%1$s · فك %2$.1f tok/s · تعبئة %3$.1f tok/s · مسودة %4$d/%5$d مقبولة (%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-gram يعمل</string>
+    <string name="vb_ngram_off">n-gram متوقف</string>
+    <string name="vb_ngram_not_sdt">اختر نموذج SDT أولا</string>
 </resources>

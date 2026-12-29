@@ -238,6 +238,18 @@ class VibeRepository(
      * parameters are all nullable: null means "do not pass the flag"
      * (llama-server default), so existing callers keep today's behavior.
      */
+    /** True when [path] is an SDT GGUF (sdt.format_version in
+     *  its header), whatever the filename says. */
+    suspend fun isSdtModel(path: String): Boolean {
+        if (path.substringAfterLast('/').contains("sdt", ignoreCase = true)) {
+            return true
+        }
+        val kv = inspectGguf(path).getOrNull()?.optJSONObject("kv")
+            ?: return false
+        return kv.has("sdt.format_version") &&
+            !kv.isNull("sdt.format_version")
+    }
+
     suspend fun loadModel(
         path: String,
         backend: String?,
@@ -256,6 +268,7 @@ class VibeRepository(
         flashAttn: String? = null,
         cacheTypeK: String? = null,
         cacheTypeV: String? = null,
+        sdtNgramEnabled: Boolean? = null,
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
@@ -305,6 +318,19 @@ class VibeRepository(
                     draftMax?.let { config.put("draft_max", it) }
                     draftBackend?.takeIf { it.isNotBlank() }
                         ?.let { config.put("draft_backend", it) }
+                }
+                // SDT n-gram on/off. On is the engine default, so
+                // only an explicit off (or a same-prompt test run
+                // forcing either state) needs the wire field, and
+                // only for a real SDT file: spec_type "none" on a
+                // llama draft load would disable that draft. A
+                // renamed SDT file is recognised by its GGUF
+                // sdt.format_version, not its filename.
+                if (sdtNgramEnabled != null && isSdtModel(path)) {
+                    config.put(
+                        "spec_type",
+                        if (sdtNgramEnabled) "ngram-map-k" else "none",
+                    )
                 }
                 if (!effectiveMmproj.isNullOrBlank()) config.put("mmproj_path", effectiveMmproj)
                 if (embedding && !bitNet) config.put("embedding", true)
@@ -376,6 +402,7 @@ class VibeRepository(
         draftModelPath: String? = null,
         mmprojPath: String? = null,
         embedding: Boolean = false,
+        sdtNgramEnabled: Boolean? = null,
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> = loadModel(
         path, backend, ngl, ctx,
@@ -399,6 +426,9 @@ class VibeRepository(
         flashAttn = prefs.defaultFlashAttn,
         cacheTypeK = prefs.defaultCacheTypeK,
         cacheTypeV = prefs.defaultCacheTypeV,
+        // Stored toggle by default; the same-prompt test passes
+        // an explicit state per run without touching the pref.
+        sdtNgramEnabled = sdtNgramEnabled ?: prefs.sdtNgramEnabled,
         onStage = onStage,
     )
 

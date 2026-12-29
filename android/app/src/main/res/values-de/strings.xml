@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">Kleine Befehle/Wecken per Bluetooth; große Übertragungen per WLAN.</string>
     <string name="grid_wifi_tile">WLAN-Kachel</string>
     <string name="grid_wifi_tile_help">Öffnet Schnelleinstellungen, tippt WLAN/Internet-Kachel und prüft den Zustand. Namen variieren je Hersteller.</string>
+    <string name="vb_ngram_title">SDT n-Gramm</string>
+    <string name="vb_ngram_toggle">n-Gramm spekulativ (SDT)</string>
+    <string name="vb_ngram_detail">Entwurf aus wiederholtem Text mit exakter Verifikation (map-k, n=3, m=4). Gilt ab dem nächsten SDT-Laden.</string>
+    <string name="vb_ngram_test_run">Gleicher-Prompt-Test (aus, dann an)</string>
+    <string name="vb_ngram_stage_off">Gleicher Prompt läuft, n-Gramm aus…</string>
+    <string name="vb_ngram_stage_on">Gleicher Prompt läuft, n-Gramm an…</string>
+    <string name="vb_ngram_result">%1$s · Decode %2$.1f tok/s · Prefill %3$.1f tok/s · Entwurf %4$d/%5$d akzeptiert (%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-Gramm an</string>
+    <string name="vb_ngram_off">n-Gramm aus</string>
+    <string name="vb_ngram_not_sdt">Wähle zuerst ein SDT-Modell</string>
 </resources>

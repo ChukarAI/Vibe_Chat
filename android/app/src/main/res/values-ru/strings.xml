@@ -1763,4 +1763,14 @@
     <string name="grid_ble_command_help">Малые команды по Bluetooth; большие по Wi-Fi.</string>
     <string name="grid_wifi_tile">Плитка Wi-Fi</string>
     <string name="grid_wifi_tile_help">Открывает быстрые настройки, нажимает плитку Wi-Fi и проверяет. Названия различаются.</string>
+    <string name="vb_ngram_title">SDT n-грамма</string>
+    <string name="vb_ngram_toggle">n-грамма спекулятивно (SDT)</string>
+    <string name="vb_ngram_detail">Черновик из повторяющегося текста с точной проверкой (map-k, n=3, m=4). Применится при следующей загрузке SDT.</string>
+    <string name="vb_ngram_test_run">Тест одного промпта (выкл, затем вкл)</string>
+    <string name="vb_ngram_stage_off">Тот же промпт, n-грамма выкл…</string>
+    <string name="vb_ngram_stage_on">Тот же промпт, n-грамма вкл…</string>
+    <string name="vb_ngram_result">%1$s · декодирование %2$.1f tok/s · prefill %3$.1f tok/s · черновик %4$d/%5$d принят (%6$.0f%%)</string>
+    <string name="vb_ngram_on">n-грамма вкл</string>
+    <string name="vb_ngram_off">n-грамма выкл</string>
+    <string name="vb_ngram_not_sdt">Сначала выберите модель SDT</string>
 </resources>

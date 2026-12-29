@@ -70,6 +70,7 @@ import com.vibelocal.app.core.parseSdtBenchJson
 import com.vibelocal.app.core.sdtModelPairs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.vibelocal.app.data.GenerationSettings
 import com.vibelocal.app.data.VibeBenchRecord
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -120,6 +121,33 @@ data class SpeculativePointUi(
     fun toPoint(): SpeculativePoint? = result?.let {
         SpeculativePoint(draftMax, it.prefillTps, it.decodeTps, it.complete)
     }
+}
+
+/** One leg of the SDT n-gram same-prompt test. */
+data class NgramTestResultUi(
+    val enabled: Boolean,
+    val decodeTokS: Double?,
+    val prefillTokS: Double?,
+    val decodeTokens: Long?,
+    val decodeSecs: Double?,
+    val draftProposed: Long?,
+    val draftAccepted: Long?,
+    val outputChars: Int,
+) {
+    val draftRejected: Long?
+        get() = if (draftProposed != null && draftAccepted != null) {
+            draftProposed - draftAccepted
+        } else {
+            null
+        }
+    val acceptancePct: Double?
+        get() = if (draftProposed != null && draftProposed > 0 &&
+            draftAccepted != null
+        ) {
+            draftAccepted * 100.0 / draftProposed
+        } else {
+            null
+        }
 }
 
 data class VibeBenchUiState(
@@ -215,6 +243,12 @@ data class VibeBenchUiState(
     val sdtStage: String? = null,
     val sdtResults: List<SdtSpeedResult> = emptyList(),
     val sdtError: String? = null,
+    /** SDT n-gram toggle (next SDT load), default on. */
+    val sdtNgramEnabled: Boolean = true,
+    val ngramTestRunning: Boolean = false,
+    val ngramTestStage: String? = null,
+    val ngramTestResults: List<NgramTestResultUi> = emptyList(),
+    val ngramTestError: String? = null,
 )
 
 class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
@@ -510,6 +544,142 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun setSdtNgramEnabled(enabled: Boolean) {
+        container.prefs.sdtNgramEnabled = enabled
+        _state.update { it.copy(sdtNgramEnabled = enabled) }
+    }
+
+    /**
+     * Same-prompt SDT n-gram A/B: the exact same messages and
+     * sampling run once with n-gram off, once on (a reload each,
+     * since spec_type is a load-time server argument), then the
+     * stored toggle state is restored with a final load. Every
+     * leg is logged under VibeNgramTest with its verify cost
+     * (proposed / accepted / rejected draft tokens).
+     */
+    fun runNgramSamePromptTest() {
+        val s = _state.value
+        val path = s.selectedPath ?: return
+        if (s.running || s.ngramTestRunning) return
+        _state.update {
+            it.copy(
+                ngramTestRunning = true,
+                ngramTestStage = null,
+                ngramTestResults = emptyList(),
+                ngramTestError = null,
+            )
+        }
+        viewModelScope.launch {
+            val results = mutableListOf<NgramTestResultUi>()
+            var started = false
+            try {
+                if (!container.repository.isSdtModel(path)) {
+                    _state.update {
+                        it.copy(
+                            ngramTestError = container.appContext
+                                .getString(R.string.vb_ngram_not_sdt),
+                        )
+                    }
+                    return@launch
+                }
+                for (enabled in listOf(false, true)) {
+                    started = true
+                    _state.update {
+                        it.copy(
+                            ngramTestStage = container.appContext.getString(
+                                if (enabled) {
+                                    R.string.vb_ngram_stage_on
+                                } else {
+                                    R.string.vb_ngram_stage_off
+                                },
+                            ),
+                        )
+                    }
+                    container.repository.loadModelWithDefaults(
+                        path = path,
+                        backend = "cpu",
+                        ngl = 0,
+                        ctx = 4096,
+                        sdtNgramEnabled = enabled,
+                    ).getOrThrow()
+                    val stats = container.repository.chatDetailed(
+                        ngramTestMessages(),
+                        stripThink = true,
+                        sampling = GenerationSettings(
+                            temperature = 0.7f,
+                            topP = 0.8f,
+                            topK = 20,
+                            repeatPenalty = 1.0f,
+                            maxTokens = 128,
+                            seed = 42,
+                        ),
+                    ).getOrThrow()
+                    val result = NgramTestResultUi(
+                        enabled = enabled,
+                        decodeTokS = stats.tokensPerSec,
+                        prefillTokS = stats.prefillTokensPerSec,
+                        decodeTokens = stats.decodeTokens,
+                        decodeSecs = stats.decodeSecs,
+                        draftProposed = stats.draftTokens,
+                        draftAccepted = stats.draftAccepted,
+                        outputChars = stats.content.length,
+                    )
+                    results += result
+                    android.util.Log.i(
+                        "VibeNgramTest",
+                        "ngram=${if (enabled) "on" else "off"} " +
+                            "decode_tok_s=${result.decodeTokS} " +
+                            "prefill_tok_s=${result.prefillTokS} " +
+                            "decode_tokens=${result.decodeTokens} " +
+                            "decode_secs=${result.decodeSecs} " +
+                            "draft_proposed=${result.draftProposed} " +
+                            "draft_accepted=${result.draftAccepted} " +
+                            "draft_rejected=${result.draftRejected} " +
+                            "acceptance_pct=${result.acceptancePct} " +
+                            "output_chars=${result.outputChars}",
+                    )
+                    _state.update { it.copy(ngramTestResults = results.toList()) }
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(ngramTestError = e.message ?: e.toString())
+                }
+            } finally {
+                if (started) {
+                    // Leave the model as the stored toggle says.
+                    runCatching {
+                        container.repository.loadModelWithDefaults(
+                            path = path,
+                            backend = "cpu",
+                            ngl = 0,
+                            ctx = 4096,
+                        )
+                    }
+                }
+                _state.update {
+                    it.copy(ngramTestRunning = false, ngramTestStage = null)
+                }
+            }
+        }
+    }
+
+    /** The one fixed prompt both legs run: repetitive code/edit
+     *  text, the shape n-gram acceptance was measured on. */
+    private fun ngramTestMessages(): org.json.JSONArray {
+        val block = "fun total(items: List<Int>): Int {\n" +
+            "    var sum = 0\n" +
+            "    for (item in items) { sum += item }\n" +
+            "    return sum\n}\n"
+        val prompt = "Rewrite this function three times, each time " +
+            "renaming total to sumAll, sumValues, then grandTotal, " +
+            "keeping the body identical:\n\n" + block.repeat(3)
+        return org.json.JSONArray().put(
+            org.json.JSONObject()
+                .put("role", "user")
+                .put("content", prompt),
+        )
+    }
+
     fun setBackend(backend: BenchmarkBackend) {
         // Benchmark is plain CPU/GPU/NPU only (user, 2026-12-18):
         // Auto-tune/Hybrid moved to Settings → Performance, so a
@@ -565,6 +735,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 options.firstOrNull { it.backend == current.backend }?.available == true
             current.copy(
                 proMode = container.prefs.proMode,
+                sdtNgramEnabled = container.prefs.sdtNgramEnabled,
                 speculativeEnabled = if (initial) {
                     container.prefs.proMode && container.prefs.speculativeEnabled
                 } else {
