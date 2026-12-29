@@ -4,7 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -99,16 +99,16 @@ fun concentricRadius(outer: Dp, inset: Dp): Dp =
  */
 object VibeLiquidMotion {
     /** Sheet/card travel: slight overshoot, settles once. */
-    fun <T> surface(): AnimationSpec<T> =
+    fun <T> surface(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 0.9f, stiffness = 420f)
 
     /** Highlight/disc travel inside a surface: the loved
      * overshoot glide, now shared instead of re-tuned. */
-    fun <T> control(): AnimationSpec<T> =
+    fun <T> control(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 0.72f, stiffness = 300f)
 
     /** Morphs and fades that must not overshoot. */
-    fun <T> settle(): AnimationSpec<T> =
+    fun <T> settle(): FiniteAnimationSpec<T> =
         spring(dampingRatio = 1f, stiffness = 380f)
 }
 
