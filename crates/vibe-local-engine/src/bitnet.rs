@@ -424,6 +424,7 @@ pub fn server_args(
     n_batch: Option<u32>,
     n_ubatch: Option<u32>,
     chat_template: Option<&str>,
+    ngram_map_k: Option<(u32, u32)>,
 ) -> Vec<String> {
     // Same parallel-chat shape as llama-server: the packaged
     // fork is a modern llama.cpp with --kv-unified (verified in
@@ -484,6 +485,22 @@ pub fn server_args(
         args.push("--jinja".into());
         args.push("--chat-template".into());
         args.push(template.to_string());
+    }
+    if let Some((size_n, size_m)) = ngram_map_k {
+        // n-gram speculative decoding (SDT default, offline
+        // acceptance measured 2026-12-29): no draft model,
+        // drafts come from the chat history itself and the
+        // main model verifies exactly, so output quality is
+        // unchanged. n=3/m=4 measured best for phone chat;
+        // the llama.cpp default n=12/m=48 drafts almost
+        // never in short chat. Verify batch is m+1 tokens,
+        // inside the decode-once kernel's 2..=8 window.
+        args.push("--spec-type".into());
+        args.push("ngram-map-k".into());
+        args.push("--spec-ngram-map-k-size-n".into());
+        args.push(size_n.to_string());
+        args.push("--spec-ngram-map-k-size-m".into());
+        args.push(size_m.to_string());
     }
     args
 }
@@ -797,6 +814,7 @@ mod tests {
             Some(512),
             Some(512),
             None,
+            None,
         );
         assert_eq!(
             args,
@@ -846,6 +864,7 @@ mod tests {
             None,
             None,
             None,
+            None,
         );
         let joined = args.join(" ");
         assert!(joined.contains("--threads 4"), "{joined}");
@@ -870,6 +889,7 @@ mod tests {
             Some(512),
             Some(512),
             Some(SDT_QWEN3_CHAT_TEMPLATE),
+            Some((3, 4)),
         );
         let pos = args.iter().position(|a| a == "--chat-template").unwrap();
         assert_eq!(args[pos - 1], "--jinja");
@@ -877,6 +897,13 @@ mod tests {
         assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("<|im_start|>"));
         assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("enable_thinking == false"));
         assert!(SDT_QWEN3_CHAT_TEMPLATE.contains("<think>\\n\\n</think>"));
+        let joined = args.join(" ");
+        assert!(
+            joined.contains(
+                "--spec-type ngram-map-k --spec-ngram-map-k-size-n 3 --spec-ngram-map-k-size-m 4"
+            ),
+            "{joined}"
+        );
         // Streaming flag is explicit both ways.
         let body = completion_body("p", 8, CompletionSampling::default(), true);
         assert_eq!(body["stream"], true);

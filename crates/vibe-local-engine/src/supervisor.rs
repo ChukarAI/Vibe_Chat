@@ -279,14 +279,20 @@ impl LoadRequest {
             anyhow::ensure!(
                 matches!(
                     t.trim().to_ascii_lowercase().as_str(),
-                    "draft-simple"
+                    "none"
+                        | "draft-simple"
+                        | "ngram-simple"
+                        | "ngram-map-k"
+                        | "ngram-map-k4v"
+                        | "ngram-mod"
+                        | "ngram-cache"
                         | "draft-eagle3"
                         | "draft-dflash"
                         | "draft-dflash2"
                         | "draft-dspark"
                         | "draft-lilicorr"
                 ),
-                "spec_type must be a llama.cpp draft type, got {t}"
+                "spec_type must be a llama.cpp speculative type, got {t}"
             );
         }
         if let Some(fraction) = self.gpu_offload_fraction {
@@ -2882,9 +2888,10 @@ fn status_of(
         gpu_offload_fraction: loaded.as_ref().and_then(|m| m.gpu_offload_fraction),
         gpu_layers_offloaded: loaded.as_ref().and_then(|m| m.gpu_layers_offloaded),
         gpu_layers_total: loaded.as_ref().and_then(|m| m.gpu_layers_total),
-        speculative: loaded
-            .as_ref()
-            .is_some_and(|m| m.req.draft_model_path.is_some() && m.engine == "llama-server"),
+        speculative: loaded.as_ref().is_some_and(|m| {
+            (m.req.draft_model_path.is_some() && m.engine == "llama-server")
+                || m.req.spec_type.as_deref() == Some("ngram-map-k")
+        }),
         draft_model: loaded.as_ref().and_then(|m| {
             m.req.draft_model_path.as_ref().map(|p| {
                 std::path::Path::new(p)
@@ -2894,10 +2901,12 @@ fn status_of(
             })
         }),
         draft_max: loaded.as_ref().and_then(|m| {
-            m.req
-                .draft_model_path
-                .as_ref()
-                .map(|_| m.req.draft_max.unwrap_or(DEFAULT_DRAFT_MAX))
+            if m.req.draft_model_path.is_some() || m.req.spec_type.as_deref() == Some("ngram-map-k")
+            {
+                Some(m.req.draft_max.unwrap_or(DEFAULT_DRAFT_MAX))
+            } else {
+                None
+            }
         }),
         draft_backend: loaded.as_ref().and_then(|m| {
             m.req
@@ -5034,9 +5043,21 @@ fn load_bitnet_model(
         req.mmproj_path = None;
         req.draft_model_path = None;
         req.draft_ngl = None;
-        req.draft_max = None;
         req.draft_backend = None;
-        req.spec_type = None;
+        // n-gram speculative decoding is the SDT default
+        // (offline acceptance 2026-12-29: map-k n=3/m=4 best
+        // for phone chat, never slower, exact verify so no
+        // quality change; big win on code/editing). No draft
+        // model rides along; draft_max records m=4 so status
+        // and timings report the shape that ran. An explicit
+        // caller spec_type of "none" opts out.
+        if req.spec_type.as_deref() == Some("none") {
+            req.spec_type = None;
+            req.draft_max = None;
+        } else {
+            req.spec_type = Some("ngram-map-k".into());
+            req.draft_max = Some(4);
+        }
         req.embedding = false;
     } else if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
         anyhow::bail!(
@@ -5146,6 +5167,15 @@ fn load_bitnet_model(
                  explicit Qwen3 chat template applied"
             );
             Some(crate::bitnet::SDT_QWEN3_CHAT_TEMPLATE)
+        } else {
+            None
+        },
+        // SDT n-gram speculative default (see the req rewrite
+        // above): map-k lookup n=3, draft m=4. BitNet proper
+        // keeps the plain path.
+        if is_sdt && req.spec_type.as_deref() == Some("ngram-map-k") {
+            eprintln!("[vibe-engine] sdt load: ngram-map-k speculative on (n=3, m=4)");
+            Some((3, 4))
         } else {
             None
         },
