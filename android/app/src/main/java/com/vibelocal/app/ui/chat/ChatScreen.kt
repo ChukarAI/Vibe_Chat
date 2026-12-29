@@ -57,6 +57,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitHorizontalDragOrCancellation
@@ -292,6 +293,9 @@ import com.vibelocal.app.ui.common.FallbackMakerIcon
 import com.vibelocal.app.ui.common.MakerIcon
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibeDropdownMenu
+import com.vibelocal.app.ui.common.GlassLayer
+import com.vibelocal.app.ui.common.VibeLiquidMotion
+import com.vibelocal.app.ui.common.concentricRadius
 import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassBackdrop
 import com.vibelocal.app.ui.common.vibeGlassSheen
@@ -1573,12 +1577,45 @@ fun ChatScreen(
     // the keyboard-opening animation, so the whole editor —
     // field plus Save/Cancel — lands above the keyboard. A
     // manual scroll during the pin is never fought.
-    LaunchedEffect(editingIndex) {
+    val editTopReservePx = with(LocalDensity.current) {
+        (if (state.agentMode) {
+            state.pipoSize.sizeDp + 42.dp
+        } else {
+            66.dp
+        }).roundToPx()
+    }
+    LaunchedEffect(editingIndex, editTopReservePx) {
         val index = editingIndex ?: return@LaunchedEffect
         repeat(44) {
             if (editingIndex != index) return@LaunchedEffect
             if (!listState.isScrollInProgress) {
-                listState.scrollToItem(index, Int.MAX_VALUE)
+                // Bottom-pinning alone pushed a tall editor's
+                // top under the floating top controls (user,
+                // 2026-12-29): the editor must clear the top
+                // bar AND sit above the keyboard. Prefer the
+                // top clearance; only when the editor is
+                // shorter than the space between them does the
+                // bottom pin win.
+                val info = listState.layoutInfo
+                val item = info.visibleItemsInfo
+                    .firstOrNull { it.index == index }
+                if (item == null) {
+                    listState.scrollToItem(index, -editTopReservePx)
+                } else {
+                    val viewportBottom = info.viewportEndOffset -
+                        info.afterContentPadding
+                    val topGap = item.offset - editTopReservePx
+                    val bottomGap = viewportBottom -
+                        (item.offset + item.size)
+                    val delta = when {
+                        topGap < 0 -> topGap
+                        bottomGap < 0 && item.size <=
+                            viewportBottom - editTopReservePx ->
+                            -bottomGap
+                        else -> 0
+                    }
+                    if (delta != 0) listState.scrollBy(delta.toFloat())
+                }
             }
             delay(16)
         }
@@ -3864,13 +3901,31 @@ private fun MessageBubble(
         LaunchedEffect(Unit) {
             runCatching { editFocus.requestFocus() }
         }
-        Column(modifier = modifier.fillMaxWidth()) {
+        // The editor is a sheet-layer glass surface, not a
+        // bare field pasted over the chat: frosted body, rim
+        // light, soft shadow, and the field inside it takes
+        // the concentric radius (20 outer - 12 inset = 8).
+        val editorShape = RoundedCornerShape(20.dp)
+        val editorGlass = rememberVibeGlass(layer = GlassLayer.SHEET)
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .then(kimiSoftShadow(editorShape, 16.dp, strength = 1.1f))
+                .clip(editorShape)
+                .background(editorGlass.container, editorShape)
+                .vibeGlassSheen(editorGlass, editorShape)
+                .border(0.75.dp, editorGlass.rim, editorShape)
+                .padding(12.dp),
+        ) {
             OutlinedTextField(
                 value = editingText,
                 onValueChange = onEditingTextChange,
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(editFocus),
+                shape = RoundedCornerShape(
+                    concentricRadius(20.dp, 12.dp),
+                ),
                 maxLines = 6,
             )
             Row {
@@ -7095,7 +7150,7 @@ private fun Composer(
     }
     // Single-row capsule height: the measured constant 80 dp.
     val singleRowHeight = 80.dp
-    // Corner radius rides the same 280 ms morph as the width
+    // Corner radius rides the same liquid spring as the width
     // inset and animateContentSize, so pill <-> tall form is
     // one smooth motion, not a corner snap (reduced motion
     // snaps, like everything else).
@@ -7104,7 +7159,7 @@ private fun Composer(
         animationSpec = if (reducedMotion) {
             snap()
         } else {
-            tween(280, easing = FastOutSlowInEasing)
+            VibeLiquidMotion.settle()
         },
         label = "composerRadius",
     )
@@ -7173,7 +7228,7 @@ private fun Composer(
         animationSpec = if (reducedMotion) {
             snap()
         } else {
-            tween(280, easing = FastOutSlowInEasing)
+            VibeLiquidMotion.settle()
         },
         label = "composerSideInset",
     )
@@ -7209,13 +7264,13 @@ private fun Composer(
                 }
             }
             .animateContentSize(
-                // Same 280 ms FastOutSlowIn as the width inset, so
+                // Same liquid spring as the width inset, so
                 // growing into the tall form (voice included) and
                 // widening read as one motion; snaps reduced-motion.
                 animationSpec = if (reducedMotion) {
                     snap()
                 } else {
-                    tween(280, easing = FastOutSlowInEasing)
+                    VibeLiquidMotion.settle()
                 },
             )
             // Soft shadow under the capsule so it floats

@@ -4,7 +4,8 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -64,6 +65,53 @@ import kotlin.math.roundToInt
  * so it may run glassier — it passes lower body alphas. Menus
  * keep the near-opaque defaults above.
  */
+/**
+ * Liquid-glass layering (2026-12-29, from the Liquid Glass
+ * design article the user pointed at): glass reads as one
+ * material only when each surface knows its layer. Controls
+ * sit ON a surface, so their rim is quieter; floating bars
+ * carry the reference rim; sheets/menus float highest, so
+ * their rim and tint step up. Body alphas never change by
+ * layer — readability floors stay exactly as measured.
+ */
+enum class GlassLayer(internal val edgeScale: Float, internal val tintMix: Float) {
+    CONTROL(0.9f, 0.04f),
+    FLOATING(1f, 0.065f),
+    SHEET(1.18f, 0.09f),
+}
+
+/**
+ * Concentric corner radius: a surface nested [inset] inside
+ * another keeps its corner centre on the outer corner's
+ * centre when its radius is the outer radius minus the
+ * inset. Same-radius nesting is what makes stacked glass
+ * look pasted on instead of formed from one material.
+ */
+fun concentricRadius(outer: Dp, inset: Dp): Dp =
+    (outer - inset).coerceAtLeast(0.dp)
+
+/**
+ * One motion family for every glass surface, so a sheet, the
+ * composer morph and a travelling highlight move like the
+ * same liquid instead of three unrelated tweens. Springs,
+ * not durations: an interrupted motion keeps its velocity.
+ * Reduced motion still snaps at every call site.
+ */
+object VibeLiquidMotion {
+    /** Sheet/card travel: slight overshoot, settles once. */
+    fun <T> surface(): AnimationSpec<T> =
+        spring(dampingRatio = 0.9f, stiffness = 420f)
+
+    /** Highlight/disc travel inside a surface: the loved
+     * overshoot glide, now shared instead of re-tuned. */
+    fun <T> control(): AnimationSpec<T> =
+        spring(dampingRatio = 0.72f, stiffness = 300f)
+
+    /** Morphs and fades that must not overshoot. */
+    fun <T> settle(): AnimationSpec<T> =
+        spring(dampingRatio = 1f, stiffness = 380f)
+}
+
 class VibeGlass internal constructor(
     val container: Color,
     val sheen: Brush,
@@ -77,6 +125,7 @@ fun rememberVibeGlass(
     // >1 strengthens rim + top sheen (expanded composer, whose
     // boundary against the chat read unclear — user, 2026-12-13).
     edgeStrength: Float = 1f,
+    layer: GlassLayer = GlassLayer.FLOATING,
 ): VibeGlass {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalVibeDark.current
@@ -98,12 +147,13 @@ fun rememberVibeGlass(
     } else {
         bodyAlphaDark
     }
-    return remember(scheme, dark, alphaLight, alphaDark, edgeStrength) {
+    return remember(scheme, dark, alphaLight, alphaDark, edgeStrength, layer) {
+        val edge = edgeStrength * layer.edgeScale
         val body = if (dark) {
-            lerp(scheme.surface, scheme.primaryContainer, 0.06f)
+            lerp(scheme.surface, scheme.primaryContainer, layer.tintMix)
                 .copy(alpha = alphaDark)
         } else {
-            lerp(Color.White, scheme.primaryContainer, 0.07f)
+            lerp(Color.White, scheme.primaryContainer, layer.tintMix + 0.01f)
                 .copy(alpha = alphaLight)
         }
         VibeGlass(
@@ -111,7 +161,7 @@ fun rememberVibeGlass(
             sheen = Brush.verticalGradient(
                 colorStops = arrayOf(
                     0f to Color.White.copy(
-                        alpha = ((if (dark) 0.10f else 0.55f) * edgeStrength)
+                        alpha = ((if (dark) 0.10f else 0.55f) * edge)
                             .coerceAtMost(0.85f),
                     ),
                     0.38f to Color.Transparent,
@@ -121,11 +171,11 @@ fun rememberVibeGlass(
             rim = Brush.verticalGradient(
                 colors = listOf(
                     Color.White.copy(
-                        alpha = ((if (dark) 0.28f else 0.75f) * edgeStrength)
+                        alpha = ((if (dark) 0.28f else 0.75f) * edge)
                             .coerceAtMost(0.95f),
                     ),
                     scheme.onSurface.copy(
-                        alpha = ((if (dark) 0.16f else 0.12f) * edgeStrength)
+                        alpha = ((if (dark) 0.16f else 0.12f) * edge)
                             .coerceAtMost(0.45f),
                     ),
                 ),
@@ -229,7 +279,7 @@ fun Modifier.vibeGlassBackdrop(
             animationSpec = if (reducedMotion) {
                 snap()
             } else {
-                tween(280, easing = FastOutSlowInEasing)
+                VibeLiquidMotion.settle()
             },
         )
     }

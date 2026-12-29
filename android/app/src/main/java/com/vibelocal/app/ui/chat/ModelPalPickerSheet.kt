@@ -3,7 +3,6 @@ package com.vibelocal.app.ui.chat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
@@ -90,6 +89,9 @@ import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.liquidMetalRing
 import com.vibelocal.app.ui.common.neumorphicDiscPress
 import com.vibelocal.app.ui.common.rememberReducedMotion
+import com.vibelocal.app.ui.common.GlassLayer
+import com.vibelocal.app.ui.common.VibeLiquidMotion
+import com.vibelocal.app.ui.common.concentricRadius
 import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.R
@@ -113,11 +115,8 @@ import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.bottomScrollFade
 import com.vibelocal.app.ui.common.topScrollFade
 
-/** Sheet enter: slides down from above the screen in 350 ms. */
-private const val SHEET_ENTER_MS = 350
-
-/** Sheet exit (tap outside, back): slides back up in 200 ms. */
-private const val SHEET_EXIT_MS = 200
+// Sheet travel is VibeLiquidMotion.surface()/settle(): one
+// spring family with the composer morph and the glider.
 
 /** Halo: expands from the model pill and fades out over 600 ms. */
 private const val HALO_MS = 600
@@ -202,7 +201,7 @@ fun ModelPalPickerSheet(
             if (reducedMotion) {
                 progress.snapTo(0f)
             } else {
-                progress.animateTo(0f, tween(SHEET_EXIT_MS, easing = FastOutSlowInEasing))
+                progress.animateTo(0f, VibeLiquidMotion.settle())
             }
             onDismiss()
         }
@@ -217,7 +216,7 @@ fun ModelPalPickerSheet(
                 animate(
                     initialValue = dragOffsetY,
                     targetValue = 0f,
-                    animationSpec = tween(SHEET_EXIT_MS, easing = FastOutSlowInEasing),
+                    animationSpec = VibeLiquidMotion.settle(),
                 ) { value, _ -> dragOffsetY = value }
             }
         }
@@ -317,7 +316,7 @@ fun ModelPalPickerSheet(
         }
     }
     LaunchedEffect(Unit) {
-        launch { progress.animateTo(1f, tween(SHEET_ENTER_MS, easing = FastOutSlowInEasing)) }
+        launch { progress.animateTo(1f, VibeLiquidMotion.surface()) }
         launch { halo.animateTo(1f, tween(HALO_MS, easing = LinearOutSlowInEasing)) }
     }
     BackHandler { if (NavigationGuard.tryNavigate()) dismiss() }
@@ -594,18 +593,20 @@ fun ModelPalPickerSheet(
                     val gliderTarget = gliderBounds
                     val gliderYState = animateFloatAsState(
                         targetValue = gliderTarget?.first ?: 0f,
-                        animationSpec = if (reducedMotion) snap() else tween(
-                            500,
-                            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
-                        ),
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            VibeLiquidMotion.control()
+                        },
                         label = "pickerGliderY",
                     )
                     val gliderHState = animateFloatAsState(
                         targetValue = gliderTarget?.second ?: 0f,
-                        animationSpec = if (reducedMotion) snap() else tween(
-                            500,
-                            easing = CubicBezierEasing(0.37f, 1.95f, 0.66f, 0.56f),
-                        ),
+                        animationSpec = if (reducedMotion) {
+                            snap()
+                        } else {
+                            VibeLiquidMotion.control()
+                        },
                         label = "pickerGliderH",
                     )
                     // The Load/Unload disc rides the glider: one
@@ -643,12 +644,7 @@ fun ModelPalPickerSheet(
                             discPop.snapTo(0.65f)
                             discPop.animateTo(
                                 1f,
-                                tween(
-                                    500,
-                                    easing = CubicBezierEasing(
-                                        0.37f, 1.95f, 0.66f, 0.56f,
-                                    ),
-                                ),
+                                VibeLiquidMotion.control(),
                             )
                         }
                     }
@@ -1064,7 +1060,13 @@ private fun PickerGlider(
     val gliderH = heightValue()
     if (visible && gliderH > 0f) {
         val density = LocalDensity.current
-        val gliderShape = RoundedCornerShape(16.dp)
+        // Concentric with the card: 20 dp outer radius, the
+        // glider edge sits 12 dp inside it (24 dp column
+        // padding minus its 12 dp bleed), so 8 dp keeps both
+        // corner centres on one point.
+        val gliderShape = RoundedCornerShape(
+            concentricRadius(20.dp, 12.dp),
+        )
         Box(
             modifier = Modifier
                 .offset {
@@ -1122,6 +1124,7 @@ private fun PickerGlider(
                     rememberVibeGlass(
                         bodyAlphaLight = 0.9f,
                         bodyAlphaDark = 0.86f,
+                        layer = GlassLayer.CONTROL,
                     ),
                     gliderShape,
                 ),

@@ -85,7 +85,8 @@ fun VibeDropdownMenu(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    val glass = rememberVibeGlass()
+    // Menus float highest: SHEET layer rim/tint step up.
+    val glass = rememberVibeGlass(layer = GlassLayer.SHEET)
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
@@ -201,7 +202,12 @@ fun CircleIconButton(
     glassBackdropOrigin: () -> Offset = { Offset.Zero },
     glassBackdropActive: Boolean = false,
 ) {
-    val glass = rememberVibeGlass(bodyAlphaLight = 0.58f, bodyAlphaDark = 0.54f)
+    // Top-bar discs are controls on the page: quieter rim.
+    val glass = rememberVibeGlass(
+        bodyAlphaLight = 0.58f,
+        bodyAlphaDark = 0.54f,
+        layer = GlassLayer.CONTROL,
+    )
     val isGlass = glassBackdrop != null && !accent && !softAccent
     // Generous touch target: the disc stays `size` visually, but
     // the tappable box is at least 48 dp (user, 2026-12-12: the
