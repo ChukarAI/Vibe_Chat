@@ -136,13 +136,14 @@ jobs:
           test -f android/app/src/main/jniLibs/arm64-v8a/libvibe_local_jni.so || { echo "libvibe_local_jni.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libbitnet_server.so || { echo "libbitnet_server.so missing after cargo-ndk"; exit 1; }
           test -f android/app/src/main/jniLibs/arm64-v8a/libllama_bench_sdt.so || { echo "libllama_bench_sdt.so missing after cargo-ndk"; exit 1; }
+          test -f android/app/src/main/jniLibs/arm64-v8a/libtucy_phone_test.so || { echo "libtucy_phone_test.so missing after cargo-ndk"; exit 1; }
           ls -la android/app/src/main/jniLibs/arm64-v8a/
           # The committed Vulkan binary must really link Vulkan and
           # be 16K-page aligned (Android 15+ 16K devices refuse to
           # load 4K-aligned LOAD segments). A stale/wrong artifact
           # fails here instead of shipping.
           readelf -d android/app/src/main/jniLibs/arm64-v8a/libllama_server_vulkan.so | grep -q 'NEEDED.*libvulkan\.so' || { echo "libllama_server_vulkan.so has no libvulkan.so NEEDED entry"; exit 1; }
-          for lib in libllama_server_vulkan.so libbitnet_server.so; do
+          for lib in libllama_server_vulkan.so libbitnet_server.so libtucy_phone_test.so; do
             python3 - "android/app/src/main/jniLibs/arm64-v8a/$lib" <<'EOF'
           import subprocess, sys
           out = subprocess.check_output(["readelf", "-lW", sys.argv[1]], text=True)
@@ -169,6 +170,7 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libvibe_local_jni.so" || { echo "APK is missing lib/arm64-v8a/libvibe_local_jni.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libbitnet_server.so" || { echo "APK is missing lib/arm64-v8a/libbitnet_server.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_bench_sdt.so" || { echo "APK is missing lib/arm64-v8a/libllama_bench_sdt.so"; exit 1; }
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libtucy_phone_test.so" || { echo "APK is missing lib/arm64-v8a/libtucy_phone_test.so"; exit 1; }
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload debug APK

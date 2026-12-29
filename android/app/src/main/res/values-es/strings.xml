@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-gram encendido</string>
     <string name="vb_ngram_off">n-gram apagado</string>
     <string name="vb_ngram_not_sdt">Elige primero un modelo SDT</string>
+    <string name="vb_sdt_no_draft_run">Ejecutar prueba SDT (sin borrador)</string>
+    <string name="vb_sdt_final_same_prompt_run">Ejecutar prueba final con el mismo prompt (apagado, luego encendido)</string>
+    <string name="vb_tucy_title">Bucles del archivo final de Tucy</string>
+    <string name="vb_tucy_detail">Pon tucy_next_final_rans.sdt en la carpeta de modelos de Vibe Chat. Un prompt fijo en inglés se ejecuta en loop1, loop2 y loop4 con 2 hilos; carga, prefill y decode se informan por separado.</string>
+    <string name="vb_tucy_run">Ejecutar prueba de bucles de Tucy</string>
+    <string name="vb_tucy_stage_loading">Cargando el archivo final de Tucy…</string>
+    <string name="vb_tucy_loaded">Cargado en %1$.1fs · acondicionamiento %2$.1fs</string>
+    <string name="vb_tucy_stage">Loop%1$d terminado</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d tokens · %5$s</string>
+    <string name="vb_tucy_missing">Pon primero tucy_next_final_rans.sdt en la carpeta de modelos de Vibe Chat.</string>
+    <string name="vb_tucy_no_engine">El motor de prueba de Tucy no está en esta compilación.</string>
 </resources>

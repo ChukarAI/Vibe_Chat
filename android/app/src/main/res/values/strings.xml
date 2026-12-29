@@ -1861,4 +1861,15 @@
     <string name="vb_ngram_on">n-gram on</string>
     <string name="vb_ngram_off">n-gram off</string>
     <string name="vb_ngram_not_sdt">Pick an SDT model first</string>
+    <string name="vb_sdt_no_draft_run">Run SDT test (no draft)</string>
+    <string name="vb_sdt_final_same_prompt_run">Run final same-prompt test (off, then on)</string>
+    <string name="vb_tucy_title">Tucy final loops</string>
+    <string name="vb_tucy_detail">Put tucy_next_final_rans.sdt in the Vibe Chat models folder. One fixed English prompt runs at loop1, loop2 and loop4 on 2 threads; load, prefill and decode are reported separately.</string>
+    <string name="vb_tucy_run">Run Tucy loops test</string>
+    <string name="vb_tucy_stage_loading">Loading Tucy final file…</string>
+    <string name="vb_tucy_loaded">Loaded in %1$.1fs · conditioning %2$.1fs</string>
+    <string name="vb_tucy_stage">Loop%1$d finished</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d tokens · %5$s</string>
+    <string name="vb_tucy_missing">Put tucy_next_final_rans.sdt in the Vibe Chat models folder first.</string>
+    <string name="vb_tucy_no_engine">Tucy test engine is not packaged in this build.</string>
 </resources>

@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-gramオン</string>
     <string name="vb_ngram_off">n-gramオフ</string>
     <string name="vb_ngram_not_sdt">まずSDTモデルを選んでください</string>
+    <string name="vb_sdt_no_draft_run">SDTテストを実行（ドラフトなし）</string>
+    <string name="vb_sdt_final_same_prompt_run">最終同一プロンプトテストを実行（オフ→オン）</string>
+    <string name="vb_tucy_title">Tucy最終ファイルのループ</string>
+    <string name="vb_tucy_detail">tucy_next_final_rans.sdtをVibe Chatのモデルフォルダーに入れてください。固定の英語プロンプトをloop1、loop2、loop4で2スレッド実行し、読み込み・prefill・decodeを分けて報告します。</string>
+    <string name="vb_tucy_run">Tucyループテストを実行</string>
+    <string name="vb_tucy_stage_loading">Tucy最終ファイルを読み込み中…</string>
+    <string name="vb_tucy_loaded">読み込み%1$.1f秒 · 条件付け%2$.1f秒</string>
+    <string name="vb_tucy_stage">Loop%1$d完了</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$dトークン · %5$s</string>
+    <string name="vb_tucy_missing">先にtucy_next_final_rans.sdtをVibe Chatのモデルフォルダーに入れてください。</string>
+    <string name="vb_tucy_no_engine">このビルドにTucyテストエンジンがありません。</string>
 </resources>

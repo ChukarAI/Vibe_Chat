@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-gram चालू</string>
     <string name="vb_ngram_off">n-gram बंद</string>
     <string name="vb_ngram_not_sdt">पहले SDT मॉडल चुनें</string>
+    <string name="vb_sdt_no_draft_run">SDT परीक्षण चलाएँ (कोई ड्राफ़्ट नहीं)</string>
+    <string name="vb_sdt_final_same_prompt_run">अंतिम एक ही प्रॉम्प्ट परीक्षण चलाएँ (बंद, फिर चालू)</string>
+    <string name="vb_tucy_title">Tucy अंतिम फ़ाइल लूप</string>
+    <string name="vb_tucy_detail">tucy_next_final_rans.sdt को Vibe Chat मॉडल फ़ोल्डर में रखें। एक निश्चित अंग्रेज़ी प्रॉम्प्ट loop1, loop2 और loop4 पर 2 थ्रेड में चलता है; लोड, prefill और decode अलग बताए जाते हैं।</string>
+    <string name="vb_tucy_run">Tucy लूप परीक्षण चलाएँ</string>
+    <string name="vb_tucy_stage_loading">Tucy अंतिम फ़ाइल लोड हो रही है…</string>
+    <string name="vb_tucy_loaded">%1$.1fs में लोड · कंडीशनिंग %2$.1fs</string>
+    <string name="vb_tucy_stage">Loop%1$d पूरा</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d टोकन · %5$s</string>
+    <string name="vb_tucy_missing">पहले tucy_next_final_rans.sdt को Vibe Chat मॉडल फ़ोल्डर में रखें।</string>
+    <string name="vb_tucy_no_engine">इस बिल्ड में Tucy परीक्षण इंजन नहीं है।</string>
 </resources>

@@ -150,6 +150,16 @@ data class NgramTestResultUi(
         }
 }
 
+/** One Tucy loop leg of the final-file phone test. */
+data class TucyLoopResultUi(
+    val loops: Int,
+    val decodeTokS: Double,
+    val prefillTokS: Double,
+    val generatedTokens: Int,
+    val stop: String,
+    val outputIds: String,
+)
+
 data class VibeBenchUiState(
     val models: List<ModelFile> = emptyList(),
     /** GGUF `general.organization` per model path, for the maker
@@ -250,6 +260,10 @@ data class VibeBenchUiState(
     val ngramTestStage: String? = null,
     val ngramTestResults: List<NgramTestResultUi> = emptyList(),
     val ngramTestError: String? = null,
+    val tucyTestRunning: Boolean = false,
+    val tucyTestStage: String? = null,
+    val tucyTestResults: List<TucyLoopResultUi> = emptyList(),
+    val tucyTestError: String? = null,
 )
 
 class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
@@ -560,10 +574,15 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
      * leg is logged under VibeNgramTest with its verify cost
      * (proposed / accepted / rejected draft tokens).
      */
-    fun runNgramSamePromptTest() {
+    fun runSdtNoDraftTest() = runNgramSamePromptTest(listOf(false))
+
+    fun runFinalSamePromptTest() =
+        runNgramSamePromptTest(listOf(false, true))
+
+    private fun runNgramSamePromptTest(legs: List<Boolean>) {
         val s = _state.value
         val path = s.selectedPath ?: return
-        if (s.running || s.ngramTestRunning) return
+        if (s.running || s.ngramTestRunning || s.tucyTestRunning) return
         _state.update {
             it.copy(
                 ngramTestRunning = true,
@@ -585,7 +604,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                     }
                     return@launch
                 }
-                for (enabled in listOf(false, true)) {
+                for (enabled in legs) {
                     started = true
                     _state.update {
                         it.copy(
@@ -627,6 +646,12 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                         draftAccepted = stats.draftAccepted,
                         outputChars = stats.content.length,
                     )
+                    if (!enabled && (result.draftProposed ?: 0L) > 0L) {
+                        error(
+                            "SDT no-draft leg proposed " +
+                                "${result.draftProposed} draft tokens",
+                        )
+                    }
                     results += result
                     android.util.Log.i(
                         "VibeNgramTest",
@@ -665,6 +690,162 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
             }
         }
+    }
+
+    /**
+     * Tucy final-file phone test: the packaged native runner loads
+     * tucy_next_final_rans.sdt from the models folder and runs the
+     * same fixed English prompt at loop1, loop2 and loop4. Load,
+     * prefill and decode stay separate; no draft path exists.
+     */
+    fun runTucyLoopsTest() {
+        val s = _state.value
+        if (s.running || s.ngramTestRunning || s.tucyTestRunning) return
+        val binary = File(
+            container.appContext.applicationInfo.nativeLibraryDir ?: "",
+            "libtucy_phone_test.so",
+        )
+        if (!binary.exists()) {
+            _state.update {
+                it.copy(
+                    tucyTestError = container.appContext
+                        .getString(R.string.vb_tucy_no_engine),
+                )
+            }
+            return
+        }
+        val model = findTucyFinalModel()
+        if (model == null) {
+            _state.update {
+                it.copy(
+                    tucyTestError = container.appContext
+                        .getString(R.string.vb_tucy_missing),
+                )
+            }
+            return
+        }
+        _state.update {
+            it.copy(
+                tucyTestRunning = true,
+                tucyTestStage = container.appContext
+                    .getString(R.string.vb_tucy_stage_loading),
+                tucyTestResults = emptyList(),
+                tucyTestError = null,
+            )
+        }
+        viewModelScope.launch {
+            try {
+                container.repository.unloadModel()
+                val results = mutableListOf<TucyLoopResultUi>()
+                withContext(Dispatchers.IO) {
+                    val process = ProcessBuilder(
+                        binary.absolutePath,
+                        model.absolutePath,
+                        "32",
+                        "2",
+                    ).redirectErrorStream(true).start()
+                    try {
+                        val reader = process.inputStream.bufferedReader()
+                        var line = reader.readLine()
+                        while (line != null) {
+                            android.util.Log.i("VibeTucyTest", line)
+                            val json = runCatching {
+                                org.json.JSONObject(line)
+                            }.getOrNull()
+                            when (json?.optString("event")) {
+                                "loaded" -> _state.update {
+                                    it.copy(
+                                        tucyTestStage =
+                                            container.appContext.getString(
+                                                R.string.vb_tucy_loaded,
+                                                json.optDouble("load_secs"),
+                                                json.optDouble(
+                                                    "precompute_secs",
+                                                ),
+                                            ),
+                                    )
+                                }
+                                "result" -> {
+                                    results += TucyLoopResultUi(
+                                        loops = json.optInt("loops"),
+                                        decodeTokS =
+                                            json.optDouble("decode_tok_s"),
+                                        prefillTokS =
+                                            json.optDouble("prefill_tok_s"),
+                                        generatedTokens = json.optInt(
+                                            "generated_tokens",
+                                        ),
+                                        stop = json.optString("stop"),
+                                        outputIds =
+                                            json.optJSONArray("output_ids")
+                                                ?.toString() ?: "[]",
+                                    )
+                                    _state.update {
+                                        it.copy(
+                                            tucyTestResults =
+                                                results.toList(),
+                                            tucyTestStage =
+                                                container.appContext
+                                                    .getString(
+                                                        R.string
+                                                            .vb_tucy_stage,
+                                                        json.optInt("loops"),
+                                                    ),
+                                        )
+                                    }
+                                }
+                            }
+                            line = reader.readLine()
+                        }
+                        check(process.waitFor() == 0) {
+                            "Tucy phone test exited " +
+                                process.exitValue()
+                        }
+                        check(results.map { it.loops } == listOf(1, 2, 4)) {
+                            "Tucy phone test returned " +
+                                results.map { it.loops }
+                        }
+                    } finally {
+                        if (process.isAlive) process.destroyForcibly()
+                    }
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(tucyTestError = e.message ?: e.toString())
+                }
+            } finally {
+                _state.update {
+                    it.copy(tucyTestRunning = false, tucyTestStage = null)
+                }
+            }
+        }
+    }
+
+    private fun findTucyFinalModel(): File? {
+        val roots = linkedSetOf<File>()
+        _state.value.models.forEach { model ->
+            File(model.path).parentFile?.let { parent ->
+                roots += parent
+                parent.parentFile?.let { roots += it }
+            }
+        }
+        roots += File("/storage/emulated/0/Vibe Chat")
+        roots += File("/storage/emulated/0/Vibe Local")
+        val exact = roots.flatMap { root ->
+            listOf(
+                File(root, "tucy_next_final_rans.sdt"),
+                File(root, "Chat models/tucy_next_final_rans.sdt"),
+            )
+        }.firstOrNull { it.isFile }
+        if (exact != null) return exact
+        return roots.asSequence()
+            .flatMap { root ->
+                root.walkTopDown().maxDepth(2).asSequence()
+            }
+            .firstOrNull {
+                it.isFile && it.name.endsWith(".sdt", true) &&
+                    it.name.contains("tucy", true)
+            }
     }
 
     /** The one fixed prompt both legs run: repetitive code/edit

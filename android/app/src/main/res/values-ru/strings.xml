@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-грамма вкл</string>
     <string name="vb_ngram_off">n-грамма выкл</string>
     <string name="vb_ngram_not_sdt">Сначала выберите модель SDT</string>
+    <string name="vb_sdt_no_draft_run">Запустить тест SDT (без черновика)</string>
+    <string name="vb_sdt_final_same_prompt_run">Запустить финальный тест одного промпта (выкл, затем вкл)</string>
+    <string name="vb_tucy_title">Циклы финального файла Tucy</string>
+    <string name="vb_tucy_detail">Поместите tucy_next_final_rans.sdt в папку моделей Vibe Chat. Один фиксированный английский промпт выполняется в loop1, loop2 и loop4 на 2 потоках; загрузка, prefill и decode сообщаются отдельно.</string>
+    <string name="vb_tucy_run">Запустить тест циклов Tucy</string>
+    <string name="vb_tucy_stage_loading">Загрузка финального файла Tucy…</string>
+    <string name="vb_tucy_loaded">Загружено за %1$.1f с · кондиционирование %2$.1f с</string>
+    <string name="vb_tucy_stage">Loop%1$d завершён</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d токенов · %5$s</string>
+    <string name="vb_tucy_missing">Сначала поместите tucy_next_final_rans.sdt в папку моделей Vibe Chat.</string>
+    <string name="vb_tucy_no_engine">Движок теста Tucy не включён в эту сборку.</string>
 </resources>

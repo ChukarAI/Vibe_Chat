@@ -686,7 +686,8 @@ internal fun SdtNgramToolCard(
                 "off" -> 2
                 else -> 0
             },
-            enabled = !state.running && !state.ngramTestRunning,
+            enabled = !state.running && !state.ngramTestRunning &&
+                !state.tucyTestRunning,
             onSelect = { index ->
                 vm.setSdtNgramMode(
                     listOf("auto", "on", "off")[index],
@@ -699,14 +700,24 @@ internal fun SdtNgramToolCard(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         VibePrimaryButton(
-            onClick = vm::runNgramSamePromptTest,
+            onClick = vm::runSdtNoDraftTest,
             enabled = !state.running && !state.ngramTestRunning &&
-                state.selectedPath != null,
+                !state.tucyTestRunning && state.selectedPath != null,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.vb_ngram_test_run))
+            Text(stringResource(R.string.vb_sdt_no_draft_run))
+        }
+        VibePrimaryButton(
+            onClick = vm::runFinalSamePromptTest,
+            enabled = !state.running && !state.ngramTestRunning &&
+                !state.tucyTestRunning && state.selectedPath != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.vb_sdt_final_same_prompt_run))
         }
         state.ngramTestStage?.let { stage ->
             Text(
@@ -736,6 +747,71 @@ internal fun SdtNgramToolCard(
             )
         }
         state.ngramTestError?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+}
+
+/**
+ * Tucy final-file loops card (Settings → Performance): loop1,
+ * loop2 and loop4 on one fixed prompt, with load/prefill/decode
+ * reported separately by the packaged native runner.
+ */
+@Composable
+internal fun TucyLoopsToolCard(
+    state: VibeBenchUiState,
+    vm: VibeBenchViewModel,
+    shape: Shape = RoundedCornerShape(16.dp),
+) {
+    SectionCard(
+        title = stringResource(R.string.vb_tucy_title),
+        shape = shape,
+    ) {
+        Text(
+            text = stringResource(R.string.vb_tucy_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        VibePrimaryButton(
+            onClick = vm::runTucyLoopsTest,
+            enabled = !state.running && !state.ngramTestRunning &&
+                !state.tucyTestRunning,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(painter = painterResource(R.drawable.ic_keyline_play), contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(stringResource(R.string.vb_tucy_run))
+        }
+        state.tucyTestStage?.let { stage ->
+            Text(
+                text = stage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        state.tucyTestResults.forEach { result ->
+            Text(
+                text = stringResource(
+                    R.string.vb_tucy_result,
+                    result.loops,
+                    result.decodeTokS,
+                    result.prefillTokS,
+                    result.generatedTokens,
+                    result.stop,
+                ),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = result.outputIds,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        state.tucyTestError?.let { error ->
             Text(
                 text = error,
                 style = MaterialTheme.typography.bodySmall,

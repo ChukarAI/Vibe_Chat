@@ -1782,4 +1782,15 @@
     <string name="vb_ngram_on">n-gram روشن</string>
     <string name="vb_ngram_off">n-gram خاموش</string>
     <string name="vb_ngram_not_sdt">اول یک مدل SDT انتخاب کنید</string>
+    <string name="vb_sdt_no_draft_run">اجرای تست SDT (بدون پیش‌نویس)</string>
+    <string name="vb_sdt_final_same_prompt_run">اجرای تست نهایی هم‌پرامپت (خاموش، بعد روشن)</string>
+    <string name="vb_tucy_title">حلقه‌های فایل نهایی Tucy</string>
+    <string name="vb_tucy_detail">پرونده tucy_next_final_rans.sdt را در پوشه مدل‌های Vibe Chat بگذار. یک پرامپت ثابت انگلیسی با loop1 و loop2 و loop4 روی ۲ نخ اجرا می‌شود و بارگذاری و prefill و decode جدا گزارش می‌شوند.</string>
+    <string name="vb_tucy_run">اجرای تست حلقه‌های Tucy</string>
+    <string name="vb_tucy_stage_loading">در حال بارگذاری فایل نهایی Tucy…</string>
+    <string name="vb_tucy_loaded">بارگذاری %1$.1f ثانیه · آماده‌سازی شرط‌ها %2$.1f ثانیه</string>
+    <string name="vb_tucy_stage">loop%1$d تمام شد</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d توکن · %5$s</string>
+    <string name="vb_tucy_missing">نخست پرونده tucy_next_final_rans.sdt را در پوشه مدل‌های Vibe Chat بگذار.</string>
+    <string name="vb_tucy_no_engine">موتور تست Tucy در این بیلد نیست.</string>
 </resources>

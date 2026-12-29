@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-Gramm an</string>
     <string name="vb_ngram_off">n-Gramm aus</string>
     <string name="vb_ngram_not_sdt">Wähle zuerst ein SDT-Modell</string>
+    <string name="vb_sdt_no_draft_run">SDT-Test ausführen (kein Draft)</string>
+    <string name="vb_sdt_final_same_prompt_run">Finalen Gleicher-Prompt-Test ausführen (aus, dann an)</string>
+    <string name="vb_tucy_title">Tucy-Finaldatei-Schleifen</string>
+    <string name="vb_tucy_detail">Lege tucy_next_final_rans.sdt in den Vibe-Chat-Modellordner. Ein fester englischer Prompt läuft mit loop1, loop2 und loop4 auf 2 Threads; Laden, Prefill und Decode werden getrennt gemeldet.</string>
+    <string name="vb_tucy_run">Tucy-Schleifentest ausführen</string>
+    <string name="vb_tucy_stage_loading">Tucy-Finaldatei wird geladen…</string>
+    <string name="vb_tucy_loaded">Geladen in %1$.1fs · Konditionierung %2$.1fs</string>
+    <string name="vb_tucy_stage">Loop%1$d fertig</string>
+    <string name="vb_tucy_result">loop%1$d · Decode %2$.2f tok/s · Prefill %3$.2f tok/s · %4$d Token · %5$s</string>
+    <string name="vb_tucy_missing">Lege zuerst tucy_next_final_rans.sdt in den Vibe-Chat-Modellordner.</string>
+    <string name="vb_tucy_no_engine">Die Tucy-Test-Engine ist in diesem Build nicht enthalten.</string>
 </resources>

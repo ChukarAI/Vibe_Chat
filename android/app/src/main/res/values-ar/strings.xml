@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-gram يعمل</string>
     <string name="vb_ngram_off">n-gram متوقف</string>
     <string name="vb_ngram_not_sdt">اختر نموذج SDT أولا</string>
+    <string name="vb_sdt_no_draft_run">تشغيل اختبار SDT (بدون مسودة)</string>
+    <string name="vb_sdt_final_same_prompt_run">تشغيل الاختبار النهائي بنفس المطالبة (إيقاف ثم تشغيل)</string>
+    <string name="vb_tucy_title">حلقات ملف Tucy النهائي</string>
+    <string name="vb_tucy_detail">ضع tucy_next_final_rans.sdt في مجلد نماذج Vibe Chat. تعمل مطالبة إنجليزية ثابتة واحدة عند loop1 وloop2 وloop4 على خيطين، ويُبلّغ عن التحميل وprefill وdecode منفصلة.</string>
+    <string name="vb_tucy_run">تشغيل اختبار حلقات Tucy</string>
+    <string name="vb_tucy_stage_loading">جارٍ تحميل ملف Tucy النهائي…</string>
+    <string name="vb_tucy_loaded">حُمّل في %1$.1f ث · التهيئة %2$.1f ث</string>
+    <string name="vb_tucy_stage">انتهى loop%1$d</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d رمزًا · %5$s</string>
+    <string name="vb_tucy_missing">ضع tucy_next_final_rans.sdt في مجلد نماذج Vibe Chat أولًا.</string>
+    <string name="vb_tucy_no_engine">محرك اختبار Tucy غير مضمّن في هذا البناء.</string>
 </resources>

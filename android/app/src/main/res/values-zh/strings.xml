@@ -1776,4 +1776,15 @@
     <string name="vb_ngram_on">n-gram 开</string>
     <string name="vb_ngram_off">n-gram 关</string>
     <string name="vb_ngram_not_sdt">请先选择 SDT 模型</string>
+    <string name="vb_sdt_no_draft_run">运行 SDT 测试（无草稿）</string>
+    <string name="vb_sdt_final_same_prompt_run">运行最终同一提示测试（关，然后开）</string>
+    <string name="vb_tucy_title">Tucy 最终文件循环</string>
+    <string name="vb_tucy_detail">将 tucy_next_final_rans.sdt 放入 Vibe Chat 模型文件夹。一个固定英文提示以 loop1、loop2 和 loop4 在 2 线程运行；加载、prefill 和 decode 分别报告。</string>
+    <string name="vb_tucy_run">运行 Tucy 循环测试</string>
+    <string name="vb_tucy_stage_loading">正在加载 Tucy 最终文件…</string>
+    <string name="vb_tucy_loaded">加载 %1$.1f 秒 · 条件预计算 %2$.1f 秒</string>
+    <string name="vb_tucy_stage">Loop%1$d 完成</string>
+    <string name="vb_tucy_result">loop%1$d · decode %2$.2f tok/s · prefill %3$.2f tok/s · %4$d 个 token · %5$s</string>
+    <string name="vb_tucy_missing">请先将 tucy_next_final_rans.sdt 放入 Vibe Chat 模型文件夹。</string>
+    <string name="vb_tucy_no_engine">此构建未打包 Tucy 测试引擎。</string>
 </resources>

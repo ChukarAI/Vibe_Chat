@@ -84,6 +84,7 @@ fun PerformanceSettingsPage(vm: VibeBenchViewModel) {
         }
         item { AutotuneToolCard(state, vm, cardShape) }
         item { SdtNgramToolCard(state, vm, cardShape) }
+        item { TucyLoopsToolCard(state, vm, cardShape) }
         item {
             if (state.proMode) {
                 SpeculativeToolCard(state, vm, cardShape)
