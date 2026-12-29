@@ -4876,10 +4876,22 @@ private fun messageDetailsLine(message: ChatMessage): String {
         }
         message.thinkingLevel?.takeIf { it.isNotBlank() }?.let { stored ->
             // Stored labels are canonical English ("XHigh");
-            // show them in the current app language.
-            val levelRes = thinkingLevelLabelRes(stored)
-            val shown = if (levelRes != null) stringResource(levelRes) else stored
-            parts += stringResource(R.string.chat_details_thinking_level, shown)
+            // show them in the current app language. A
+            // budget-realised level (LFM3) is stored as
+            // "budget:<tokens>" and shown as the app thinking
+            // budget it is, not as a native level name.
+            val budgetTokens =
+                com.vibelocal.app.core.ThinkingLevels.budgetLabelTokens(stored)
+            if (budgetTokens != null) {
+                parts += stringResource(
+                    R.string.chat_details_thinking_budget,
+                    "%,d".format(Locale.US, budgetTokens),
+                )
+            } else {
+                val levelRes = thinkingLevelLabelRes(stored)
+                val shown = if (levelRes != null) stringResource(levelRes) else stored
+                parts += stringResource(R.string.chat_details_thinking_level, shown)
+            }
         }
         // Prefill amount/time/speed — only the pieces the
         // server actually reported.

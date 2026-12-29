@@ -2,7 +2,10 @@ package com.vibelocal.app.core
 
 /**
  * A model's own thinking levels, detected from its GGUF metadata
- * and embedded chat template — never invented. Some templates
+ * and embedded chat template — never invented, with one named
+ * exception: the LFM3 set below is an app budget scale, not a
+ * native level set, and is labelled as a token budget wherever
+ * it is reported. Some templates
  * take a `reasoning_effort` variable with named levels (the
  * harmony-style templates spell out low / medium / high); when
  * the template or metadata names such levels, the picker wheel
@@ -140,6 +143,23 @@ object ThinkingLevels {
         // Budget variable or nothing declared: caller fallback.
         return emptyList()
     }
+
+    /**
+     * Canonical stored label for a budget-realised level: the
+     * app token budget actually sent, e.g. "budget:512". LFM3's
+     * template only reads enable_thinking, so reporting "Low"
+     * in message details would present an app cap as a native
+     * model level. Display code parses this back and localises
+     * it as an app thinking budget. Off stays "off": that one
+     * is the model's native switch.
+     */
+    fun budgetLabel(budgetTokens: Int): String = "budget:$budgetTokens"
+
+    /** Token count from a [budgetLabel], null for any other label. */
+    fun budgetLabelTokens(stored: String): Int? =
+        stored.removePrefix("budget:")
+            .takeIf { stored.startsWith("budget:") }
+            ?.toIntOrNull()?.takeIf { it > 0 }
 
     /** Display label: "low" -> "Low", "xhigh" -> "XHigh". */
     fun label(level: String): String = when (level) {

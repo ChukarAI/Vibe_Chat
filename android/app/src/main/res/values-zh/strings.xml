@@ -522,6 +522,7 @@
     <string name="chat_details_sustained">持续</string>
     <string name="chat_details_thinking">思考 %1$d</string>
     <string name="chat_details_thinking_level">思考 %1$s</string>
+    <string name="chat_details_thinking_budget">应用思考预算 %1$s token</string>
     <string name="chat_details_prefill">预填充 %1$s</string>
     <string name="chat_details_draft">草稿 %1$d/%2$d 已接受（%3$d%%）</string>
     <string name="chat_details_copy">复制消息详情</string>
@@ -617,7 +618,7 @@
     <string name="picker_think_harder_sub">每条回复最多 4096 token。</string>
     <string name="picker_thinking_deep">深度</string>
     <string name="picker_thinking_level_sub">每条回复最多 %1$s token。</string>
-    <string name="picker_thinking_budget_sub">思考预算 %1$s token。</string>
+    <string name="picker_thinking_budget_sub">应用思考预算 %1$s token。</string>
     <string name="picker_thinking_off_sub">思考已关闭。</string>
     <string name="thinking_level_off">关闭</string>
     <string name="thinking_level_none">无</string>

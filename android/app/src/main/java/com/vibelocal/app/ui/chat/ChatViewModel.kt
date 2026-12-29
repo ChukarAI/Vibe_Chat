@@ -1786,19 +1786,36 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                     }
                 }
                 // Canonical English, localised at display time
-                // (thinkingLevelLabelRes). A model with its own
-                // levels (Qwen3 off/on, LFM3 low..max) reports
-                // the level actually sent, never the app mode:
-                // the picker showed On while this line said
-                // Standard (user screenshot, 2026-12-28). The
-                // Everyday light cap is included because it is
-                // already folded into sentGeneration. Models
-                // with no declared levels keep the app mode,
-                // and SDT keeps the user's mode even though
-                // its wire effort above is forced off.
-                val sentThinkingLevel = sentGeneration.reasoningEffort
-                    ?.takeIf { !sdt && it in loadedThinkingLevels() }
-                    ?: listOf("Standard", "Harder", "Deep")[
+                // (thinkingLevelLabelRes). A model with native
+                // levels (Qwen3 off/on) reports the level
+                // actually sent, never the app mode: the picker
+                // showed On while this line said Standard (user
+                // screenshot, 2026-12-28). LFM3 is the exception:
+                // its template only reads enable_thinking and
+                // low..max are app reasoning caps, so the label
+                // is the app token budget actually sent (the
+                // Everyday light cap included, already folded
+                // into sentGeneration), never a native-sounding
+                // level name; its off is the native switch and
+                // stays "off". Models with no declared levels
+                // keep the app mode, and SDT keeps the user's
+                // mode even though its wire effort above is
+                // forced off.
+                val loadedLevels = loadedThinkingLevels()
+                val sentEffort = sentGeneration.reasoningEffort
+                    ?.takeIf { !sdt && it in loadedLevels }
+                val sentThinkingLevel = when {
+                    sentEffort == null -> null
+                    ThinkingLevels.isLfm3Levels(loadedLevels) &&
+                        sentEffort != "off" -> ThinkingLevels.budgetLabel(
+                        sentGeneration.reasoningBudgetTokens
+                            ?.takeIf { it > 0 }
+                            ?: ThinkingLevels.budgetFor(
+                                sentEffort, contextLimit(),
+                            ),
+                    )
+                    else -> sentEffort
+                } ?: listOf("Standard", "Harder", "Deep")[
                         if (proModeAtSend) {
                             generationAtSend.thinkingLevel.coerceIn(0, 2)
                         } else if (generationAtSend.thinkHarder) {

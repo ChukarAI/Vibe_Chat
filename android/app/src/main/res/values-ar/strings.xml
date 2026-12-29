@@ -522,6 +522,7 @@
     <string name="chat_details_sustained">مستمر</string>
     <string name="chat_details_thinking">تفكير %1$d</string>
     <string name="chat_details_thinking_level">التفكير %1$s</string>
+    <string name="chat_details_thinking_budget">ميزانية تفكير التطبيق %1$s رمز</string>
     <string name="chat_details_prefill">ملء مسبق %1$s</string>
     <string name="chat_details_draft">مسودة %1$d/%2$d مقبولة (%3$d%%)</string>
     <string name="chat_details_copy">نسخ تفاصيل الرسالة</string>
@@ -617,7 +618,7 @@
     <string name="picker_think_harder_sub">حتى 4096 رمزًا لكل رد.</string>
     <string name="picker_thinking_deep">عميق</string>
     <string name="picker_thinking_level_sub">حتى %1$s رمز لكل رد.</string>
-    <string name="picker_thinking_budget_sub">ميزانية التفكير %1$s رمز.</string>
+    <string name="picker_thinking_budget_sub">ميزانية تفكير التطبيق %1$s رمز.</string>
     <string name="picker_thinking_off_sub">التفكير متوقف.</string>
     <string name="thinking_level_off">إيقاف</string>
     <string name="thinking_level_none">لا شيء</string>

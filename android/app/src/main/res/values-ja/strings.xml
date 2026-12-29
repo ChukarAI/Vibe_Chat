@@ -522,6 +522,7 @@
     <string name="chat_details_sustained">継続</string>
     <string name="chat_details_thinking">think %1$d</string>
     <string name="chat_details_thinking_level">思考 %1$s</string>
+    <string name="chat_details_thinking_budget">アプリ思考予算 %1$s トークン</string>
     <string name="chat_details_prefill">プリフィル %1$s</string>
     <string name="chat_details_draft">ドラフト %1$d/%2$d 採用（%3$d%%）</string>
     <string name="chat_details_copy">メッセージの詳細をコピー</string>
@@ -617,7 +618,7 @@
     <string name="picker_think_harder_sub">返信あたり最大 4096 トークン。</string>
     <string name="picker_thinking_deep">深い</string>
     <string name="picker_thinking_level_sub">返信あたり最大 %1$s トークン。</string>
-    <string name="picker_thinking_budget_sub">思考予算 %1$s トークン。</string>
+    <string name="picker_thinking_budget_sub">アプリ思考予算 %1$s トークン。</string>
     <string name="picker_thinking_off_sub">思考オフ。</string>
     <string name="thinking_level_off">オフ</string>
     <string name="thinking_level_none">なし</string>

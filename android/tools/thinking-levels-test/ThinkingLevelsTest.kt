@@ -71,6 +71,25 @@ fun main() {
         ThinkingLevels.budgetFor("max", 1024) == 256,
     )
 
+    // Budget-realised labels: stored as the app token budget,
+    // never as a native level name.
+    check(
+        "budget label roundtrip",
+        ThinkingLevels.budgetLabelTokens(ThinkingLevels.budgetLabel(512)) == 512,
+    )
+    check(
+        "native level is not a budget label",
+        ThinkingLevels.budgetLabelTokens("low") == null,
+    )
+    check(
+        "zero budget label rejected",
+        ThinkingLevels.budgetLabelTokens("budget:0") == null,
+    )
+    check(
+        "garbage budget label rejected",
+        ThinkingLevels.budgetLabelTokens("budget:low") == null,
+    )
+
     println("ThinkingLevels: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

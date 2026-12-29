@@ -522,6 +522,7 @@
     <string name="chat_details_sustained">sostenido</string>
     <string name="chat_details_thinking">pensamiento %1$d</string>
     <string name="chat_details_thinking_level">pensamiento %1$s</string>
+    <string name="chat_details_thinking_budget">presupuesto de pensamiento de la app %1$s tokens</string>
     <string name="chat_details_prefill">prefill %1$s</string>
     <string name="chat_details_draft">borrador %1$d/%2$d aceptados (%3$d%%)</string>
     <string name="chat_details_copy">Copiar detalles del mensaje</string>
@@ -617,7 +618,7 @@
     <string name="picker_think_harder_sub">Hasta 4096 tokens por respuesta.</string>
     <string name="picker_thinking_deep">Profundo</string>
     <string name="picker_thinking_level_sub">Hasta %1$s tokens por respuesta.</string>
-    <string name="picker_thinking_budget_sub">Presupuesto de pensamiento %1$s tokens.</string>
+    <string name="picker_thinking_budget_sub">Presupuesto de pensamiento de la app %1$s tokens.</string>
     <string name="picker_thinking_off_sub">Pensamiento desactivado.</string>
     <string name="thinking_level_off">Desactivado</string>
     <string name="thinking_level_none">Ninguno</string>

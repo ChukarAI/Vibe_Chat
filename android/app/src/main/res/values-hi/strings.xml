@@ -522,6 +522,7 @@
     <string name="chat_details_sustained">निरंतर</string>
     <string name="chat_details_thinking">think %1$d</string>
     <string name="chat_details_thinking_level">सोच %1$s</string>
+    <string name="chat_details_thinking_budget">ऐप सोच बजट %1$s token</string>
     <string name="chat_details_prefill">prefill %1$s</string>
     <string name="chat_details_draft">draft %1$d/%2$d स्वीकृत (%3$d%%)</string>
     <string name="chat_details_copy">संदेश विवरण कॉपी करें</string>
@@ -617,7 +618,7 @@
     <string name="picker_think_harder_sub">प्रति जवाब 4096 token तक।</string>
     <string name="picker_thinking_deep">गहरा</string>
     <string name="picker_thinking_level_sub">प्रति जवाब %1$s token तक।</string>
-    <string name="picker_thinking_budget_sub">सोच बजट %1$s token।</string>
+    <string name="picker_thinking_budget_sub">ऐप सोच बजट %1$s token।</string>
     <string name="picker_thinking_off_sub">सोच बंद।</string>
     <string name="thinking_level_off">बंद</string>
     <string name="thinking_level_none">कोई नहीं</string>

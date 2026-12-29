@@ -2029,9 +2029,22 @@ private fun ThinkingLevelWheel(
     )
     val animated = wheelAnim.value +
         (-dragOffsetPx / dragStepPx * 0.32f).coerceIn(-0.8f, 0.8f)
+    // LFM3's wheel stops are app token budgets, not native
+    // levels, so TalkBack hears the budget, not "Low".
     val effortDescription = stringResource(
         R.string.picker_thinking_effort_value,
-        labels[selectedIndex],
+        if (ownLevels &&
+            com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
+        ) {
+            val b = com.vibelocal.app.core.ThinkingLevels
+                .budgetFor(modelLevels[selectedIndex], contextTokens)
+            if (b > 0) stringResource(
+                R.string.picker_thinking_budget_sub,
+                "%,d".format(java.util.Locale.US, b),
+            ) else stringResource(R.string.picker_thinking_off_sub)
+        } else {
+            labels[selectedIndex]
+        },
     )
     val budgets = listOf("2,048", "4,096", "8,192")
     // One row: label (with its budget line under it) on the
