@@ -491,6 +491,12 @@ fun ChatScreen(
     val lastBackdropRecordMs = remember {
         object { var value = 0L }
     }
+    // Size of the last backdrop record (plain holder, draw-phase
+    // only): a list-size change (keyboard travel) re-records
+    // even when no content-change stamp covers it.
+    val lastBackdropRecordSize = remember {
+        object { var value: IntSize? = null }
+    }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
     // Typed text survives rotation (remember would lose it).
     var editingText by rememberSaveable { mutableStateOf("") }
@@ -1970,15 +1976,33 @@ fun ChatScreen(
                         // so moving content refracts smoothly,
                         // and a content change that lands after
                         // the coalesce window records at once.
+                        // A list-size change (keyboard opening or
+                        // closing grows/shrinks the message area)
+                        // also re-records, throttled like scroll:
+                        // the recorded band otherwise keeps the
+                        // keyboard-up height and content positions,
+                        // and the capsule sliding down with the
+                        // closing keyboard sampled that stale band
+                        // (ghost text, user 2026-12-29).
+                        val backdropSizeMismatch =
+                            lastBackdropRecordSize.value?.let {
+                                it.width != size.width.roundToInt() ||
+                                    it.height != size.height.roundToInt()
+                            } ?: true
                         val recordBackdrop = glassBackdropActive &&
                             ((now - glassContentChangedAtMs in 0L..20L &&
                                 (!state.sending ||
                                     now - lastBackdropRecordMs.value >= 180L)) ||
                                 ((listState.isScrollInProgress ||
-                                    glassContentChangedAtMs > now) &&
+                                    glassContentChangedAtMs > now ||
+                                    backdropSizeMismatch) &&
                                     now - lastBackdropRecordMs.value >= 50L))
                         if (recordBackdrop) {
                             lastBackdropRecordMs.value = now
+                            lastBackdropRecordSize.value = IntSize(
+                                size.width.roundToInt(),
+                                size.height.roundToInt(),
+                            )
                             chatBackdrop.record(
                                 size = IntSize(
                                     size.width.roundToInt(),

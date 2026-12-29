@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -291,6 +292,22 @@ fun Modifier.vibeGlassBackdrop(
     val coords = remember {
         object { var value: LayoutCoordinates? = null }
     }
+    // Offset of the backdrop origin relative to this surface,
+    // as snapshot state read only in the draw phase. A pure
+    // placement change does not invalidate draw: when the
+    // keyboard closed, the composer capsule slid down over
+    // empty page but its recorded glass layer was simply
+    // translated with it, so the text that had been behind
+    // the raised capsule ghosted inside it for ~0.5 s until
+    // some unrelated invalidation re-ran the draw (user,
+    // 2026-12-29). Writing this state when the relative
+    // offset actually moves invalidates exactly the draw, so
+    // the slice re-samples the backdrop at the new position
+    // on the next frame and once more at rest. Surfaces that
+    // move together with their backdrop (Settings preview
+    // scrolling, drawer slide) keep a constant relative
+    // offset and pay nothing.
+    val relativeOffset = remember { mutableStateOf<Offset?>(null) }
     val view = LocalView.current
     val pageShift = LocalGlassPageShift.current
     // Composition-phase read (see LocalGlassPageShift): every
@@ -323,9 +340,28 @@ fun Modifier.vibeGlassBackdrop(
         }
     }
     return this
-        .onGloballyPositioned { coords.value = it }
+        .onGloballyPositioned {
+            coords.value = it
+            if (backdrop != null && it.isAttached) {
+                val rel = backdropOriginWindow() -
+                    it.boundsInWindow().topLeft
+                val prev = relativeOffset.value
+                if (prev == null ||
+                    kotlin.math.abs(prev.x - rel.x) > 0.5f ||
+                    kotlin.math.abs(prev.y - rel.y) > 0.5f
+                ) {
+                    relativeOffset.value = rel
+                }
+            }
+        }
         .clip(shape)
         .drawWithContent {
+            // Draw-phase read: a relative-offset change (the
+            // capsule travelling with the keyboard) invalidates
+            // this draw so the slice below re-samples instead
+            // of translating its stale recording (see
+            // relativeOffset above).
+            relativeOffset.value
             // Re-draw while the page slides over the drawer
             // (see LocalGlassPageShift): the visible part of
             // this surface changes per frame even though its
