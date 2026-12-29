@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">يفتح الإعدادات السريعة ويلمس بلاط الواي فاي ويتحقق. تختلف الأسماء حسب الشركة.</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">تخمين n-gram ‏(SDT)</string>
-    <string name="vb_ngram_detail">مسودة من نص متكرر مع تحقق دقيق (map-k، n=3، m=4). يُطبق عند تحميل نموذج SDT التالي.</string>
+    <string name="vb_ngram_auto">تلقائي</string>
+    <string name="vb_ngram_mode_on">تشغيل</string>
+    <string name="vb_ngram_mode_off">إيقاف</string>
+    <string name="vb_ngram_detail">مسودة من نص متكرر مع تحقق دقيق (map-k، n=3، m=4). التلقائي متوقف في المحادثة العادية ويعمل فقط للكود/التحرير؛ التشغيل والإيقاف اختيارك الصريح.</string>
     <string name="vb_ngram_test_run">تشغيل اختبار نفس المطالبة (إيقاف ثم تشغيل)</string>
     <string name="vb_ngram_stage_off">جارٍ تشغيل نفس المطالبة، n-gram متوقف…</string>
     <string name="vb_ngram_stage_on">جارٍ تشغيل نفس المطالبة، n-gram يعمل…</string>

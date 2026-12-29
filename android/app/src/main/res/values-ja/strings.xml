@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">クイック設定を開きWi-Fiタイルを押して確認します。名称はメーカーで異なります。</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">n-gram投機デコード（SDT）</string>
-    <string name="vb_ngram_detail">繰り返しテキストからの下書き、厳密検証（map-k、n=3、m=4）。次回SDT読み込みから適用。</string>
+    <string name="vb_ngram_auto">自動</string>
+    <string name="vb_ngram_mode_on">オン</string>
+    <string name="vb_ngram_mode_off">オフ</string>
+    <string name="vb_ngram_detail">繰り返しテキストからの下書き、厳密検証（map-k、n=3、m=4）。自動は通常チャットではオフ、コード/編集でのみオンです。オンとオフは明示的な選択です。</string>
     <string name="vb_ngram_test_run">同一プロンプトテスト（オフ→オン）</string>
     <string name="vb_ngram_stage_off">同一プロンプト実行中、n-gramオフ…</string>
     <string name="vb_ngram_stage_on">同一プロンプト実行中、n-gramオン…</string>

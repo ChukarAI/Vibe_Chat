@@ -243,8 +243,9 @@ data class VibeBenchUiState(
     val sdtStage: String? = null,
     val sdtResults: List<SdtSpeedResult> = emptyList(),
     val sdtError: String? = null,
-    /** SDT n-gram toggle (next SDT load), default on. */
-    val sdtNgramEnabled: Boolean = true,
+    /** SDT n-gram mode: auto (default, ordinary chat off,
+     *  code/edit on), on, or off. */
+    val sdtNgramMode: String = "auto",
     val ngramTestRunning: Boolean = false,
     val ngramTestStage: String? = null,
     val ngramTestResults: List<NgramTestResultUi> = emptyList(),
@@ -544,16 +545,18 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
-    fun setSdtNgramEnabled(enabled: Boolean) {
-        container.prefs.sdtNgramEnabled = enabled
-        _state.update { it.copy(sdtNgramEnabled = enabled) }
+    fun setSdtNgramMode(mode: String) {
+        container.prefs.sdtNgramMode = mode
+        _state.update {
+            it.copy(sdtNgramMode = container.prefs.sdtNgramMode)
+        }
     }
 
     /**
      * Same-prompt SDT n-gram A/B: the exact same messages and
      * sampling run once with n-gram off, once on (a reload each,
      * since spec_type is a load-time server argument), then the
-     * stored toggle state is restored with a final load. Every
+     * stored mode state is restored with a final load. Every
      * leg is logged under VibeNgramTest with its verify cost
      * (proposed / accepted / rejected draft tokens).
      */
@@ -646,7 +649,8 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 }
             } finally {
                 if (started) {
-                    // Leave the model as the stored toggle says.
+                    // Leave the model as the stored mode says
+                    // (auto restores ordinary-chat off).
                     runCatching {
                         container.repository.loadModelWithDefaults(
                             path = path,
@@ -735,7 +739,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                 options.firstOrNull { it.backend == current.backend }?.available == true
             current.copy(
                 proMode = container.prefs.proMode,
-                sdtNgramEnabled = container.prefs.sdtNgramEnabled,
+                sdtNgramMode = container.prefs.sdtNgramMode,
                 speculativeEnabled = if (initial) {
                     container.prefs.proMode && container.prefs.speculativeEnabled
                 } else {

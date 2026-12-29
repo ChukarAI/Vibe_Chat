@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">Открывает быстрые настройки, нажимает плитку Wi-Fi и проверяет. Названия различаются.</string>
     <string name="vb_ngram_title">SDT n-грамма</string>
     <string name="vb_ngram_toggle">n-грамма спекулятивно (SDT)</string>
-    <string name="vb_ngram_detail">Черновик из повторяющегося текста с точной проверкой (map-k, n=3, m=4). Применится при следующей загрузке SDT.</string>
+    <string name="vb_ngram_auto">Авто</string>
+    <string name="vb_ngram_mode_on">Вкл</string>
+    <string name="vb_ngram_mode_off">Выкл</string>
+    <string name="vb_ngram_detail">Черновик из повторяющегося текста с точной проверкой (map-k, n=3, m=4). Авто выключено в обычном чате и включено только для кода/правок; вкл и выкл — ваш явный выбор.</string>
     <string name="vb_ngram_test_run">Тест одного промпта (выкл, затем вкл)</string>
     <string name="vb_ngram_stage_off">Тот же промпт, n-грамма выкл…</string>
     <string name="vb_ngram_stage_on">Тот же промпт, n-грамма вкл…</string>

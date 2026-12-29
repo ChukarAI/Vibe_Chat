@@ -1850,7 +1850,10 @@
     <string name="grid_wifi_tile_help">Opens quick settings and taps the Wi-Fi/Internet tile, then verifies the state. Tile names differ by phone maker.</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">n-gram speculative (SDT)</string>
-    <string name="vb_ngram_detail">Exact-verify draft from repeated text (map-k, n=3, m=4). Applies on the next SDT model load.</string>
+    <string name="vb_ngram_auto">Auto</string>
+    <string name="vb_ngram_mode_on">On</string>
+    <string name="vb_ngram_mode_off">Off</string>
+    <string name="vb_ngram_detail">Exact-verify draft from repeated text (map-k, n=3, m=4). Auto is off in ordinary chat and on only for code/edit work; On and Off are your explicit choice.</string>
     <string name="vb_ngram_test_run">Run same-prompt test (off, then on)</string>
     <string name="vb_ngram_stage_off">Running same prompt, n-gram off…</string>
     <string name="vb_ngram_stage_on">Running same prompt, n-gram on…</string>

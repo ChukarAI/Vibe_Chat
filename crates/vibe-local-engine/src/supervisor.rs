@@ -5017,6 +5017,12 @@ fn spawn_llama_server(
     Ok((child, stderr_tail, effective, engagement))
 }
 
+/// SDT n-gram runs only on an explicit "ngram-map-k"
+/// request; absent and "none" both stay plain decoding.
+fn sdt_ngram_enabled(spec_type: Option<&str>) -> bool {
+    spec_type == Some("ngram-map-k")
+}
+
 /// Load a BitNet model on the bitnet.cpp sidecar. Same spawn/health
 /// pattern as llama-server (bitnet.cpp's server speaks the same
 /// OpenAI-compatible API), with honest failure: no binary, an
@@ -5067,19 +5073,19 @@ fn load_bitnet_model(
         req.draft_model_path = None;
         req.draft_ngl = None;
         req.draft_backend = None;
-        // n-gram speculative decoding is the SDT default
-        // (offline acceptance 2026-12-29: map-k n=3/m=4 best
-        // for phone chat, never slower, exact verify so no
-        // quality change; big win on code/editing). No draft
-        // model rides along; draft_max records m=4 so status
-        // and timings report the shape that ran. An explicit
-        // caller spec_type of "none" opts out.
-        if req.spec_type.as_deref() == Some("none") {
-            req.spec_type = None;
-            req.draft_max = None;
-        } else {
+        // n-gram speculative decoding is off by default:
+        // ordinary chat acceptance does not repay the verify
+        // work, so only an explicit caller spec_type of
+        // "ngram-map-k" (code/edit work or the user's own
+        // switch) turns it on. No draft model rides along;
+        // draft_max records m=4 so status and timings report
+        // the shape that ran.
+        if sdt_ngram_enabled(req.spec_type.as_deref()) {
             req.spec_type = Some("ngram-map-k".into());
             req.draft_max = Some(4);
+        } else {
+            req.spec_type = None;
+            req.draft_max = None;
         }
         req.embedding = false;
     } else if req.mmproj_path.is_some() || req.draft_model_path.is_some() || req.embedding {
@@ -5193,9 +5199,9 @@ fn load_bitnet_model(
         } else {
             None
         },
-        // SDT n-gram speculative default (see the req rewrite
-        // above): map-k lookup n=3, draft m=4. BitNet proper
-        // keeps the plain path.
+        // SDT n-gram only when explicitly requested (see the
+        // req rewrite above): map-k lookup n=3, draft m=4.
+        // BitNet proper keeps the plain path.
         if is_sdt && req.spec_type.as_deref() == Some("ngram-map-k") {
             eprintln!("[vibe-engine] sdt load: ngram-map-k speculative on (n=3, m=4)");
             Some((3, 4))
@@ -9075,6 +9081,10 @@ mod tests {
             parse_draft_stats(&serde_json::json!({"draft_n": 4, "draft_n_accepted": 9})),
             (None, None)
         );
+        // n-gram is explicit-only: absent/"none" stay plain.
+        assert!(!sdt_ngram_enabled(None));
+        assert!(!sdt_ngram_enabled(Some("none")));
+        assert!(sdt_ngram_enabled(Some("ngram-map-k")));
         // GPU draft needs a GPU main backend.
         let mut req = req_for(8192, 99, "vulkan");
         req.draft_model_path = Some("d.gguf".into());

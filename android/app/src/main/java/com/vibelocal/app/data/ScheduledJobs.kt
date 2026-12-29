@@ -15,6 +15,7 @@ import androidx.core.app.NotificationCompat
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.ScheduledJob
+import com.vibelocal.app.core.SdtNgramPolicy
 import com.vibelocal.app.core.MissedJobAction
 import com.vibelocal.app.core.missedJobAction
 import com.vibelocal.app.core.nextFireMs
@@ -356,7 +357,15 @@ class ScheduledJobService : Service() {
                     val loaded = container.repository
                         .loadModelWithDefaults(
                             modelPath, backend = null,
-                            ngl = 0, ctx = 4096)
+                            ngl = 0, ctx = 4096,
+                            // Auto: only a code/edit job loads
+                            // with n-gram; explicit on/off wins.
+                            sdtNgramEnabled =
+                                SdtNgramPolicy.desired(
+                                    mode = prefs.sdtNgramMode,
+                                    prompt = job.prompt,
+                                ),
+                        )
                     if (loaded.isSuccess) {
                         loadedOk = true
                         loadedByJob = true

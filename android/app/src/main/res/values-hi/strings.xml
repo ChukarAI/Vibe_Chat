@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">क्विक सेटिंग खोलकर Wi-Fi टाइल दबाता और जांचता है। नाम निर्माता अनुसार बदलते हैं।</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">n-gram अनुमानात्मक (SDT)</string>
-    <string name="vb_ngram_detail">दोहराए पाठ से ड्राफ्ट, सटीक सत्यापन (map-k, n=3, m=4). अगले SDT लोड से लागू.</string>
+    <string name="vb_ngram_auto">स्वतः</string>
+    <string name="vb_ngram_mode_on">चालू</string>
+    <string name="vb_ngram_mode_off">बंद</string>
+    <string name="vb_ngram_detail">दोहराए पाठ से ड्राफ्ट, सटीक सत्यापन (map-k, n=3, m=4). स्वतः सामान्य चैट में बंद और केवल कोड/संपादन के लिए चालू है; चालू और बंद आपका स्पष्ट विकल्प है।</string>
     <string name="vb_ngram_test_run">एक ही प्रॉम्प्ट परीक्षण (बंद, फिर चालू)</string>
     <string name="vb_ngram_stage_off">एक ही प्रॉम्प्ट चल रहा है, n-gram बंद…</string>
     <string name="vb_ngram_stage_on">एक ही प्रॉम्प्ट चल रहा है, n-gram चालू…</string>

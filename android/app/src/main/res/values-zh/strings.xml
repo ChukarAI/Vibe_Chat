@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">打开快捷设置并点 Wi-Fi/互联网磁贴，然后验证状态。各厂商名称不同。</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">n-gram 推测解码（SDT）</string>
-    <string name="vb_ngram_detail">来自重复文本的草稿，精确验证（map-k，n=3，m=4）。下次加载 SDT 时生效。</string>
+    <string name="vb_ngram_auto">自动</string>
+    <string name="vb_ngram_mode_on">开</string>
+    <string name="vb_ngram_mode_off">关</string>
+    <string name="vb_ngram_detail">来自重复文本的草稿，精确验证（map-k，n=3，m=4）。自动在普通聊天中关闭，仅用于代码/编辑；开和关是您的明确选择。</string>
     <string name="vb_ngram_test_run">运行同一提示测试（关，然后开）</string>
     <string name="vb_ngram_stage_off">正在运行同一提示，n-gram 关…</string>
     <string name="vb_ngram_stage_on">正在运行同一提示，n-gram 开…</string>

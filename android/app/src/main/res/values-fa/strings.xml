@@ -1771,7 +1771,10 @@
     <string name="grid_wifi_tile_help">تنظیمات سریع را باز می‌کند و کاشی وای‌فای یا اینترنت را می‌زند و بعد وضعیت را چک می‌کند. نام کاشی در هر سازنده فرق دارد.</string>
     <string name="vb_ngram_title">‏n-gram مدل SDT</string>
     <string name="vb_ngram_toggle">رمزگشایی حدسی n-gram ‏(SDT)</string>
-    <string name="vb_ngram_detail">پیش‌نویس از متن تکراری با بررسی دقیق (map-k، ‏n=3، ‏m=4). از بارگذاری بعدی مدل SDT اعمال می‌شود.</string>
+    <string name="vb_ngram_auto">خودکار</string>
+    <string name="vb_ngram_mode_on">روشن</string>
+    <string name="vb_ngram_mode_off">خاموش</string>
+    <string name="vb_ngram_detail">پیش‌نویس از متن تکراری با بررسی دقیق (map-k، ‏n=3، ‏m=4). خودکار در گپ معمولی خاموش و فقط برای کد و ویرایش روشن است؛ روشن و خاموش انتخاب صریح شماست.</string>
     <string name="vb_ngram_test_run">اجرای تست هم‌پرامپت (خاموش، بعد روشن)</string>
     <string name="vb_ngram_stage_off">در حال اجرای همان پرامپت، n-gram خاموش…</string>
     <string name="vb_ngram_stage_on">در حال اجرای همان پرامپت، n-gram روشن…</string>

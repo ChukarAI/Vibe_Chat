@@ -319,12 +319,12 @@ class VibeRepository(
                     draftBackend?.takeIf { it.isNotBlank() }
                         ?.let { config.put("draft_backend", it) }
                 }
-                // SDT n-gram on/off. On is the engine default, so
-                // only an explicit off (or a same-prompt test run
-                // forcing either state) needs the wire field, and
-                // only for a real SDT file: spec_type "none" on a
-                // llama draft load would disable that draft. A
-                // renamed SDT file is recognised by its GGUF
+                // SDT n-gram state for this load. The engine
+                // default is off, so the wire field always says
+                // which state was decided here, and only for a
+                // real SDT file: spec_type "none" on a llama
+                // draft load would disable that draft. A renamed
+                // SDT file is recognised by its GGUF
                 // sdt.format_version, not its filename.
                 if (sdtNgramEnabled != null && isSdtModel(path)) {
                     config.put(
@@ -426,9 +426,13 @@ class VibeRepository(
         flashAttn = prefs.defaultFlashAttn,
         cacheTypeK = prefs.defaultCacheTypeK,
         cacheTypeV = prefs.defaultCacheTypeV,
-        // Stored toggle by default; the same-prompt test passes
-        // an explicit state per run without touching the pref.
-        sdtNgramEnabled = sdtNgramEnabled ?: prefs.sdtNgramEnabled,
+        // Stored mode by default: explicit on loads with
+        // n-gram, explicit off and auto both load without it
+        // (auto is ordinary-chat off; the chat passes true
+        // itself for a code/edit turn, and the same-prompt
+        // test forces either state per run).
+        sdtNgramEnabled = sdtNgramEnabled
+            ?: (prefs.sdtNgramMode == "on"),
         onStage = onStage,
     )
 

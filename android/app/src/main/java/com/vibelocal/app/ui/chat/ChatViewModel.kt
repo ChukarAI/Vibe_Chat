@@ -16,6 +16,7 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.AssistantThinking
+import com.vibelocal.app.core.SdtNgramPolicy
 import com.vibelocal.app.core.orderBySavedModelPaths
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.KnownError
@@ -1442,6 +1443,56 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 )
                 if (activeGenerations[key] === active) {
                     updateStreaming(key) { it.copy(sdt = sdt) }
+                }
+                // SDT n-gram policy (core SdtNgramPolicy): auto
+                // is off in ordinary chat and on only for
+                // code/edit work; an explicit user on/off wins.
+                // spec_type is a load-time argument, so a state
+                // change reloads the same model before this
+                // reply. Never while another chat is generating
+                // on it, and a failed reload never kills the
+                // reply: it runs in the state already loaded.
+                if (sdt && !cancel.get() &&
+                    activeGenerations.size == 1
+                ) {
+                    val status = freshStatus ?: _state.value.status
+                    val loadedPath = status?.loadedModel
+                    val desired = SdtNgramPolicy.desired(
+                        mode = container.prefs.sdtNgramMode,
+                        prompt = cleanedHistory.lastOrNull {
+                            it.role == ChatRoles.USER
+                        }?.content ?: "",
+                        palId = origin.palId,
+                    )
+                    if (loadedPath != null &&
+                        status.speculative != desired
+                    ) {
+                        Log.i(
+                            "VibeNgram",
+                            "reloading SDT with ngram=" +
+                                if (desired) "on" else "off",
+                        )
+                        val reloaded = container.repository
+                            .loadModelWithDefaults(
+                                loadedPath,
+                                backend = "cpu",
+                                ngl = 0,
+                                ctx = status.contextTokens
+                                    ?: _state.value.ctx,
+                                sdtNgramEnabled = desired,
+                            )
+                        if (reloaded.isSuccess) {
+                            refreshStatus()
+                        } else {
+                            Log.w(
+                                "VibeNgram",
+                                "ngram reload failed, reply " +
+                                    "continues as loaded: " +
+                                    reloaded.exceptionOrNull()
+                                        ?.message,
+                            )
+                        }
+                    }
                 }
                 val generationAtSend = origin.generation
                 val proModeAtSend = _state.value.proMode
@@ -3762,6 +3813,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 draftModelPath = s.draftModelPath,
                 mmprojPath = s.mmprojPath,
                 embedding = s.embedding,
+                // Auto loads ordinary-off; a held code/edit
+                // turn or the Code Helper profile loads with
+                // n-gram, explicit on/off always wins.
+                sdtNgramEnabled = SdtNgramPolicy.desired(
+                    mode = container.prefs.sdtNgramMode,
+                    prompt = if (s.replyGate) {
+                        s.messages.lastOrNull {
+                            it.role == ChatRoles.USER
+                        }?.content ?: ""
+                    } else {
+                        ""
+                    },
+                    palId = s.activePal?.id,
+                ),
                 // Called on the native worker thread; state
                 // updates are thread-safe.
                 onStage = { stage ->

@@ -221,12 +221,32 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_SPECULATIVE_ENABLED, false)
         set(value) = sp.edit().putBoolean(KEY_SPECULATIVE_ENABLED, value).apply()
 
-    /** SDT n-gram speculative decoding (map-k n=3, m=4),
-     *  default on. Takes effect on the next SDT model load;
-     *  off sends spec_type "none" to the engine. */
-    var sdtNgramEnabled: Boolean
-        get() = sp.getBoolean(KEY_SDT_NGRAM_ENABLED, true)
-        set(value) = sp.edit().putBoolean(KEY_SDT_NGRAM_ENABLED, value).apply()
+    /** SDT n-gram mode (map-k n=3, m=4): "auto" (default),
+     *  "on" or "off" (core SdtNgramPolicy). Auto is off for
+     *  ordinary chat and on only for code/edit work; an
+     *  explicit on/off is the user's and always wins. A
+     *  boolean stored by the old on/off toggle was an explicit
+     *  choice, so it keeps mapping to on/off. */
+    var sdtNgramMode: String
+        get() = sp.getString(KEY_SDT_NGRAM_MODE, null)
+            ?.takeIf { it in listOf("auto", "on", "off") }
+            ?: if (sp.contains(KEY_SDT_NGRAM_ENABLED)) {
+                if (sp.getBoolean(KEY_SDT_NGRAM_ENABLED, false)) {
+                    "on"
+                } else {
+                    "off"
+                }
+            } else {
+                "auto"
+            }
+        set(value) = sp.edit()
+            .putString(
+                KEY_SDT_NGRAM_MODE,
+                value.takeIf { it in listOf("auto", "on", "off") }
+                    ?: "auto",
+            )
+            .remove(KEY_SDT_NGRAM_ENABLED)
+            .apply()
 
     /** Draft length: one of 2/4/6/8 (default 4). */
     var draftLength: Int
@@ -932,6 +952,7 @@ class AppPrefs(context: Context) {
         private const val KEY_DRAFT_MODEL = "draft_model_path"
         private const val KEY_SPECULATIVE_ENABLED = "speculative_enabled"
         private const val KEY_SDT_NGRAM_ENABLED = "sdt_ngram_enabled"
+        private const val KEY_SDT_NGRAM_MODE = "sdt_ngram_mode"
         private const val KEY_DRAFT_LENGTH = "draft_length"
         private const val KEY_DRAFT_BACKEND = "draft_backend"
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"

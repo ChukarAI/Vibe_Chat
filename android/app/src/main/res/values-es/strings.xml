@@ -1765,7 +1765,10 @@
     <string name="grid_wifi_tile_help">Abre ajustes rápidos, toca Wi-Fi/Internet y verifica. Los nombres varían.</string>
     <string name="vb_ngram_title">SDT n-gram</string>
     <string name="vb_ngram_toggle">n-gram especulativo (SDT)</string>
-    <string name="vb_ngram_detail">Borrador de texto repetido con verificación exacta (map-k, n=3, m=4). Se aplica en la próxima carga SDT.</string>
+    <string name="vb_ngram_auto">Auto</string>
+    <string name="vb_ngram_mode_on">Encendido</string>
+    <string name="vb_ngram_mode_off">Apagado</string>
+    <string name="vb_ngram_detail">Borrador de texto repetido con verificación exacta (map-k, n=3, m=4). Auto está apagado en el chat normal y encendido solo para código/edición; encendido y apagado son tu elección explícita.</string>
     <string name="vb_ngram_test_run">Probar mismo prompt (apagado, luego encendido)</string>
     <string name="vb_ngram_stage_off">Ejecutando el mismo prompt, n-gram apagado…</string>
     <string name="vb_ngram_stage_on">Ejecutando el mismo prompt, n-gram encendido…</string>

@@ -656,8 +656,8 @@ internal fun SpeculativeToolCard(
 }
 
 /**
- * SDT n-gram card (Settings → Performance): the on/off toggle
- * for the next SDT load plus the same-prompt A/B test (off leg,
+ * SDT n-gram card (Settings → Performance): the auto/on/off
+ * mode plus the same-prompt A/B test (off leg,
  * on leg, identical prompt and sampling) with the verify cost
  * of each leg.
  */
@@ -671,21 +671,28 @@ internal fun SdtNgramToolCard(
         title = stringResource(R.string.vb_ngram_title),
         shape = shape,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(R.string.vb_ngram_toggle),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            VibeSwitch(
-                checked = state.sdtNgramEnabled,
-                onCheckedChange = vm::setSdtNgramEnabled,
-                enabled = !state.running && !state.ngramTestRunning,
-            )
-        }
+        Text(
+            text = stringResource(R.string.vb_ngram_toggle),
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        SpeculativeSegmented(
+            labels = listOf(
+                stringResource(R.string.vb_ngram_auto),
+                stringResource(R.string.vb_ngram_mode_on),
+                stringResource(R.string.vb_ngram_mode_off),
+            ),
+            selectedIndex = when (state.sdtNgramMode) {
+                "on" -> 1
+                "off" -> 2
+                else -> 0
+            },
+            enabled = !state.running && !state.ngramTestRunning,
+            onSelect = { index ->
+                vm.setSdtNgramMode(
+                    listOf("auto", "on", "off")[index],
+                )
+            },
+        )
         Text(
             text = stringResource(R.string.vb_ngram_detail),
             style = MaterialTheme.typography.bodySmall,
