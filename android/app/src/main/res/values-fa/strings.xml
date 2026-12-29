@@ -966,6 +966,15 @@
     <string name="models_remote_invalid_url">یک URL معتبر http(s) وارد کنید.</string>
     <string name="models_load">بارگذاری</string>
     <string name="models_inspect">بررسی</string>
+    <string name="models_inspect_export">برون‌بری</string>
+    <string name="models_inspect_export_saved">در %1$s نگه‌داری شد</string>
+    <string name="models_inspect_export_failed">برون‌بری نشد</string>
+    <string name="models_rename_title">تغییر نام مدل</string>
+    <string name="models_rename_label">نام تازه پرونده</string>
+    <string name="models_rename_failed">نام مدل عوض نشد.</string>
+    <string name="models_rename_exists">مدلی با این نام از پیش هست.</string>
+    <string name="models_rename_loaded">پیش از تغییر نام، مدل را خالی کن.</string>
+    <string name="models_renamed">نام مدل به %1$s عوض شد.</string>
     <string name="models_delete">حذف</string>
     <string name="models_delete_title">حذف مدل</string>
     <string name="models_delete_body">&#8207;%1$s از این دستگاه حذف شود؟</string>

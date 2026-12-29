@@ -960,6 +960,15 @@
     <string name="models_remote_invalid_url">有効な http(s) URL を入力してください。</string>
     <string name="models_load">読み込む</string>
     <string name="models_inspect">検査</string>
+    <string name="models_inspect_export">書き出し</string>
+    <string name="models_inspect_export_saved">%1$s に保存しました</string>
+    <string name="models_inspect_export_failed">書き出しに失敗しました</string>
+    <string name="models_rename_title">モデルの名前を変更</string>
+    <string name="models_rename_label">新しいファイル名</string>
+    <string name="models_rename_failed">モデルの名前を変更できませんでした。</string>
+    <string name="models_rename_exists">その名前のモデルは既にあります。</string>
+    <string name="models_rename_loaded">名前を変更する前にモデルをアンロードしてください。</string>
+    <string name="models_renamed">モデル名を %1$s に変更しました。</string>
     <string name="models_delete">削除</string>
     <string name="models_delete_title">モデルを削除</string>
     <string name="models_delete_body">%1$s をこの端末から削除しますか？</string>

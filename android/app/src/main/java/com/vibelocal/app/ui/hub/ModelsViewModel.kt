@@ -14,6 +14,9 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.GridApiProvider
+import com.vibelocal.app.core.InspectExportFormat
+import com.vibelocal.app.core.inspectExportStem
+import com.vibelocal.app.core.renderInspectExport
 import com.vibelocal.app.core.ModelCandidate
 import com.vibelocal.app.core.MmprojMatch
 import com.vibelocal.app.core.ModelFile
@@ -58,6 +61,9 @@ data class ModelsUiState(
     val detailNeedsToken: Boolean = false,
     val inspectJson: String? = null,
     val inspectError: String? = null,
+    /** Display path of the last Inspect export, when saved. */
+    val inspectExportedPath: String? = null,
+    val inspectExportFailed: Boolean = false,
     val message: String? = null,
     val remoteHost: String = "",
     val remoteToken: String = "",
@@ -722,9 +728,25 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
 
     private var inspectJob: Job? = null
 
+    // The full inspection behind the (display-capped) dialog
+    // text, kept for export so JSON/TXT/MD are never truncated.
+    private var inspectInfo: JSONObject? = null
+    private var inspectModelName: String = ""
+
     fun inspect(path: String) {
         inspectJob?.cancel()
-        _state.update { it.copy(inspectJson = null, inspectError = null) }
+        inspectInfo = null
+        inspectModelName = _state.value.models
+            .firstOrNull { it.path == path }?.name
+            ?: File(path).name
+        _state.update {
+            it.copy(
+                inspectJson = null,
+                inspectError = null,
+                inspectExportedPath = null,
+                inspectExportFailed = false,
+            )
+        }
         inspectJob = viewModelScope.launch {
             // Native inspect of a large GGUF must never pin the
             // dialog forever: bounded wait, Close cancels, and
@@ -752,6 +774,7 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
                             text
                         }
                     }
+                    inspectInfo = json
                     _state.update { it.copy(inspectJson = pretty, inspectError = null) }
                 },
                 onFailure = { e ->
@@ -764,7 +787,123 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
     fun clearInspect() {
         inspectJob?.cancel()
         inspectJob = null
-        _state.update { it.copy(inspectJson = null, inspectError = null) }
+        inspectInfo = null
+        _state.update {
+            it.copy(
+                inspectJson = null,
+                inspectError = null,
+                inspectExportedPath = null,
+                inspectExportFailed = false,
+            )
+        }
+    }
+
+    /**
+     * Exports the current inspection as JSON, TXT or MD into
+     * the Inspect subfolder of the models folder ("Vibe Chat"
+     * by default). The saved display path, or the failure, is
+     * shown inside the dialog.
+     */
+    fun exportInspect(format: InspectExportFormat) {
+        val info = inspectInfo ?: return
+        val modelName = inspectModelName
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val content = renderInspectExport(modelName, info, format)
+                container.dataDirs.writeInspectExport(
+                    stem = inspectExportStem(modelName),
+                    extension = format.extension,
+                    mimeType = format.mimeType,
+                    content = content,
+                )
+            }
+            _state.update {
+                it.copy(
+                    inspectExportedPath = saved,
+                    inspectExportFailed = saved == null,
+                )
+            }
+        }
+    }
+
+    /**
+     * Renames a model file (every copy) from the Hub row. A
+     * loaded model is refused: the engine holds its path, and
+     * renaming under it would strand the loaded state. Saved
+     * paths that pointed at the old name (picker order, last
+     * loaded, draft, projector) follow the file.
+     */
+    fun renameModel(model: ModelFile, newName: String) {
+        viewModelScope.launch {
+            val loaded = container.repository.status()
+                .getOrNull()?.loadedModel
+            if (loaded != null &&
+                (loaded == model.path ||
+                    File(loaded).name.equals(
+                        model.name,
+                        ignoreCase = true,
+                    ))
+            ) {
+                _state.update {
+                    it.copy(
+                        message = container.appContext.getString(
+                            R.string.models_rename_loaded,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val result = withContext(Dispatchers.IO) {
+                container.dataDirs.renameModel(model.name, newName)
+            }
+            result.fold(
+                onSuccess = { renamed ->
+                    fun follow(path: String?): String? =
+                        path?.let {
+                            if (File(it).name.equals(
+                                    model.name,
+                                    ignoreCase = true,
+                                )
+                            ) {
+                                File(File(it).parentFile, renamed).path
+                            } else {
+                                it
+                            }
+                        }
+                    container.prefs.modelOrderPaths =
+                        container.prefs.modelOrderPaths
+                            .map { follow(it) ?: it }
+                    container.prefs.lastLoadedModelPath =
+                        follow(container.prefs.lastLoadedModelPath)
+                    container.prefs.draftModelPath =
+                        follow(container.prefs.draftModelPath)
+                    container.prefs.defaultMmprojPath =
+                        follow(container.prefs.defaultMmprojPath)
+                    refreshModels()
+                    _state.update {
+                        it.copy(
+                            message = container.appContext.getString(
+                                R.string.models_renamed,
+                                renamed,
+                            ),
+                        )
+                    }
+                },
+                onFailure = { e ->
+                    val res = if (e.message == "rename_exists") {
+                        R.string.models_rename_exists
+                    } else {
+                        R.string.models_rename_failed
+                    }
+                    _state.update {
+                        it.copy(
+                            message = container.appContext
+                                .getString(res),
+                        )
+                    }
+                },
+            )
+        }
     }
 
     fun deleteModel(model: ModelFile) {

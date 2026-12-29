@@ -11,6 +11,9 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -44,6 +47,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,10 +72,15 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -84,6 +94,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.vibelocal.app.ui.common.EaseOutExpo
 import com.vibelocal.app.ui.common.NavigationGuard
 import com.vibelocal.app.ui.common.liquidMetalRing
@@ -96,6 +107,7 @@ import com.vibelocal.app.ui.common.rememberVibeGlass
 import com.vibelocal.app.ui.common.vibeGlassSheen
 import com.vibelocal.app.R
 import com.vibelocal.app.core.makerForModel
+import com.vibelocal.app.core.moveModelPath
 import com.vibelocal.app.core.parseModelDisplayName
 import com.vibelocal.app.ui.common.FallbackMakerDisc
 import com.vibelocal.app.ui.common.MakerDisc
@@ -106,7 +118,9 @@ import com.vibelocal.app.ui.theme.kimiMutedTextColor
 import com.vibelocal.app.ui.theme.kimiSoftShadow
 import com.vibelocal.app.ui.theme.kimiSoftSurfaceColor
 import com.vibelocal.app.ui.theme.statusWarningColor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -138,6 +152,14 @@ private val SWIPE_DISMISS_DP = 96.dp
 
 /** Upward fling speed (px/s) that dismisses from a shorter drag. */
 private const val SWIPE_FLING_PX_PER_SEC = 1000f
+
+/**
+ * Hold a model row this long to lift it for reorder (user,
+ * 2026-12-29: one and a half to two seconds, then the model
+ * comes out of its place and can be dragged by hand). A normal
+ * tap and a scroll swipe both finish or move well before this.
+ */
+private const val MODEL_LIFT_HOLD_MS = 1_600L
 
 /**
  * Model picker as a card that descends from the top, Kimi style — a
@@ -172,6 +194,7 @@ fun ModelPalPickerSheet(
     lanPort: Int,
     pillCenter: Offset,
     onSelectModel: (String) -> Unit,
+    onReorderModels: (List<String>) -> Unit,
     onLoadModel: () -> Unit,
     onUnloadModel: () -> Unit,
     onCancelLoad: () -> Unit,
@@ -391,6 +414,15 @@ fun ModelPalPickerSheet(
         ) {
             val pickerScrollState = rememberScrollState()
             var pickerViewportHeightPx by remember { mutableStateOf(0) }
+            // Long-press reorder state (see MODEL_LIFT_HOLD_MS).
+            // Layout order stays put while dragging; rows only
+            // offset visually, and the new order is persisted
+            // once, on drop.
+            var draggingPath by remember { mutableStateOf<String?>(null) }
+            var settlingPath by remember { mutableStateOf<String?>(null) }
+            var dragStartIndex by remember { mutableStateOf(0) }
+            var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+            var dropSnap by remember { mutableStateOf(false) }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -473,7 +505,10 @@ fun ModelPalPickerSheet(
                         .onGloballyPositioned {
                             pickerViewportHeightPx = it.size.height
                         }
-                        .verticalScroll(pickerScrollState),
+                        .verticalScroll(
+                            pickerScrollState,
+                            enabled = draggingPath == null,
+                        ),
                 ) {
                 val loadedPath = state.status?.loadedModel
                 // The one row whose action icon is showing. Starts
@@ -648,18 +683,109 @@ fun ModelPalPickerSheet(
                             )
                         }
                     }
+                    // Reorder geometry from measured row heights
+                    // (rows are near-uniform, but a two-line detail
+                    // must not break the target maths). The target
+                    // slot is the one whose top is nearest the
+                    // lifted row's top.
+                    val modelPaths = state.models.map { it.path }
+                    val fallbackRowPx = with(density) { 64.dp.toPx() }
+                    val rowHeightsPx = state.models.map {
+                        rowBounds[it.path]?.second ?: fallbackRowPx
+                    }
+                    val dragStartTopPx =
+                        rowHeightsPx.take(dragStartIndex).sum()
+                    val draggedHeightPx =
+                        rowHeightsPx.getOrElse(dragStartIndex) {
+                            fallbackRowPx
+                        }
+                    val dragTargetIndex = if (draggingPath == null) {
+                        dragStartIndex
+                    } else {
+                        // Nearest slot top to the lifted row's
+                        // top: the gap moves once the row is
+                        // halfway into the next slot.
+                        val draggedTop = dragStartTopPx + dragOffsetPx
+                        var top = 0f
+                        var nearest = dragStartIndex
+                        var nearestDistance = Float.MAX_VALUE
+                        for ((slot, height) in
+                            rowHeightsPx.withIndex()) {
+                            val distance =
+                                kotlin.math.abs(top - draggedTop)
+                            if (distance < nearestDistance) {
+                                nearestDistance = distance
+                                nearest = slot
+                            }
+                            top += height
+                        }
+                        nearest.coerceIn(state.models.indices)
+                    }
+                    // Edge auto-scroll while a lifted row is held
+                    // near the list viewport's top or bottom, so a
+                    // long list can be reordered end to end. The
+                    // drag offset grows by what actually scrolled,
+                    // keeping the row under the finger.
+                    LaunchedEffect(draggingPath) {
+                        if (draggingPath == null) return@LaunchedEffect
+                        val edgePx = with(density) { 56.dp.toPx() }
+                        while (draggingPath != null) {
+                            delay(16)
+                            if (pickerViewportHeightPx <= 0) continue
+                            val centreInViewport = dragStartTopPx +
+                                dragOffsetPx + draggedHeightPx / 2f -
+                                pickerScrollState.value
+                            val step = when {
+                                centreInViewport < edgePx -> -14f
+                                centreInViewport >
+                                    pickerViewportHeightPx - edgePx -> 14f
+                                else -> 0f
+                            }
+                            if (step != 0f) {
+                                val scrolled =
+                                    pickerScrollState.scrollBy(step)
+                                if (scrolled != 0f) {
+                                    dragOffsetPx += scrolled
+                                }
+                            }
+                        }
+                    }
                     Box {
                         // Isolated composable: the animated height
                         // is read inside it, so the 500 ms glide
                         // recomposes only the glider, not every row
                         // in this Box's scope.
                         PickerGlider(
-                            visible = gliderTarget != null,
+                            // Hidden while a row is lifted: the
+                            // highlight belongs to the resting
+                            // layout, and the lifted row carries
+                            // its own surface.
+                            visible = gliderTarget != null &&
+                                draggingPath == null,
                             yValue = { gliderYState.value },
                             heightValue = { gliderHState.value },
                         )
                         Column {
-                    state.models.forEach { model ->
+                    state.models.forEachIndexed { index, model ->
+                      key(model.path) {
+                        val isDragged = draggingPath == model.path
+                        val shiftPx = when {
+                            draggingPath == null || isDragged -> 0f
+                            dragStartIndex < dragTargetIndex &&
+                                index in
+                                (dragStartIndex + 1)..dragTargetIndex ->
+                                -draggedHeightPx
+                            dragTargetIndex < dragStartIndex &&
+                                index in
+                                dragTargetIndex until dragStartIndex ->
+                                draggedHeightPx
+                            else -> 0f
+                        }
+                        val visualOffsetPx = when {
+                            isDragged -> dragOffsetPx
+                            model.path == settlingPath -> 0f
+                            else -> shiftPx
+                        }
                         val isLoaded = model.path == loadedPath
                         // The viewmodel exposes one loading flag;
                         // the model being loaded is the selected
@@ -682,6 +808,80 @@ fun ModelPalPickerSheet(
                             loaded = isLoaded,
                             loadingStageText = loadingStageText,
                             selected = actionPath == model.path,
+                            lifted = isDragged,
+                            visualOffsetPx = visualOffsetPx,
+                            animateOffset = !isDragged && !dropSnap,
+                            onLift = {
+                                if (!state.loadingModel &&
+                                    !state.unloadingModel &&
+                                    state.models.size > 1
+                                ) {
+                                    draggingPath = model.path
+                                    settlingPath = null
+                                    dropSnap = false
+                                    dragStartIndex = index
+                                    dragOffsetPx = 0f
+                                    true
+                                } else {
+                                    false
+                                }
+                            },
+                            onDragBy = { delta ->
+                                val minOffset = -dragStartTopPx
+                                val maxOffset = rowHeightsPx.sum() -
+                                    draggedHeightPx - dragStartTopPx
+                                dragOffsetPx = (dragOffsetPx + delta)
+                                    .coerceIn(minOffset, maxOffset)
+                            },
+                            onDrop = {
+                                if (dragTargetIndex != dragStartIndex) {
+                                    dropSnap = true
+                                    onReorderModels(
+                                        moveModelPath(
+                                            modelPaths,
+                                            model.path,
+                                            dragTargetIndex,
+                                        ),
+                                    )
+                                } else {
+                                    settlingPath = model.path
+                                }
+                                draggingPath = null
+                            },
+                            onDragCancel = {
+                                settlingPath = model.path
+                                draggingPath = null
+                            },
+                            // TalkBack / switch path: drag is
+                            // not reachable there, so the same
+                            // reorder is offered as actions.
+                            onMoveUp = if (index > 0) {
+                                {
+                                    onReorderModels(
+                                        moveModelPath(
+                                            modelPaths,
+                                            model.path,
+                                            index - 1,
+                                        ),
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onMoveDown =
+                                if (index < state.models.lastIndex) {
+                                    {
+                                        onReorderModels(
+                                            moveModelPath(
+                                                modelPaths,
+                                                model.path,
+                                                index + 1,
+                                            ),
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                             onClick = {
                                 // Two-step, deliberate: tapping the
                                 // row only moves the single action
@@ -708,6 +908,7 @@ fun ModelPalPickerSheet(
                                 }
                             },
                         )
+                      }
                     }
                         }
                         // The one action disc, overlaid on the
@@ -717,7 +918,9 @@ fun ModelPalPickerSheet(
                         // rows instead of teleporting. Offset and
                         // pop scale are read in layout/graphics
                         // phases only.
-                        if (actionModel != null && gliderTarget != null) {
+                        if (actionModel != null && gliderTarget != null &&
+                            draggingPath == null
+                        ) {
                             // Room around the disc inside its own
                             // layer: the pop animates alpha, which
                             // forces an offscreen layer sized to
@@ -1170,17 +1373,200 @@ private fun ModelPickerRow(
     loaded: Boolean,
     loadingStageText: String? = null,
     selected: Boolean = false,
+    lifted: Boolean = false,
+    visualOffsetPx: Float = 0f,
+    animateOffset: Boolean = true,
+    onLift: () -> Boolean = { false },
+    onDragBy: (Float) -> Unit = {},
+    onDrop: () -> Unit = {},
+    onDragCancel: () -> Unit = {},
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Pure per name; rows recompose on every sheet state change
     // (selection tap, load tick), so don't re-parse each time.
     val parsed = remember(modelName) { parseModelDisplayName(modelName) }
+    val reducedMotion = rememberReducedMotion()
+    val haptics = LocalHapticFeedback.current
+    // The gesture detector is keyed by model name only, so its
+    // callbacks read the latest lambdas through updated holders.
+    val currentClick by rememberUpdatedState(onClick)
+    val currentLift by rememberUpdatedState(onLift)
+    val currentDragBy by rememberUpdatedState(onDragBy)
+    val currentDrop by rememberUpdatedState(onDrop)
+    val currentDragCancel by rememberUpdatedState(onDragCancel)
+    val animatedOffsetPx by animateFloatAsState(
+        targetValue = visualOffsetPx,
+        animationSpec = if (lifted || !animateOffset || reducedMotion) {
+            snap()
+        } else {
+            VibeLiquidMotion.control()
+        },
+        label = "modelRowOffset",
+    )
+    val liftScale by animateFloatAsState(
+        targetValue = if (lifted) 1.03f else 1f,
+        animationSpec = if (reducedMotion) {
+            snap()
+        } else {
+            VibeLiquidMotion.control()
+        },
+        label = "modelRowLift",
+    )
+    val rowShape = RoundedCornerShape(12.dp)
+    val moveUpLabel = stringResource(R.string.settings_reactions_move_up)
+    val moveDownLabel =
+        stringResource(R.string.settings_reactions_move_down)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
-            .clickable(interactionSource = null, indication = null, onClick = onClick)
+            .zIndex(if (lifted) 1f else 0f)
+            .offset { IntOffset(0, animatedOffsetPx.roundToInt()) }
+            .graphicsLayer {
+                scaleX = liftScale
+                scaleY = liftScale
+            }
+            .then(
+                if (lifted) {
+                    kimiSoftShadow(rowShape, 18.dp, strength = 1.2f)
+                } else {
+                    Modifier
+                },
+            )
+            .background(
+                if (lifted) {
+                    MaterialTheme.colorScheme.surface
+                } else {
+                    Color.Transparent
+                },
+                rowShape,
+            )
+            .then(
+                if (lifted) {
+                    Modifier.border(
+                        width = 0.75.dp,
+                        color = kimiDividerColor(),
+                        shape = rowShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .semantics {
+                onClick {
+                    currentClick()
+                    true
+                }
+                val actions = buildList {
+                    onMoveUp?.let { move ->
+                        add(CustomAccessibilityAction(moveUpLabel) {
+                            move()
+                            true
+                        })
+                    }
+                    onMoveDown?.let { move ->
+                        add(CustomAccessibilityAction(moveDownLabel) {
+                            move()
+                            true
+                        })
+                    }
+                }
+                if (actions.isNotEmpty()) customActions = actions
+            }
+            // One gesture for tap, scroll and lift: a quick
+            // release is the old tap; moving early belongs to
+            // the list scroll (nothing is consumed, so the
+            // parent scroll takes it); holding still for
+            // MODEL_LIFT_HOLD_MS lifts the row, and from then
+            // the finger drags it until release drops it.
+            .pointerInput(modelName) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(
+                        requireUnconsumed = false,
+                    )
+                    val start = down.position
+                    // Pointer uptimes, not wall time: the hold
+                    // is measured on the gesture's own clock.
+                    val deadline = down.uptimeMillis + MODEL_LIFT_HOLD_MS
+                    var lastUptime = down.uptimeMillis
+                    var liftedNow = false
+                    var scrolling = false
+                    while (true) {
+                        val remaining = deadline - lastUptime
+                        val event = if (!liftedNow && !scrolling) {
+                            if (remaining <= 0) {
+                                null
+                            } else {
+                                withTimeoutOrNull(remaining) {
+                                    awaitPointerEvent()
+                                }
+                            }
+                        } else {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) {
+                            // Held still long enough: lift.
+                            if (!currentLift()) {
+                                // Lift refused (a load is
+                                // running, one model only):
+                                // behave like a plain press
+                                // until release, no tap.
+                                scrolling = true
+                                continue
+                            }
+                            liftedNow = true
+                            haptics.performHapticFeedback(
+                                HapticFeedbackType.LongPress,
+                            )
+                            continue
+                        }
+                        val change = event.changes
+                            .firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                            ?: break
+                        lastUptime = change.uptimeMillis
+                        if (!change.pressed) {
+                            when {
+                                liftedNow -> {
+                                    change.consume()
+                                    currentDrop()
+                                }
+                                !scrolling &&
+                                    (change.position - start)
+                                        .getDistance() <=
+                                    viewConfiguration.touchSlop ->
+                                    currentClick()
+                            }
+                            break
+                        }
+                        if (liftedNow) {
+                            val delta =
+                                change.position.y -
+                                    change.previousPosition.y
+                            if (delta != 0f) currentDragBy(delta)
+                            change.consume()
+                        } else if (!scrolling &&
+                            (change.position - start).getDistance() >
+                            viewConfiguration.touchSlop
+                        ) {
+                            // A swipe: the list scroll owns it.
+                            scrolling = true
+                        }
+                    }
+                    if (liftedNow) {
+                        // Gesture ended without a clean release
+                        // (cancel): settle back, never persist a
+                        // half-finished drag. A clean drop above
+                        // already cleared the lifted state in the
+                        // parent, and this cancel then only marks
+                        // the row settling at its new place.
+                        currentDragCancel()
+                    }
+                }
+            }
             .padding(vertical = 13.dp),
     ) {
         // Maker mark on our soft silver disc (38 dp, mark 22 dp):

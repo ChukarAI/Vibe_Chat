@@ -960,6 +960,15 @@
     <string name="models_remote_invalid_url">मान्य http(s) URL दर्ज करें।</string>
     <string name="models_load">लोड करें</string>
     <string name="models_inspect">जाँचें</string>
+    <string name="models_inspect_export">निर्यात</string>
+    <string name="models_inspect_export_saved">%1$s में सहेजा गया</string>
+    <string name="models_inspect_export_failed">निर्यात विफल</string>
+    <string name="models_rename_title">मॉडल का नाम बदलें</string>
+    <string name="models_rename_label">नया फ़ाइल नाम</string>
+    <string name="models_rename_failed">मॉडल का नाम नहीं बदला जा सका।</string>
+    <string name="models_rename_exists">इस नाम का मॉडल पहले से है।</string>
+    <string name="models_rename_loaded">नाम बदलने से पहले मॉडल अनलोड करें।</string>
+    <string name="models_renamed">मॉडल का नाम %1$s हो गया।</string>
     <string name="models_delete">हटाएँ</string>
     <string name="models_delete_title">Model हटाएँ</string>
     <string name="models_delete_body">%1$s इस डिवाइस से हटाएँ?</string>

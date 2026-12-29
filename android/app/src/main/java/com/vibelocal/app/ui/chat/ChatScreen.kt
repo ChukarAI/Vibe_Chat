@@ -2839,6 +2839,7 @@ fun ChatScreen(
                 // open): Load/Unload lives in the row itself now,
                 // a deliberate two-step tap.
                 onSelectModel = { path -> viewModel.selectModel(path) },
+                onReorderModels = viewModel::reorderModels,
                 onLoadModel = viewModel::loadSelected,
                 onUnloadModel = viewModel::unload,
                 onCancelLoad = viewModel::cancelLoad,

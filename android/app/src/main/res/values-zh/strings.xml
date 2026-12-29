@@ -960,6 +960,15 @@
     <string name="models_remote_invalid_url">请输入有效的 http(s) URL。</string>
     <string name="models_load">加载</string>
     <string name="models_inspect">查看</string>
+    <string name="models_inspect_export">导出</string>
+    <string name="models_inspect_export_saved">已保存到 %1$s</string>
+    <string name="models_inspect_export_failed">导出失败</string>
+    <string name="models_rename_title">重命名模型</string>
+    <string name="models_rename_label">新文件名</string>
+    <string name="models_rename_failed">无法重命名模型。</string>
+    <string name="models_rename_exists">已存在同名模型。</string>
+    <string name="models_rename_loaded">重命名前请先卸载模型。</string>
+    <string name="models_renamed">模型已重命名为 %1$s。</string>
     <string name="models_delete">删除</string>
     <string name="models_delete_title">删除模型</string>
     <string name="models_delete_body">从此设备删除 %1$s？</string>

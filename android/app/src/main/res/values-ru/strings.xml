@@ -960,6 +960,15 @@
     <string name="models_remote_invalid_url">Введите корректный URL http(s).</string>
     <string name="models_load">Загрузить</string>
     <string name="models_inspect">Проверить</string>
+    <string name="models_inspect_export">Экспорт</string>
+    <string name="models_inspect_export_saved">Сохранено в %1$s</string>
+    <string name="models_inspect_export_failed">Не удалось экспортировать</string>
+    <string name="models_rename_title">Переименовать модель</string>
+    <string name="models_rename_label">Новое имя файла</string>
+    <string name="models_rename_failed">Не удалось переименовать модель.</string>
+    <string name="models_rename_exists">Модель с таким именем уже существует.</string>
+    <string name="models_rename_loaded">Выгрузите модель перед переименованием.</string>
+    <string name="models_renamed">Модель переименована в %1$s.</string>
     <string name="models_delete">Удалить</string>
     <string name="models_delete_title">Удалить модель</string>
     <string name="models_delete_body">Удалить %1$s с этого устройства?</string>

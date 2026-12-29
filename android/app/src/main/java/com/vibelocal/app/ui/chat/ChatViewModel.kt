@@ -16,6 +16,7 @@ import com.vibelocal.app.AppContainer
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.AssistantThinking
+import com.vibelocal.app.core.orderBySavedModelPaths
 import com.vibelocal.app.core.ChatMessage
 import com.vibelocal.app.core.KnownError
 import com.vibelocal.app.core.classifyKnownError
@@ -709,7 +710,12 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun refreshModels() {
-        val models = container.repository.listModels()
+        // The picker order is the user's once they drag a model:
+        // saved paths first, newly discovered files after them.
+        val models = orderBySavedModelPaths(
+            container.repository.listModels(),
+            container.prefs.modelOrderPaths,
+        ) { it.path }
         val folder = container.dataDirs.modelsFolderInfo()
         val previousSelected = _state.value.selectedPath
         _state.update {
@@ -3664,6 +3670,20 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     // ----------------------------------------------------------------- model
+
+    /**
+     * Persists a model-picker drag reorder. [paths] is the whole
+     * visible order after the drop; it is merged against the
+     * current list so a stale sheet can never drop a model that
+     * appeared meanwhile, then applied to state at once.
+     */
+    fun reorderModels(paths: List<String>) {
+        val current = _state.value.models
+        if (current.size < 2) return
+        val ordered = orderBySavedModelPaths(current, paths) { it.path }
+        container.prefs.modelOrderPaths = ordered.map { it.path }
+        _state.update { it.copy(models = ordered) }
+    }
 
     fun selectModel(path: String) {
         _state.update { it.copy(selectedPath = path, loadError = null) }

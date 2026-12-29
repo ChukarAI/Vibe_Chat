@@ -960,6 +960,15 @@
     <string name="models_remote_invalid_url">Gib eine gültige http(s)-URL ein.</string>
     <string name="models_load">Laden</string>
     <string name="models_inspect">Prüfen</string>
+    <string name="models_inspect_export">Exportieren</string>
+    <string name="models_inspect_export_saved">Gespeichert in %1$s</string>
+    <string name="models_inspect_export_failed">Export fehlgeschlagen</string>
+    <string name="models_rename_title">Modell umbenennen</string>
+    <string name="models_rename_label">Neuer Dateiname</string>
+    <string name="models_rename_failed">Das Modell konnte nicht umbenannt werden.</string>
+    <string name="models_rename_exists">Ein Modell mit diesem Namen existiert bereits.</string>
+    <string name="models_rename_loaded">Entlade das Modell vor dem Umbenennen.</string>
+    <string name="models_renamed">Modell in %1$s umbenannt.</string>
     <string name="models_delete">Löschen</string>
     <string name="models_delete_title">Modell löschen</string>
     <string name="models_delete_body">%1$s von diesem Gerät löschen?</string>

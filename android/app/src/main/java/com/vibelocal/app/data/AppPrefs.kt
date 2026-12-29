@@ -1,6 +1,7 @@
 package com.vibelocal.app.data
 
 import android.content.Context
+import org.json.JSONArray
 
 /** Persistent app settings backed by SharedPreferences. */
 class AppPrefs(context: Context) {
@@ -756,6 +757,29 @@ class AppPrefs(context: Context) {
         set(value) = sp.edit().putString(KEY_LAST_LOADED_MODEL, value).apply()
 
     /**
+     * The user's manual model-picker order, as model paths in
+     * drop order (long-press drag in the picker). JSON, because a
+     * path may contain almost any separator character. Paths for
+     * files that no longer exist are harmless: the ordering helper
+     * skips them, and newly discovered models follow the saved
+     * ones in repository order.
+     */
+    var modelOrderPaths: List<String>
+        get() = runCatching {
+            val arr = JSONArray(sp.getString(KEY_MODEL_ORDER, "[]") ?: "[]")
+            buildList {
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        }.getOrDefault(emptyList())
+        set(value) {
+            val arr = JSONArray()
+            value.distinct().forEach { arr.put(it) }
+            sp.edit().putString(KEY_MODEL_ORDER, arr.toString()).apply()
+        }
+
+    /**
      * The assistant ("My Assistant") active for new chats. Null =
      * none chosen yet; ChatViewModel then applies the first
      * assistant and stores it here. Existing chats keep the
@@ -974,6 +998,7 @@ class AppPrefs(context: Context) {
         private const val KEY_PROXY_URL = "proxy_url"
         private const val KEY_PRELOAD_LAST_MODEL = "preload_last_model"
         private const val KEY_LAST_LOADED_MODEL = "last_loaded_model"
+        private const val KEY_MODEL_ORDER = "model_order_paths"
         private const val KEY_DEFAULT_N_BATCH = "default_n_batch"
         private const val KEY_DEFAULT_N_UBATCH = "default_n_ubatch"
         private const val KEY_DEFAULT_N_THREADS = "default_n_threads"

@@ -1020,6 +1020,15 @@
     <string name="models_remote_invalid_url">Enter a valid http(s) URL.</string>
     <string name="models_load">Load</string>
     <string name="models_inspect">Inspect</string>
+    <string name="models_inspect_export">Export</string>
+    <string name="models_inspect_export_saved">Saved to %1$s</string>
+    <string name="models_inspect_export_failed">Export failed</string>
+    <string name="models_rename_title">Rename model</string>
+    <string name="models_rename_label">New file name</string>
+    <string name="models_rename_failed">Could not rename the model.</string>
+    <string name="models_rename_exists">A model with that name already exists.</string>
+    <string name="models_rename_loaded">Unload the model before renaming it.</string>
+    <string name="models_renamed">Model renamed to %1$s.</string>
     <string name="models_delete">Delete</string>
     <string name="models_delete_title">Delete model</string>
     <string name="models_delete_body">Delete %1$s from this device?</string>

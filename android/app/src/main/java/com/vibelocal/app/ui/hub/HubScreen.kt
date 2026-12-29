@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -98,6 +99,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.vibelocal.app.R
 import com.vibelocal.app.core.MmprojMatch
+import com.vibelocal.app.core.InspectExportFormat
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.data.DataDirManager
 import com.vibelocal.app.data.DownloadController
@@ -177,6 +179,7 @@ fun HubScreen(
     var showMagnetDialog by remember { mutableStateOf(false) }
     var inspectModel by remember { mutableStateOf<ModelFile?>(null) }
     var deleteModel by remember { mutableStateOf<ModelFile?>(null) }
+    var renameModel by remember { mutableStateOf<ModelFile?>(null) }
     var loadingPath by remember { mutableStateOf<String?>(null) }
     // The catalog card currently revealed: one tap raises the
     // Download pill inside the same fixed card; no detail
@@ -603,6 +606,7 @@ fun HubScreen(
                                         inspectModel = model
                                         viewModel.inspect(model.path)
                                     },
+                                    onRename = { renameModel = model },
                                     onDelete = { deleteModel = model },
                                 )
                             }
@@ -819,23 +823,78 @@ fun HubScreen(
             },
             title = { Text(model.name) },
             text = {
-                // Top fade like every other scroll surface
-                // (audit, 2026-12-15: this dialog was the one
-                // uncovered scroll column left).
-                val inspectScrollState = rememberScrollState()
-                Column(
-                    modifier = Modifier
-                        .topScrollFade(
-                            inspectScrollState,
-                            background = MaterialTheme.colorScheme
-                                .surfaceContainerHigh,
-                        )
-                        .verticalScroll(inspectScrollState),
-                ) {
-                    when {
-                        state.inspectJson != null -> Text(state.inspectJson!!)
-                        state.inspectError != null -> Text(state.inspectError!!)
-                        else -> CircularProgressIndicator()
+                Column {
+                    // Top fade like every other scroll surface
+                    // (audit, 2026-12-15: this dialog was the one
+                    // uncovered scroll column left).
+                    val inspectScrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier
+                            .heightIn(max = 420.dp)
+                            .topScrollFade(
+                                inspectScrollState,
+                                background = MaterialTheme.colorScheme
+                                    .surfaceContainerHigh,
+                            )
+                            .verticalScroll(inspectScrollState),
+                    ) {
+                        when {
+                            state.inspectJson != null ->
+                                Text(state.inspectJson!!)
+                            state.inspectError != null ->
+                                Text(state.inspectError!!)
+                            else -> CircularProgressIndicator()
+                        }
+                    }
+                    // Export the full inspection, tidy, into
+                    // the Inspect subfolder of the models
+                    // folder ("Vibe Chat" by default).
+                    if (state.inspectJson != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            verticalAlignment =
+                                Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.models_inspect_export,
+                                ),
+                                style = MaterialTheme.typography
+                                    .bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            for (format in InspectExportFormat.entries) {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.exportInspect(format)
+                                    },
+                                ) {
+                                    Text(format.extension.uppercase())
+                                }
+                            }
+                        }
+                        state.inspectExportedPath?.let { path ->
+                            Text(
+                                text = stringResource(
+                                    R.string
+                                        .models_inspect_export_saved,
+                                    path,
+                                ),
+                                style = MaterialTheme.typography
+                                    .bodySmall,
+                            )
+                        }
+                        if (state.inspectExportFailed) {
+                            Text(
+                                text = stringResource(
+                                    R.string
+                                        .models_inspect_export_failed,
+                                ),
+                                style = MaterialTheme.typography
+                                    .bodySmall,
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 }
             },
@@ -844,6 +903,47 @@ fun HubScreen(
                     inspectModel = null
                     viewModel.clearInspect()
                 }) { Text(stringResource(R.string.common_close)) }
+            },
+        )
+    }
+
+    renameModel?.let { model ->
+        var newName by remember(model.path) {
+            mutableStateOf(model.name.removeSuffix(".gguf"))
+        }
+        AlertDialog(
+            onDismissRequest = { renameModel = null },
+            title = {
+                Text(stringResource(R.string.models_rename_title))
+            },
+            text = {
+                OutlinedTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.models_rename_label,
+                            ),
+                        )
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.renameModel(model, newName)
+                        renameModel = null
+                    },
+                    enabled = newName.isNotBlank(),
+                ) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameModel = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             },
         )
     }
@@ -999,6 +1099,7 @@ private fun ReadyRow(
     loading: Boolean,
     onLoad: () -> Unit,
     onInspect: () -> Unit,
+    onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -1015,6 +1116,7 @@ private fun ReadyRow(
                 VibePrimaryButton(onClick = onLoad) { Text(stringResource(R.string.models_load)) }
             }
             TextButton(onClick = onInspect) { Text(stringResource(R.string.models_inspect)) }
+            TextButton(onClick = onRename) { Text(stringResource(R.string.drawer_rename)) }
             TextButton(onClick = onDelete) { Text(stringResource(R.string.models_delete)) }
         }
     }

@@ -534,6 +534,85 @@ class DataDirManager(
         }
     }
 
+    /**
+     * Writes one Inspect export into an "Inspect" subfolder of
+     * the models folder (the "Vibe Chat" folder by default), so
+     * exports stay tidy beside the models instead of scattering
+     * through the category folders. An existing export is never
+     * overwritten: the next free "-2", "-3", ... name is used.
+     * Returns the display path written, or null when the folder
+     * is unavailable or the write fails. Call off the main
+     * thread: SAF writes are IPC.
+     */
+    fun writeInspectExport(
+        stem: String,
+        extension: String,
+        mimeType: String,
+        content: String,
+    ): String? {
+        val info = modelsFolderInfo()
+        if (info.state == ModelsFolderState.UNAVAILABLE) return null
+        val baseDisplay = when (info.state) {
+            ModelsFolderState.PERMISSION_NEEDED ->
+                info.fallbackPath ?: info.displayPath
+            else -> info.displayPath
+        }
+        // Filesystem first, like the category folders; SAF when
+        // the mount refuses direct writes or only SAF reaches it.
+        info.dir?.let { dir ->
+            val inspectDir = File(dir, INSPECT_FOLDER_NAME)
+            if (inspectDir.mkdirs() || inspectDir.isDirectory) {
+                var candidate = File(inspectDir, "$stem.$extension")
+                var suffix = 2
+                while (candidate.exists()) {
+                    candidate = File(
+                        inspectDir,
+                        "$stem-$suffix.$extension",
+                    )
+                    suffix++
+                }
+                val written = runCatching {
+                    candidate.writeText(content)
+                    candidate.isFile
+                }.getOrDefault(false)
+                if (written) {
+                    return "$baseDisplay/$INSPECT_FOLDER_NAME/" +
+                        candidate.name
+                }
+            }
+            if (info.treeUri == null) return null
+        }
+        val treeUri = info.treeUri ?: return null
+        val tree = DocumentFile.fromTreeUri(context, treeUri)
+            ?: return null
+        val modelsDir = if (info.kind == ModelsFolderKind.CUSTOM) {
+            tree
+        } else {
+            tree.findFile("models") ?: tree.createDirectory("models")
+        } ?: return null
+        val inspectDir = modelsDir.findFile(INSPECT_FOLDER_NAME)
+            ?: modelsDir.createDirectory(INSPECT_FOLDER_NAME)
+            ?: return null
+        if (!inspectDir.isDirectory) return null
+        var name = "$stem.$extension"
+        var suffix = 2
+        while (inspectDir.findFile(name) != null) {
+            name = "$stem-$suffix.$extension"
+            suffix++
+        }
+        val file = inspectDir.createFile(mimeType, name) ?: return null
+        val written = runCatching {
+            context.contentResolver.openOutputStream(file.uri)
+                ?.use { it.write(content.toByteArray()) }
+                ?: return null
+            true
+        }.getOrDefault(false)
+        if (!written) return null
+        // A provider may rename on create; report its real name.
+        return "$baseDisplay/$INSPECT_FOLDER_NAME/" +
+            (file.name ?: name)
+    }
+
     /** GGUF priority folders: Chat, then Vision (friendly, then legacy). */
     private val ggufPriorityFolders: List<String>
         get() = ModelCategory.CHAT.allFolderNames +
@@ -1068,6 +1147,131 @@ class DataDirManager(
     }
 
     /**
+     * Renames a model file everywhere it lives: every shadow
+     * copy of [oldName] across the scan roots (legacy folder
+     * included) takes the new name, so an old copy cannot
+     * resurface under the old name. [newNameRaw] may omit the
+     * `.gguf` extension. Refuses path separators, a name that
+     * already belongs to another model, and any partial rename
+     * (already-renamed copies are rolled back). Returns the new
+     * filename. Call off the main thread.
+     */
+    fun renameModel(oldName: String, newNameRaw: String): Result<String> =
+        runCatching {
+            val oldSafe = sanitizeModelFilename(oldName)
+                ?: error("rename_failed")
+            val trimmed = newNameRaw.trim()
+            require(
+                trimmed.isNotEmpty() &&
+                    '/' !in trimmed && '\\' !in trimmed,
+            ) { "rename_failed" }
+            // The extension may be omitted; anything else is
+            // treated as part of the stem, so the file always
+            // stays inside the .gguf scan.
+            val newSafe = if (
+                trimmed.endsWith(".gguf", ignoreCase = true)
+            ) {
+                trimmed
+            } else {
+                "$trimmed.gguf"
+            }.let { sanitizeModelFilename(it) }
+                ?: error("rename_failed")
+            if (newSafe == oldSafe) return@runCatching newSafe
+            val info = modelsFolderInfo()
+            check(info.state != ModelsFolderState.UNAVAILABLE) {
+                "rename_failed"
+            }
+            // Another model already owns the new name (listing
+            // is name-keyed, so it would shadow this one).
+            val clash = listModels().any {
+                it.name.equals(newSafe, ignoreCase = true) &&
+                    !it.name.equals(oldSafe, ignoreCase = true)
+            }
+            check(!clash) { "rename_exists" }
+
+            val copies = modelScanRoots(info).flatMap { root ->
+                runCatching {
+                    ModelFolderScan.findCopies(
+                        root,
+                        ggufPriorityFolders,
+                        ggufOtherFolders,
+                        oldSafe,
+                    )
+                }.getOrDefault(emptyList())
+            }.distinctBy {
+                runCatching { it.canonicalPath }
+                    .getOrDefault(it.absolutePath)
+            }
+            // No target may already sit beside a copy.
+            for (copy in copies) {
+                val target = File(copy.parentFile, newSafe)
+                val sameFile = runCatching {
+                    target.canonicalPath == copy.canonicalPath
+                }.getOrDefault(false)
+                check(!target.exists() || sameFile) {
+                    "rename_exists"
+                }
+            }
+            val renamed = mutableListOf<Pair<File, File>>()
+            try {
+                for (copy in copies) {
+                    val target = File(copy.parentFile, newSafe)
+                    if (copy.name == newSafe) continue
+                    check(copy.renameTo(target)) { "rename_failed" }
+                    renamed += target to copy
+                }
+            } catch (e: Exception) {
+                // Roll back: a half-renamed set would list as
+                // two models.
+                for ((target, original) in renamed) {
+                    runCatching { target.renameTo(original) }
+                }
+                throw e
+            }
+            var renamedAny = renamed.isNotEmpty()
+            // SAF copies the filesystem could not see (or could
+            // not rename): rename the documents still carrying
+            // the old name.
+            if (info.treeUri != null) {
+                runCatching {
+                    val modelsDir = safModelsDir(info)
+                        ?: return@runCatching
+                    val scanDirs = safScanDirs(
+                        modelsDir,
+                        ggufPriorityFolders,
+                        ggufOtherFolders,
+                        includeRootAndTopLevel = true,
+                    )
+                    for (scanDir in scanDirs) {
+                        for (doc in scanDir.children
+                            ?: safChildren(scanDir.doc)) {
+                            val name = doc.name ?: continue
+                            if (!doc.isFile ||
+                                !name.equals(
+                                    oldSafe,
+                                    ignoreCase = true,
+                                )
+                            ) {
+                                continue
+                            }
+                            val done = runCatching {
+                                DocumentsContract.renameDocument(
+                                    context.contentResolver,
+                                    doc.uri,
+                                    newSafe,
+                                ) != null
+                            }.getOrDefault(false)
+                            if (done) renamedAny = true
+                        }
+                    }
+                }
+            }
+            check(renamedAny) { "rename_failed" }
+            invalidateListModelsCache()
+            newSafe
+        }
+
+    /**
      * Best-effort removal of every copy of [safeName] except
      * the excluded fresh import. Both access paths are tried:
      * the same underlying file may be reachable by path and by
@@ -1161,6 +1365,9 @@ class DataDirManager(
 
         /** Exact name of the default shared models folder. */
         const val DEFAULT_MODELS_FOLDER_NAME = "Vibe Chat"
+
+        /** Inspect exports live here, inside the models folder. */
+        const val INSPECT_FOLDER_NAME = "Inspect"
 
         /**
          * Exact name of the pre-rename default shared models
