@@ -487,16 +487,23 @@ pub fn server_args(
         args.push(template.to_string());
     }
     if let Some((size_n, size_m)) = ngram_map_k {
-        // n-gram speculative decoding (SDT default, offline
-        // acceptance measured 2026-12-29): no draft model,
-        // drafts come from the chat history itself and the
-        // main model verifies exactly, so output quality is
+        // n-gram speculative decoding (explicit opt-in only:
+        // the app policy already classified this load as
+        // code/edit work or the user switched it on; ordinary
+        // chat never reaches here). No draft model, drafts
+        // come from the chat history itself and the main
+        // model verifies exactly, so output quality is
         // unchanged. n=3/m=4 measured best for phone chat;
         // the llama.cpp default n=12/m=48 drafts almost
         // never in short chat. Verify batch is m+1 tokens,
         // inside the decode-once kernel's 2..=8 window.
+        // Engine e5944d7 defaults n-gram off and ignores
+        // --spec-type alone, so the explicit mode must ride
+        // along or the opt-in silently does nothing.
         args.push("--spec-type".into());
         args.push("ngram-map-k".into());
+        args.push("--spec-ngram-mode".into());
+        args.push("on".into());
         args.push("--spec-ngram-map-k-size-n".into());
         args.push(size_n.to_string());
         args.push("--spec-ngram-map-k-size-m".into());
@@ -900,7 +907,7 @@ mod tests {
         let joined = args.join(" ");
         assert!(
             joined.contains(
-                "--spec-type ngram-map-k --spec-ngram-map-k-size-n 3 --spec-ngram-map-k-size-m 4"
+                "--spec-type ngram-map-k --spec-ngram-mode on --spec-ngram-map-k-size-n 3 --spec-ngram-map-k-size-m 4"
             ),
             "{joined}"
         );
