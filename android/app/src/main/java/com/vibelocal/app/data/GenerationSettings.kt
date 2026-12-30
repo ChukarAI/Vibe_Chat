@@ -48,22 +48,19 @@ data class GenerationSettings(
     val presencePenalty: Float? = null,
     /** Keep the model's thinking blocks in context. */
     val includeThinkingInContext: Boolean = false,
-    /** The simple "Think harder" switch (Pro mode off):
-     * OFF = Standard, thinking off; ON = Harder, up to
-     * [THINK_HARDER_MAX_TOKENS]. Authoritative in [forSend]
-     * whenever Pro mode is off, whatever Pro pick is stored
-     * below. See the class KDoc. */
+    /** Internal raise flag (profile deep mode, native wheel
+     * pick above the lowest level): sizes the internal token
+     * safety cap in [forSend]. Never shown as a level. */
     val thinkHarder: Boolean = false,
-    /** Advanced thinking level: 0 Standard, 1 Harder, 2 Deep.
-     * The effective level for the current mode: the wheel pick
-     * in Pro mode, 0/1 derived from [thinkHarder] outside it. */
+    /** Internal cap-size index 0..2 derived from the native
+     * wheel pick position. Never shown as a level. */
     val thinkingLevel: Int = if (thinkHarder) 1 else 0,
-    /** The model's own thinking level when it declares one
-     * (e.g. "low"/"medium"/"high", or "off"/"on" for an
-     * the full LFM3 set), detected from its GGUF chat
-     * template. Null = model declares none; the token budget
-     * above is the only lever. Sent only when the loaded model
-     * still declares this exact value. */
+    /** The model's own native thinking level when it declares
+     * one (e.g. "low"/"medium"/"high", or "off"/"on" for an
+     * enable_thinking switch such as LFM3), detected from its
+     * GGUF chat template. Null = no pick / model declares
+     * none. Sent only when the loaded model still declares
+     * this exact value. */
     val reasoningEffort: String? = null,
     /** The stored Pro wheel pick, kept while the simple switch
      * is in use so returning to Pro mode restores it instead
@@ -72,8 +69,8 @@ data class GenerationSettings(
      * ChatViewModel captures a legacy pick on first use). */
     val proThinkingLevel: Int? = null,
     val proReasoningEffort: String? = null,
-    /** llama-server reasoning token cap for budget-realised
-     * levels (LFM3 minimal..max). Wire-only, set by [forSend]. */
+    /** llama-server reasoning token safety cap. Internal,
+     * wire-only, set by [forSend]; never shown as a level. */
     val reasoningBudgetTokens: Int? = null,
 ) {
     fun toJson(): JSONObject {
@@ -119,26 +116,18 @@ data class GenerationSettings(
 
     /** The settings actually sent to the engine.
      *
-     * Pro mode: the wheel pick stands — [thinkingLevel] is the
-     * per-reply budget index (an explicitly larger session
-     * `maxTokens` is kept) and a stored [reasoningEffort] is
-     * sent when the loaded model still declares it.
+     * Only the model's native level is ever sent as effort:
+     * an explicit wheel pick the loaded model still declares
+     * wins in both modes; without a pick, simple mode sends
+     * the native off/none (else lowest) and Pro sends the
+     * wheel's displayed default (medium, else second; switch
+     * models follow the internal raise flag). A model with no
+     * native level sends no effort at all.
      *
-     * Simple mode ([proMode] false): the switch is
-     * authoritative and the stored Pro pick is ignored here
-     * (it stays stored for the return to Pro). Standard sends
-     * thinking OFF and the engine-default budget; Harder sends
-     * thinking ON with at most [THINK_HARDER_MAX_TOKENS] — the
-     * number the simple row shows — never a stored Deep
-     * 8,192. For a model with its own levels, OFF is its
-     * off/none level (else its lowest) and ON is its on/medium
-     * level (else a middle one); switch-only templates
-     * (enable_thinking, e.g. MiniCPM5) think by default and
-     * can spend the whole reply budget inside <think> on a
-     * plain "Hi", so Standard must actively send off.
-     *
-     * The `thinkHarder` flag itself is never sent — the server
-     * has no such field. */
+     * The token budgets here are an internal safety cap only
+     * (a native on/high must not spend the whole reply inside
+     * <think>); they are never shown as levels. The
+     * `thinkHarder` flag itself is never sent. */
     fun forSend(
         modelLevels: List<String> = emptyList(),
         contextTokens: Int = 32768,
@@ -151,12 +140,16 @@ data class GenerationSettings(
         // user raise is re-checked here so it always wins.
         lightReasoningCap: Int? = null,
     ): GenerationSettings {
-        val userRaised = if (proMode) {
-            thinkingLevel > 0
-        } else {
-            thinkHarder
-        }
-        val lightCap = lightReasoningCap?.takeIf { !userRaised }
+        val explicitNativePick = reasoningEffort
+            ?.takeIf { it in modelLevels }
+        val userRaised = (explicitNativePick != null &&
+            explicitNativePick != "off" &&
+            explicitNativePick != "none") ||
+            (if (proMode) thinkingLevel > 0 else thinkHarder)
+        // An explicit native pick (Off included) always wins
+        // over the Everyday light cap.
+        val lightCap = lightReasoningCap
+            ?.takeIf { !userRaised && explicitNativePick == null }
         val switchOnly = modelLevels == listOf("off", "on")
         val budget = if (proMode) {
             THINKING_LEVEL_BUDGETS[thinkingLevel.coerceIn(0, 2)]
@@ -165,62 +158,50 @@ data class GenerationSettings(
         } else {
             0
         }
-        val effort = if (!proMode) {
-            when {
-                modelLevels.isEmpty() -> null
-                thinkHarder -> when {
-                    "on" in modelLevels -> "on"
-                    // LFM3 levels are reasoning caps: medium's
-                    // cap alone can reach the whole 4,096
-                    // reply budget, and the answer room added
-                    // below would push the total past what
-                    // the simple row shows. Low keeps the
-                    // total inside it at every context tier.
-                    com.vibelocal.app.core.ThinkingLevels
-                        .isLfm3Levels(modelLevels) -> "low"
-                    "medium" in modelLevels -> "medium"
-                    else -> modelLevels[modelLevels.size / 2]
+        val effort = explicitNativePick
+            ?: if (!proMode) {
+                when {
+                    modelLevels.isEmpty() -> null
+                    thinkHarder -> when {
+                        "on" in modelLevels -> "on"
+                        "medium" in modelLevels -> "medium"
+                        else -> modelLevels[modelLevels.size / 2]
+                    }
+                    else -> when {
+                        "off" in modelLevels -> "off"
+                        "none" in modelLevels -> "none"
+                        else -> modelLevels.first()
+                    }
                 }
-                else -> when {
-                    "off" in modelLevels -> "off"
-                    "none" in modelLevels -> "none"
-                    else -> modelLevels.first()
-                }
-            }
-        } else {
-            // Only send the model's own level when the loaded
-            // model still declares it — a level picked for
-            // another model must not leak into this one's
-            // template. An explicit wheel pick wins; without
-            // one, a switch model follows the switch state and
-            // a level model gets the same default the wheel
-            // displays (medium, else the second level).
-            // Sending nothing here was the 2026-12-13 length
-            // error: the wheel showed Medium while the model
-            // thought at its own uncapped default inside the
-            // 1,024-token engine budget and never answered.
-            reasoningEffort?.takeIf { it in modelLevels }
-                ?: when {
+            } else {
+                // Only send the model's own level when the
+                // loaded model still declares it — a level
+                // picked for another model must not leak into
+                // this one's template. Without a pick, a
+                // switch model follows the raise flag and a
+                // level model gets the same default the wheel
+                // displays (medium, else the second level).
+                // Sending nothing here was the 2026-12-13
+                // length error: the wheel showed Medium while
+                // the model thought at its own uncapped
+                // default and never answered.
+                when {
                     switchOnly ->
                         if (thinkingLevel > 0 || thinkHarder) "on" else "off"
                     modelLevels.isEmpty() -> null
                     "medium" in modelLevels -> "medium"
                     else -> modelLevels[minOf(1, modelLevels.lastIndex)]
                 }
-        }
-        // Every named thinking level gets a reasoning cap, not
-        // only LFM3's budget-realised set: a named effort alone
-        // tells the template how hard to think but nothing
-        // stops the thinking at a token count, so a looping
-        // small model spends the whole reply budget inside
-        // <think> (the 2026-12-13 reaction question: the model
-        // understood the 🔥 in its thinking, then hit the
-        // length limit before any answer). The cap is the
-        // per-context-tier table (the measured LFM3
-        // definitions; the 32k table does not fit a 4k
-        // window), and the answer room added below keeps at
-        // least 1,024 tokens after the cap. "off"/"none"
-        // budget to 0 and send no cap.
+            }
+        // Internal safety cap behind every native level: a
+        // named effort alone tells the template how hard to
+        // think but nothing stops the thinking at a token
+        // count, so a looping small model spends the whole
+        // reply budget inside <think> (2026-12-13). The cap
+        // is the per-context-tier table fitted to the window,
+        // with at least 1,024 tokens of answer room after it.
+        // "off"/"none" cap to 0 and send no cap. The user
+        // never sees this number as a level.
         val levelBudget = effort?.let {
             com.vibelocal.app.core.ThinkingLevels.budgetFor(it, contextTokens)
         }?.takeIf { it > 0 }
@@ -263,13 +244,13 @@ data class GenerationSettings(
             lightCap == 0 -> when {
                 "off" in modelLevels -> "off"
                 "none" in modelLevels -> "none"
-                modelLevels.isEmpty() -> "off"
+                modelLevels.isEmpty() -> null
                 else -> modelLevels.first()
             }
             else -> when {
                 "low" in modelLevels -> "low"
                 switchOnly -> "on"
-                modelLevels.isEmpty() -> "low"
+                modelLevels.isEmpty() -> null
                 else -> modelLevels.firstOrNull {
                     it != "off" && it != "none"
                 } ?: modelLevels.first()

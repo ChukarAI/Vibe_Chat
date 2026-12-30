@@ -2843,8 +2843,8 @@ fun ChatScreen(
                 onLoadModel = viewModel::loadSelected,
                 onUnloadModel = viewModel::unload,
                 onCancelLoad = viewModel::cancelLoad,
-                onToggleThinkHarder = viewModel::setThinkHarder,
                 onSelectThinkingLevel = viewModel::setThinkingLevel,
+                onSelectAppBudget = viewModel::setAppBudgetLevel,
                 onManageModels = {
                     if (onNavigateModels()) pickerSheet = false
                 },
@@ -4875,11 +4875,11 @@ private fun messageDetailsLine(message: ChatMessage): String {
             parts += stringResource(R.string.chat_details_thinking, it)
         }
         message.thinkingLevel?.takeIf { it.isNotBlank() }?.let { stored ->
-            // Stored labels are canonical English ("XHigh");
-            // show them in the current app language. A
-            // budget-realised level (LFM3) is stored as
-            // "budget:<tokens>" and shown as the app thinking
-            // budget it is, not as a native level name.
+            // Stored labels are canonical English native
+            // levels ("Off", "XHigh"); show them in the
+            // current app language. Legacy "budget:<tokens>"
+            // labels from before native-only levels still
+            // show as the app budget they were.
             val budgetTokens =
                 com.vibelocal.app.core.ThinkingLevels.budgetLabelTokens(stored)
             if (budgetTokens != null) {

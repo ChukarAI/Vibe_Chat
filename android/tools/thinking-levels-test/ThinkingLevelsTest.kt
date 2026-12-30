@@ -1,7 +1,8 @@
 package com.vibelocal.app.core
 
-// Standalone check for core/ThinkingLevels.kt: level detection
-// for unknown models and the per-context-tier LFM3 budgets.
+// Standalone check for core/ThinkingLevels.kt: native level
+// detection for unknown models and the internal per-context
+// safety cap (never shown as a level).
 
 private var passed = 0
 private var failed = 0
@@ -16,12 +17,13 @@ private fun check(name: String, cond: Boolean) {
 }
 
 fun main() {
-    // LFM3: full set, realised by budget, at every tier.
+    // LFM3: enable_thinking switch only, so off/on is its
+    // whole native set — no app budget levels.
     val lfm3Template = "{% if enable_thinking %}think{% endif %}"
     check(
-        "lfm3 full set",
+        "lfm3 is off/on only",
         ThinkingLevels.detect(lfm3Template, emptyList(), "LFM3-1.7B-Q4_K_M") ==
-            ThinkingLevels.LFM3_LEVELS,
+            listOf("off", "on"),
     )
     check(
         "switch-only model is off/on",
@@ -43,9 +45,9 @@ fun main() {
         ThinkingLevels.detect("{{ messages }}", emptyList(), "Unknown-9B").isEmpty(),
     )
 
-    // Budgets: the measured tier table, distinct at each tier,
-    // and budget + answer room fits the window.
-    val levels = ThinkingLevels.LFM3_LEVELS.drop(1)
+    // Internal safety cap: distinct at each tier, and cap +
+    // answer room fits the window.
+    val levels = listOf("minimal", "low", "medium", "high", "xhigh", "max")
     for (ctx in listOf(4096, 8192, 16384, 24576, 32768)) {
         val budgets = levels.map { ThinkingLevels.budgetFor(it, ctx) }
         check("distinct budgets at $ctx", budgets.distinct().size == budgets.size)
@@ -71,11 +73,10 @@ fun main() {
         ThinkingLevels.budgetFor("max", 1024) == 256,
     )
 
-    // Budget-realised labels: stored as the app token budget,
-    // never as a native level name.
+    // Legacy budget labels still parse for old messages.
     check(
-        "budget label roundtrip",
-        ThinkingLevels.budgetLabelTokens(ThinkingLevels.budgetLabel(512)) == 512,
+        "legacy budget label parses",
+        ThinkingLevels.budgetLabelTokens("budget:512") == 512,
     )
     check(
         "native level is not a budget label",

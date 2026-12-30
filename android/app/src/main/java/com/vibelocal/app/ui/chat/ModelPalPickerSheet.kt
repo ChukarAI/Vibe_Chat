@@ -124,7 +124,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
-import com.vibelocal.app.ui.common.VibeSwitch
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.bottomScrollFade
 import com.vibelocal.app.ui.common.topScrollFade
@@ -166,8 +165,9 @@ private const val MODEL_LIFT_HOLD_MS = 1_600L
  * floating rounded card, not a bottom sheet. Model rows carry name +
  * a one-line description built only from real metadata (maker, size,
  * quant — never invented copy), then a "More models" row to Hub, a
- * divider, then the two settings that exist: Thinking effort (our
- * Think harder level) and Context length (our default context).
+ * divider, then Thinking effort (the model's native levels only;
+ * in Pro an advanced app-budget wheel sits under it) and, in Pro,
+ * Context length.
  * There is NO Speed setting in the app, so there is no Speed row.
  *
  * The expand effect: as the card slides down, a soft glow in the
@@ -198,8 +198,8 @@ fun ModelPalPickerSheet(
     onLoadModel: () -> Unit,
     onUnloadModel: () -> Unit,
     onCancelLoad: () -> Unit,
-    onToggleThinkHarder: (Boolean) -> Unit,
     onSelectThinkingLevel: (Int) -> Unit,
+    onSelectAppBudget: (Int) -> Unit,
     onManageModels: () -> Unit,
     onNavigateModelDefaults: () -> Unit,
     onAllowAccess: () -> Unit,
@@ -1092,71 +1092,83 @@ fun ModelPalPickerSheet(
                     modifier = Modifier.padding(vertical = 12.dp),
                 )
 
-                // "Think harder": the one first-glance mode. It is real, not
-                // a label — ON raises the per-reply token budget from the
-                // engine default 1024 to 4096 (see GenerationSettings),
-                // which thinking models spend reasoning first. Per chat;
-                // a new chat starts in auto (off). The row shows the level
-                // ("Standard" / "Harder") and the switch is the same
-                // control as before — tapping anywhere on the row toggles.
-                if (state.proMode) {
+                // Thinking effort: the model's NATIVE levels
+                // only (LFM3/Qwen3 off/on, named effort levels
+                // the template declares). A model declaring
+                // none gets no row — the app token cap is not
+                // a level. In Pro, an advanced app-budget
+                // wheel under it edits that cap explicitly,
+                // labelled as a budget, never as a level.
+                if (state.modelThinkingLevels.isNotEmpty()) {
+                    val levels = state.modelThinkingLevels
+                    val nativeIndex = levels
+                        .indexOf(state.generation.reasoningEffort)
+                        .takeIf { it >= 0 }
+                        // No stored pick: show exactly what
+                        // forSend sends — simple mode the
+                        // native off/none (else lowest, switch
+                        // follows the raise flag), Pro the
+                        // medium/second default.
+                        ?: if (levels == listOf("off", "on")) {
+                            if (state.generation.thinkHarder ||
+                                state.generation.thinkingLevel > 0
+                            ) 1 else 0
+                        } else if (!state.proMode) {
+                            when {
+                                state.generation.thinkHarder ->
+                                    levels.indexOf("medium")
+                                        .takeIf { it >= 0 }
+                                        ?: levels.size / 2
+                                "off" in levels -> levels.indexOf("off")
+                                "none" in levels -> levels.indexOf("none")
+                                else -> 0
+                            }
+                        } else {
+                            levels.indexOf("medium").takeIf { it >= 0 }
+                                ?: levels.lastIndex.coerceAtMost(1)
+                        }
+                    val nativeLabels = levels.map { level ->
+                        thinkingLevelLabelRes(level)
+                            ?.let { stringResource(it) }
+                            ?: com.vibelocal.app.core.ThinkingLevels
+                                .label(level)
+                    }
                     ThinkingLevelWheel(
-                        level = state.generation.thinkingLevel,
-                        modelLevels = state.modelThinkingLevels,
-                        selectedEffort = state.generation.reasoningEffort,
-                        // Engine-reported window first, then the
-                        // context setting — the same limit the
-                        // send path budgets against, so the
-                        // number under the wheel is the budget
-                        // that will actually be sent.
-                        contextTokens = state.status?.contextTokens
-                            ?.takeIf { it > 0 } ?: state.ctx,
+                        title = stringResource(
+                            R.string.picker_thinking_effort,
+                        ),
+                        subtitle = null,
+                        labels = nativeLabels,
+                        selectedIndex = nativeIndex,
+                        description = stringResource(
+                            R.string.picker_thinking_effort_value,
+                            nativeLabels[nativeIndex],
+                        ),
                         onSelect = onSelectThinkingLevel,
                     )
-                } else {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(interactionSource = null, indication = null) { onToggleThinkHarder(!state.generation.thinkHarder) }
-                            // One row rhythm for the whole card: 12 dp vertical
-                            // padding on every row — the Thinking row was 10 dp.
-                            // Kimi's settings rows sit on a 48 dp pitch
-                            // (12 + 24 + 12); ours is taller only because our
-                            // row also carries the sub line, which Kimi lacks.
-                            .padding(vertical = 12.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.picker_thinking_effort),
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.Normal,
-                                ),
-                            )
-                            Text(
-                                text = stringResource(R.string.picker_think_harder_sub),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = kimiMutedTextColor(),
-                            )
-                        }
-                        Text(
-                            text = stringResource(
-                                if (state.generation.thinkHarder) R.string.picker_thinking_harder
-                                else R.string.picker_thinking_standard,
-                            ),
-                            // Value: 14.5 sp Light grey, same size as the label
-                            // (16 sp Regular before the size round).
-                            style = MaterialTheme.typography.bodyLarge.copy(
-                                fontWeight = FontWeight.Light,
-                            ),
-                            color = kimiMutedTextColor(),
-                        )
-                        Spacer(Modifier.width(16.dp))
-                        VibeSwitch(
-                            checked = state.generation.thinkHarder,
-                            onCheckedChange = onToggleThinkHarder,
-                        )
-                    }
+                }
+                if (state.proMode) {
+                    val budgetIndex =
+                        state.generation.thinkingLevel.coerceIn(0, 2)
+                    val budgetLabels = listOf(
+                        stringResource(R.string.picker_thinking_standard),
+                        stringResource(R.string.picker_thinking_harder),
+                        stringResource(R.string.picker_thinking_deep),
+                    )
+                    ThinkingLevelWheel(
+                        title = stringResource(R.string.picker_app_budget),
+                        subtitle = stringResource(
+                            R.string.picker_thinking_level_sub,
+                            listOf("2,048", "4,096", "8,192")[budgetIndex],
+                        ),
+                        labels = budgetLabels,
+                        selectedIndex = budgetIndex,
+                        description = stringResource(
+                            R.string.picker_app_budget_value,
+                            budgetLabels[budgetIndex],
+                        ),
+                        onSelect = onSelectAppBudget,
+                    )
                 }
 
                 // Context length (Pro mode only — a technical
@@ -1868,8 +1880,8 @@ private fun modelDetailLine(
  */
 internal fun thinkingLevelLabelRes(level: String): Int? =
     when (level.lowercase()) {
-        // App modes stored on new messages; the model-level
-        // ids below remain for older stored labels.
+        // App budget names, for the Pro budget wheel and
+        // older stored labels; native level ids below.
         "standard" -> R.string.picker_thinking_standard
         "harder" -> R.string.picker_thinking_harder
         "deep" -> R.string.picker_thinking_deep
@@ -1886,67 +1898,32 @@ internal fun thinkingLevelLabelRes(level: String): Int? =
     }
 
 /**
- * Advanced thinking-level selector: the levels sit on a wheel
- * at the right of the "Thinking effort" label, same row, whose
- * pivot is far to the left (mirrored), so switching rotates
- * them through the centre slot — the chosen level lands sharp
- * and full-size beside the accent dot, its neighbours tilt
- * away, shrink and fade. Tapping anywhere in the row advances
- * exactly one level; swiping up/down on the wheel itself (on
- * "Medium", say) steps one level that way (user, 2026-12-21).
- * The motion is deliberately slow and heavy, not fast and
- * smooth: the wheel resists the finger, needs a long drag for
- * one detent, and settles over ~1.1 s. Wrapping continues in
- * the swipe's direction instead of spinning back through
- * every level. One animated float drives every label, so the
- * cost is a single tween per step and nothing at rest.
- * Levels are real per-reply token budgets
- * (see GenerationSettings.THINKING_LEVEL_BUDGETS).
+ * Thinking selector wheel: the stops sit at the right of the
+ * title label, same row, whose pivot is far to the left
+ * (mirrored), so switching rotates them through the centre
+ * slot — the chosen stop lands sharp and full-size beside the
+ * accent dot, its neighbours tilt away, shrink and fade.
+ * Tapping anywhere in the row advances exactly one stop;
+ * swiping up/down on the wheel itself steps one stop that way
+ * (user, 2026-12-21). The motion is deliberately slow and
+ * heavy, not fast and smooth: the wheel resists the finger,
+ * needs a long drag for one detent, and settles over ~1.1 s.
+ * Wrapping continues in the swipe's direction instead of
+ * spinning back through every stop. One animated float drives
+ * every label, so the cost is a single tween per step and
+ * nothing at rest. Used twice: the model's native thinking
+ * levels, and (Pro only) the advanced app token budget —
+ * two separate wheels so a budget is never read as a level.
  */
 @Composable
 private fun ThinkingLevelWheel(
-    level: Int,
-    modelLevels: List<String>,
-    selectedEffort: String?,
-    contextTokens: Int,
+    title: String,
+    subtitle: String?,
+    labels: List<String>,
+    selectedIndex: Int,
+    description: String,
     onSelect: (Int) -> Unit,
 ) {
-    // The model's own levels when it declares them (the full
-    // LFM3 set off/minimal/low/medium/high/xhigh/max, effort
-    // levels, or off/on for an enable_thinking switch); otherwise
-    // the app's budget levels. Selected index follows the stored
-    // effort value so switching models never shows a stale pick.
-    val ownLevels = modelLevels.isNotEmpty()
-    val selectedIndex = if (ownLevels) {
-        modelLevels.indexOf(selectedEffort).takeIf { it >= 0 }
-            // A switch model (Qwen3: off/on) with no stored
-            // pick follows the app level, exactly as forSend
-            // does. The old fallback chose index 1, so the
-            // wheel showed On while Standard sent thinking
-            // off and the details line said Standard
-            // (user screenshot, 2026-12-28).
-            ?: if (modelLevels == listOf("off", "on")) {
-                if (level > 0) 1 else 0
-            } else {
-                modelLevels.indexOf("medium").takeIf { it >= 0 }
-                    ?: modelLevels.lastIndex.coerceAtMost(1)
-            }
-    } else {
-        level.coerceIn(0, 2)
-    }
-    val fallbackLabels = listOf(
-        stringResource(R.string.picker_thinking_standard),
-        stringResource(R.string.picker_thinking_harder),
-        stringResource(R.string.picker_thinking_deep),
-    )
-    val labels = if (ownLevels) {
-        modelLevels.map { level ->
-            thinkingLevelLabelRes(level)?.let { stringResource(it) }
-                ?: com.vibelocal.app.core.ThinkingLevels.label(level)
-        }
-    } else {
-        fallbackLabels
-    }
     // Virtual wheel position: wrapping from the last level to
     // the first (or back) continues through the slot in the
     // step's own direction instead of tweening through every
@@ -2029,24 +2006,7 @@ private fun ThinkingLevelWheel(
     )
     val animated = wheelAnim.value +
         (-dragOffsetPx / dragStepPx * 0.32f).coerceIn(-0.8f, 0.8f)
-    // LFM3's wheel stops are app token budgets, not native
-    // levels, so TalkBack hears the budget, not "Low".
-    val effortDescription = stringResource(
-        R.string.picker_thinking_effort_value,
-        if (ownLevels &&
-            com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
-        ) {
-            val b = com.vibelocal.app.core.ThinkingLevels
-                .budgetFor(modelLevels[selectedIndex], contextTokens)
-            if (b > 0) stringResource(
-                R.string.picker_thinking_budget_sub,
-                "%,d".format(java.util.Locale.US, b),
-            ) else stringResource(R.string.picker_thinking_off_sub)
-        } else {
-            labels[selectedIndex]
-        },
-    )
-    val budgets = listOf("2,048", "4,096", "8,192")
+    val effortDescription = description
     // One row: label (with its budget line under it) on the
     // left, the wheel beside it on the right — not below it.
     Row(
@@ -2081,22 +2041,9 @@ private fun ThinkingLevelWheel(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = stringResource(R.string.picker_thinking_effort),
+                text = title,
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
             )
-            val subtitle = if (ownLevels &&
-                com.vibelocal.app.core.ThinkingLevels.isLfm3Levels(modelLevels)
-            ) {
-                val b = com.vibelocal.app.core.ThinkingLevels
-                    .budgetFor(modelLevels[selectedIndex], contextTokens)
-                if (b > 0) stringResource(
-                    R.string.picker_thinking_budget_sub, "%,d".format(java.util.Locale.US, b),
-                ) else stringResource(R.string.picker_thinking_off_sub)
-            } else if (ownLevels) {
-                null
-            } else {
-                stringResource(R.string.picker_thinking_level_sub, budgets[level.coerceIn(0, 2)])
-            }
             subtitle?.let {
                 Text(
                     text = it,

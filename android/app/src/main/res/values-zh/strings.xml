@@ -619,6 +619,8 @@
     <string name="picker_thinking_deep">深度</string>
     <string name="picker_thinking_level_sub">每条回复最多 %1$s token。</string>
     <string name="picker_thinking_budget_sub">应用思考预算 %1$s token。</string>
+    <string name="picker_app_budget">应用思考预算</string>
+    <string name="picker_app_budget_value">应用思考预算：%1$s。点按切换到下一档。</string>
     <string name="picker_thinking_off_sub">思考已关闭。</string>
     <string name="thinking_level_off">关闭</string>
     <string name="thinking_level_none">无</string>

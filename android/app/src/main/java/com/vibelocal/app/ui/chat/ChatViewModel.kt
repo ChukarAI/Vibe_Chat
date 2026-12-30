@@ -235,16 +235,17 @@ data class ChatUiState(
      * or the native engine is unavailable.
      */
     val makers: Map<String, String?> = emptyMap(),
-    /** The SELECTED model's own thinking levels, detected
-     * from its GGUF chat template (e.g. low/medium/high, or
-     * the full LFM3 set off/minimal/low/medium/high/xhigh/max)
-     * — this drives the picker wheel, which belongs to the
-     * tapped row whether or not that model is loaded. Sending
-     * must NOT read this: it uses the loaded model's levels
-     * (see loadedThinkingLevels), or a level picked for one
-     * model would leak into another model's template. Empty =
-     * the model declares none and the wheel falls back to the
-     * app's Standard/Harder/Deep budgets. */
+    /** The SELECTED model's own native thinking levels,
+     * detected from its GGUF chat template (e.g.
+     * low/medium/high, or off/on for an enable_thinking
+     * switch such as LFM3) — this drives the picker wheel,
+     * which belongs to the tapped row whether or not that
+     * model is loaded. Sending must NOT read this: it uses
+     * the loaded model's levels (see loadedThinkingLevels),
+     * or a level picked for one model would leak into
+     * another model's template. Empty = the model declares
+     * no native level and no thinking row is shown (the Pro
+     * app-budget wheel is separate). */
     val modelThinkingLevels: List<String> = emptyList(),
     /** Where the models list above was read from — shown in the picker sheet when it is empty. */
     val modelsFolder: DataDirManager.ModelsFolderInfo? = null,
@@ -967,12 +968,11 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     /**
      * The generation settings as [proMode] should see them.
-     * Entering Pro restores the stored wheel pick; entering
-     * simple derives Standard/Harder from the switch and
-     * clears the effective effort, keeping the wheel pick
-     * stored for the return. A save from before the pick was
-     * stored separately is captured first when it plainly is
-     * one (Deep, or a model effort) so it is not lost.
+     * The native level pick stands in both modes. The app
+     * budget is Pro-only advanced: entering Pro restores the
+     * stored budget index, entering simple derives the
+     * internal cap size from the raise flag and captures a
+     * legacy budget pick first so it is not lost.
      * Idempotent, so loading a session can normalise through
      * it too.
      */
@@ -980,32 +980,25 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         generation: GenerationSettings,
         proMode: Boolean,
     ): GenerationSettings = if (proMode) {
-        if (generation.proThinkingLevel == null &&
-            generation.proReasoningEffort == null
-        ) {
+        if (generation.proThinkingLevel == null) {
             generation
         } else {
             generation.copy(
-                thinkingLevel = generation.proThinkingLevel
-                    ?: generation.thinkingLevel,
-                reasoningEffort = generation.proReasoningEffort,
+                thinkingLevel = generation.proThinkingLevel,
             )
         }
     } else {
         val captured = if (generation.proThinkingLevel == null &&
-            generation.proReasoningEffort == null &&
-            (generation.thinkingLevel > 1 || generation.reasoningEffort != null)
+            generation.thinkingLevel > 1
         ) {
             generation.copy(
                 proThinkingLevel = generation.thinkingLevel,
-                proReasoningEffort = generation.reasoningEffort,
             )
         } else {
             generation
         }
         captured.copy(
             thinkingLevel = if (generation.thinkHarder) 1 else 0,
-            reasoningEffort = null,
         )
     }
 
@@ -1718,12 +1711,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                 // model-row tap changing the loaded levels)
                 // change later rounds while the details line
                 // still reported the first round's level and
-                // sampling. The thinking metadata label is the
-                // app mode the user actually stands at
-                // (Standard/Harder/Deep), never the wire effort:
-                // Standard sends "off" to switch/level models
-                // and SDT forces thinking off, but neither makes
-                // the mode "Off" in the details line.
+                // sampling.
                 // Everyday Help light profile: cap reasoning
                 // only on simple turns. Tool turns keep full
                 // thinking so connector intelligence does not
@@ -1785,45 +1773,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
                         sent
                     }
                 }
-                // Canonical English, localised at display time
-                // (thinkingLevelLabelRes). A model with native
-                // levels (Qwen3 off/on) reports the level
-                // actually sent, never the app mode: the picker
-                // showed On while this line said Standard (user
-                // screenshot, 2026-12-28). LFM3 is the exception:
-                // its template only reads enable_thinking and
-                // low..max are app reasoning caps, so the label
-                // is the app token budget actually sent (the
-                // Everyday light cap included, already folded
-                // into sentGeneration), never a native-sounding
-                // level name; its off is the native switch and
-                // stays "off". Models with no declared levels
-                // keep the app mode, and SDT keeps the user's
-                // mode even though its wire effort above is
-                // forced off.
+                // Canonical English native level, localised
+                // at display time (thinkingLevelLabelRes): the
+                // level actually sent, never an app mode or
+                // budget. A model with no native level (and
+                // SDT, whose wire effort is forced off) stores
+                // no thinking label at all.
                 val loadedLevels = loadedThinkingLevels()
-                val sentEffort = sentGeneration.reasoningEffort
+                val sentThinkingLevel = sentGeneration.reasoningEffort
                     ?.takeIf { !sdt && it in loadedLevels }
-                val sentThinkingLevel = when {
-                    sentEffort == null -> null
-                    ThinkingLevels.isLfm3Levels(loadedLevels) &&
-                        sentEffort != "off" -> ThinkingLevels.budgetLabel(
-                        sentGeneration.reasoningBudgetTokens
-                            ?.takeIf { it > 0 }
-                            ?: ThinkingLevels.budgetFor(
-                                sentEffort, contextLimit(),
-                            ),
-                    )
-                    else -> sentEffort
-                } ?: listOf("Standard", "Harder", "Deep")[
-                        if (proModeAtSend) {
-                            generationAtSend.thinkingLevel.coerceIn(0, 2)
-                        } else if (generationAtSend.thinkHarder) {
-                            1
-                        } else {
-                            0
-                        }
-                    ]
                 if (activeGenerations[key] === active) {
                     updateStreaming(key) {
                         it.copy(
@@ -4441,66 +4399,35 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         persistCurrent()
     }
 
-    /**
-     * "Think harder" for this chat only: ON gives the model up to
-     * [GenerationSettings.THINK_HARDER_MAX_TOKENS] tokens per reply
-     * (default 1024) — see [GenerationSettings.forSend]. Session-only:
-     * the default preset is untouched, so a new chat starts in auto
-     * (OFF). Persisted with the session like the other generation
-     * settings.
-     */
-    fun setThinkHarder(enabled: Boolean) {
+    /** Native thinking level pick: [level] indexes the
+     * selected model's own declared levels and the chosen
+     * value is kept as reasoningEffort. It never touches the
+     * app budget index — that is the separate Pro control. */
+    fun setThinkingLevel(level: Int) {
+        val levels = _state.value.modelThinkingLevels
+        if (levels.isEmpty()) return
+        val idx = level.coerceIn(0, levels.lastIndex)
         _state.update {
-            // The switch alone decides in simple mode: level
-            // 0/1, no stored effort sent (forSend derives
-            // off/on from the switch). A stored Pro pick —
-            // Deep included — is captured, not overwritten,
-            // so returning to Pro restores it; it must not
-            // leak into a simple send meanwhile.
-            val captured = generationForMode(
-                it.generation.copy(thinkHarder = enabled),
-                proMode = false,
-            )
-            it.copy(generation = captured)
+            it.copy(generation = it.generation.copy(
+                reasoningEffort = levels[idx],
+                proReasoningEffort = levels[idx],
+            ))
         }
         persistCurrent()
     }
 
-    /** Advanced thinking level. When the model declares its own
-     * levels, [level] indexes those and the chosen value is kept
-     * as reasoningEffort; the 0..2 budget index follows the
-     * position so the token budget still scales. Without model
-     * levels it is 0 Standard, 1 Harder, 2 Deep. */
-    fun setThinkingLevel(level: Int) {
-        val levels = _state.value.modelThinkingLevels
-        if (levels.isNotEmpty()) {
-            val idx = level.coerceIn(0, levels.lastIndex)
-            val budgetIdx = when {
-                levels.size == 1 -> 0
-                idx == 0 -> 0
-                idx >= levels.lastIndex - 1 -> 2
-                else -> 1
-            }
-            _state.update {
-                it.copy(generation = it.generation.copy(
-                    thinkingLevel = budgetIdx,
-                    thinkHarder = budgetIdx > 0,
-                    reasoningEffort = levels[idx],
-                    proThinkingLevel = budgetIdx,
-                    proReasoningEffort = levels[idx],
-                ))
-            }
-        } else {
-            val clamped = level.coerceIn(0, 2)
-            _state.update {
-                it.copy(generation = it.generation.copy(
-                    thinkingLevel = clamped,
-                    thinkHarder = clamped > 0,
-                    reasoningEffort = null,
-                    proThinkingLevel = clamped,
-                    proReasoningEffort = null,
-                ))
-            }
+    /** Pro-only advanced app token budget: 0 Standard,
+     * 1 Harder, 2 Deep. Sizes the internal safety cap and
+     * per-reply token room; it is not a thinking level and
+     * is never sent as one. */
+    fun setAppBudgetLevel(level: Int) {
+        val clamped = level.coerceIn(0, 2)
+        _state.update {
+            it.copy(generation = it.generation.copy(
+                thinkingLevel = clamped,
+                thinkHarder = clamped > 0,
+                proThinkingLevel = clamped,
+            ))
         }
         persistCurrent()
     }

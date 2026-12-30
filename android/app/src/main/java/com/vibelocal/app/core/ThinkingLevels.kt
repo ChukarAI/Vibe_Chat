@@ -2,50 +2,28 @@ package com.vibelocal.app.core
 
 /**
  * A model's own thinking levels, detected from its GGUF metadata
- * and embedded chat template — never invented, with one named
- * exception: the LFM3 set below is an app budget scale, not a
- * native level set, and is labelled as a token budget wherever
- * it is reported. Some templates
+ * and embedded chat template — never invented. Some templates
  * take a `reasoning_effort` variable with named levels (the
  * harmony-style templates spell out low / medium / high); when
  * the template or metadata names such levels, the picker wheel
  * shows the model's own labels and the chosen value is sent to
- * the server. Otherwise the caller falls back to the app's
- * Standard / Harder / Deep budgets.
+ * the server. A template with only an `enable_thinking` switch
+ * (LFM3 included) is exactly off/on. A model declaring neither
+ * gets no thinking control at all: the app token cap below is
+ * an internal safety limit, never shown as a level.
  */
 object ThinkingLevels {
     /** Canonical order, weakest first. */
     val ORDER = listOf("none", "minimal", "low", "medium", "high", "xhigh", "max")
 
     /**
-     * LFM3 family levels: the full set, not only the four
-     * benchmarked ones (off / low / medium / high). The LFM3
-     * chat template itself only reads the `enable_thinking`
-     * switch (verified in the model's chat_template.jinja), so
-     * the levels are realised the way they are measured: off =
-     * enable_thinking false, every other level = thinking on
-     * with a llama-server `reasoning_budget_tokens` cap.
-     * Budgets match the measured mode definitions, which are
-     * defined per context tier — the 22,528-token max budget is
-     * the 32k-context definition, not a budget that fits the
-     * app's default 4,096-token window. [budgetFor] therefore
-     * takes the loaded context and returns that tier's budget,
-     * so every level stays distinct and reachable at the
-     * context the model was actually loaded with.
-     */
-    val LFM3_LEVELS = listOf("off", "minimal", "low", "medium", "high", "xhigh", "max")
-
-    fun isLfm3Levels(levels: List<String>): Boolean = levels == LFM3_LEVELS
-
-    /**
-     * Reasoning-token budget for an LFM3 [level] at a loaded
-     * context of [contextTokens]: the measured tier table
-     * (32k / 24k / 16k / 8k / below), capped so the budget plus
-     * a 1,024-token answer and a minimal prompt still fit the
-     * window. At the default 4,096 context the levels are
-     * 256 / 512 / 1,024 / 1,536 / 2,048 / 2,560 — distinct,
-     * where the fixed 32k table put medium and above beyond
-     * the whole window. Unknown level = 0.
+     * Internal reasoning-token safety cap for a native [level]
+     * at a loaded context of [contextTokens]. This is never a
+     * level the user picks or sees: it only stops a native
+     * on/high from spending the whole reply inside <think>.
+     * The tier table keeps the cap distinct per native level
+     * and fitted to the window (budget plus a 1,024-token
+     * answer and a minimal prompt). Unknown level = 0.
      */
     fun budgetFor(level: String, contextTokens: Int): Int {
         if (level == "off") return 0
@@ -91,12 +69,12 @@ object ThinkingLevels {
      *    near the variable — not from bare words in prose.
      * 2. Metadata / generation_config values under reasoning,
      *    thinking or effort keys naming levels.
-     * 3. LFM3 family: full budget-realised set (above).
-     * 4. `enable_thinking` switch only: exactly off/on.
-     * 5. A thinking-budget variable (`thinking_budget`,
+     * 3. `enable_thinking` switch only: exactly off/on. This
+     *    covers LFM3: its template reads no effort variable,
+     *    so off/on is its whole native set.
+     * 4. A thinking-budget variable (`thinking_budget`,
      *    `reasoning_budget`) with no named levels, or nothing
-     *    declared: empty, and the caller falls back to the app's
-     *    Standard / Harder / Deep token budgets.
+     *    declared: empty — no native level, no control shown.
      * The GGUF embedded template is the same template
      * llama-server reports via /props and renders with, so
      * parsing it covers the server template without a round trip.
@@ -134,28 +112,17 @@ object ThinkingLevels {
             }
         }
         if (metaFound.size >= 2) return metaFound.toList()
-        val id = identity.lowercase().replace("-", "").replace("_", "").replace(" ", "")
-        // Voltron is an LFM3-1.7B finetune (Akahsizrr) with
-        // the same template/switch, so it gets the same
-        // budget-realised level set as its base.
-        if (("lfm3" in id || "voltron" in id) && "enable_thinking" in lower) return LFM3_LEVELS
         if ("enable_thinking" in lower) return listOf("off", "on")
-        // Budget variable or nothing declared: caller fallback.
+        // Budget variable or nothing declared: no native level.
         return emptyList()
     }
 
     /**
-     * Canonical stored label for a budget-realised level: the
-     * app token budget actually sent, e.g. "budget:512". LFM3's
-     * template only reads enable_thinking, so reporting "Low"
-     * in message details would present an app cap as a native
-     * model level. Display code parses this back and localises
-     * it as an app thinking budget. Off stays "off": that one
-     * is the model's native switch.
+     * Token count from a legacy stored "budget:<tokens>" label
+     * (messages sent before native-only levels, when LFM3's
+     * app cap was reported as a budget), null for any other
+     * label. Display-only; nothing writes these any more.
      */
-    fun budgetLabel(budgetTokens: Int): String = "budget:$budgetTokens"
-
-    /** Token count from a [budgetLabel], null for any other label. */
     fun budgetLabelTokens(stored: String): Int? =
         stored.removePrefix("budget:")
             .takeIf { stored.startsWith("budget:") }

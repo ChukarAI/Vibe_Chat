@@ -625,6 +625,8 @@
     <string name="picker_thinking_deep">عمیق</string>
     <string name="picker_thinking_level_sub">تا %1$s توکن برای هر پاسخ.</string>
     <string name="picker_thinking_budget_sub">بودجه اندیشیدن اپ %1$s توکن.</string>
+    <string name="picker_app_budget">بودجه اندیشیدن اپ</string>
+    <string name="picker_app_budget_value">بودجه اندیشیدن اپ: %1$s. برای بودجه بعدی بزن.</string>
     <string name="picker_thinking_off_sub">اندیشیدن خاموشه.</string>
     <string name="thinking_level_off">خاموش</string>
     <string name="thinking_level_none">هیچ</string>
