@@ -122,11 +122,23 @@ private fun directNeeds(text: String): PromptContextNeeds {
     if (containsAny(
             text,
             "search the web", "search online", "search the internet",
+            "search on the internet", "search in the internet",
+            "search on internet", "search in internet",
+            "search on the web", "search in the web",
+            "browse the internet", "browse the web", "browse online",
+            "can you browse", "could you browse",
+            "internet access", "access the internet",
+            "access to the internet", "online access",
+            "search google", "google it", "google this",
             "look it up online", "look this up", "latest news",
             "current news", "today s news", "weather today",
             "weather tomorrow", "current price", "price today",
             "read this page", "open this link", "http://", "https://",
             "سرچ کن", "جستجو کن", "تو اینترنت", "در اینترنت", "آنلاین بگرد",
+            "جستجو در اینترنت", "جست و جو در اینترنت",
+            "سرچ در اینترنت", "سرچ تو اینترنت", "اینترنت سرچ",
+            "با مرورگر سرچ", "با مرورگرم سرچ", "تو مرورگر سرچ",
+            "مرورگر اینترنت", "دسترسی به اینترنت",
             "آخرین خبر", "خبرهای امروز", "آب و هوا", "هوا چطوره",
             "هوای امروز",
             "هوای فردا", "قیمت امروز", "قیمت الان", "آخرین قیمت",
@@ -135,7 +147,34 @@ private fun directNeeds(text: String): PromptContextNeeds {
             "جست و جو کن", "اینترنت رو بگرد", "وب رو بگرد",
             "تو وب", "در وب", "لینک رو باز کن", "لینک را باز کن",
             "این سایت", "صفحه وب", "آب و هوای", "هواشناسی",
-        )
+        ) ||
+        // The exact phone phrasing that missed (2026-12-31):
+        // "can you do a search on the internet with my
+        // internet browser?" matched no fixed phrase, so no
+        // web tool and no unavailable-connector note reached
+        // the model and it denied access outright. Word order
+        // around search/internet/browser varies too much for
+        // phrases alone; these stay anchored to a search or
+        // browse verb so writing about browsers admits nothing.
+        Regex(
+            "\\bsearch\\b.{0,24}\\b(on|in|using|with|via)\\b" +
+                ".{0,24}\\b(internet|web|browser|online)\\b",
+        ).containsMatchIn(text) ||
+        Regex(
+            "\\b(browse|search|google)\\b.{0,16}" +
+                "\\b(internet|web|online)\\b",
+        ).containsMatchIn(text) ||
+        Regex(
+            "\\b(internet|web) browser\\b.{0,32}" +
+                "\\b(search|browse|look up)\\b",
+        ).containsMatchIn(text) ||
+        Regex(
+            "\\b(search|browse|look up)\\b.{0,32}" +
+                "\\b(internet|web) browser\\b",
+        ).containsMatchIn(text) ||
+        Regex(
+            "\\bbrowser\\b.{0,24}\\b(search|browse|look up)\\b",
+        ).containsMatchIn(text)
     ) connectors += PromptConnector.WEB
 
     if (containsAny(

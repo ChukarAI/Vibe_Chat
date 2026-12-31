@@ -609,8 +609,13 @@ class DeviceTools(
             }
             return "Connector access, only because the user asked " +
                 "about it: $statuses. Answer that question " +
-                "briefly; do not claim access that is off or " +
-                "not permitted."
+                "briefly and include Browser & search; do not " +
+                "claim access that is off or not permitted. " +
+                "Browser & search, when available, searches " +
+                "the public web inside Vibe Chat after the " +
+                "user Allows each search; it does not open or " +
+                "control the user's personal browser app, " +
+                "history or logins."
         }
         val unavailable = DeviceTool.entries.filter {
             it.promptConnector in needs.connectors &&
@@ -658,8 +663,36 @@ class DeviceTools(
                 ". Do not say you cannot access these; " +
                 "use the tool and answer from its result."
         }
+        // "With my internet browser" (2026-12-31): the model
+        // denied web access outright. The connector is not
+        // the user's browser app, and a capability question
+        // with no topic must not invent a query to search.
+        val webNote = when {
+            DeviceTool.WEB in granted ->
+                "Browser & search is ON: you can search the " +
+                    "public web inside Vibe Chat, and the " +
+                    "user Allows each search first. It does " +
+                    "not open or control the user's personal " +
+                    "browser app, history or logins. If the " +
+                    "user only asked whether you can search " +
+                    "or browse and gave no topic or URL, say " +
+                    "yes and ask what to search; do not " +
+                    "invent a query or call the tool yet. " +
+                    "If a topic or URL was given, call " +
+                    "web_search or web_fetch."
+            DeviceTool.WEB in unavailable ->
+                "Browser & search is off, so you cannot " +
+                    "search yet. Tell the user to turn on " +
+                    "Browser & search in Connectors; after " +
+                    "that you can search the public web " +
+                    "inside Vibe Chat with their Allow per " +
+                    "search. It still would not open or " +
+                    "control their personal browser app, " +
+                    "history or logins."
+            else -> null
+        }
         if (unavailable.isEmpty()) {
-            return listOfNotNull(galleryNote, gridNote)
+            return listOfNotNull(galleryNote, webNote, gridNote)
                 .joinToString(" ").ifBlank { null }
         }
         val details = unavailable.joinToString("; ") {
@@ -675,7 +708,8 @@ class DeviceTools(
             "access is needed, ask the user to connect or " +
             "permit it in Connectors. Never claim you " +
             "accessed it."
-        return listOfNotNull(note, galleryNote, gridNote).joinToString(" ")
+        return listOfNotNull(note, galleryNote, webNote, gridNote)
+            .joinToString(" ")
     }
 
     private fun connectorStatus(tool: DeviceTool): String = when {

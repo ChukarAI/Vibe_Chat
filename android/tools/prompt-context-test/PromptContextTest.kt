@@ -73,6 +73,45 @@ fun main() {
         PromptConnector.WEB in
             promptContextNeeds("Search the web for the latest news").connectors,
     )
+    // Exact phone phrasing that denied access (2026-12-31):
+    // no fixed phrase matched, so neither the tool nor the
+    // off-connector note reached the model.
+    check(
+        "search on internet with browser admits web",
+        PromptConnector.WEB in promptContextNeeds(
+            "can you do a search on the internet with my " +
+                "internet browser ?",
+            previousUserText = "can you use connectors in this app?",
+        ).connectors,
+    )
+    for (webText in listOf(
+        "Can you search on the internet for chukars?",
+        "Search in the web for today's price",
+        "Use my browser to search for this",
+        "Can you browse the internet?",
+        "Do you have internet access?",
+        "با مرورگرم سرچ کن قیمت دلار چنده",
+        "جستجو در اینترنت درباره کبک",
+    )) check(
+        "web trigger $webText",
+        PromptConnector.WEB in promptContextNeeds(webText).connectors,
+    )
+    check(
+        "binary search is not web",
+        PromptConnector.WEB !in
+            promptContextNeeds("Explain binary search simply.").connectors,
+    )
+    check(
+        "searching photos is not web",
+        PromptConnector.WEB !in
+            promptContextNeeds("Search my photos for a beach").connectors,
+    )
+    check(
+        "writing about browser history is not web",
+        PromptConnector.WEB !in promptContextNeeds(
+            "Write an essay about internet browser history",
+        ).connectors,
+    )
     check(
         "files request",
         PromptConnector.FILES in
