@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">فشل الملف الذي تم تنزيله في فحص السلامة</string>
     <string name="error_cause_download_interrupted">انقطع التنزيل؛ وتم الاحتفاظ بالملف الجزئي</string>
     <string name="error_cause_unknown">سبب غير معروف</string>
+    <string name="error_cause_tucy_tokenizer">ملف مُرمِّز Tucy مفقود</string>
+    <string name="error_cause_tucy_runner">تعذّر على محرك Tucy تحميل هذا الملف؛ تحقق من اكتمال التنزيل</string>
+    <string name="error_cause_model_corrupt">يبدو ملف النموذج ناقصًا أو تالفًا؛ نزّله من جديد</string>
     <string name="common_not_available">غير متاح</string>
     <string name="tender_card_show_actions">إظهار الإجراءات</string>
     <string name="tender_card_show_details">إظهار التفاصيل</string>

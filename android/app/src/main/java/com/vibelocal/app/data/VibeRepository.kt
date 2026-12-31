@@ -186,7 +186,7 @@ class VibeRepository(
                 .put("sdt.container", true)
                 .put(
                     "tucy.loops_default",
-                    tucyChat.phoneConfigLoops(path) ?: 2,
+                    tucyChat.phoneConfigLoops(path) ?: TucyChatRunner.DEFAULT_LOOPS,
                 )
             if (config.isFile) {
                 runCatching {

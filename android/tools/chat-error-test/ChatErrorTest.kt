@@ -96,6 +96,15 @@ fun main() {
         KnownError.NETWORK)
     check("unknown stays unknown", classifyKnownError("chat template not supported") ==
         KnownError.UNKNOWN)
+    check("tucy tokenizer missing", classifyKnownError(
+        "Tucy needs tokenizer.json beside the .sdt file") ==
+        KnownError.TUCY_TOKENIZER_MISSING)
+    check("tucy runner exited", classifyKnownError(
+        "Tucy runner exited during load (exit 1): tucy chat failed: bad file") ==
+        KnownError.TUCY_RUNNER_FAILED)
+    check("model corrupt", classifyKnownError(
+        "unexpected end of file while reading tensor") ==
+        KnownError.MODEL_FILE_CORRUPT)
 
     println("chat-error-check: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)

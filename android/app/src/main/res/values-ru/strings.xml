@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">скачанный файл не прошёл проверку целостности</string>
     <string name="error_cause_download_interrupted">загрузка прервана; частичный файл сохранён</string>
     <string name="error_cause_unknown">неизвестная причина</string>
+    <string name="error_cause_tucy_tokenizer">отсутствует файл токенизатора Tucy</string>
+    <string name="error_cause_tucy_runner">движок Tucy не смог загрузить этот файл; проверьте, что загрузка завершена</string>
+    <string name="error_cause_model_corrupt">файл модели выглядит неполным или повреждённым; загрузите его снова</string>
     <string name="common_not_available">н/д</string>
     <string name="tender_card_show_actions">Показать действия</string>
     <string name="tender_card_show_details">Показать подробности</string>

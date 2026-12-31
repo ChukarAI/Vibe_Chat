@@ -39,6 +39,9 @@
     <string name="error_cause_download_integrity">the downloaded file failed its integrity check</string>
     <string name="error_cause_download_interrupted">the download was interrupted; the partial file was kept</string>
     <string name="error_cause_unknown">unknown cause</string>
+    <string name="error_cause_tucy_tokenizer">Tucy's tokenizer file is missing</string>
+    <string name="error_cause_tucy_runner">the Tucy engine could not load this file; check the download is complete</string>
+    <string name="error_cause_model_corrupt">the model file looks incomplete or damaged; download it again</string>
     <string name="common_not_available">n/a</string>
     <string name="tender_card_show_actions">Show actions</string>
     <string name="tender_card_show_details">Show details</string>

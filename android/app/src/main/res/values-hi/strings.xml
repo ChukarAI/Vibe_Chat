@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">डाउनलोड की गई फ़ाइल अखंडता जाँच में विफल रही</string>
     <string name="error_cause_download_interrupted">डाउनलोड बाधित हुआ; आंशिक फ़ाइल रखी गई</string>
     <string name="error_cause_unknown">अज्ञात कारण</string>
+    <string name="error_cause_tucy_tokenizer">Tucy की टोकनाइज़र फ़ाइल गायब है</string>
+    <string name="error_cause_tucy_runner">Tucy इंजन यह फ़ाइल लोड नहीं कर सका; जाँचें कि डाउनलोड पूरा है</string>
+    <string name="error_cause_model_corrupt">मॉडल फ़ाइल अधूरी या क्षतिग्रस्त लगती है; उसे फिर से डाउनलोड करें</string>
     <string name="common_not_available">उपलब्ध नहीं</string>
     <string name="tender_card_show_actions">कार्रवाइयाँ दिखाएँ</string>
     <string name="tender_card_show_details">विवरण दिखाएँ</string>

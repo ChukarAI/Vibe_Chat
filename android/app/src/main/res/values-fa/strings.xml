@@ -39,6 +39,9 @@
     <string name="error_cause_download_integrity">پرونده بارگیری‌شده در بررسی درستی رد شد</string>
     <string name="error_cause_download_interrupted">بارگیری بریده شد؛ پرونده نیمه‌کاره نگه داشته شد</string>
     <string name="error_cause_unknown">دلیل ناشناخته</string>
+    <string name="error_cause_tucy_tokenizer">پرونده توکنایزر Tucy نیست</string>
+    <string name="error_cause_tucy_runner">موتور Tucy این پرونده را بارگذاری نکرد؛ کامل بودن بارگیری را بررسی کن</string>
+    <string name="error_cause_model_corrupt">پرونده مدل ناقص یا آسیب‌دیده است؛ دوباره بارگیری‌اش کن</string>
     <string name="common_not_available">—</string>
     <string name="tender_card_show_actions">نشان دادن عملیات</string>
     <string name="tender_card_show_details">نشان دادن جزئیات</string>

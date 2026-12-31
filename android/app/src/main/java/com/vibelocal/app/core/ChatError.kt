@@ -57,6 +57,9 @@ enum class KnownError {
     DOWNLOAD_NOT_FOUND,
     DOWNLOAD_INTEGRITY,
     DOWNLOAD_INTERRUPTED,
+    TUCY_TOKENIZER_MISSING,
+    TUCY_RUNNER_FAILED,
+    MODEL_FILE_CORRUPT,
     UNKNOWN,
 }
 
@@ -91,6 +94,25 @@ fun classifyKnownError(raw: String): KnownError {
             l.contains("too many redirects") ||
             l.contains("content-range") ->
             KnownError.DOWNLOAD_INTERRUPTED
+        // Tucy .sdt load shapes (2026-12-31: a lone .sdt file
+        // failed with only "unknown cause" because none of
+        // these matched a known cause).
+        l.contains("tokenizer") &&
+            (l.contains("not found") || l.contains("missing") ||
+                l.contains("needs")) ->
+            KnownError.TUCY_TOKENIZER_MISSING
+        l.contains("tucy") &&
+            (l.contains("not packaged") ||
+                l.contains("exited during load") ||
+                l.contains("ended mid-reply") ||
+                l.contains("not running") ||
+                l.contains("chat failed") ||
+                l.contains("reported an error")) ->
+            KnownError.TUCY_RUNNER_FAILED
+        l.contains("truncated") || l.contains("unexpected end") ||
+            l.contains("invalid magic") || l.contains("bad magic") ||
+            l.contains("corrupt") ->
+            KnownError.MODEL_FILE_CORRUPT
         l.contains("no such file") || l.contains("file not found") ||
             l.contains("model file") && l.contains("missing") ||
             l.contains("failed to open") && l.contains("gguf") ->

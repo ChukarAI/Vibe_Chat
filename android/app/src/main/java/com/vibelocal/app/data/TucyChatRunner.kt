@@ -14,6 +14,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPInputStream
 
 /**
  * Normal-chat backend for raw `.sdt` Tucy containers.
@@ -32,9 +33,13 @@ import java.util.concurrent.TimeUnit
  *
  * Loop count: `n_recurrent_loops` from `phone_config.json`
  * beside the model file is the default (user decision,
- * 2026-12-31); without that file the runner's own fallback
- * applies and is reported as 2 here. The tokenizer is
- * `tokenizer.json` beside the model, as in the phone package.
+ * 2026-12-31); without that file the phone package default
+ * (loop4) applies. The tokenizer is `tokenizer.json` beside
+ * the model when present, as in the phone package; a lone
+ * `.sdt` file (the usual phone download, 2026-12-31 load
+ * failure) falls back to the package tokenizer bundled in
+ * the app (`assets/tucy/tokenizer.json.gz`, extracted once
+ * to filesDir), so the model loads as one file like a GGUF.
  * Sampling is the package default (greedy, repetition penalty
  * 1.05, stop ids 11/13) baked into the runner; app sampling
  * fields other than a token cap are not forwarded, because
@@ -54,7 +59,7 @@ class TucyChatRunner(private val context: Context) {
         private set
 
     @Volatile
-    var loops: Int = 2
+    var loops: Int = DEFAULT_LOOPS
         private set
 
     @Volatile
@@ -68,8 +73,23 @@ class TucyChatRunner(private val context: Context) {
     @Volatile
     private var pinnedBigCores: Boolean = false
 
+    /** Last stderr line that is an actual error, not the
+     *  runner's `[tucy-chat] model=...` banner: a killed or
+     *  OOMed runner otherwise reports its banner as the cause
+     *  and the UI can only say "unknown cause". */
     @Volatile
-    private var lastStderr: String = ""
+    private var lastErrorStderr: String = ""
+
+    /** True while [start] is waiting for the loaded line. */
+    @Volatile
+    private var starting: Boolean = false
+
+    /** [stop] landed while [start] was in flight (picker
+     *  Cancel): the load must report "load cancelled by
+     *  user", which the picker suppresses, not a failure
+     *  banner (2026-12-31 screenshot). */
+    @Volatile
+    private var cancelRequested: Boolean = false
 
     /** System line the resident process was spawned with. */
     private var spawnedSystem: String? = null
@@ -110,6 +130,21 @@ class TucyChatRunner(private val context: Context) {
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> {
         stop()
+        cancelRequested = false
+        starting = true
+        try {
+            return startLocked(path, nThreads, system, onStage)
+        } finally {
+            starting = false
+        }
+    }
+
+    private fun startLocked(
+        path: String,
+        nThreads: Int?,
+        system: String?,
+        onStage: ((String) -> Unit)?,
+    ): Result<Unit> {
         val binary = binaryFile()
         if (!binary.exists()) {
             return Result.failure(
@@ -123,17 +158,20 @@ class TucyChatRunner(private val context: Context) {
         if (!model.isFile) {
             return Result.failure(IOException("Model file not found: $path"))
         }
-        val tokenizer = File(model.parentFile, "tokenizer.json")
-        if (!tokenizer.isFile) {
-            return Result.failure(
+        val besideTokenizer = File(model.parentFile, "tokenizer.json")
+        val tokenizer = if (besideTokenizer.isFile) {
+            besideTokenizer
+        } else {
+            bundledTokenizer() ?: return Result.failure(
                 IOException(
-                    "Tucy needs tokenizer.json beside the .sdt " +
-                        "file (the phone package layout).",
+                    "Tucy tokenizer missing: no tokenizer.json " +
+                        "beside the .sdt file and the bundled " +
+                        "tokenizer could not be extracted.",
                 ),
             )
         }
         val useThreads = (nThreads ?: 2).coerceIn(1, 8)
-        val useLoops = phoneConfigLoops(path) ?: 2
+        val useLoops = phoneConfigLoops(path) ?: DEFAULT_LOOPS
         val args = mutableListOf(
             binary.absolutePath,
             path,
@@ -141,6 +179,7 @@ class TucyChatRunner(private val context: Context) {
             "--threads", useThreads.toString(),
             "--loops", useLoops.toString(),
             "--max-new", MAX_NEW_TOKENS.toString(),
+            "--tokenizer", tokenizer.absolutePath,
         )
         if (!system.isNullOrBlank()) {
             args += listOf("--system", system)
@@ -159,7 +198,7 @@ class TucyChatRunner(private val context: Context) {
         reader = BufferedReader(
             InputStreamReader(proc.inputStream, Charsets.UTF_8),
         )
-        lastStderr = ""
+        lastErrorStderr = ""
         pinnedBigCores = false
         val loadedLatch = CountDownLatch(1)
         stderrThread = Thread {
@@ -168,7 +207,13 @@ class TucyChatRunner(private val context: Context) {
                     InputStreamReader(proc.errorStream, Charsets.UTF_8),
                 ).forEachLine { line ->
                     android.util.Log.i("VibeTucyChat", line)
-                    if (line.isNotBlank()) lastStderr = line
+                    if (line.isNotBlank()) {
+                        if (!line.startsWith("[tucy-chat] model=") &&
+                            !line.contains("[tucy-chat] loaded")
+                        ) {
+                            lastErrorStderr = line
+                        }
+                    }
                     if (line.contains("[tucy-chat] loaded")) {
                         pinnedBigCores = line.contains("pinned=6,7")
                         loadedLatch.countDown()
@@ -185,9 +230,21 @@ class TucyChatRunner(private val context: Context) {
         }
         onStage?.invoke("loading")
         val signalled = loadedLatch.await(LOAD_TIMEOUT_SECS, TimeUnit.SECONDS)
-        if (!signalled || !proc.isAlive) {
-            val reason = lastStderr.takeIf { it.isNotBlank() }
-                ?: "Tucy runner exited during load."
+        if (!signalled || !proc.isAlive || cancelRequested) {
+            if (cancelRequested) {
+                stop()
+                return Result.failure(
+                    IOException("load cancelled by user"),
+                )
+            }
+            val exit = runCatching { proc.exitValue() }.getOrNull()
+            val detail = lastErrorStderr.takeIf { it.isNotBlank() }
+            val reason = buildString {
+                append("Tucy runner exited during load")
+                if (exit != null) append(" (exit ").append(exit).append(")")
+                if (detail != null) append(": ").append(detail)
+                append(".")
+            }
             stop()
             return Result.failure(IOException(reason))
         }
@@ -204,6 +261,7 @@ class TucyChatRunner(private val context: Context) {
     /** Kill the resident runner (unload / cancel load / stop
      *  generation). The next chat turn needs a fresh load. */
     fun stop() {
+        if (starting) cancelRequested = true
         val proc = process
         process = null
         loadedPath = null
@@ -332,7 +390,7 @@ class TucyChatRunner(private val context: Context) {
         while (true) {
             val line = input.readLine()
                 ?: throw IOException(
-                    lastStderr.takeIf { it.isNotBlank() }
+                    lastErrorStderr.takeIf { it.isNotBlank() }
                         ?: "Tucy runner ended mid-reply.",
                 )
             if (line.isBlank()) continue
@@ -416,7 +474,47 @@ class TucyChatRunner(private val context: Context) {
         }
     }
 
+    /**
+     * The phone package tokenizer bundled in the app, extracted
+     * once to filesDir. A `.sdt` file on the phone usually
+     * arrives alone (parts download), without the package
+     * sidecars; requiring `tokenizer.json` beside it made the
+     * normal model list load fail. Returns null when the asset
+     * cannot be extracted intact.
+     */
+    private fun bundledTokenizer(): File? {
+        val dir = File(context.filesDir, "tucy")
+        val out = File(dir, "tokenizer.json")
+        if (out.isFile && out.length() == TOKENIZER_BYTES) return out
+        return runCatching {
+            dir.mkdirs()
+            val tmp = File(dir, "tokenizer.json.tmp")
+            context.assets.open("tucy/tokenizer.json.gz").use { raw ->
+                GZIPInputStream(raw).use { input ->
+                    tmp.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+            }
+            check(tmp.length() == TOKENIZER_BYTES) {
+                "bundled tokenizer extracted truncated"
+            }
+            if (out.exists()) out.delete()
+            check(tmp.renameTo(out)) { "bundled tokenizer rename failed" }
+            out
+        }.getOrNull()
+    }
+
     companion object {
+        /** Phone package loop default (`phone_config.json`
+         *  `n_recurrent_loops`) when no config sits beside
+         *  the model file. */
+        const val DEFAULT_LOOPS = 4
+
+        /** Exact size of the bundled package tokenizer.json
+         *  (sha256 623c3456...b7, staging package
+         *  2026-12-29); extraction must reproduce it. */
+        private const val TOKENIZER_BYTES = 17_077_484L
         /** Runner per-turn generation cap; the app token cap
          *  can only stop earlier (by killing the runner). */
         const val MAX_NEW_TOKENS = 512

@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">ダウンロードしたファイルの整合性チェックに失敗しました</string>
     <string name="error_cause_download_interrupted">ダウンロードが中断されました。部分ファイルは保持されています</string>
     <string name="error_cause_unknown">不明な原因</string>
+    <string name="error_cause_tucy_tokenizer">Tucyのトークナイザーファイルがありません</string>
+    <string name="error_cause_tucy_runner">Tucyエンジンがこのファイルを読み込めませんでした。ダウンロードが完了しているか確認してください</string>
+    <string name="error_cause_model_corrupt">モデルファイルが不完全か破損しているようです。再度ダウンロードしてください</string>
     <string name="common_not_available">n/a</string>
     <string name="tender_card_show_actions">アクションを表示</string>
     <string name="tender_card_show_details">詳細を表示</string>

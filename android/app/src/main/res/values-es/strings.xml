@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">el archivo descargado no superó la comprobación de integridad</string>
     <string name="error_cause_download_interrupted">la descarga se interrumpió; se conservó el archivo parcial</string>
     <string name="error_cause_unknown">causa desconocida</string>
+    <string name="error_cause_tucy_tokenizer">falta el archivo tokenizador de Tucy</string>
+    <string name="error_cause_tucy_runner">el motor de Tucy no pudo cargar este archivo; comprueba que la descarga esté completa</string>
+    <string name="error_cause_model_corrupt">el archivo del modelo parece incompleto o dañado; descárgalo de nuevo</string>
     <string name="common_not_available">n/d</string>
     <string name="tender_card_show_actions">Mostrar acciones</string>
     <string name="tender_card_show_details">Mostrar detalles</string>

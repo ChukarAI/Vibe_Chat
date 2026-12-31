@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">下载的文件未通过完整性检查</string>
     <string name="error_cause_download_interrupted">下载已中断；部分文件已保留</string>
     <string name="error_cause_unknown">未知原因</string>
+    <string name="error_cause_tucy_tokenizer">缺少 Tucy 的分词器文件</string>
+    <string name="error_cause_tucy_runner">Tucy 引擎无法加载此文件；请检查下载是否完整</string>
+    <string name="error_cause_model_corrupt">模型文件似乎不完整或已损坏；请重新下载</string>
     <string name="common_not_available">无</string>
     <string name="tender_card_show_actions">显示操作</string>
     <string name="tender_card_show_details">显示详情</string>

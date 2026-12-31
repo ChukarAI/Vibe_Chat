@@ -33,6 +33,9 @@
     <string name="error_cause_download_integrity">die heruntergeladene Datei hat die Integritätsprüfung nicht bestanden</string>
     <string name="error_cause_download_interrupted">der Download wurde unterbrochen; die Teildatei wurde behalten</string>
     <string name="error_cause_unknown">unbekannte Ursache</string>
+    <string name="error_cause_tucy_tokenizer">Die Tokenizer-Datei von Tucy fehlt</string>
+    <string name="error_cause_tucy_runner">Die Tucy-Engine konnte diese Datei nicht laden; prüfe, ob der Download vollständig ist</string>
+    <string name="error_cause_model_corrupt">Die Modelldatei wirkt unvollständig oder beschädigt; lade sie erneut herunter</string>
     <string name="common_not_available">k. A.</string>
     <string name="tender_card_show_actions">Aktionen anzeigen</string>
     <string name="tender_card_show_details">Details anzeigen</string>

@@ -27,6 +27,10 @@ fun localizedErrorCause(context: Context, raw: String?): String {
         KnownError.CONTEXT_OVERFLOW -> R.string.chat_error_context_full
         KnownError.LENGTH_LIMIT -> R.string.chat_error_length
         KnownError.IMAGE_UNSUPPORTED -> R.string.chat_error_image_unsupported
+        KnownError.TUCY_TOKENIZER_MISSING ->
+            R.string.error_cause_tucy_tokenizer
+        KnownError.TUCY_RUNNER_FAILED -> R.string.error_cause_tucy_runner
+        KnownError.MODEL_FILE_CORRUPT -> R.string.error_cause_model_corrupt
         KnownError.UNKNOWN -> R.string.error_cause_unknown
     }
     return context.getString(res)
