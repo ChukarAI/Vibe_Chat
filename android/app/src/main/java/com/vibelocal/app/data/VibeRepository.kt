@@ -272,6 +272,19 @@ class VibeRepository(
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
+            // Raw .sdt containers run through the packaged Tucy
+            // runner (Settings, Performance test), not the chat
+            // server, which only serves GGUF. Fail with the real
+            // reason instead of a GGUF parse error.
+            if (path.endsWith(".sdt", ignoreCase = true)) {
+                return@withContext Result.failure(
+                    IllegalStateException(
+                        ".sdt files run in the Tucy test under " +
+                            "Settings, Performance; chat needs the " +
+                            "GGUF build of the model.",
+                    ),
+                )
+            }
             // Auto-pair the vision projector: loading a vision model
             // without its mmproj makes every image send fail with the
             // server's raw "image input is not supported" error. When

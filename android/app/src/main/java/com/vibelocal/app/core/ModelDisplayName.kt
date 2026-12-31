@@ -75,7 +75,7 @@ private fun findQuantToken(stem: String): TokenHit? {
 }
 
 fun parseModelDisplayName(filename: String): ModelDisplayName {
-    val stem = filename.removeSuffix(".gguf").removeSuffix(".GGUF")
+    val stem = filename.removeSuffix(".gguf").removeSuffix(".GGUF").removeSuffix(".sdt").removeSuffix(".SDT")
         .substringAfterLast('/').substringAfterLast('\\')
     val size = findSizeToken(stem)
     val quant = findQuantToken(stem)

@@ -688,7 +688,7 @@ class DataDirManager(
                 )
                 fsIncomplete = fsIncomplete || scan.incomplete
                 for (scanDir in scan.dirs) {
-                    val files = ModelFolderScan.filesIn(scanDir, ".gguf")
+                    val files = ModelFolderScan.filesIn(scanDir, ".gguf")?.plus(ModelFolderScan.filesIn(scanDir, ".sdt") ?: emptyList())
                     if (files == null) {
                         fsIncomplete = true
                         continue
@@ -727,7 +727,7 @@ class DataDirManager(
                     for (doc in scanDir.children ?: safChildren(scanDir.doc)) {
                         val name = doc.name ?: continue
                         if (!doc.isFile ||
-                            !name.endsWith(".gguf", ignoreCase = true)
+                            !(name.endsWith(".gguf", ignoreCase = true) || name.endsWith(".sdt", ignoreCase = true))
                         ) {
                             continue
                         }
@@ -1168,12 +1168,13 @@ class DataDirManager(
             // The extension may be omitted; anything else is
             // treated as part of the stem, so the file always
             // stays inside the .gguf scan.
+            val ext = if (oldSafe.endsWith(".sdt", true)) ".sdt" else ".gguf"
             val newSafe = if (
-                trimmed.endsWith(".gguf", ignoreCase = true)
+                trimmed.endsWith(ext, ignoreCase = true)
             ) {
                 trimmed
             } else {
-                "$trimmed.gguf"
+                "$trimmed$ext"
             }.let { sanitizeModelFilename(it) }
                 ?: error("rename_failed")
             if (newSafe == oldSafe) return@runCatching newSafe
