@@ -52,6 +52,12 @@ class VibeRepository(
     private val http: VibeHttpClient,
 ) {
 
+    /** Resident `.sdt` Tucy chat runner, when one is loaded.
+     *  Raw .sdt containers cannot go through the GGUF chat
+     *  server; they chat through this process instead, in the
+     *  normal model list like any other local model. */
+    val tucyChat = TucyChatRunner(context)
+
     val nativeAvailable: Boolean get() = NativeLib.isAvailable
     val nativeLoadError: String? get() = NativeLib.loadError
 
@@ -168,6 +174,40 @@ class VibeRepository(
     }
 
     suspend fun inspectGguf(path: String): Result<JSONObject> = withContext(Dispatchers.IO) {
+        if (path.endsWith(".sdt", ignoreCase = true)) {
+            // A .sdt container has no GGUF header to inspect;
+            // its package config beside the file is the honest
+            // metadata (product, architecture, loop default).
+            val config = java.io.File(
+                java.io.File(path).parentFile,
+                "phone_config.json",
+            )
+            val kv = JSONObject()
+                .put("sdt.container", true)
+                .put(
+                    "tucy.loops_default",
+                    tucyChat.phoneConfigLoops(path) ?: 2,
+                )
+            if (config.isFile) {
+                runCatching {
+                    val root = JSONObject(config.readText())
+                    root.optString("product")
+                        .takeIf { it.isNotBlank() }
+                        ?.let { kv.put("general.name", it) }
+                    kv.put("general.organization", "ChukarAI")
+                    root.optJSONObject("architecture")?.let { arch ->
+                        arch.keys().forEach { key ->
+                            kv.put("architecture.$key", arch.opt(key))
+                        }
+                    }
+                }
+            }
+            return@withContext Result.success(
+                JSONObject()
+                    .put("kv", kv)
+                    .put("organization", "ChukarAI"),
+            )
+        }
         if (nativeAvailable) {
             bridgeToResult(SafeBridge.inspectGguf(path)) { it as JSONObject }
         } else {
@@ -191,8 +231,30 @@ class VibeRepository(
         } else {
             http.status(prepareHttp())
         }
-        result.getOrNull()?.let { _modelLoaded.value = it.loadedModel != null }
-        result
+        // A resident Tucy runner is a loaded model even though
+        // the GGUF server reports none: the picker, sleep and
+        // reply gates all read loadedModel from here.
+        val effective = if (tucyChat.isAlive) {
+            val base = result.getOrNull()
+            Result.success(
+                ServerStatus(
+                    ok = true,
+                    loadedModel = tucyChat.loadedPath,
+                    backend = "cpu",
+                    engine = "tucy",
+                    idleTimeoutSecs = base?.idleTimeoutSecs ?: 0,
+                    thermal = base?.thermal,
+                    lan = base?.lan ?: false,
+                    port = base?.port ?: 0,
+                    nThreads = tucyChat.threads,
+                    loadSecs = tucyChat.loadSecs,
+                ),
+            )
+        } else {
+            result
+        }
+        effective.getOrNull()?.let { _modelLoaded.value = it.loadedModel != null }
+        effective
     }
 
     /**
@@ -241,6 +303,7 @@ class VibeRepository(
     /** True when [path] is an SDT GGUF (sdt.format_version in
      *  its header), whatever the filename says. */
     suspend fun isSdtModel(path: String): Boolean {
+        if (path.endsWith(".sdt", ignoreCase = true)) return true
         if (path.substringAfterLast('/').contains("sdt", ignoreCase = true)) {
             return true
         }
@@ -272,19 +335,22 @@ class VibeRepository(
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
-            // Raw .sdt containers run through the packaged Tucy
-            // runner (Settings, Performance test), not the chat
-            // server, which only serves GGUF. Fail with the real
-            // reason instead of a GGUF parse error.
+            // Raw .sdt containers chat through the packaged
+            // Tucy runner in the normal model list; the GGUF
+            // chat server cannot serve them. Loop count comes
+            // from phone_config.json beside the model. Free
+            // any resident GGUF model first, like a GGUF load
+            // frees the previous one.
             if (path.endsWith(".sdt", ignoreCase = true)) {
-                return@withContext Result.failure(
-                    IllegalStateException(
-                        ".sdt files run in the Tucy test under " +
-                            "Settings, Performance; chat needs the " +
-                            "GGUF build of the model.",
-                    ),
-                )
+                if (nativeAvailable) {
+                    runCatching { SafeBridge.unloadModel() }
+                }
+                val loaded = tucyChat.start(path, nThreads, system = null, onStage)
+                if (loaded.isSuccess) _modelLoaded.value = true
+                return@withContext loaded
             }
+            // A GGUF load replaces a resident Tucy runner.
+            if (tucyChat.isAlive) tucyChat.stop()
             // Auto-pair the vision projector: loading a vision model
             // without its mmproj makes every image send fail with the
             // server's raw "image input is not supported" error. When
@@ -454,6 +520,7 @@ class VibeRepository(
      *  HTTP fallback has no cancel endpoint, so this is a no-op
      *  there and the load finishes or fails on its own. */
     fun cancelLoad() {
+        tucyChat.stop()
         if (nativeAvailable) SafeBridge.cancelLoad()
     }
 
@@ -466,6 +533,11 @@ class VibeRepository(
     }
 
     suspend fun unloadModel(): Result<Unit> = withContext(Dispatchers.IO) {
+        if (tucyChat.isAlive) {
+            tucyChat.stop()
+            _modelLoaded.value = false
+            return@withContext Result.success(Unit)
+        }
         val result = if (nativeAvailable) {
             bridgeToResult(SafeBridge.unloadModel()) { }
         } else {
@@ -562,7 +634,10 @@ class VibeRepository(
      */
     suspend fun chatJson(messagesJson: JSONArray, stripThink: Boolean, sampling: GenerationSettings = GenerationSettings.DEFAULT): Result<String> =
         withGenerationActive { withContext(Dispatchers.IO) {
-            if (nativeAvailable) {
+            if (tucyChat.isAlive) {
+                tucyChat.turn(messagesJson, sampling.maxTokens) { _, _ -> true }
+                    .map { it.content }
+            } else if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessages(
                         messagesJson.toString(),
@@ -585,7 +660,9 @@ class VibeRepository(
      */
     suspend fun chatDetailed(messagesJson: JSONArray, stripThink: Boolean, sampling: GenerationSettings = GenerationSettings.DEFAULT): Result<ChatReplyStats> =
         withGenerationActive { withContext(Dispatchers.IO) {
-            if (nativeAvailable) {
+            if (tucyChat.isAlive) {
+                tucyChat.turn(messagesJson, sampling.maxTokens) { _, _ -> true }
+            } else if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessages(
                         messagesJson.toString(),
@@ -618,7 +695,9 @@ class VibeRepository(
         onDelta: (text: String, thinking: Boolean) -> Boolean,
     ): Result<ChatReplyStats> =
         withGenerationActive { withContext(Dispatchers.IO) {
-            if (nativeAvailable) {
+            if (tucyChat.isAlive) {
+                tucyChat.turn(messagesJson, sampling.maxTokens, onDelta)
+            } else if (nativeAvailable) {
                 bridgeToResult(
                     SafeBridge.chatMessagesStreaming(
                         messagesJson.toString(),

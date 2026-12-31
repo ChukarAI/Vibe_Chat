@@ -86,10 +86,19 @@ fun parseModelDisplayName(filename: String): ModelDisplayName {
         stem.substring(0, cut).trimEnd('-', '_', '.', ' ').takeIf { it.isNotEmpty() } ?: stem
     }
     val sdtPtq = stem.contains("sdt-ptq", ignoreCase = true)
+    // Tucy .sdt containers carry no size/quant token in the
+    // filename (tucy_next_final_rans.sdt); in the normal model
+    // list they read as the product, not the export stem.
+    val isTucySdt = filename.endsWith(".sdt", ignoreCase = true) &&
+        stem.contains("tucy", ignoreCase = true)
     return ModelDisplayName(
-        short = displayShort(short),
-        size = size?.token,
-        quant = if (sdtPtq) "SDT PTQ" else quant?.token,
+        short = if (isTucySdt) "Tucy A Chat" else displayShort(short),
+        size = if (isTucySdt) "4B" else size?.token,
+        quant = when {
+            isTucySdt -> "SDT"
+            sdtPtq -> "SDT PTQ"
+            else -> quant?.token
+        },
     )
 }
 

@@ -1089,7 +1089,7 @@ fun ModelPalPickerSheet(
                 HorizontalDivider(
                     thickness = 0.5.dp,
                     color = kimiDividerColor(),
-                    modifier = Modifier.padding(vertical = 12.dp),
+                    modifier = Modifier.padding(vertical = 6.dp),
                 )
 
                 // Thinking effort: the model's NATIVE levels
@@ -1183,11 +1183,11 @@ fun ModelPalPickerSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable(interactionSource = null, indication = null, onClick = onNavigateModelDefaults)
-                            .padding(vertical = 12.dp),
+                            .padding(vertical = 7.dp),
                     ) {
                         Text(
                             text = stringResource(R.string.model_settings_ctx),
-                            style = MaterialTheme.typography.bodyLarge.copy(
+                            style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Normal,
                             ),
                             modifier = Modifier.weight(1f),
@@ -1197,17 +1197,17 @@ fun ModelPalPickerSheet(
                                 R.string.picker_context_tokens,
                                 "%,d".format(java.util.Locale.US, state.ctx),
                             ),
-                            style = MaterialTheme.typography.bodyLarge.copy(
+                            style = MaterialTheme.typography.bodyMedium.copy(
                                 fontWeight = FontWeight.Light,
                             ),
                             color = kimiMutedTextColor(),
                         )
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
                         Icon(
                             painter = painterResource(R.drawable.ic_keyline_chevron_right),
                             contentDescription = null,
                             tint = kimiMutedTextColor(),
-                            modifier = Modifier.size(26.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -1989,7 +1989,7 @@ private fun ThinkingLevelWheel(
     // back with the same slow weight.
     val density = LocalDensity.current
     val dragThresholdPx = with(density) { 72.dp.toPx() }
-    val dragStepPx = with(density) { 38.dp.toPx() }
+    val dragStepPx = with(density) { 25.dp.toPx() }
     var dragTotalPx by remember(labels) { mutableFloatStateOf(0f) }
     var dragging by remember(labels) { mutableStateOf(false) }
     val dragOffsetPx by animateFloatAsState(
@@ -2037,12 +2037,12 @@ private fun ThinkingLevelWheel(
             ) {
                 selectStep(1)
             }
-            .padding(vertical = 12.dp),
+            .padding(vertical = 5.dp),
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Normal),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Normal),
             )
             subtitle?.let {
                 Text(
@@ -2054,8 +2054,8 @@ private fun ThinkingLevelWheel(
         }
         Box(
             modifier = Modifier
-                .width(132.dp)
-                .height(104.dp)
+                .width(112.dp)
+                .height(62.dp)
                 // Swipe up/down on the wheel itself (on
                 // "Medium"): up is the next level, down the
                 // previous, one heavy detent per swipe.
@@ -2153,7 +2153,7 @@ private fun ThinkingLevelWheel(
                             // tilting the opposite way.
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(-1.6f, 0.5f)
                             rotationZ = -distance * 13f
-                            translationY = distance * 38.dp.toPx()
+                            translationY = distance * 25.dp.toPx()
                             alpha = (if (absDistance <= 1f) {
                                 0.14f + 0.86f * closeness
                             } else {
@@ -2185,7 +2185,7 @@ private fun ThinkingLevelWheel(
                 ) {
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Normal),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
                     )
                 }
             }
