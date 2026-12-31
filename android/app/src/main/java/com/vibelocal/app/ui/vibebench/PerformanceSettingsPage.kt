@@ -47,6 +47,11 @@ fun PerformanceSettingsPage(vm: VibeBenchViewModel) {
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(VibeSpacing.sectionGap),
     ) {
+        // Tucy first (2026-12-31): the card sat below the full
+        // expanded model list plus Auto-tune and the SDT n-gram
+        // card, several screens down, so on the phone it read as
+        // missing. It needs no model selection, so it leads.
+        item { TucyLoopsToolCard(state, vm, cardShape) }
         item {
             SectionCard(
                 title = stringResource(R.string.vb_pick_model),
@@ -84,7 +89,6 @@ fun PerformanceSettingsPage(vm: VibeBenchViewModel) {
         }
         item { AutotuneToolCard(state, vm, cardShape) }
         item { SdtNgramToolCard(state, vm, cardShape) }
-        item { TucyLoopsToolCard(state, vm, cardShape) }
         item {
             if (state.proMode) {
                 SpeculativeToolCard(state, vm, cardShape)
