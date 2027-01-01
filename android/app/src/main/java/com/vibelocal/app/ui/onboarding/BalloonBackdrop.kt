@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -428,7 +429,7 @@ internal fun GlassBubble(progress: () -> Float, modifier: Modifier = Modifier) {
         val endR = size.width * 0.105f
         val r = startR + (endR - startR) * p
         val startC = Offset(size.width / 2f, size.height + startR * 0.18f)
-        val endC = Offset(size.width / 2f, size.height * 0.455f)
+        val endC = Offset(size.width / 2f, size.height * 0.43f)
         val c = Offset(
             startC.x + (endC.x - startC.x) * p,
             startC.y + (endC.y - startC.y) * p,
@@ -529,6 +530,9 @@ internal fun FloatingChip(
     }
     Row(
         modifier = modifier
+            // Decorative prompt stickers: TalkBack reads the
+            // headline and CTA, not four floating examples.
+            .clearAndSetSemantics { }
             .graphicsLayer {
                 val bob = if (reduced) {
                     sin((0.5f + phase) * TWO_PI)

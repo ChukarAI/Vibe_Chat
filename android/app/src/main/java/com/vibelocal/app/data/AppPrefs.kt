@@ -310,6 +310,17 @@ class AppPrefs(context: Context) {
             value.takeIf { it in ONBOARDING_STEPS } ?: "WELCOME",
         ).apply()
 
+    /** Model filename picked during onboarding, so a process
+     *  kill on the Auto-tune step resumes with the same model
+     *  instead of whichever catalog file happens to be first
+     *  on disk. Cleared when onboarding completes. */
+    var onboardingSelectedModel: String?
+        get() = sp.getString(KEY_ONBOARDING_SELECTED_MODEL, null)
+        set(value) = sp.edit().apply {
+            if (value == null) remove(KEY_ONBOARDING_SELECTED_MODEL)
+            else putString(KEY_ONBOARDING_SELECTED_MODEL, value)
+        }.apply()
+
     /** Light/dark theme. AUTO (the default) follows the OS — the
      * reference's default. Switched in Settings → Customization; the
      * preference is read by MainActivity + VibeLocalTheme, and the
@@ -975,6 +986,7 @@ class AppPrefs(context: Context) {
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_ONBOARDING_FLOW_VERSION = "onboarding_flow_version"
         private const val KEY_ONBOARDING_STEP = "onboarding_step"
+        private const val KEY_ONBOARDING_SELECTED_MODEL = "onboarding_selected_model"
         private val ONBOARDING_STEPS = setOf(
             "WELCOME", "CHECK", "MODEL", "TUNE", "SURVEY", "MORPH",
         )

@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">لننطلق</string>
     <string name="onboarding_skip_short">تخطي</string>
     <string name="onboarding_welcome_headline">دردش مع النماذج المفتوحة، مباشرة على هاتفك</string>
-    <string name="onboarding_welcome_sub">خاص بالتصميم، دردشاتك لا تغادر هذا الجهاز أبدًا.</string>
+    <string name="onboarding_welcome_sub">خصوصية بالتصميم — تبقى المحادثات على هذا الهاتف ما لم تختر غير ذلك.</string>
     <string name="onboarding_chip_poem">اكتب لي قصيدة</string>
     <string name="onboarding_chip_photo">اشرح هذه الصورة</string>
     <string name="onboarding_chip_code">ساعدني في البرمجة</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">افعله لاحقًا</string>
     <string name="onboarding_tune_apply_fastest">تطبيق أسرع إعداد</string>
     <string name="onboarding_tune_applied">تم تطبيق أسرع إعداد</string>
-    <string name="onboarding_survey_title">سؤالان سريعان</string>
+    <string name="onboarding_survey_title">اجعله لك</string>
     <string name="onboarding_survey_use">لأي شيء ستستخدمه؟</string>
     <string name="onboarding_survey_style">كيف يجب أن تبدو الإجابات؟</string>
     <string name="onboarding_survey_name">بماذا يناديك؟ (اختياري)</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">تصبح هذه الفقاعة دردشتك.</string>
     <string name="onboarding_ask_hint">اسأل</string>
     <string name="onboarding_swipe_up">مرر لأعلى للدخول</string>
+    <string name="onboarding_step_progress">الخطوة %1$d من %2$d</string>
+    <string name="onboarding_survey_name_hint">الاسم (اختياري)</string>
     <string name="onboarding_welcome_line1">دردش مع النماذج المفتوحة</string>
     <string name="onboarding_welcome_line2">مباشرة على هاتفك</string>
     <string name="onboarding_welcome_rot1">دون السحابة</string>

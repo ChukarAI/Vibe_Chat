@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">Поехали</string>
     <string name="onboarding_skip_short">Пропустить</string>
     <string name="onboarding_welcome_headline">Общайтесь с открытыми моделями прямо на телефоне</string>
-    <string name="onboarding_welcome_sub">Приватность по замыслу — ваши чаты никогда не покидают это устройство.</string>
+    <string name="onboarding_welcome_sub">Приватность по замыслу — чаты остаются на этом телефоне, если ты не решишь иначе.</string>
     <string name="onboarding_chip_poem">Напиши мне стихотворение</string>
     <string name="onboarding_chip_photo">Объясни это фото</string>
     <string name="onboarding_chip_code">Помоги с кодом</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">Сделать позже</string>
     <string name="onboarding_tune_apply_fastest">Применить самую быструю конфигурацию</string>
     <string name="onboarding_tune_applied">Самая быстрая конфигурация применена</string>
-    <string name="onboarding_survey_title">Два быстрых вопроса</string>
+    <string name="onboarding_survey_title">Настрой под себя</string>
     <string name="onboarding_survey_use">Для чего будете использовать?</string>
     <string name="onboarding_survey_style">Какими должны ощущаться ответы?</string>
     <string name="onboarding_survey_name">Как вас называть? (необязательно)</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">Этот пузырь станет вашим чатом.</string>
     <string name="onboarding_ask_hint">спросите</string>
     <string name="onboarding_swipe_up">Смахните вверх, чтобы войти</string>
+    <string name="onboarding_step_progress">Шаг %1$d из %2$d</string>
+    <string name="onboarding_survey_name_hint">Имя (необязательно)</string>
     <string name="onboarding_welcome_line1">Общайтесь с открытыми моделями</string>
     <string name="onboarding_welcome_line2">прямо на телефоне</string>
     <string name="onboarding_welcome_rot1">без облака</string>

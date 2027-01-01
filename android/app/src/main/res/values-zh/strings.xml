@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">出发</string>
     <string name="onboarding_skip_short">跳过</string>
     <string name="onboarding_welcome_headline">直接在您的手机上与开放模型聊天</string>
-    <string name="onboarding_welcome_sub">隐私为先设计 — 您的聊天绝不离开此设备。</string>
+    <string name="onboarding_welcome_sub">隐私为先——聊天留在这部手机上，除非你另有选择。</string>
     <string name="onboarding_chip_poem">为我写一首诗</string>
     <string name="onboarding_chip_photo">解释这张照片</string>
     <string name="onboarding_chip_code">帮我写代码</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">稍后再做</string>
     <string name="onboarding_tune_apply_fastest">应用最快配置</string>
     <string name="onboarding_tune_applied">最快配置已应用</string>
-    <string name="onboarding_survey_title">两个快速问题</string>
+    <string name="onboarding_survey_title">打造你的专属</string>
     <string name="onboarding_survey_use">您将用它做什么？</string>
     <string name="onboarding_survey_style">回答应该是什么感觉？</string>
     <string name="onboarding_survey_name">它应该如何称呼您？（可选）</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">这个气泡将成为您的聊天。</string>
     <string name="onboarding_ask_hint">提问</string>
     <string name="onboarding_swipe_up">向上滑动进入</string>
+    <string name="onboarding_step_progress">第 %1$d 步，共 %2$d 步</string>
+    <string name="onboarding_survey_name_hint">名字（可选）</string>
     <string name="onboarding_welcome_line1">与开放模型聊天</string>
     <string name="onboarding_welcome_line2">直接在您的手机上</string>
     <string name="onboarding_welcome_rot1">无需云端</string>

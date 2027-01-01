@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">चलिए शुरू करते हैं</string>
     <string name="onboarding_skip_short">छोड़ें</string>
     <string name="onboarding_welcome_headline">ओपन models से चैट करें, सीधे अपने फ़ोन पर</string>
-    <string name="onboarding_welcome_sub">डिज़ाइन से निजी — आपकी चैट कभी इस डिवाइस से बाहर नहीं जाती।</string>
+    <string name="onboarding_welcome_sub">गोपनीयता डिज़ाइन से — चैट इसी फ़ोन पर रहती है, जब तक तुम कुछ और न चुनो।</string>
     <string name="onboarding_chip_poem">मेरे लिए कविता लिखें</string>
     <string name="onboarding_chip_photo">इस फ़ोटो को समझाएँ</string>
     <string name="onboarding_chip_code">कोड में मेरी मदद करें</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">बाद में करें</string>
     <string name="onboarding_tune_apply_fastest">सबसे तेज़ सेटअप लागू करें</string>
     <string name="onboarding_tune_applied">सबसे तेज़ सेटअप लागू हुआ</string>
-    <string name="onboarding_survey_title">दो त्वरित प्रश्न</string>
+    <string name="onboarding_survey_title">इसे अपना बनाओ</string>
     <string name="onboarding_survey_use">आप इसका उपयोग किसके लिए करेंगे?</string>
     <string name="onboarding_survey_style">जवाब कैसे लगने चाहिए?</string>
     <string name="onboarding_survey_name">यह आपको क्या कहे? (वैकल्पिक)</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">यह बबल आपकी चैट बन जाता है।</string>
     <string name="onboarding_ask_hint">पूछें</string>
     <string name="onboarding_swipe_up">प्रवेश के लिए ऊपर स्वाइप करें</string>
+    <string name="onboarding_step_progress">चरण %1$d / %2$d</string>
+    <string name="onboarding_survey_name_hint">नाम (वैकल्पिक)</string>
     <string name="onboarding_welcome_line1">ओपन models से चैट करें</string>
     <string name="onboarding_welcome_line2">सीधे अपने फ़ोन पर</string>
     <string name="onboarding_welcome_rot1">क्लाउड के बिना</string>

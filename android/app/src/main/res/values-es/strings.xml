@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">Vamos</string>
     <string name="onboarding_skip_short">Omitir</string>
     <string name="onboarding_welcome_headline">Chatea con modelos abiertos, justo en tu teléfono</string>
-    <string name="onboarding_welcome_sub">Privado por diseño: tus chats nunca salen de este dispositivo.</string>
+    <string name="onboarding_welcome_sub">Privado por diseño: los chats se quedan en este teléfono, salvo que tú decidas otra cosa.</string>
     <string name="onboarding_chip_poem">Escríbeme un poema</string>
     <string name="onboarding_chip_photo">Explica esta foto</string>
     <string name="onboarding_chip_code">Ayúdame a programar</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">Hacerlo más tarde</string>
     <string name="onboarding_tune_apply_fastest">Aplicar configuración más rápida</string>
     <string name="onboarding_tune_applied">Configuración más rápida aplicada</string>
-    <string name="onboarding_survey_title">Dos preguntas rápidas</string>
+    <string name="onboarding_survey_title">Hazlo tuyo</string>
     <string name="onboarding_survey_use">¿Para qué lo usarás?</string>
     <string name="onboarding_survey_style">¿Cómo deben sentirse las respuestas?</string>
     <string name="onboarding_survey_name">¿Cómo debe llamarte? (opcional)</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">Esta burbuja se convierte en tu chat.</string>
     <string name="onboarding_ask_hint">preguntar</string>
     <string name="onboarding_swipe_up">Desliza hacia arriba para entrar</string>
+    <string name="onboarding_step_progress">Paso %1$d de %2$d</string>
+    <string name="onboarding_survey_name_hint">Nombre (opcional)</string>
     <string name="onboarding_welcome_line1">Chatea con modelos abiertos</string>
     <string name="onboarding_welcome_line2">justo en tu teléfono</string>
     <string name="onboarding_welcome_rot1">sin la nube</string>

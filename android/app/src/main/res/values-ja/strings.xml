@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">始めましょう</string>
     <string name="onboarding_skip_short">スキップ</string>
     <string name="onboarding_welcome_headline">オープンモデルと、スマホ上でそのままチャット</string>
-    <string name="onboarding_welcome_sub">設計からプライベートです。チャットがこの端末を離れることはありません。</string>
+    <string name="onboarding_welcome_sub">プライバシー設計 — チャットはこの端末に残ります。あなたが選んだ場合を除きます。</string>
     <string name="onboarding_chip_poem">詩を書いて</string>
     <string name="onboarding_chip_photo">この写真を説明して</string>
     <string name="onboarding_chip_code">コーディングを手伝って</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">後で実行</string>
     <string name="onboarding_tune_apply_fastest">最速の構成を適用</string>
     <string name="onboarding_tune_applied">最速の構成を適用しました</string>
-    <string name="onboarding_survey_title">簡単な質問を 2 つ</string>
+    <string name="onboarding_survey_title">あなたらしく</string>
     <string name="onboarding_survey_use">何に使いますか？</string>
     <string name="onboarding_survey_style">回答はどのように感じられるべきですか？</string>
     <string name="onboarding_survey_name">何と呼ぶべきですか？（任意）</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">このバブルがあなたのチャットになります。</string>
     <string name="onboarding_ask_hint">質問</string>
     <string name="onboarding_swipe_up">上にスワイプして入る</string>
+    <string name="onboarding_step_progress">%2$d ステップ中 %1$d</string>
+    <string name="onboarding_survey_name_hint">名前（任意）</string>
     <string name="onboarding_welcome_line1">オープンモデルとチャット</string>
     <string name="onboarding_welcome_line2">スマホ上でそのまま</string>
     <string name="onboarding_welcome_rot1">クラウドなしで</string>

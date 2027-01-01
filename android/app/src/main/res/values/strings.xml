@@ -1582,7 +1582,7 @@
     <string name="onboarding_lets_go">Let’s go</string>
     <string name="onboarding_skip_short">Skip</string>
     <string name="onboarding_welcome_headline">Chat with open models, right on your phone</string>
-    <string name="onboarding_welcome_sub">Private by design — your chats never leave this device.</string>
+    <string name="onboarding_welcome_sub">Private by design — chats stay on this phone unless you choose otherwise.</string>
     <string name="onboarding_chip_poem">Write me a poem</string>
     <string name="onboarding_chip_photo">Explain this photo</string>
     <string name="onboarding_chip_code">Help me code</string>
@@ -1601,14 +1601,14 @@
     <string name="onboarding_bench_score">Vibe Bench %1$s</string>
     <string name="onboarding_tune_title">Make it faster and cooler</string>
     <string name="onboarding_tune_known">People with a phone like yours already measured real speeds in Vibe Bench. Auto-tune searches for the fastest, coolest setup on your phone.</string>
-    <string name="onboarding_tune_new">Your phone is not in Vibe Bench yet. Auto-tune can search for a faster, cooler setup — and if you share the result afterwards, you help the open-weight community.</string>
+    <string name="onboarding_tune_new">No community speed for your phone yet. Auto-tune can search for a faster, cooler setup on it — and if you share the result afterwards, you help the open-weight community.</string>
     <string name="onboarding_tune_unchecked">Auto-tune searches for the fastest, coolest setup on your phone. It takes a few minutes.</string>
     <string name="onboarding_tune_no_model">Download a model first, then Auto-tune can measure the best setup for your phone. You can also do this later in Settings → Performance.</string>
     <string name="onboarding_tune_run">Run Auto-tune</string>
     <string name="onboarding_tune_later">Do it later</string>
     <string name="onboarding_tune_apply_fastest">Apply fastest setup</string>
     <string name="onboarding_tune_applied">Fastest setup applied</string>
-    <string name="onboarding_survey_title">Two quick questions</string>
+    <string name="onboarding_survey_title">Make it yours</string>
     <string name="onboarding_survey_use">What will you use it for?</string>
     <string name="onboarding_survey_style">How should answers feel?</string>
     <string name="onboarding_survey_name">What should it call you? (optional)</string>
@@ -1617,6 +1617,8 @@
     <string name="onboarding_morph_sub">This bubble becomes your chat.</string>
     <string name="onboarding_ask_hint">ask</string>
     <string name="onboarding_swipe_up">Swipe up to enter</string>
+    <string name="onboarding_step_progress">Step %1$d of %2$d</string>
+    <string name="onboarding_survey_name_hint">Name (optional)</string>
     <string name="onboarding_welcome_line1">Chat with open models</string>
     <string name="onboarding_welcome_line2">right on your phone</string>
     <string name="onboarding_welcome_rot1">without the cloud</string>

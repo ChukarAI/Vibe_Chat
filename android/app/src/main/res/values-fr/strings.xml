@@ -1497,7 +1497,7 @@
     <string name="onboarding_lets_go">Allons-y</string>
     <string name="onboarding_skip_short">Passer</string>
     <string name="onboarding_welcome_headline">Discute avec des modèles ouverts, directement sur ton téléphone</string>
-    <string name="onboarding_welcome_sub">Privé par conception — tes chats ne quittent jamais cet appareil.</string>
+    <string name="onboarding_welcome_sub">Privé par conception — les discussions restent sur ce téléphone, sauf si tu en décides autrement.</string>
     <string name="onboarding_chip_poem">Écris-moi un poème</string>
     <string name="onboarding_chip_photo">Explique cette photo</string>
     <string name="onboarding_chip_code">Aide-moi à coder</string>
@@ -1523,7 +1523,7 @@
     <string name="onboarding_tune_later">Le faire plus tard</string>
     <string name="onboarding_tune_apply_fastest">Appliquer la configuration la plus rapide</string>
     <string name="onboarding_tune_applied">Configuration la plus rapide appliquée</string>
-    <string name="onboarding_survey_title">Deux questions rapides</string>
+    <string name="onboarding_survey_title">À ta façon</string>
     <string name="onboarding_survey_use">Pour quoi vas-tu l\'utiliser ?</string>
     <string name="onboarding_survey_style">Comment les réponses doivent-elles sonner ?</string>
     <string name="onboarding_survey_name">Comment doit-il t\'appeler ? (optionnel)</string>
@@ -1532,6 +1532,8 @@
     <string name="onboarding_morph_sub">Cette bulle devient ton chat.</string>
     <string name="onboarding_ask_hint">demande</string>
     <string name="onboarding_swipe_up">Balaye vers le haut pour entrer</string>
+    <string name="onboarding_step_progress">Étape %1$d sur %2$d</string>
+    <string name="onboarding_survey_name_hint">Nom (facultatif)</string>
     <string name="onboarding_welcome_line1">Discute avec des modèles ouverts</string>
     <string name="onboarding_welcome_line2">directement sur ton téléphone</string>
     <string name="onboarding_welcome_rot1">sans le cloud</string>
