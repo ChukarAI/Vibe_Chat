@@ -529,20 +529,37 @@ fun ModelPalPickerSheet(
                 // load lands on Unload, an unload clears the slot).
                 // Tapping a row moves it; a failed load leaves it
                 // on that row as a Load retry.
-                var actionPath by remember { mutableStateOf(loadedPath) }
-                LaunchedEffect(loadedPath) { actionPath = loadedPath }
+                var restingActionPath by remember {
+                    mutableStateOf(loadedPath)
+                }
+                LaunchedEffect(loadedPath) {
+                    restingActionPath = loadedPath
+                }
                 // A load in flight owns the action disc, whoever
                 // started it: auto-load on entry and a manual
                 // load from the Models page used to leave the
                 // disc absent (actionPath was the not-yet-loaded
                 // model), so the load could not be cancelled
-                // here (2027-01-01). Follow the loading row.
-                LaunchedEffect(state.loadingPath, state.loadingModel) {
-                    val loading = state.loadingPath
-                        ?: state.selectedPath.takeIf {
-                            state.loadingModel
-                        }
-                    if (loading != null) actionPath = loading
+                // here (2027-01-01). Derive it synchronously in
+                // composition, not in a LaunchedEffect: the
+                // effect ran after the first layout, whose
+                // onGloballyPositioned lambdas still captured
+                // the old actionPath, and unchanged row bounds
+                // never re-reported — so highlight and cancel
+                // disc only appeared at the next layout change,
+                // seconds into the load (2027-01-01). The
+                // effect below only remembers the loading row
+                // so a failed load keeps its Load retry disc.
+                val loadingActionPath = state.loadingPath
+                    ?: state.selectedPath.takeIf {
+                        state.loadingModel
+                    }
+                val actionPath = loadingActionPath
+                    ?: restingActionPath
+                LaunchedEffect(loadingActionPath) {
+                    if (loadingActionPath != null) {
+                        restingActionPath = loadingActionPath
+                    }
                 }
                 val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
                 if (pickerModels.isEmpty()) {
@@ -919,7 +936,7 @@ fun ModelPalPickerSheet(
                                 // ignored, so the spinner stays the
                                 // one visible action.
                                 if (!state.loadingModel && !state.unloadingModel) {
-                                    actionPath = model.path
+                                    restingActionPath = model.path
                                     onSelectModel(model.path)
                                 }
                             },
@@ -929,9 +946,19 @@ fun ModelPalPickerSheet(
                                 val prev = rowBounds[model.path]
                                 if (prev == null || prev.first != y || prev.second != h) {
                                     rowBounds[model.path] = y to h
-                                    if (model.path == actionPath) {
-                                        gliderBounds = y to h
-                                    }
+                                }
+                                // Report the action row's bounds
+                                // even when they did not change:
+                                // gliderBounds may still be null
+                                // or stale from before this row
+                                // became the action row, and
+                                // unchanged bounds would otherwise
+                                // leave the disc absent until some
+                                // unrelated layout change.
+                                if (model.path == actionPath &&
+                                    gliderBounds != (y to h)
+                                ) {
+                                    gliderBounds = y to h
                                 }
                             },
                         )
