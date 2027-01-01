@@ -1202,11 +1202,10 @@ fun ModelPalPickerSheet(
                 // model (default loop2). Shown when the
                 // selected or loaded model is Tucy; changing
                 // it reloads a resident Tucy runner.
-                val tucyFocusPath = state.selectedPath
-                    ?.takeIf {
+                val tucyFocusPath: String? =
+                    state.selectedPath?.takeIf {
                         it.endsWith(".sdt", ignoreCase = true)
-                    }
-                    ?: loadedPath?.takeIf {
+                    } ?: state.status?.loadedModel?.takeIf {
                         it.endsWith(".sdt", ignoreCase = true)
                     }
                 if (tucyFocusPath != null) {

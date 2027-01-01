@@ -1987,8 +1987,10 @@ mod tests {
         let q = Queue::new();
         let n1 = q.join_with_meta("pixel", "uuid-A", "10.0.0.5", caps());
         let n2 = q.join_with_meta("pixel", "uuid-A", "10.0.0.9", caps()); // same UUID, different IP
-        let n3 = q.join_with_meta("pixel2", "uuid-B", "10.0.0.5", caps()); // same IP as n1
+        let n3 = q.join_with_meta("pixel2", "uuid-B", "10.0.0.9", caps()); // same IP as rejoined n1
         let n4 = q.join_with_meta("pc", "uuid-C", "10.0.0.7", caps());
+        // Rejoining with the same UUID is the same node, not a Sybil twin.
+        assert_eq!(n2, n1);
         let mut j = job("j1");
         j.replicate = true;
         q.add_job(j, vec![task("j1", "t1", 10)]);

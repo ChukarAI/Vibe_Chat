@@ -264,7 +264,7 @@ class TucyChatRunner(private val context: Context) {
             return Result.failure(IOException(reason))
         }
         loadedPath = path
-        loops = useLoops
+        this.loops = useLoops
         threads = useThreads
         loadSecs = (System.nanoTime() - startedAt) / 1e9
         spawnedSystem = system?.takeIf { it.isNotBlank() }

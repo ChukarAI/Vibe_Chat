@@ -1984,8 +1984,14 @@ mod tests {
         .call()
         .unwrap();
         assert_eq!(resp.status(), 200);
-        // State redaction for unauthenticated watchers.
+        // State requires the fleet key when one is configured; the
+        // authorized view still redacts job inputs.
+        let err = ureq::get(&format!("{base}/api/v1/state"))
+            .call()
+            .unwrap_err();
+        assert!(matches!(err, ureq::Error::Status(401, _)));
         let st: serde_json::Value = ureq::get(&format!("{base}/api/v1/state"))
+            .set(auth::HEADER, "fleet-secret")
             .call()
             .unwrap()
             .into_json()
