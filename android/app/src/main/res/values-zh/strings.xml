@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">让模型读取屏幕并在其他应用中点按、输入和滚动，如同计算机操作。默认关闭。它还需要在系统设置中开启 Vibe Chat 无障碍服务，并且每一个操作仍会先请求您的允许 — 在聊天中，或当您在其他应用中时通过通知。密码字段绝不会被读取或输入。屏幕内容仅发送给本地模型。</string>
     <string name="connectors_phone_service_description">让 Vibe Chat 的设备端模型为您读取屏幕并点按、输入和滚动，仅当连接器中的手机控制开启时，且仅在您允许每个操作后。</string>
     <string name="chat_phone_control_title">手机控制</string>
+    <string name="chat_tool_review_title">一项任务需要审核</string>
+    <string name="chat_tool_review">审核</string>
+    <string name="chat_tool_always_allow">始终允许</string>
+    <string name="chat_tool_allow_options">更多允许选项</string>
+    <string name="connectors_web_always_allow">始终允许网络访问</string>
+    <string name="connectors_web_always_allow_body">只要浏览器与搜索开启，搜索和读取页面就不会每次询问。</string>
     <string name="chat_web_confirm_title">网络访问</string>
     <string name="chat_grid_api_confirm_title">API 提供商</string>
     <string name="connectors_grid_title">Grid 与 API 提供商</string>

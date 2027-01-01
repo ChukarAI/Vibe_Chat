@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">Laisse le modèle lire l\'écran et toucher, taper et défiler dans d\'autres apps, comme l\'utilisation d\'un ordinateur. Désactivé par défaut. Il nécessite aussi que le service d\'accessibilité de Vibe Chat soit activé dans les Réglages système, et chaque action demande toujours d\'abord ton autorisation — dans le chat, ou depuis une notification pendant que tu es dans l\'autre app. Les champs de mot de passe ne sont jamais lus ni remplis. Le contenu de l\'écran ne va qu\'au modèle local.</string>
     <string name="connectors_phone_service_description">Permet au modèle sur l\'appareil de Vibe Chat de lire l\'écran et de toucher, taper et défiler pour toi, uniquement pendant que le contrôle du téléphone est activé dans Connecteurs et seulement après que tu autorises chaque action.</string>
     <string name="chat_phone_control_title">Contrôle du téléphone</string>
+    <string name="chat_tool_review_title">Une tâche doit être vérifiée</string>
+    <string name="chat_tool_review">Vérifier</string>
+    <string name="chat_tool_always_allow">Toujours autoriser</string>
+    <string name="chat_tool_allow_options">Plus d’options d’autorisation</string>
+    <string name="connectors_web_always_allow">Toujours autoriser l’accès web</string>
+    <string name="connectors_web_always_allow_body">Les recherches et lectures de pages se font sans demander à chaque fois tant que Navigateur et recherche est activé.</string>
     <string name="chat_web_confirm_title">Accès web</string>
     <string name="chat_grid_api_confirm_title">Fournisseur API</string>
     <string name="connectors_grid_title">Grid et fournisseurs API</string>

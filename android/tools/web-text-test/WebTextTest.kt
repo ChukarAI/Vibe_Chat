@@ -184,6 +184,19 @@ fun main() {
             lite[0].snippet == "Lite snippet",
     )
 
+    // DNS fallback: dedicated hosts first, then the same
+    // editions on the main host, query carried unchanged.
+    val endpoints = duckDuckGoSearchUrls("chukarai%20sdt")
+    check(
+        "ddg fallback hosts",
+        endpoints == listOf(
+            "https://html.duckduckgo.com/html/?q=chukarai%20sdt",
+            "https://lite.duckduckgo.com/lite/?q=chukarai%20sdt",
+            "https://duckduckgo.com/html/?q=chukarai%20sdt",
+            "https://duckduckgo.com/lite/?q=chukarai%20sdt",
+        ),
+    )
+
     println("web-text: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

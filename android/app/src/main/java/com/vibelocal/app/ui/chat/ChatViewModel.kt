@@ -2540,6 +2540,15 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
         ToolConfirmationGate.resolve(allowed)
     }
 
+    /** Always allow from the web approval card's dropdown:
+     * allows this request and saves the grant for later
+     * web searches/fetches (Connectors can turn it off). */
+    fun resolveToolConfirmationAlways() {
+        ToolConfirmationGate.resolve(
+            ToolConfirmationGate.Decision.ALWAYS_ALLOW,
+        )
+    }
+
     fun stop() {
         // Stop belongs to the current chat only: replies
         // generating in other chats keep running untouched.

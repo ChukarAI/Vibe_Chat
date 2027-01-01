@@ -375,6 +375,23 @@ private fun sniffMetaCharset(bytes: ByteArray): String? {
 
 data class WebSearchHit(val title: String, val url: String, val snippet: String)
 
+/**
+ * DuckDuckGo no-JS search endpoints, in fallback order.
+ * The first two are the dedicated html/lite hosts; the
+ * last two are the same editions on the main host. A DNS
+ * failure (or block page) on one host must not end the
+ * search before the others have been tried: on some
+ * networks html.duckduckgo.com does not resolve while
+ * duckduckgo.com does. [encodedQuery] is already
+ * URL-encoded by the caller.
+ */
+fun duckDuckGoSearchUrls(encodedQuery: String): List<String> = listOf(
+    "https://html.duckduckgo.com/html/?q=$encodedQuery",
+    "https://lite.duckduckgo.com/lite/?q=$encodedQuery",
+    "https://duckduckgo.com/html/?q=$encodedQuery",
+    "https://duckduckgo.com/lite/?q=$encodedQuery",
+)
+
 private val RESULT_LINK = Regex(
     """<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>(.*?)</a>""",
     RegexOption.DOT_MATCHES_ALL,

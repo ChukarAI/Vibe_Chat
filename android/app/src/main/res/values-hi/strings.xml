@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">model को स्क्रीन पढ़ने और अन्य ऐप्स में टैप, टाइप और स्क्रॉल करने दें, कंप्यूटर उपयोग की तरह। डिफ़ॉल्ट रूप से बंद। इसके लिए सिस्टम सेटिंग्स में Vibe Chat पहुँच सेवा भी चालू होनी चाहिए, और हर एक कार्रवाई फिर भी पहले आपकी अनुमति माँगती है — चैट में, या जब आप दूसरे ऐप में हों तो सूचना से। पासवर्ड फ़ील्ड कभी पढ़े या उनमें टाइप नहीं किए जाते। स्क्रीन सामग्री केवल स्थानीय model को जाती है।</string>
     <string name="connectors_phone_service_description">Vibe Chat के डिवाइस पर model को आपके लिए स्क्रीन पढ़ने और टैप, टाइप व स्क्रॉल करने देता है, केवल तब जब कनेक्टर्स में फ़ोन नियंत्रण चालू हो और केवल हर कार्रवाई की आपकी अनुमति के बाद।</string>
     <string name="chat_phone_control_title">फ़ोन नियंत्रण</string>
+    <string name="chat_tool_review_title">एक कार्य की समीक्षा चाहिए</string>
+    <string name="chat_tool_review">समीक्षा</string>
+    <string name="chat_tool_always_allow">हमेशा अनुमति दें</string>
+    <string name="chat_tool_allow_options">अनुमति के और विकल्प</string>
+    <string name="connectors_web_always_allow">वेब पहुँच हमेशा अनुमति दें</string>
+    <string name="connectors_web_always_allow_body">जब तक ब्राउज़र और खोज चालू है, खोज और पृष्ठ पढ़ना हर बार पूछे बिना होगा।</string>
     <string name="chat_web_confirm_title">वेब पहुँच</string>
     <string name="chat_grid_api_confirm_title">API प्रदाता</string>
     <string name="connectors_grid_title">Grid और API प्रदाता</string>

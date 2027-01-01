@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">Lass das Modell den Bildschirm lesen und in anderen Apps tippen, schreiben und scrollen, wie bei Computersteuerung. Standardmäßig aus. Es braucht außerdem den Bedienungshilfe-Dienst von Vibe Chat, eingeschaltet in den Systemeinstellungen, und jede einzelne Aktion fragt trotzdem zuerst nach deiner Erlaubnis – im Chat oder über eine Benachrichtigung, während du in der anderen App bist. Passwortfelder werden nie gelesen oder beschrieben. Bildschirminhalte gehen nur ans lokale Modell.</string>
     <string name="connectors_phone_service_description">Erlaubt dem Modell von Vibe Chat auf dem Gerät, den Bildschirm zu lesen und für dich zu tippen, zu schreiben und zu scrollen, nur solange die Telefonsteuerung in den Connectors ein ist und nur, nachdem du jede Aktion erlaubst.</string>
     <string name="chat_phone_control_title">Telefonsteuerung</string>
+    <string name="chat_tool_review_title">Eine Aufgabe muss geprüft werden</string>
+    <string name="chat_tool_review">Prüfen</string>
+    <string name="chat_tool_always_allow">Immer erlauben</string>
+    <string name="chat_tool_allow_options">Weitere Erlaubnisoptionen</string>
+    <string name="connectors_web_always_allow">Webzugriff immer erlauben</string>
+    <string name="connectors_web_always_allow_body">Suchen und Seitenaufrufe laufen ohne Rückfrage, solange Browser &amp; Suche an ist.</string>
     <string name="chat_web_confirm_title">Webzugriff</string>
     <string name="chat_grid_api_confirm_title">API-Anbieter</string>
     <string name="connectors_grid_title">Grid &amp; API-Anbieter</string>

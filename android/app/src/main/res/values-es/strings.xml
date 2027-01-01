@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">Permite al modelo leer la pantalla y tocar, escribir y desplazar en otras apps, como el uso de ordenador. Desactivado por defecto. También necesita el servicio de accesibilidad de Vibe Chat activado en Ajustes del sistema, y cada acción sigue pidiendo tu permiso primero, en el chat o desde una notificación mientras estás en la otra app. Los campos de contraseña nunca se leen ni se escriben. El contenido de la pantalla va solo al modelo local.</string>
     <string name="connectors_phone_service_description">Permite al modelo en el dispositivo de Vibe Chat leer la pantalla y tocar, escribir y desplazar por ti, solo mientras Control del teléfono está activado en Conectores y solo después de que permitas cada acción.</string>
     <string name="chat_phone_control_title">Control del teléfono</string>
+    <string name="chat_tool_review_title">Una tarea necesita revisión</string>
+    <string name="chat_tool_review">Revisar</string>
+    <string name="chat_tool_always_allow">Permitir siempre</string>
+    <string name="chat_tool_allow_options">Más opciones de permiso</string>
+    <string name="connectors_web_always_allow">Permitir siempre el acceso web</string>
+    <string name="connectors_web_always_allow_body">Las búsquedas y lecturas de páginas se hacen sin preguntar cada vez mientras Navegador y búsqueda esté activado.</string>
     <string name="chat_web_confirm_title">Acceso web</string>
     <string name="chat_grid_api_confirm_title">Proveedor API</string>
     <string name="connectors_grid_title">Grid y proveedores API</string>

@@ -50,6 +50,8 @@ import com.vibelocal.app.core.pendingReminders
 import com.vibelocal.app.core.scanFiles
 import com.vibelocal.app.core.isBlockedAddress
 import com.vibelocal.app.core.isPrivateHost
+import com.vibelocal.app.core.WebSearchHit
+import com.vibelocal.app.core.duckDuckGoSearchUrls
 import com.vibelocal.app.core.parseSearchResults
 import com.vibelocal.app.core.ExtractResult
 import com.vibelocal.app.core.extractFileText
@@ -887,21 +889,24 @@ class DeviceTools(
             }
         }
         if ((tool == DeviceTool.PHONE && !preauthorizedPhone) ||
-            tool == DeviceTool.WEB
+            (tool == DeviceTool.WEB &&
+                !prefs.connectorWebAlwaysAllow)
         ) {
             // Every phone action — reading the screen included
             // — and every web search/fetch waits for the
-            // user's explicit Allow. The web half is the
-            // exfiltration guard: a query or URL the model
-            // composed can encode anything it has read, so it
-            // is shown to the user before it leaves the phone.
+            // user's explicit Allow, unless they saved
+            // Always allow for web access. The web half is
+            // the exfiltration guard: a query or URL the
+            // model composed can encode anything it has read,
+            // so it is shown to the user before it leaves the
+            // phone.
             val (description, notificationText) =
                 if (tool == DeviceTool.PHONE) {
                     describePhoneAction(call)
                 } else {
                     describeWebAction(call)
                 }
-            val allowed = ToolConfirmationGate.confirm(
+            val decision = ToolConfirmationGate.confirmDecision(
                 context,
                 if (tool == DeviceTool.PHONE) {
                     ToolConfirmationGate.Kind.PHONE
@@ -912,7 +917,13 @@ class DeviceTools(
                 notificationText,
                 appForeground,
             )
-            if (!allowed) {
+            if (decision ==
+                ToolConfirmationGate.Decision.ALWAYS_ALLOW &&
+                tool == DeviceTool.WEB
+            ) {
+                prefs.connectorWebAlwaysAllow = true
+            }
+            if (decision == ToolConfirmationGate.Decision.DENY) {
                 return@withContext if (tool == DeviceTool.PHONE) {
                     "The user did not allow this phone action. " +
                         "Stop controlling the phone and explain " +
@@ -1644,19 +1655,30 @@ class DeviceTools(
             ?: return "web_search needs a query."
         val limit = call.intArg("limit", default = 5, range = 1..10)
         val encoded = URLEncoder.encode(query, "UTF-8")
+        // Try every DuckDuckGo no-JS host before giving up.
         // The html endpoint sometimes answers a block page
-        // with zero parseable results; the lite endpoint is
-        // the same search in a plainer shape. Both fetches
-        // happen only after the user's Allow on this exact
-        // query.
-        var hits = parseSearchResults(
-            fetchUrl("https://html.duckduckgo.com/html/?q=$encoded"),
-            limit,
-        )
-        if (hits.isEmpty()) {
-            hits = parseSearchResults(
-                fetchUrl("https://lite.duckduckgo.com/lite/?q=$encoded"),
-                limit,
+        // with zero parseable results, and on some networks
+        // one host fails DNS while another resolves; either
+        // way the next endpoint is the same search. All
+        // fetches happen only after the user's Allow (or
+        // their saved Always allow) on this exact query.
+        var hits: List<WebSearchHit> = emptyList()
+        var lastFailure: IOException? = null
+        for (endpoint in duckDuckGoSearchUrls(encoded)) {
+            try {
+                hits = parseSearchResults(fetchUrl(endpoint), limit)
+            } catch (e: IOException) {
+                lastFailure = e
+                continue
+            }
+            if (hits.isNotEmpty()) break
+        }
+        if (hits.isEmpty() && lastFailure != null) {
+            throw IOException(
+                "Web search could not reach DuckDuckGo " +
+                    "(${lastFailure.message ?: "network error"}). " +
+                    "Check the connection and try again.",
+                lastFailure,
             )
         }
         if (hits.isEmpty()) return "No web results for \"$query\". " +

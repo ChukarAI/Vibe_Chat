@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">Позволить модели читать экран и нажимать, печатать и прокручивать в других приложениях, как Phone Use. По умолчанию выключено. Также нужно включить службу специальных возможностей Vibe Chat в системных настройках, и каждое действие всё равно сначала просит ваше разрешение — в чате или из уведомления, пока вы в другом приложении. Поля паролей никогда не читаются и не заполняются. Содержимое экрана идёт только локальной модели.</string>
     <string name="connectors_phone_service_description">Позволяет модели Vibe Chat на устройстве читать экран и нажимать, печатать и прокручивать за вас, только пока управление телефоном включено в коннекторах и только после того, как вы разрешите каждое действие.</string>
     <string name="chat_phone_control_title">Управление телефоном</string>
+    <string name="chat_tool_review_title">Задача требует проверки</string>
+    <string name="chat_tool_review">Проверить</string>
+    <string name="chat_tool_always_allow">Всегда разрешать</string>
+    <string name="chat_tool_allow_options">Другие варианты разрешения</string>
+    <string name="connectors_web_always_allow">Всегда разрешать доступ в веб</string>
+    <string name="connectors_web_always_allow_body">Поиск и чтение страниц выполняются без вопроса каждый раз, пока Браузер и поиск включены.</string>
     <string name="chat_web_confirm_title">Доступ в веб</string>
     <string name="chat_grid_api_confirm_title">API-провайдер</string>
     <string name="connectors_grid_title">Grid и API-провайдеры</string>

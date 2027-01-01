@@ -386,6 +386,52 @@ fun ConnectorsScreen(
                                             },
                                         )
                                     }
+                                    if (row.tool == DeviceTool.WEB) {
+                                        var alwaysAllow by remember {
+                                            mutableStateOf(
+                                                viewModel.webAlwaysAllow,
+                                            )
+                                        }
+                                        Row(
+                                            verticalAlignment =
+                                                Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        ) {
+                                            Column(
+                                                modifier =
+                                                    Modifier.weight(1f),
+                                            ) {
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string
+                                                            .connectors_web_always_allow,
+                                                    ),
+                                                    style = MaterialTheme
+                                                        .typography.bodySmall,
+                                                )
+                                                Text(
+                                                    text = stringResource(
+                                                        R.string
+                                                            .connectors_web_always_allow_body,
+                                                    ),
+                                                    style = MaterialTheme
+                                                        .typography.bodySmall,
+                                                    color = MaterialTheme
+                                                        .colorScheme
+                                                        .onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(8.dp))
+                                            VibeSwitch(
+                                                checked = alwaysAllow,
+                                                onCheckedChange = {
+                                                    alwaysAllow = it
+                                                    viewModel
+                                                        .setWebAlwaysAllow(it)
+                                                },
+                                            )
+                                        }
+                                    }
                                     if (row.tool ==
                                         DeviceTool.SMART_HOME
                                     ) {

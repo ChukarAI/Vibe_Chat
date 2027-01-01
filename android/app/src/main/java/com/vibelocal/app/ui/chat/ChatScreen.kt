@@ -454,6 +454,7 @@ fun ChatScreen(
     var messageAreaSize by remember { mutableStateOf(IntSize.Zero) }
     var composerOverlayHeightPx by remember { mutableIntStateOf(0) }
     var replyGateHeightPx by remember { mutableIntStateOf(0) }
+    var webApprovalCardHeightPx by remember { mutableIntStateOf(0) }
     // One recorded copy of the message list, shared by every
     // glass surface (composer capsule + top discs/pill): the
     // list is drawn ONCE into this layer and the layer is what
@@ -1917,6 +1918,23 @@ fun ChatScreen(
             } else {
                 0.dp
             }
+            // The web review card floats above the composer;
+            // reserve its measured height so it never covers
+            // the streaming bubble or its inline Allow/Deny.
+            val webApprovalReservedHeight =
+                if (state.pendingConfirmation?.kind ==
+                    ToolConfirmationGate.Kind.WEB
+                ) {
+                    if (webApprovalCardHeightPx > 0) {
+                        with(chatDensity) {
+                            webApprovalCardHeightPx.toDp()
+                        } + 8.dp
+                    } else {
+                        72.dp
+                    }
+                } else {
+                    0.dp
+                }
             // Picker/drawer open keeps the capsule glass (see
             // glassBackdropActive above).
             val backdropActive = glassBackdropActive
@@ -2050,6 +2068,7 @@ fun ChatScreen(
                     },
                     bottom = composerReservedHeight +
                         replyGateReservedHeight +
+                        webApprovalReservedHeight +
                         VibeSpacing.sectionGap,
                 ),
             ) {
@@ -2200,18 +2219,58 @@ fun ChatScreen(
                         }.collectAsStateWithLifecycle(
                             initialValue = StreamingReplyState(),
                         )
-                        StreamingBubble(
-                            text = reply.text,
-                            thinking = reply.thinking,
-                            startedAtMs = reply.startedAtMs,
-                            firstChunkAtMs = reply.firstChunkAtMs,
-                            chunks = reply.chunks,
-                            proMode = state.proMode,
-                            thinkingExpanded = thinkingExpanded,
-                            onThinkingExpandedChange = { thinkingExpanded = it },
-                            fontScale = fontScale,
-                            onShareText = onShareText,
-                        )
+                        Column {
+                            StreamingBubble(
+                                text = reply.text,
+                                thinking = reply.thinking,
+                                startedAtMs = reply.startedAtMs,
+                                firstChunkAtMs = reply.firstChunkAtMs,
+                                chunks = reply.chunks,
+                                proMode = state.proMode,
+                                thinkingExpanded = thinkingExpanded,
+                                onThinkingExpandedChange = {
+                                    thinkingExpanded = it
+                                },
+                                fontScale = fontScale,
+                                onShareText = onShareText,
+                            )
+                            // Inline Allow/Deny under the bubble
+                            // for a parked web action; the bottom
+                            // review card offers the same choices.
+                            state.pendingConfirmation
+                                ?.takeIf {
+                                    it.kind ==
+                                        ToolConfirmationGate.Kind.WEB
+                                }
+                                ?.let {
+                                    ToolApprovalActions(
+                                        onDeny = {
+                                            viewModel
+                                                .resolveToolConfirmation(
+                                                    false,
+                                                )
+                                        },
+                                        onAllow = {
+                                            viewModel
+                                                .resolveToolConfirmation(
+                                                    true,
+                                                )
+                                        },
+                                        onAlwaysAllow = {
+                                            viewModel
+                                                .resolveToolConfirmationAlways()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 12.dp,
+                                                end = 12.dp,
+                                                top = 2.dp,
+                                                bottom = 6.dp,
+                                            ),
+                                    )
+                                }
+                        }
                     }
                 }
             }
@@ -2476,6 +2535,39 @@ fun ChatScreen(
             )
             }
             }
+
+            // Web approval review card above the composer:
+            // collapsed until tapped, then the details and
+            // Allow/Deny expand upward from the same card.
+            state.pendingConfirmation
+                ?.takeIf {
+                    it.kind == ToolConfirmationGate.Kind.WEB
+                }
+                ?.let { pending ->
+                    WebApprovalReviewCard(
+                        pending = pending,
+                        onDeny = {
+                            viewModel.resolveToolConfirmation(false)
+                        },
+                        onAllow = {
+                            viewModel.resolveToolConfirmation(true)
+                        },
+                        onAlwaysAllow = {
+                            viewModel.resolveToolConfirmationAlways()
+                        },
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(
+                                start = 12.dp,
+                                end = 12.dp,
+                                bottom = composerReservedHeight + 8.dp,
+                            )
+                            .onSizeChanged {
+                                webApprovalCardHeightPx = it.height
+                            },
+                    )
+                }
             }
         }
 
@@ -2860,11 +2952,15 @@ fun ChatScreen(
     }
     }
 
-    // Tool approval: every phone-control action and web
-    // search/fetch parks here for an explicit Allow (or on
-    // the notification while backgrounded). Dismissing the
-    // dialog is a Deny, never a yes.
-    state.pendingConfirmation?.let { pending ->
+    // Tool approval: phone-control and Grid/API actions
+    // park in this dialog for an explicit Allow (or on the
+    // notification while backgrounded). Web actions use
+    // the bottom review card plus inline Allow/Deny under
+    // the bubble instead. Dismissing the dialog is a Deny,
+    // never a yes.
+    state.pendingConfirmation
+        ?.takeIf { it.kind != ToolConfirmationGate.Kind.WEB }
+        ?.let { pending ->
         AlertDialog(
             onDismissRequest = {
                 viewModel.resolveToolConfirmation(false)
@@ -5410,6 +5506,190 @@ private fun QuickReactionRow(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(emojiSize),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Allow / Deny row for a parked web action, shared by the
+ * inline row under the streaming bubble and the bottom
+ * review card so both always offer the same choices.
+ * The chevron beside Allow opens the one extra option,
+ * Always allow, which saves the grant for later web
+ * searches/fetches (Connectors can turn it back off).
+ */
+@Composable
+private fun ToolApprovalActions(
+    onDeny: () -> Unit,
+    onAllow: () -> Unit,
+    onAlwaysAllow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var optionsOpen by remember { mutableStateOf(false) }
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onDeny) {
+            Text(stringResource(R.string.chat_phone_control_deny))
+        }
+        Spacer(Modifier.width(4.dp))
+        TextButton(onClick = onAllow) {
+            Text(stringResource(R.string.chat_phone_control_allow))
+        }
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = remember {
+                            MutableInteractionSource()
+                        },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = stringResource(
+                            R.string.chat_tool_allow_options,
+                        ),
+                    ) { optionsOpen = true },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(
+                        R.drawable.ic_keyline_chevron_down,
+                    ),
+                    contentDescription = stringResource(
+                        R.string.chat_tool_allow_options,
+                    ),
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            VibeDropdownMenu(
+                expanded = optionsOpen,
+                onDismissRequest = { optionsOpen = false },
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            stringResource(
+                                R.string.chat_tool_always_allow,
+                            ),
+                        )
+                    },
+                    onClick = {
+                        optionsOpen = false
+                        onAlwaysAllow()
+                    },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Bottom review card for a parked web action, like the
+ * reference task card above the composer: collapsed it
+ * only says a task needs review; tapping it expands the
+ * details upward from the same card, with Allow / Deny
+ * (and Always allow behind the chevron beside Allow).
+ * The same choices also sit inline under the streaming
+ * bubble; either place resolves the one parked request.
+ */
+@Composable
+private fun WebApprovalReviewCard(
+    pending: ToolConfirmationGate.Pending,
+    onDeny: () -> Unit,
+    onAllow: () -> Unit,
+    onAlwaysAllow: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var expanded by remember(pending.description) {
+        mutableStateOf(false)
+    }
+    val shape = RoundedCornerShape(28.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(12.dp, shape)
+            .clip(shape)
+            .clickable(
+                interactionSource = remember {
+                    MutableInteractionSource()
+                },
+                indication = null,
+                role = Role.Button,
+                onClickLabel = stringResource(
+                    R.string.chat_tool_review,
+                ),
+            ) { expanded = !expanded },
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .animateContentSize()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_tool_review_title,
+                    ),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme
+                        .onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.chat_tool_review),
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    painter = painterResource(
+                        R.drawable.ic_keyline_chevron_down,
+                    ),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer {
+                            rotationZ = if (expanded) 0f else 180f
+                        },
+                )
+            }
+            if (expanded) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = stringResource(
+                        R.string.chat_web_confirm_title,
+                    ),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(
+                        R.string.chat_phone_control_body,
+                        pending.description,
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Spacer(Modifier.height(6.dp))
+                ToolApprovalActions(
+                    onDeny = onDeny,
+                    onAllow = onAllow,
+                    onAlwaysAllow = onAlwaysAllow,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

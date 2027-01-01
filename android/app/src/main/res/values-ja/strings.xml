@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">モデルが画面を読み、他のアプリでタップ、入力、スクロールできるようにします。コンピューター操作のようなものです。デフォルトはオフです。システム設定で Vibe Chat のユーザー補助サービスをオンにすることも必要で、すべてのアクションはまず許可を求めます。チャット内、または他のアプリにいる間は通知からです。パスワードフィールドが読み取られたり入力されたりすることは決してありません。画面の内容はローカルモデルにのみ送られます。</string>
     <string name="connectors_phone_service_description">コネクターでスマホ操作がオンの間だけ、また各アクションを許可した後にだけ、Vibe Chat の端末上モデルが画面を読み、タップ、入力、スクロールできるようにします。</string>
     <string name="chat_phone_control_title">スマホ操作</string>
+    <string name="chat_tool_review_title">確認が必要なタスクがあります</string>
+    <string name="chat_tool_review">確認</string>
+    <string name="chat_tool_always_allow">常に許可</string>
+    <string name="chat_tool_allow_options">許可のその他のオプション</string>
+    <string name="connectors_web_always_allow">Web アクセスを常に許可</string>
+    <string name="connectors_web_always_allow_body">ブラウザと検索がオンの間、検索とページの読み取りは毎回確認せずに行われます。</string>
     <string name="chat_web_confirm_title">Web アクセス</string>
     <string name="chat_grid_api_confirm_title">API プロバイダー</string>
     <string name="connectors_grid_title">Grid &amp; API プロバイダー</string>

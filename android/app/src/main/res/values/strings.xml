@@ -863,6 +863,12 @@
     <string name="connectors_phone_body">Let the model read the screen and tap, type and scroll in other apps, like Phone Use. Off by default. It also needs the Vibe Chat accessibility service switched on in system Settings, and every single action still asks for your Allow first — in chat, or from a notification while you are in the other app. Password fields are never read or typed into. Screen content goes to the local model only.</string>
     <string name="connectors_phone_service_description">Lets Vibe Chat\'s on-device model read the screen and tap, type and scroll for you, only while Phone control is on in Connectors and only after you allow each action.</string>
     <string name="chat_phone_control_title">Phone control</string>
+    <string name="chat_tool_review_title">A task needs review</string>
+    <string name="chat_tool_review">Review</string>
+    <string name="chat_tool_always_allow">Always allow</string>
+    <string name="chat_tool_allow_options">More allow options</string>
+    <string name="connectors_web_always_allow">Always allow web access</string>
+    <string name="connectors_web_always_allow_body">Searches and page reads run without asking each time while Browser &amp; search is on.</string>
     <string name="chat_web_confirm_title">Web access</string>
     <string name="chat_grid_api_confirm_title">API provider</string>
     <string name="connectors_grid_title">Grid &amp; API providers</string>

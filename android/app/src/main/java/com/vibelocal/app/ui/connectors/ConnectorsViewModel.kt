@@ -79,6 +79,14 @@ class ConnectorsViewModel(private val container: AppContainer) : ViewModel() {
     fun needsNotificationPermission(tool: DeviceTool): Boolean =
         container.deviceTools.needsNotificationPermission(tool)
 
+    val webAlwaysAllow: Boolean
+        get() = container.prefs.connectorWebAlwaysAllow
+
+    fun setWebAlwaysAllow(on: Boolean) {
+        container.prefs.connectorWebAlwaysAllow = on
+        refresh()
+    }
+
     val computerUseLive: Boolean get() = ComputerUseSession.live
     val computerUseAllowlist: String
         get() = container.prefs.computerUseAllowlist

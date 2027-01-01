@@ -65,12 +65,22 @@ import kotlinx.coroutines.withTimeoutOrNull
 object ToolConfirmationGate {
     enum class Kind { PHONE, WEB, GRID_API }
 
-    data class Pending(val kind: Kind, val description: String)
+    /** ALWAYS_ALLOW is offered for web access only: the
+     * user saves it once and later searches/fetches skip
+     * the card while the connector stays on. Phone and
+     * Grid/API actions always ask again. */
+    enum class Decision { DENY, ALLOW, ALWAYS_ALLOW }
+
+    data class Pending(
+        val kind: Kind,
+        val description: String,
+        val allowAlwaysAvailable: Boolean = false,
+    )
 
     private val _pending = MutableStateFlow<Pending?>(null)
     val pending: StateFlow<Pending?> = _pending.asStateFlow()
 
-    private var deferred: CompletableDeferred<Boolean>? = null
+    private var deferred: CompletableDeferred<Decision>? = null
 
     /**
      * Ask the user; true only on an explicit Allow.
@@ -89,12 +99,26 @@ object ToolConfirmationGate {
         description: String,
         notificationText: String,
         appForeground: StateFlow<Boolean>,
-    ): Boolean {
+    ): Boolean = confirmDecision(
+        context, kind, description, notificationText, appForeground,
+    ) != Decision.DENY
+
+    suspend fun confirmDecision(
+        context: Context,
+        kind: Kind,
+        description: String,
+        notificationText: String,
+        appForeground: StateFlow<Boolean>,
+    ): Decision {
         val ask = synchronized(this) {
-            if (deferred != null) return false
-            CompletableDeferred<Boolean>().also {
+            if (deferred != null) return Decision.DENY
+            CompletableDeferred<Decision>().also {
                 deferred = it
-                _pending.value = Pending(kind, description)
+                _pending.value = Pending(
+                    kind,
+                    description,
+                    allowAlwaysAvailable = kind == Kind.WEB,
+                )
             }
         }
         try {
@@ -111,7 +135,7 @@ object ToolConfirmationGate {
                 try {
                     withTimeoutOrNull(CONFIRM_TIMEOUT_MS) {
                         ask.await()
-                    } ?: false
+                    } ?: Decision.DENY
                 } finally {
                     watcher.cancel()
                 }
@@ -132,8 +156,22 @@ object ToolConfirmationGate {
     }
 
     fun resolve(allowed: Boolean) {
+        resolve(if (allowed) Decision.ALLOW else Decision.DENY)
+    }
+
+    fun resolve(decision: Decision) {
         val ask = synchronized(this) { deferred }
-        ask?.complete(allowed)
+        // Always allow is a web-only choice; a stray
+        // ALWAYS_ALLOW for another kind degrades to a
+        // one-time Allow, never a saved grant.
+        val safe = if (decision == Decision.ALWAYS_ALLOW &&
+            _pending.value?.allowAlwaysAvailable != true
+        ) {
+            Decision.ALLOW
+        } else {
+            decision
+        }
+        ask?.complete(safe)
     }
 
     private fun notifyPending(context: Context, text: String) {

@@ -811,6 +811,12 @@
     <string name="connectors_phone_body">دع النموذج يقرأ الشاشة ويضغط ويكتب ويمرر في تطبيقات أخرى، مثل استخدام الحاسوب. متوقف افتراضيًا. يحتاج أيضًا إلى تشغيل خدمة إمكانية وصول Vibe Chat في إعدادات النظام، وكل إجراء ما زال يطلب سماحك أولًا، في الدردشة، أو من إشعار أثناء وجودك في التطبيق الآخر. حقول كلمات المرور لا تُقرأ ولا يُكتب فيها أبدًا. محتوى الشاشة يذهب إلى النموذج المحلي فقط.</string>
     <string name="connectors_phone_service_description">يتيح لنموذج Vibe Chat على الجهاز قراءة الشاشة والضغط والكتابة والتمرير نيابة عنك، فقط أثناء تفعيل التحكم في الهاتف في الموصلات وفقط بعد أن تسمح بكل إجراء.</string>
     <string name="chat_phone_control_title">التحكم في الهاتف</string>
+    <string name="chat_tool_review_title">مهمة تحتاج إلى مراجعة</string>
+    <string name="chat_tool_review">مراجعة</string>
+    <string name="chat_tool_always_allow">السماح دائمًا</string>
+    <string name="chat_tool_allow_options">خيارات سماح أخرى</string>
+    <string name="connectors_web_always_allow">السماح دائمًا بالوصول إلى الويب</string>
+    <string name="connectors_web_always_allow_body">تعمل عمليات البحث وقراءة الصفحات دون سؤال في كل مرة ما دام المتصفح والبحث قيد التشغيل.</string>
     <string name="chat_web_confirm_title">الوصول إلى الويب</string>
     <string name="chat_grid_api_confirm_title">مزود API</string>
     <string name="connectors_grid_title">Grid ومزودو API</string>

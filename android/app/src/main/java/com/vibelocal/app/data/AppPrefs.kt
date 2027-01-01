@@ -694,6 +694,19 @@ class AppPrefs(context: Context) {
         get() = sp.getBoolean(KEY_CONNECTOR_WEB, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_WEB, value).apply()
 
+    /**
+     * Saved from the web approval card's "Always allow":
+     * web searches/fetches then run without the per-action
+     * Allow while Browser & search itself stays on. The
+     * Connectors card shows the same switch so it can be
+     * turned back off; turning the connector off never
+     * clears it silently.
+     */
+    var connectorWebAlwaysAllow: Boolean
+        get() = sp.getBoolean(KEY_CONNECTOR_WEB_ALWAYS_ALLOW, false)
+        set(value) = sp.edit()
+            .putBoolean(KEY_CONNECTOR_WEB_ALWAYS_ALLOW, value).apply()
+
     var connectorFilesEnabled: Boolean
         get() = sp.getBoolean(KEY_CONNECTOR_FILES, false)
         set(value) = sp.edit().putBoolean(KEY_CONNECTOR_FILES, value).apply()
@@ -1034,6 +1047,8 @@ class AppPrefs(context: Context) {
         private const val KEY_CONNECTOR_CALENDAR = "connector_calendar_enabled"
         private const val KEY_CONNECTOR_CONTACTS = "connector_contacts_enabled"
         private const val KEY_CONNECTOR_WEB = "connector_web_enabled"
+        private const val KEY_CONNECTOR_WEB_ALWAYS_ALLOW =
+            "connector_web_always_allow"
         private const val KEY_CONNECTOR_FILES = "connector_files_enabled"
         private const val KEY_CONNECTOR_REMINDERS = "connector_reminders_enabled"
         private const val KEY_CONNECTOR_LOCATION = "connector_location_enabled"

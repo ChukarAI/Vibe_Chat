@@ -817,6 +817,12 @@
     <string name="connectors_phone_body">بگذارید مدل صفحه را بخواند و در برنامه‌های دیگر ضربه بزند، تایپ کند و اسکرول کند، مثل واپایش کامپیوتر. به‌طور پیش‌فرض خاموش است. همچنین باید سرویس دسترسی‌پذیری Vibe Chat در تنظیمات سامانه روشن باشد و هر اقدام هنوز اول اجازه شما را می‌خواهد: در گپ، یا با آگاهی‌رسانی وقتی در برنامه دیگری هستید. فیلدهای گذرواژه هرگز خوانده نمی‌شوند و در آن‌ها تایپ نمی‌شود. محتوای صفحه فقط به مدل محلی می‌رسد.</string>
     <string name="connectors_phone_service_description">به مدل روی دستگاه Vibe Chat اجازه می‌دهد صفحه را بخواند و برای شما ضربه بزند، تایپ کند و اسکرول کند، فقط وقتی واپایش گوشی در پیوندها روشن است و فقط پس از اجازه شما برای هر اقدام.</string>
     <string name="chat_phone_control_title">واپایش گوشی</string>
+    <string name="chat_tool_review_title">یک کار نیاز به بررسی دارد</string>
+    <string name="chat_tool_review">بررسی</string>
+    <string name="chat_tool_always_allow">همیشه اجازه بده</string>
+    <string name="chat_tool_allow_options">گزینه‌های بیشتر اجازه</string>
+    <string name="connectors_web_always_allow">همیشه به وب اجازه بده</string>
+    <string name="connectors_web_always_allow_body">تا وقتی مرورگر و جست‌وجو روشن است، جست‌وجو و خواندن صفحه بدون پرسش هر بار انجام می‌شود.</string>
     <string name="chat_web_confirm_title">دسترسی به وب</string>
     <string name="chat_grid_api_confirm_title">فراهم‌کننده API</string>
     <string name="connectors_grid_title">&#8207;Grid و فراهم‌کننده‌های API</string>
