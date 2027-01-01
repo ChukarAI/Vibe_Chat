@@ -269,8 +269,7 @@ fn execute_live(base: usize, env: &VisionTaskEnvelope) -> anyhow::Result<Vec<Vis
             "max_tokens": 512,
         });
         let start = Instant::now();
-        let resp = agent
-            .post(&endpoint)
+        let resp = node::llm_post(&agent, &endpoint)
             .send_json(body)
             .map_err(|e| anyhow::anyhow!("vision_batch: request to {endpoint} failed: {e}"))?;
         let latency_ms = (start.elapsed().as_millis() as i64).max(1);

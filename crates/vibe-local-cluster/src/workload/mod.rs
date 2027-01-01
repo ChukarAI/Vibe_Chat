@@ -5,6 +5,7 @@ pub mod embed_batch;
 pub mod llm_batch;
 pub mod mandelbrot;
 pub mod moe;
+pub mod phone_use;
 pub mod primes;
 pub mod vision_batch;
 pub mod wordcount;
@@ -16,6 +17,7 @@ use crate::proto::{Job, Task, WorkloadInfo};
 pub const ENC_RGBA: &str = "rgba";
 pub const ENC_TEXT: &str = "text";
 pub const ENC_JSONL: &str = "jsonl";
+pub const ENC_JSON: &str = "json";
 
 pub type AggregateOut = (Vec<u8>, String, String); // bytes, content-type, ext
 
@@ -65,6 +67,7 @@ impl Registry {
         r.register(Box::new(embed_batch::EmbedBatch));
         r.register(Box::new(vision_batch::VisionBatch));
         r.register(Box::new(moe::MoeDistributed));
+        r.register(Box::new(phone_use::PhoneUse));
         r
     }
 
@@ -122,6 +125,7 @@ mod tests {
                 "llm_batch",
                 "mandelbrot",
                 "moe_distributed",
+                "phone_use",
                 "primes",
                 "vision_batch",
                 "wordcount"
@@ -129,6 +133,6 @@ mod tests {
         );
         assert!(r.get("primes").is_some());
         assert!(r.get("nope").is_none());
-        assert_eq!(r.info().len(), 7);
+        assert_eq!(r.info().len(), 8);
     }
 }

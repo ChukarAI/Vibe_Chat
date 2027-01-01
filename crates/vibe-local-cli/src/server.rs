@@ -41,6 +41,10 @@ pub struct ServerConfig {
     pub engine: Arc<Engine>,
     pub web_root: Option<PathBuf>,
     pub catalog_path: Option<PathBuf>,
+    /// App data dir holding `phone_use_bridge.json` while Phone Use
+    /// is live (Android). None on desktop: /api/phone-use then
+    /// honestly reports the node cannot be driven.
+    pub data_dir: Option<PathBuf>,
 }
 
 pub struct ServerHandle {
@@ -572,6 +576,40 @@ fn handle_request(mut request: Request, state: &AppState) {
 
 type HttpResult = anyhow::Result<Response<std::io::Cursor<Vec<u8>>>>;
 
+/// Forward a Phone Use command/status/stop to the Android app's
+/// loopback bridge (`<data_dir>/phone_use_bridge.json`). The receipt
+/// JSON is returned verbatim with HTTP 200 — `ok: false` inside it is
+/// the refusal signal. 503 when this node has no bridge (Phone Use
+/// off, or a desktop node that cannot be driven).
+fn phone_use_route(request: &mut Request, state: &AppState, path: &str) -> HttpResult {
+    let Some(data_dir) = &state.config.data_dir else {
+        return Ok(err_json(
+            503,
+            "phone use is not available on this node (no Android app bridge)",
+        ));
+    };
+    let body = if path.ends_with("/status") {
+        Vec::new()
+    } else if path.ends_with("/stop") {
+        b"{}".to_vec()
+    } else {
+        let raw = read_body(request)?;
+        if let Err(e) = vibe_local_cluster::workload::phone_use::validate_payload(raw.as_bytes()) {
+            return Ok(err_json(400, &e.to_string()));
+        }
+        raw.into_bytes()
+    };
+    let bridge = data_dir.join("phone_use_bridge.json");
+    match vibe_local_cluster::workload::phone_use::forward(&bridge, path, &body) {
+        Ok(receipt) => {
+            let value: serde_json::Value = serde_json::from_slice(&receipt)
+                .unwrap_or_else(|_| json!({"ok": false, "error": "bad receipt from app"}));
+            Ok(ok_json(value))
+        }
+        Err(e) => Ok(err_json(503, &e.to_string())),
+    }
+}
+
 fn route(
     request: &mut Request,
     state: &AppState,
@@ -623,6 +661,16 @@ fn route(
             state.activity.clear();
             Ok(ok_json(json!({"ok": true})))
         }
+        // Phone Use over LAN: the hub drives this phone directly.
+        // Same actions-JSON payload and receipt as the Grid
+        // `phone_use` workload; forwarded to the app's loopback
+        // bridge. Token-gated by the middleware above in LAN mode;
+        // the phone still enforces live/allowlist/payment policy.
+        (Method::Post, "/api/phone-use") => phone_use_route(request, state, "/phone-use"),
+        (Method::Get, "/api/phone-use/status") => {
+            phone_use_route(request, state, "/phone-use/status")
+        }
+        (Method::Post, "/api/phone-use/stop") => phone_use_route(request, state, "/phone-use/stop"),
         (Method::Get, "/api/leaderboard") => {
             let profile = query_param(url, "profile").unwrap_or_default();
             Ok(ok_json(leaderboard_payload(state, &profile)?))
@@ -1699,6 +1747,31 @@ mod tests {
         )
     }
 
+    fn test_state_with_data_dir(
+        lan: bool,
+        token: Option<&str>,
+        data_dir: Option<PathBuf>,
+    ) -> (Arc<ServerHandle>, String) {
+        let db = Db::open_in_memory().unwrap().shared();
+        let engine = Engine::start(EngineConfig {
+            internal_port: 20198,
+            ..Default::default()
+        });
+        let config = ServerConfig {
+            port: 0,
+            lan,
+            token: token.map(|t| t.to_string()),
+            db,
+            engine,
+            web_root: None,
+            catalog_path: None,
+            data_dir,
+        };
+        let handle = start_server(config).unwrap();
+        let base = format!("http://127.0.0.1:{}", handle.port);
+        (handle, base)
+    }
+
     fn test_state_with_engine(
         lan: bool,
         token: Option<&str>,
@@ -1714,10 +1787,61 @@ mod tests {
             engine,
             web_root: None,
             catalog_path: None,
+            data_dir: None,
         };
         let handle = start_server(config).unwrap();
         let base = format!("http://127.0.0.1:{}", handle.port);
         (handle, base)
+    }
+
+    #[test]
+    fn phone_use_route_forwards_and_refuses_without_bridge() {
+        use std::io::{Read as _, Write as _};
+        // No bridge (desktop / Phone Use off): honest 503.
+        let (_h, base) = test_state(false, None);
+        let err = ureq::post(&format!("{base}/api/phone-use"))
+            .set("Content-Type", "application/json")
+            .send_string(r#"{"actions":[{"type":"read_screen"}]}"#)
+            .unwrap_err();
+        match err {
+            ureq::Error::Status(code, _) => assert_eq!(code, 503),
+            other => panic!("expected 503, got {other}"),
+        }
+        // With a bridge file pointing at a mock app, the receipt
+        // comes back verbatim.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mock = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 8192];
+            let _ = stream.read(&mut buf);
+            let receipt = r#"{"ok":true,"command_id":"c1","results":[]}"#;
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                receipt.len(),
+                receipt
+            );
+            stream.write_all(response.as_bytes()).unwrap();
+            String::from_utf8_lossy(&buf).into_owned()
+        });
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("phone_use_bridge.json"),
+            format!(r#"{{"url":"http://127.0.0.1:{port}","token":"sekret"}}"#),
+        )
+        .unwrap();
+        let (_h2, base2) = test_state_with_data_dir(false, None, Some(dir.path().to_path_buf()));
+        let value: serde_json::Value = ureq::post(&format!("{base2}/api/phone-use"))
+            .set("Content-Type", "application/json")
+            .send_string(r#"{"command_id":"c1","actions":[{"type":"read_screen"}]}"#)
+            .unwrap()
+            .into_json()
+            .unwrap();
+        assert_eq!(value["ok"], true);
+        assert_eq!(value["command_id"], "c1");
+        let request = mock.join().unwrap();
+        assert!(request.starts_with("POST /phone-use "));
+        assert!(request.to_lowercase().contains("x-phone-use-token: sekret"));
     }
 
     fn get(url: &str) -> ureq::Response {

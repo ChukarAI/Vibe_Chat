@@ -206,8 +206,7 @@ fn execute_live(base: usize, env: &EmbedTaskEnvelope) -> anyhow::Result<Vec<Embe
         .timeout(Duration::from_secs(600))
         .build();
     let start = Instant::now();
-    let resp = agent
-        .post(&endpoint)
+    let resp = node::llm_post(&agent, &endpoint)
         .send_json(body)
         .map_err(|e| anyhow::anyhow!("embed_batch: request to {endpoint} failed: {e}"))?;
     let latency_ms = (start.elapsed().as_millis() as i64).max(1);

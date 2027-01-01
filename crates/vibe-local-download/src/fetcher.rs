@@ -167,8 +167,10 @@ pub(crate) fn hard(message: impl Into<String>) -> DownloadError {
 
 /// One attempt's result: bytes gained, or a retryable failure.
 enum Attempt {
-    /// Stream ended; total bytes now on disk.
-    Ended(u64),
+    /// Stream ended; bytes now on disk and the real total when the
+    /// server declared one (Content-Length / Content-Range), even
+    /// when the plan pinned no expected size.
+    Ended(u64, Option<u64>),
     /// Retryable failure; bytes gained before it (for the
     /// progress-resets-failure-counter rule) and an optional
     /// server-provided delay.
@@ -258,11 +260,13 @@ pub fn download(
         }
         let have_before = have;
         match attempt_once(&agent, spec, options, have, cancel, progress, attempt) {
-            Ok(Attempt::Ended(now)) => {
+            Ok(Attempt::Ended(now, known_total)) => {
                 have = now;
-                let complete = match spec.expected_size {
+                let complete = match spec.expected_size.or(known_total) {
                     Some(size) => have >= size,
-                    None => true, // server ended the body; nothing pins more
+                    // No plan size and the server declared no length:
+                    // an ended body is all there is to trust.
+                    None => true,
                 };
                 if complete {
                     verify(spec, progress)?;
@@ -291,7 +295,7 @@ pub fn download(
                 report(
                     progress,
                     have,
-                    spec.expected_size.unwrap_or(0),
+                    spec.expected_size.or(known_total).unwrap_or(0),
                     Stage::Retrying,
                     attempt,
                 );
@@ -427,8 +431,14 @@ fn attempt_once(
                 if redirects > options.max_redirects {
                     return Err(hard("too many redirects while downloading"));
                 }
-                url = resolve_redirect(&url, &location)
+                let next = resolve_redirect(&url, &location)
                     .ok_or_else(|| hard("unusable redirect location while downloading"))?;
+                // Never silently downgrade an https download to
+                // cleartext on a redirect hop.
+                if url.starts_with("https://") && next.starts_with("http://") {
+                    return Err(hard("download redirect downgraded https to http; refusing"));
+                }
+                url = next;
             }
             200 => {
                 // Range ignored (or fresh download): restart from 0
@@ -449,7 +459,21 @@ fn attempt_once(
                 if have > 0 {
                     let _ = std::fs::remove_file(&spec.dest);
                 }
-                return stream_body(resp, spec, options, 0, cancel, progress, attempt);
+                let known_total = spec.expected_size.or_else(|| {
+                    resp.header("Content-Length")
+                        .and_then(|v| v.parse::<u64>().ok())
+                        .filter(|len| *len > 0)
+                });
+                return stream_body(
+                    resp,
+                    spec,
+                    options,
+                    0,
+                    known_total,
+                    cancel,
+                    progress,
+                    attempt,
+                );
             }
             206 => {
                 let range = resp.header("Content-Range").unwrap_or("").to_string();
@@ -468,7 +492,17 @@ fn attempt_once(
                         "server file is {total} bytes, plan expects {size}; refusing to append"
                     )));
                 }
-                return stream_body(resp, spec, options, have, cancel, progress, attempt);
+                let known_total = spec.expected_size.or(Some(total).filter(|n| *n > 0));
+                return stream_body(
+                    resp,
+                    spec,
+                    options,
+                    have,
+                    known_total,
+                    cancel,
+                    progress,
+                    attempt,
+                );
             }
             _ => return status_outcome(code, &resp, have, spec),
         }
@@ -487,14 +521,14 @@ fn status_outcome(
             // partial = the server's file shrank under the plan.
             if let Some(size) = spec.expected_size {
                 if have >= size {
-                    Ok(Attempt::Ended(have))
+                    Ok(Attempt::Ended(have, spec.expected_size))
                 } else {
                     Err(hard(
                         "server reports this revision is shorter than the saved plan (416)",
                     ))
                 }
             } else {
-                Ok(Attempt::Ended(have))
+                Ok(Attempt::Ended(have, spec.expected_size))
             }
         }
         401 | 403 => Err(hard(
@@ -518,11 +552,12 @@ fn stream_body(
     spec: &DownloadSpec,
     options: &DownloadOptions,
     start_have: u64,
+    known_total: Option<u64>,
     cancel: &AtomicBool,
     progress: Option<&ProgressCallback>,
     attempt: u32,
 ) -> Result<Attempt, DownloadError> {
-    let total = spec.expected_size.unwrap_or(0);
+    let total = known_total.unwrap_or(0);
     let mut reader = resp.into_reader();
     let mut file = OpenOptions::new()
         .create(true)
@@ -568,11 +603,11 @@ fn stream_body(
         have += n as u64;
         since_sync += n as u64;
         window_bytes += n as u64;
-        if let Some(size) = spec.expected_size
+        if let Some(size) = known_total
             && have > size
         {
             return Err(hard(format!(
-                "server sent more bytes than the plan ({have} of {size})"
+                "server sent more bytes than declared ({have} of {size})"
             )));
         }
         if since_sync >= FSYNC_EVERY_BYTES || last_sync.elapsed() >= FSYNC_EVERY {
@@ -583,7 +618,7 @@ fn stream_body(
         // Slow-drip guard: alive but useless. Reconnecting resumes
         // from `have`, so this only costs a handshake.
         if window_start.elapsed() >= options.window {
-            let remaining_known = spec.expected_size.map(|s| s.saturating_sub(have));
+            let remaining_known = known_total.map(|s| s.saturating_sub(have));
             if window_bytes < options.min_window_bytes
                 && remaining_known
                     .map(|r| r > options.min_window_bytes)
@@ -613,7 +648,7 @@ fn stream_body(
     file.sync_data()
         .map_err(|e| hard(format!("cannot flush partial file: {e}")))?;
     report(progress, have, total, Stage::Downloading, attempt);
-    Ok(Attempt::Ended(have))
+    Ok(Attempt::Ended(have, known_total))
 }
 
 fn verify(spec: &DownloadSpec, progress: Option<&ProgressCallback>) -> Result<(), DownloadError> {
@@ -803,6 +838,61 @@ mod tests {
         .unwrap();
         assert_eq!(outcome.bytes, data.len() as u64);
         assert_eq!(std::fs::read(&dest).unwrap(), data);
+    }
+
+    #[test]
+    fn unknown_plan_size_reports_server_total_and_resumes_short_body() {
+        let data = body();
+        let d1 = data.clone();
+        let d2 = data.clone();
+        let url = serve(vec![
+            Box::new(move |_req, stream| {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    d1.len()
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&d1[..100_000]).unwrap();
+            }),
+            Box::new(move |req, stream| {
+                let start = range_of(req);
+                assert_eq!(start, 100_000);
+                let head = format!(
+                    "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    start,
+                    d2.len() - 1,
+                    d2.len(),
+                    d2.len() - start as usize
+                );
+                stream.write_all(head.as_bytes()).unwrap();
+                stream.write_all(&d2[start as usize..]).unwrap();
+            }),
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let dest = dir.path().join("m.gguf");
+        let totals = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = totals.clone();
+        let progress: ProgressCallback =
+            std::sync::Arc::new(move |_done, total, _stage, _attempt| {
+                seen.lock().unwrap().push(total);
+                true
+            });
+        let mut plan = spec(dest.clone(), url, &data);
+        plan.expected_size = None;
+        plan.sha256 = None;
+        let outcome = download(
+            &plan,
+            &fast_options(),
+            &AtomicBool::new(false),
+            Some(&progress),
+        )
+        .unwrap();
+        assert_eq!(outcome.bytes, data.len() as u64);
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        assert!(
+            totals.lock().unwrap().contains(&(data.len() as u64)),
+            "server-declared total must reach progress"
+        );
     }
 
     #[test]

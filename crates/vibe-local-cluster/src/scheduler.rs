@@ -326,15 +326,28 @@ impl Queue {
     pub fn join_with_meta(&self, name: &str, uuid: &str, remote_ip: &str, caps: Caps) -> String {
         let mut inner = self.inner.lock().unwrap();
         let now = Instant::now();
+        // Stable identity: a rejoining device (restart, poll-404
+        // rejoin, restart command) keeps its node id, queued
+        // commands, priority and sleep state instead of minting a
+        // ghost node that orphans them for FORGET_AFTER.
+        if !uuid.is_empty()
+            && let Some(existing) = inner.nodes.values_mut().find(|n| n.uuid == uuid)
+        {
+            existing.name = name.to_string();
+            existing.caps = caps;
+            existing.seen = now;
+            if !remote_ip.is_empty() {
+                existing.remote_ip = remote_ip.to_string();
+            }
+            let id = existing.id.clone();
+            eprintln!("[join] {name} rejoined as {id} (uuid={uuid})");
+            return id;
+        }
         for n in inner.nodes.values() {
             if now.duration_since(n.seen) >= OFFLINE_AFTER {
                 continue;
             }
-            if !uuid.is_empty() && n.uuid == uuid {
-                eprintln!(
-                    "[join] WARNING: {name} (uuid={uuid}) joined while another session with same UUID is online"
-                );
-            } else if uuid.is_empty() && n.name == name {
+            if uuid.is_empty() && n.name == name {
                 eprintln!(
                     "[join] WARNING: {name} joined while another node of the same name is online"
                 );
@@ -418,6 +431,11 @@ impl Queue {
         let Some(n) = inner.nodes.get_mut(id) else {
             return false;
         };
+        // Identity check: a poll carrying a different device UUID
+        // must not hijack this node's tasks/commands.
+        if !uuid.is_empty() && !n.uuid.is_empty() && n.uuid != uuid {
+            return false;
+        }
         n.name = name.to_string();
         n.caps = caps;
         n.seen = Instant::now();
@@ -652,8 +670,44 @@ impl Queue {
     }
 
     fn can_execute(n: &NodeStat, t: &Task) -> bool {
+        Self::can_execute_job(n, t, None)
+    }
+
+    fn can_execute_job(n: &NodeStat, t: &Task, job: Option<&Job>) -> bool {
         if t.kind == TASK_LLM_BATCH && !t.verify_mode {
-            return n.caps.has_local_llm;
+            if !n.caps.has_local_llm {
+                return false;
+            }
+            // Model-level routing: a job pinned to a model only
+            // leases to a node that actually has it resident,
+            // never silently to a different model.
+            if let Some(want) = job
+                .and_then(|j| j.meta.get("model"))
+                .map(|m| m.trim())
+                .filter(|m| !m.is_empty())
+            {
+                let norm = |s: &str| {
+                    s.trim()
+                        .to_ascii_lowercase()
+                        .trim_end_matches(".gguf")
+                        .trim_end_matches(".sdt")
+                        .to_string()
+                };
+                let want = norm(want);
+                let resident = n
+                    .caps
+                    .loaded_models
+                    .iter()
+                    .chain(n.caps.local_llm_models.iter())
+                    .chain(n.caps.models.iter().filter(|m| m.loaded).map(|m| &m.name))
+                    .any(|have| {
+                        let have = norm(have);
+                        have == want || have.starts_with(&format!("{want}-"))
+                    });
+                if !resident {
+                    return false;
+                }
+            }
         }
         true
     }
@@ -807,7 +861,7 @@ impl Queue {
                     let Some(n) = inner.nodes.get(node_id) else {
                         continue;
                     };
-                    if !Self::can_execute(n, &qt.task) {
+                    if !Self::can_execute_job(n, &qt.task, Some(&js.j)) {
                         continue;
                     }
                     if let Some(cap) = &js.j.required_capability
@@ -832,13 +886,34 @@ impl Queue {
                                     now.duration_since(p.seen) < OFFLINE_AFTER
                                         && p.paused.is_empty()
                                         && p.guard_reason().is_empty()
-                                        && Self::can_execute(p, &qt.task)
+                                        && Self::can_execute_job(p, &qt.task, Some(&js.j))
                                         && js.j.required_capability.as_ref().is_none_or(|cap| {
                                             p.caps.capabilities.iter().any(|c| c == cap)
                                         })
                                 })
                             })
                     {
+                        continue;
+                    }
+                    // Node priority: while a higher-priority node
+                    // is online, idle and able to take this task,
+                    // lower-priority nodes defer it. A busy or
+                    // incapable preferred node never blocks work.
+                    if inner.nodes.values().any(|p| {
+                        p.id != node_id
+                            && p.priority > n.priority
+                            && p.running == 0
+                            && !p.sleeping
+                            && now.duration_since(p.seen) < OFFLINE_AFTER
+                            && p.paused.is_empty()
+                            && p.guard_reason().is_empty()
+                            && Self::can_execute_job(p, &qt.task, Some(&js.j))
+                            && js
+                                .j
+                                .required_capability
+                                .as_ref()
+                                .is_none_or(|cap| p.caps.capabilities.iter().any(|c| c == cap))
+                    }) {
                         continue;
                     }
                     if !Self::can_confirm_replica(&inner, js, qt, n) {
@@ -1391,7 +1466,9 @@ impl Queue {
                 "lan_endpoint": lan_endpoint,
                 "speed_factor": n.speed_factor,
                 "paused": paused,
-                "available": paused.is_empty(),
+                "available": paused.is_empty() && !n.sleeping,
+                "sleeping": n.sleeping,
+                "priority": n.priority,
                 "battery_pct": n.caps.battery_pct,
                 "on_battery": n.caps.on_battery,
                 "temp_c": n.caps.temp_c,

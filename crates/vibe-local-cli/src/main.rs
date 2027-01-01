@@ -202,6 +202,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
                 engine: engine.clone(),
                 web_root: std::env::var("VIBE_WEB_ROOT").ok().map(PathBuf::from),
                 catalog_path: None,
+                data_dir: db_path.parent().map(|p| p.to_path_buf()),
             };
             let handle = server::start_server(config)?;
             let disc = discovery::start_discovery(discovery::DiscoveryConfig {

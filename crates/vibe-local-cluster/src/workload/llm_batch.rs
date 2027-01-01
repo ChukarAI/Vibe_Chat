@@ -228,8 +228,7 @@ fn execute_item(
         .timeout(Duration::from_secs(600))
         .build();
     let start = Instant::now();
-    let resp = agent
-        .post(&endpoint)
+    let resp = node::llm_post(&agent, &endpoint)
         .send_json(body)
         .map_err(|e| anyhow::anyhow!("llm_batch: request to {endpoint} failed: {e}"))?;
     let latency_ms = (start.elapsed().as_millis() as i64).max(1);
@@ -316,6 +315,7 @@ impl Preset for LlmBatch {
             width: batch_size,
             max_iter: max_tokens,
             params: out_params,
+            required_capability: Some("llm".into()),
             ..Default::default()
         })
     }

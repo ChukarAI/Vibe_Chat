@@ -34,6 +34,40 @@ pub struct LoadedModelInfo {
     pub id: String,
     pub mmproj: bool,
     pub embedding: bool,
+    /// Serving engine reported by `/v1/models` ("sdt-server",
+    /// "llama-server", ...); empty for foreign servers.
+    pub engine: String,
+}
+
+/// LAN token for the local :20129 server when it runs in token
+/// mode (Worker LAN + Grid together). Set by the platform layer
+/// (JNI options) or `VIBE_LLM_TOKEN`; without it the agent's own
+/// probe/workloads would 401 against its own server.
+static LLM_TOKEN: Mutex<String> = Mutex::new(String::new());
+
+pub fn set_llm_token(token: &str) {
+    *LLM_TOKEN.lock().unwrap() = token.to_string();
+    reset_llm_probe_cache();
+}
+
+pub fn llm_token() -> String {
+    let set = LLM_TOKEN.lock().unwrap().clone();
+    if !set.is_empty() {
+        return set;
+    }
+    std::env::var("VIBE_LLM_TOKEN").unwrap_or_default()
+}
+
+/// POST request to the local model server with the LAN token
+/// header attached when one is configured.
+pub fn llm_post(agent: &ureq::Agent, url: &str) -> ureq::Request {
+    let req = agent.post(url);
+    let token = llm_token();
+    if token.is_empty() {
+        req
+    } else {
+        req.set("X-Vibe-Local-Token", &token)
+    }
 }
 
 struct LlmCache {
@@ -66,7 +100,10 @@ pub fn reset_llm_probe_cache() {
 }
 
 /// Probe `<base>/v1/models` with a 300ms timeout, cached for 10s so closed
-/// localhost ports don't add latency to every agent poll.
+/// localhost ports don't add latency to every agent poll. The bool is
+/// true only when the server reports at least one loaded model: a server
+/// that responds with an empty model list cannot serve anything, so it
+/// does not count as a local LLM.
 pub fn probe_local_llm() -> (bool, Vec<String>) {
     let (has, models) = probe_local_models();
     (has, models.into_iter().map(|m| m.id).collect())
@@ -82,7 +119,8 @@ pub fn probe_local_models() -> (bool, Vec<LoadedModelInfo>) {
 /// The local server's `/api/status` capability flags:
 /// `(has_vision, has_embeddings)`. Shares the probe cache with
 /// [`probe_local_models`]; both are `(false, false)` for non-Vibe-Local
-/// servers (plain llama.cpp has no `/api/status`).
+/// servers (plain llama.cpp has no `/api/status`) and whenever no model
+/// is loaded, whatever `/api/status` claims.
 pub fn probe_local_status() -> (bool, bool) {
     let (_, _, vision, embeddings) = probe_local_server();
     (vision, embeddings)
@@ -109,7 +147,14 @@ fn probe_local_server() -> (bool, Vec<LoadedModelInfo>, bool, bool) {
 
 fn probe_at(base: &str) -> (bool, Vec<LoadedModelInfo>, bool, bool) {
     let agent = ureq::AgentBuilder::new().timeout(LLM_PROBE_TIMEOUT).build();
-    let Ok(resp) = agent.get(&format!("{base}/v1/models")).call() else {
+    let token = llm_token();
+    let models_req = agent.get(&format!("{base}/v1/models"));
+    let models_req = if token.is_empty() {
+        models_req
+    } else {
+        models_req.set("X-Vibe-Local-Token", &token)
+    };
+    let Ok(resp) = models_req.call() else {
         return (false, Vec::new(), false, false);
     };
     if resp.status() != 200 {
@@ -123,10 +168,17 @@ fn probe_at(base: &str) -> (bool, Vec<LoadedModelInfo>, bool, bool) {
             if let Some(id) = m["id"].as_str()
                 && !id.is_empty()
             {
+                let engine = m["engine"].as_str().unwrap_or("").to_string();
+                // builtin-microeval is a fallback stub, not a
+                // model: never advertise it as a live LLM.
+                if engine == "builtin-microeval" {
+                    continue;
+                }
                 models.push(LoadedModelInfo {
                     id: id.to_string(),
                     mmproj: m["mmproj"].as_bool().unwrap_or(false),
                     embedding: m["embedding"].as_bool().unwrap_or(false),
+                    engine,
                 });
             }
         }
@@ -137,7 +189,13 @@ fn probe_at(base: &str) -> (bool, Vec<LoadedModelInfo>, bool, bool) {
     // per-model flags / name hints in infer_capabilities still apply.
     // Older field names (mmproj_loaded / embedding) are accepted too.
     let (mut has_vision, mut has_embeddings) = (false, false);
-    if let Ok(resp) = agent.get(&format!("{base}/api/status")).call()
+    let status_req = agent.get(&format!("{base}/api/status"));
+    let status_req = if token.is_empty() {
+        status_req
+    } else {
+        status_req.set("X-Vibe-Local-Token", &token)
+    };
+    if let Ok(resp) = status_req.call()
         && resp.status() == 200
         && let Ok(status) = resp.into_json::<serde_json::Value>()
     {
@@ -150,7 +208,11 @@ fn probe_at(base: &str) -> (bool, Vec<LoadedModelInfo>, bool, bool) {
             .or_else(|| status["embedding"].as_bool())
             .unwrap_or(false);
     }
-    (true, models, has_vision, has_embeddings)
+    // A responding server with zero loaded models cannot serve anything:
+    // `has` requires at least one reported model, and the status flags
+    // must not claim vision/embeddings for a model that is not there.
+    let has = !models.is_empty();
+    (has, models, has && has_vision, has && has_embeddings)
 }
 
 /// Model-name hints for vision models whose server reports no `mmproj`
@@ -181,13 +243,18 @@ const EMBED_NAME_HINTS: [&str; 9] = [
 
 /// Infer heterogeneous capability labels from what a local server
 /// reports. Pure and deterministic so it is unit-testable without a live
-/// server: `llm` for any responding server, `vision` when `/api/status`
-/// reports `has_vision` (or a model carries an mmproj projector, or a
-/// vision name hint matches), `embed_rag` when `/api/status` reports
-/// `has_embeddings` (or a model was loaded in embedding mode, or is a
-/// known embedding model). `ternary` when the device can run ternary LUT
-/// kernels; `sdt` when the SDT stub backend is compiled in and the device
-/// can run SDT models (ternary LUT or NPU). Labels are returned in
+/// server. No loaded model, no labels: when `models` is empty (or
+/// `has_llm` is false) nothing is claimed, whatever the status flags or
+/// the device could do in principle — raw device potential is reported
+/// separately in `Caps::device`, these labels are for routing work to a
+/// model that is actually resident. With at least one loaded model:
+/// `llm`, plus `vision` when `/api/status` reports `has_vision` (or a
+/// model carries an mmproj projector, or a vision name hint matches),
+/// `embed_rag` when `/api/status` reports `has_embeddings` (or a model
+/// was loaded in embedding mode, or is a known embedding model),
+/// `ternary` when the device can run ternary LUT kernels, and `sdt`
+/// when the SDT stub backend is compiled in and the device can run SDT
+/// models (ternary LUT or NPU). Labels are returned in
 /// `proto::CAPABILITIES` order, deduplicated.
 pub fn infer_capabilities(
     has_llm: bool,
@@ -196,7 +263,7 @@ pub fn infer_capabilities(
     status_embeddings: bool,
     device: Option<&DeviceCapabilities>,
 ) -> Vec<String> {
-    if !has_llm {
+    if !has_llm || models.is_empty() {
         return Vec::new();
     }
     let mut caps = vec!["llm".to_string()];
@@ -216,8 +283,17 @@ pub fn infer_capabilities(
     if embed {
         caps.push("embed_rag".to_string());
     }
+    // sdt is claimed for a resident SDT model (engine-reported),
+    // or when the SDT backend is compiled in and the device can
+    // run it. The feature gate alone was never compiled by
+    // default, so resident SDT-GGUF models claimed nothing.
+    let sdt_resident = models.iter().any(|m| m.engine == "sdt-server");
+    if sdt_resident {
+        caps.push("sdt".to_string());
+    }
     if let Some(dev) = device {
-        if vibe_local_engine::sdt_compiled()
+        if !sdt_resident
+            && vibe_local_engine::sdt_compiled()
             && (dev.supports_ternary_lut || dev.npu_backend.is_some())
         {
             caps.push("sdt".to_string());
@@ -686,7 +762,8 @@ mod tests {
         // a Vibe Local server is running; both outcomes are valid.
         let (has, models) = probe_local_llm();
         if has {
-            assert!(models.len() <= 16);
+            // `has` means at least one loaded model was reported.
+            assert!(!models.is_empty() && models.len() <= 16);
         }
     }
 
@@ -695,6 +772,7 @@ mod tests {
             id: id.into(),
             mmproj,
             embedding,
+            engine: String::new(),
         }
     }
 
@@ -704,11 +782,9 @@ mod tests {
         assert!(
             infer_capabilities(false, &[info("m.gguf", true, true)], true, true, None).is_empty()
         );
-        // A responding server with nothing loaded still offers llm.
-        assert_eq!(
-            infer_capabilities(true, &[], false, false, None),
-            vec!["llm"]
-        );
+        // A responding server with nothing loaded offers nothing: no
+        // loaded model, no llm claim, even with `has_llm` set.
+        assert!(infer_capabilities(true, &[], false, false, None).is_empty());
         // Plain chat model → llm only.
         assert_eq!(
             infer_capabilities(
@@ -797,10 +873,9 @@ mod tests {
             ),
             vec!["llm", "embed_rag"]
         );
-        assert_eq!(
-            infer_capabilities(true, &[], true, true, None),
-            vec!["llm", "vision", "embed_rag"]
-        );
+        // But status flags alone, with no loaded model behind them,
+        // claim nothing.
+        assert!(infer_capabilities(true, &[], true, true, None).is_empty());
         // Multiple models combine, in stable capability order.
         assert_eq!(
             infer_capabilities(
@@ -843,8 +918,11 @@ mod tests {
 
     #[test]
     fn capability_inference_ternary_and_sdt() {
-        // Ternary LUT hardware advertises "ternary".
-        let caps = infer_capabilities(true, &[], false, false, Some(&device_caps(true, false)));
+        let loaded = [info("plain-chat.gguf", false, false)];
+        // Ternary LUT hardware advertises "ternary" alongside a loaded
+        // model.
+        let caps = infer_capabilities(true, &loaded, false, false, Some(&device_caps(true, false)));
+        assert!(caps.contains(&"llm".to_string()));
         assert!(caps.contains(&"ternary".to_string()));
         // "sdt" needs the SDT backend compiled in: with default features
         // it is absent even on ternary-capable hardware.
@@ -855,12 +933,93 @@ mod tests {
         }
         // NPU alone (no LUT) advertises "sdt" only when the backend is
         // compiled; never "ternary".
-        let caps = infer_capabilities(true, &[], false, false, Some(&device_caps(false, true)));
+        let caps = infer_capabilities(true, &loaded, false, false, Some(&device_caps(false, true)));
         assert!(!caps.contains(&"ternary".to_string()));
         // No device info at all: no ternary/sdt labels.
         assert_eq!(
-            infer_capabilities(true, &[], false, false, None),
+            infer_capabilities(true, &loaded, false, false, None),
             vec!["llm"]
         );
+    }
+
+    #[test]
+    fn capability_inference_no_loaded_model_claims_nothing() {
+        // The dishonest case this guards: a server that responds (so a
+        // naive probe sets `has_llm`) but reports zero loaded models
+        // must not advertise llm/vision/embed_rag/sdt/ternary, whatever
+        // the status flags and device hardware say.
+        for has_llm in [true, false] {
+            for (vision, embeddings) in [(false, false), (true, false), (false, true), (true, true)]
+            {
+                assert!(
+                    infer_capabilities(has_llm, &[], vision, embeddings, None).is_empty(),
+                    "has_llm={has_llm} vision={vision} embeddings={embeddings}"
+                );
+                assert!(
+                    infer_capabilities(
+                        has_llm,
+                        &[],
+                        vision,
+                        embeddings,
+                        Some(&device_caps(true, true)),
+                    )
+                    .is_empty(),
+                    "has_llm={has_llm} vision={vision} embeddings={embeddings} with device"
+                );
+            }
+        }
+    }
+
+    /// Serve canned `/v1/models` + `/api/status` bodies on loopback for
+    /// one `probe_at` call (which requests both, in that order).
+    fn probe_at_canned(
+        models_body: &'static str,
+        status_body: &'static str,
+    ) -> (bool, Vec<LoadedModelInfo>, bool, bool) {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            for body in [models_body, status_body] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut req = [0u8; 1024];
+                let _ = stream.read(&mut req);
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                    body.len(),
+                    body
+                );
+                stream.write_all(resp.as_bytes()).unwrap();
+            }
+        });
+        let out = probe_at(&base);
+        server.join().unwrap();
+        out
+    }
+
+    #[test]
+    fn probe_at_empty_model_list_is_not_a_local_llm() {
+        // 200 from /v1/models with zero loaded models, and /api/status
+        // claiming vision + embeddings: still no local LLM and no
+        // capability flags.
+        let (has, models, vision, embeddings) = probe_at_canned(
+            r#"{"data":[]}"#,
+            r#"{"has_vision":true,"has_embeddings":true}"#,
+        );
+        assert!(!has);
+        assert!(models.is_empty());
+        assert!(!vision);
+        assert!(!embeddings);
+        // Positive control: one reported model is a local LLM, and the
+        // status flags pass through.
+        let (has, models, vision, embeddings) = probe_at_canned(
+            r#"{"data":[{"id":"plain-chat.gguf"}]}"#,
+            r#"{"has_vision":true,"has_embeddings":false}"#,
+        );
+        assert!(has);
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "plain-chat.gguf");
+        assert!(vision);
+        assert!(!embeddings);
     }
 }

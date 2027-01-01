@@ -20,6 +20,7 @@ base64.workspace = true
 getrandom.workspace = true
 vibe-local-core.workspace = true
 vibe-local-engine.workspace = true
+vibe-local-download.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "android"))'.dependencies]
 libc.workspace = true

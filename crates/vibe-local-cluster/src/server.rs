@@ -22,7 +22,7 @@ use crate::proto::{
     HeartbeatRequest, HeartbeatResponse, JOB_CANCELLED, JOB_DONE, JOB_FAILED, JOB_QUEUED,
     JOB_RUNNING, JoinRequest, JoinResponse, PollRequest, PollResponse, ResultMsg, StateResponse,
     SubmitJobRequest, SubmitJobResponse, TASK_EMBED_BATCH, TASK_LLM_BATCH, TASK_MOE_DISTRIBUTED,
-    TASK_VISION_BATCH, TASK_WORDCOUNT,
+    TASK_PHONE_USE, TASK_VISION_BATCH, TASK_WORDCOUNT,
 };
 use crate::scheduler::{CancelOutcome, MAX_SETTLED_JOBS, Queue};
 use crate::workload::Registry;
@@ -1002,7 +1002,9 @@ fn route(
                 Ok(j) => j,
                 Err(e) => return err_resp(400, &e.to_string()),
             };
-            job.replicate = req.replicate;
+            // Phone Use acts on a real phone: replication would repeat
+            // side effects on another device. Never honor it there.
+            job.replicate = req.replicate && req.kind != TASK_PHONE_USE;
             job.priority = req.priority.clamp(0, 10);
             if let Some(cap) = &req.required_capability {
                 if !crate::proto::CAPABILITIES.contains(&cap.as_str()) {
@@ -1028,6 +1030,7 @@ fn route(
                 || req.kind == TASK_LLM_BATCH
                 || req.kind == TASK_EMBED_BATCH
                 || req.kind == TASK_VISION_BATCH
+                || req.kind == TASK_PHONE_USE
             {
                 let Some(input) = &req.input else {
                     return err_resp(
@@ -1150,6 +1153,12 @@ fn route(
             json_resp(200, coord.queue.capability_directory())
         }
         (Method::Get, "/api/v1/state") => {
+            // Node names, models, logs and pending commands leak
+            // here: fleet-key gated whenever a key is configured,
+            // like the capability directory.
+            if coord.keys.enabled() && !authed {
+                return unauthorized();
+            }
             metrics::count_route("state");
             let mut st = coord.queue.snapshot();
             st.workloads = coord.registry.info();
@@ -1271,10 +1280,12 @@ fn route(
 }
 
 fn is_sensitive(kind: &str) -> bool {
+    // phone_use receipts can contain screen text: sensitive too.
     kind == TASK_WORDCOUNT
         || kind == TASK_LLM_BATCH
         || kind == TASK_EMBED_BATCH
         || kind == TASK_VISION_BATCH
+        || kind == TASK_PHONE_USE
 }
 
 /// Artifact/tile auth: checked BEFORE JobExists or LRU insertion.
@@ -1406,7 +1417,7 @@ main{max-width:960px;margin:0 auto}h1{color:#7C5CFF}h2{color:#22D3EE;font-size:1
 a{color:#22D3EE}#status{color:#9aa3b8}"#;
 
 const DASHBOARD_JS: &str = r#"// Safe DOM only: no innerHTML, no inline handlers (strict CSP).
-const key = localStorage.getItem('vibe-grid-key') || '';
+let key = localStorage.getItem('vibe-grid-key') || '';
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -1417,7 +1428,15 @@ async function refresh() {
   const status = document.getElementById('status');
   try {
     const headers = key ? { 'X-Compost-Key': key } : {};
-    const res = await fetch('/api/v1/state', { headers, cache: 'no-store' });
+    let res = await fetch('/api/v1/state', { headers, cache: 'no-store' });
+    if (res.status === 401) {
+      const entered = prompt('Fleet key');
+      if (entered) {
+        key = entered;
+        localStorage.setItem('vibe-grid-key', key);
+        res = await fetch('/api/v1/state', { headers: { 'X-Compost-Key': key }, cache: 'no-store' });
+      }
+    }
     const st = await res.json();
     status.textContent = `${st.nodes.length} nodes · ${st.jobs.length} jobs · ${st.workloads ? st.workloads.length : 0} workloads`;
     const nodes = document.getElementById('nodes');

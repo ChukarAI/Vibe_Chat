@@ -206,6 +206,7 @@ fn api_start_server(port: u16, lan: bool, token: &str, data_dir: &str) -> Value 
             engine: s.engine.clone(),
             web_root: std::env::var("VIBE_WEB_ROOT").ok().map(PathBuf::from),
             catalog_path: None,
+            data_dir: Some(PathBuf::from(data_dir)),
         };
         let handle = server::start_server(config)?;
         let disc = discovery::start_discovery(discovery::DiscoveryConfig {
@@ -1127,6 +1128,9 @@ fn api_cluster_agent_start(
             PathBuf::from(data_dir)
         };
         std::fs::create_dir_all(&dir)?;
+        // LAN token for the local model server, so the agent's
+        // probe/workloads work while LAN token mode is on.
+        vibe_local_cluster::node::set_llm_token(&opt_str(options_json, "llm_token"));
         let handle = vibe_local_cluster::start_agent(vibe_local_cluster::AgentConfig {
             coordinator: coordinator_url.to_string(),
             name: name.to_string(),
@@ -1139,6 +1143,13 @@ fn api_cluster_agent_start(
             hub_capable: opt_bool(options_json, "hub_capable", true),
             wifi_approved: opt_bool(options_json, "wifi_approved", false),
             always_ready: opt_bool(options_json, "always_ready", false),
+            // App asserts Phone Use live + accessibility connected;
+            // only then is the capability advertised.
+            phone_use: opt_bool(options_json, "phone_use", false),
+            phone_use_bridge_file: dir
+                .join("phone_use_bridge.json")
+                .to_string_lossy()
+                .into_owned(),
             ..Default::default()
         })?;
         let node_id = handle.node_id();

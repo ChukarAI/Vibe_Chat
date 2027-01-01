@@ -46,6 +46,13 @@ pub struct AgentConfig {
     pub wifi_approved: bool,
     /// Keep models resident (opt-in); default load-on-request + idle unload.
     pub always_ready: bool,
+    /// Phone Use is live on this device (user toggle + accessibility
+    /// service connected, asserted by the Android app). Advertises the
+    /// `phone_use` capability on top of explicit/auto-detected labels.
+    pub phone_use: bool,
+    /// `<data_dir>/phone_use_bridge.json` written by the Android app
+    /// while Phone Use is live; `phone_use` tasks forward there.
+    pub phone_use_bridge_file: String,
 }
 
 impl Default for AgentConfig {
@@ -66,6 +73,8 @@ impl Default for AgentConfig {
             hub_capable: true,
             wifi_approved: false,
             always_ready: false,
+            phone_use: false,
+            phone_use_bridge_file: String::new(),
         }
     }
 }
@@ -158,6 +167,11 @@ pub fn start_agent(mut cfg: AgentConfig) -> anyhow::Result<Arc<AgentHandle>> {
     }
     if cfg.node_uuid.is_empty() {
         cfg.node_uuid = node::load_or_create_node_uuid(&cfg.node_id_file);
+    }
+    if !cfg.phone_use_bridge_file.is_empty() {
+        crate::workload::phone_use::set_bridge_file(std::path::PathBuf::from(
+            &cfg.phone_use_bridge_file,
+        ));
     }
     let score = node::benchmarked();
     let agent = Arc::new(Agent {
@@ -310,6 +324,13 @@ impl Agent {
                 }
             }
         }
+        // Phone Use is asserted by the app (live toggle + accessibility
+        // connected), never auto-detected from models and never
+        // hub-assignable: append it to whichever label set won above,
+        // and only while the app says it is live.
+        if self.cfg.phone_use && !c.capabilities.iter().any(|cap| cap == "phone_use") {
+            c.capabilities.push("phone_use".to_string());
+        }
         c
     }
 
@@ -433,7 +454,7 @@ impl Agent {
         self.state.lock().unwrap().pending.len() >= MAX_PENDING
     }
 
-    fn poll_and_work(&self, tx: &std::sync::mpsc::SyncSender<Task>) -> i64 {
+    fn poll_and_work(self: &Arc<Self>, tx: &std::sync::mpsc::SyncSender<Task>) -> i64 {
         // Drain previously held leases first; while any remain held the
         // workers are saturated, so do not poll for more.
         self.dispatch_held(tx);
@@ -442,13 +463,16 @@ impl Agent {
         }
         let caps = self.detect_caps();
         self.health_alerts(&caps);
+        // Clone, do not take: a failed poll must not lose command
+        // acks or health logs. They are drained only after the
+        // coordinator answers, by exact count so results added
+        // meanwhile survive.
         let (command_results, logs) = {
-            let mut st = self.state.lock().unwrap();
-            (
-                std::mem::take(&mut st.command_results),
-                std::mem::take(&mut st.logs),
-            )
+            let st = self.state.lock().unwrap();
+            (st.command_results.clone(), st.logs.clone())
         };
+        let sent_results = command_results.len();
+        let sent_logs = logs.len();
         let body = PollRequest {
             node_id: self.node_id(),
             node_uuid: self.cfg.node_uuid.clone(),
@@ -489,8 +513,28 @@ impl Agent {
             Ok(p) => p,
             Err(_) => return 2000,
         };
+        {
+            let mut st = self.state.lock().unwrap();
+            st.command_results
+                .drain(..sent_results.min(st.command_results.len()));
+            st.logs.drain(..sent_logs.min(st.logs.len()));
+        }
         for cmd in &pr.commands {
-            self.execute_command(cmd);
+            // Long commands (model load/download) run off the poll
+            // loop: blocking it starves polls, heartbeat acks and
+            // tasks, and the node reads offline after 20 s.
+            if matches!(
+                cmd.kind.as_str(),
+                "load_model" | "download_model" | "restart"
+            ) {
+                let agent = Arc::clone(self);
+                let cmd = cmd.clone();
+                let _ = std::thread::Builder::new()
+                    .name("grid-agent-command".into())
+                    .spawn(move || agent.execute_command(&cmd));
+            } else {
+                self.execute_command(cmd);
+            }
         }
         let list = pr.task_list();
         if list.is_empty() {
@@ -593,10 +637,10 @@ impl Agent {
 
     fn engine_post(&self, path: &str, body: serde_json::Value) -> Result<String, String> {
         let url = format!("{}{}", node::llm_endpoint(), path);
-        match ureq::post(&url)
+        let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(600))
-            .send_json(body)
-        {
+            .build();
+        match node::llm_post(&agent, &url).send_json(body) {
             Ok(resp) => Ok(format!("HTTP {}", resp.status())),
             Err(ureq::Error::Status(code, resp)) => Err(format!(
                 "HTTP {code}: {}",
@@ -645,7 +689,7 @@ impl Agent {
         if !cmd.url.starts_with("https://") {
             return Err("url must be https".into());
         }
-        let name = if !cmd.model.is_empty() {
+        let raw_name = if !cmd.model.is_empty() {
             cmd.model.clone()
         } else {
             cmd.url
@@ -657,21 +701,43 @@ impl Agent {
                 .unwrap_or("model.gguf")
                 .to_string()
         };
-        if !name.to_lowercase().ends_with(".gguf") {
-            return Err("only .gguf downloads".into());
+        // Basename only, strict whitelist: a hub command must
+        // never write outside the models folder (path traversal).
+        let name = raw_name
+            .rsplit(['/', '\\'])
+            .next()
+            .unwrap_or("")
+            .to_string();
+        if name.len() > 128
+            || name.starts_with('.')
+            || !name.to_lowercase().ends_with(".gguf")
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+        {
+            return Err("only a plain .gguf filename can be downloaded".into());
         }
         let dir = self.model_dirs().into_iter().next().ok_or("no model dir")?;
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let dest = dir.join(&name);
         let part = dir.join(format!("{name}.part"));
-        let resp = ureq::get(&cmd.url)
-            .timeout(Duration::from_secs(3600))
-            .call()
-            .map_err(|e| e.to_string())?;
-        let mut reader = resp.into_reader();
-        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-        std::io::copy(&mut reader, &mut file).map_err(|e| e.to_string())?;
-        drop(file);
+        // Same weak-network fetcher as the apps: Range resume
+        // from the kept partial, retry, stall detection.
+        let spec = vibe_local_download::fetcher::DownloadSpec {
+            url: cmd.url.clone(),
+            dest: part.clone(),
+            expected_size: None,
+            sha256: None,
+            headers: Vec::new(),
+        };
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        vibe_local_download::fetcher::download(
+            &spec,
+            &vibe_local_download::fetcher::DownloadOptions::default(),
+            &cancel,
+            None,
+        )
+        .map_err(|e| e.to_string())?;
         std::fs::rename(&part, &dest).map_err(|e| e.to_string())?;
         self.load_model_named(&name)
     }
@@ -683,6 +749,11 @@ impl Agent {
                 .engine_post("/api/unload", serde_json::json!({}))
                 .map(|m| {
                     node::reset_llm_probe_cache();
+                    // Clear the hub assignment too, or the drawer
+                    // restore reloads it after the next restart.
+                    if let Some(f) = self.assigned_model_file() {
+                        let _ = std::fs::remove_file(f);
+                    }
                     format!("unloaded ({m})")
                 }),
             "download_model" => self.download_model(cmd),
@@ -716,7 +787,15 @@ impl Agent {
                 }
             }
             "remove" => {
-                self.stop.store(true, Ordering::SeqCst);
+                // Ack first: stopping immediately meant the result
+                // was never polled back to the coordinator.
+                let stop = Arc::clone(&self.stop);
+                let _ = std::thread::Builder::new()
+                    .name("grid-agent-remove".into())
+                    .spawn(move || {
+                        std::thread::sleep(Duration::from_secs(3));
+                        stop.store(true, Ordering::SeqCst);
+                    });
                 Ok("leaving fleet".into())
             }
             other => Err(format!("unknown command {other}")),

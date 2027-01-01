@@ -17,6 +17,7 @@ pub const TASK_LLM_BATCH: &str = "llm_batch";
 pub const TASK_EMBED_BATCH: &str = "embed_batch";
 pub const TASK_VISION_BATCH: &str = "vision_batch";
 pub const TASK_MOE_DISTRIBUTED: &str = "moe_distributed";
+pub const TASK_PHONE_USE: &str = "phone_use";
 
 pub const JOB_QUEUED: &str = "queued";
 pub const JOB_RUNNING: &str = "running";
@@ -149,7 +150,8 @@ pub struct Caps {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub local_llm_models: Vec<String>,
     /// Task specializations this node can serve: "llm", "vision", "stt",
-    /// "tts", "image_gen", "video_gen", "embed_rag", "sdt", "ternary".
+    /// "tts", "image_gen", "video_gen", "embed_rag", "sdt", "ternary",
+    /// "phone_use" (Android accessibility control, user-enabled live).
     /// Empty = general compute (compost v0.7.0 agents that predate
     /// capability routing).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -207,7 +209,7 @@ impl Caps {
 }
 
 /// Known capability labels for heterogeneous task routing.
-pub const CAPABILITIES: [&str; 9] = [
+pub const CAPABILITIES: [&str; 10] = [
     "llm",
     "vision",
     "stt",
@@ -217,6 +219,7 @@ pub const CAPABILITIES: [&str; 9] = [
     "embed_rag",
     "sdt",
     "ternary",
+    "phone_use",
 ];
 
 /// Node is a registered device as seen by the coordinator.

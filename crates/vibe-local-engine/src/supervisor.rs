@@ -3038,6 +3038,11 @@ fn perf_cores_from_freqs(freqs: &[(u32, u64)]) -> Vec<u32> {
 /// whole cpuinfo map is distrusted rather than guessed.
 fn arm_part_rank(part: u64) -> Option<u32> {
     Some(match part {
+        0xc07 => 0,                                  // Cortex-A7 (old 32-bit phones)
+        0xc09 => 0,                                  // Cortex-A9
+        0xc0d => 1,                                  // Cortex-A12
+        0xc0f => 2,                                  // Cortex-A15
+        0xc0e => 2,                                  // Cortex-A17
         0xd04 => 0,                                  // Cortex-A35
         0xd03 => 1,                                  // Cortex-A53
         0xd05 | 0xd46 | 0xd49 => 2,                  // Cortex-A55 / A510
