@@ -38,8 +38,11 @@ import java.util.zip.GZIPInputStream
  * the model when present, as in the phone package; a lone
  * `.sdt` file (the usual phone download, 2026-12-31 load
  * failure) falls back to the package tokenizer bundled in
- * the app (`assets/tucy/tokenizer.json.gz`, extracted once
- * to filesDir), so the model loads as one file like a GGUF.
+ * the app (repo asset `assets/tucy/tokenizer.json.gz`,
+ * which AAPT decompresses and renames to
+ * `assets/tucy/tokenizer.json` inside the APK; extracted
+ * once to filesDir), so the model loads as one file like
+ * a GGUF.
  * Sampling is the package default (greedy, repetition penalty
  * 1.05, stop ids 11/13) baked into the runner; app sampling
  * fields other than a token cap are not forwarded, because
@@ -79,6 +82,13 @@ class TucyChatRunner(private val context: Context) {
      *  and the UI can only say "unknown cause". */
     @Volatile
     private var lastErrorStderr: String = ""
+
+    /** Why bundled-tokenizer extraction last failed, so the
+     *  load error and logcat name the real cause instead of
+     *  only "tokenizer missing" (2027-01-01 phone failure:
+     *  the extraction exception was swallowed whole). */
+    @Volatile
+    private var lastTokenizerError: String = ""
 
     /** True while [start] is waiting for the loaded line. */
     @Volatile
@@ -166,7 +176,9 @@ class TucyChatRunner(private val context: Context) {
                 IOException(
                     "Tucy tokenizer missing: no tokenizer.json " +
                         "beside the .sdt file and the bundled " +
-                        "tokenizer could not be extracted.",
+                        "tokenizer could not be extracted" +
+                        lastTokenizerError.takeIf { it.isNotBlank() }
+                            ?.let { " ($it)" }.orEmpty() + ".",
                 ),
             )
         }
@@ -486,23 +498,62 @@ class TucyChatRunner(private val context: Context) {
         val dir = File(context.filesDir, "tucy")
         val out = File(dir, "tokenizer.json")
         if (out.isFile && out.length() == TOKENIZER_BYTES) return out
-        return runCatching {
+        val result = runCatching {
             dir.mkdirs()
             val tmp = File(dir, "tokenizer.json.tmp")
-            context.assets.open("tucy/tokenizer.json.gz").use { raw ->
-                GZIPInputStream(raw).use { input ->
-                    tmp.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
+            // AAPT decompresses `.gz` assets at packaging time
+            // and strips the suffix: the repo asset
+            // `tucy/tokenizer.json.gz` arrives inside the APK
+            // as `tucy/tokenizer.json`, already raw (verified
+            // in the 0fc2e4b APK, 17,077,484 bytes, package
+            // sha256). Opening the `.gz` name therefore threw
+            // FileNotFound on the phone and the load banner
+            // said "tokenizer missing" although the tokenizer
+            // was bundled (2027-01-01). List the packaged
+            // names and accept either shape, so a packaging
+            // change cannot silently break this again.
+            val packaged =
+                context.assets.list("tucy")?.toSet().orEmpty()
+            when {
+                "tokenizer.json" in packaged ->
+                    context.assets.open("tucy/tokenizer.json")
+                        .use { raw ->
+                            tmp.outputStream().use { output ->
+                                raw.copyTo(output)
+                            }
+                        }
+                "tokenizer.json.gz" in packaged ->
+                    context.assets.open("tucy/tokenizer.json.gz")
+                        .use { raw ->
+                            GZIPInputStream(raw).use { input ->
+                                tmp.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                        }
+                else -> throw IOException(
+                    "bundled tokenizer asset absent; packaged " +
+                        "tucy assets: $packaged",
+                )
             }
             check(tmp.length() == TOKENIZER_BYTES) {
-                "bundled tokenizer extracted truncated"
+                "bundled tokenizer extracted truncated: " +
+                    "${tmp.length()} of $TOKENIZER_BYTES bytes"
             }
             if (out.exists()) out.delete()
             check(tmp.renameTo(out)) { "bundled tokenizer rename failed" }
             out
-        }.getOrNull()
+        }
+        result.exceptionOrNull()?.let { error ->
+            lastTokenizerError =
+                "${error.javaClass.simpleName}: ${error.message}"
+            android.util.Log.e(
+                "VibeTucyChat",
+                "bundled tokenizer extraction failed",
+                error,
+            )
+        }
+        return result.getOrNull()
     }
 
     companion object {

@@ -173,6 +173,11 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libllama_bench_sdt.so" || { echo "APK is missing lib/arm64-v8a/libllama_bench_sdt.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libtucy_phone_test.so" || { echo "APK is missing lib/arm64-v8a/libtucy_phone_test.so"; exit 1; }
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -q "lib/arm64-v8a/libtucy_chat.so" || { echo "APK is missing lib/arm64-v8a/libtucy_chat.so"; exit 1; }
+          # AAPT decompresses the repo asset tucy/tokenizer.json.gz and
+          # strips the suffix, so the APK must carry the raw packaged
+          # name the code opens (2027-01-01: code opened the .gz name,
+          # extraction failed silently, phone said tokenizer missing).
+          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -Eq "assets/tucy/tokenizer\.json$" || { echo "APK is missing packaged assets/tucy/tokenizer.json"; exit 1; }
           ls -la android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload debug APK
