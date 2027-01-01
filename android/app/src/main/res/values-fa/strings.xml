@@ -138,15 +138,6 @@
     <string name="vb_pick_model">مدل‌های بارگیری‌شده</string>
     <string name="vb_no_models">هیچ پرونده .gguf در پوشه مدل‌ها پیدا نشد. از Scan &amp; Match یکی بارگیری کن.</string>
     <string name="vb_run">اجرای Vibe Bench</string>
-    <string name="vb_sdt_title">تست سرعت SDT</string>
-    <string name="vb_sdt_detail">فقط سرعت. پرونده‌های SDT PTQ شکل و اندازه چک‌پوینت را دارند، ولی کیفیتشان کیفیت چک‌پوینت نیست. پرونده SDT PTQ و Q4_K_M هم‌اندازه را در پوشه مدل‌ها بگذار. pp128، tg64، سه تکرار، 4 و 6 نخ.</string>
-    <string name="vb_sdt_run">اجرای تست سرعت SDT</string>
-    <string name="vb_sdt_running">تست سرعت SDT در حال اجراست…</string>
-    <string name="vb_sdt_missing">جفت هم‌اندازه SDT PTQ و Q4_K_M در پوشه مدل‌ها پیدا نشد.</string>
-    <string name="vb_sdt_no_engine">موتور SDT در این بیلد نیست.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s نخ</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d نخ · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d نخ · ساخت SDT نسبت به Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">طول اجرا</string>
     <string name="vb_backend_title">بک‌اند</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -621,6 +612,8 @@
     <string name="picker_no_models">هنوز هیچ مدلی بارگیری نشده.</string>
     <string name="picker_more_models">مدل‌های بیشتر</string>
     <string name="picker_thinking_effort">میزان اندیشیدن</string>
+    <string name="picker_tucy_loops">حلقه‌های Tucy</string>
+    <string name="picker_tucy_loops_value">حلقه‌های Tucy: %1$s</string>
     <string name="picker_thinking_effort_value">میزان اندیشیدن: %1$s. برای سطح بعدی بزن.</string>
     <string name="picker_thinking_standard">استاندارد</string>
     <string name="picker_thinking_harder">بیشتر</string>
@@ -1790,9 +1783,9 @@
     <string name="vb_ngram_not_sdt">اول یک مدل SDT انتخاب کنید</string>
     <string name="vb_sdt_no_draft_run">اجرای تست SDT (بدون پیش‌نویس)</string>
     <string name="vb_sdt_final_same_prompt_run">اجرای تست نهایی هم‌پرامپت (خاموش، بعد روشن)</string>
-    <string name="vb_tucy_title">حلقه‌های فایل نهایی Tucy</string>
+    <string name="vb_tucy_title">بنچمارک Tucy</string>
     <string name="vb_tucy_detail">پرونده tucy_next_final_rans.sdt را در پوشه مدل‌های Vibe Chat بگذار. یک پرامپت ثابت انگلیسی با loop1 و loop2 و loop4 روی ۲ نخ اجرا می‌شود و بارگذاری و prefill و decode جدا گزارش می‌شوند.</string>
-    <string name="vb_tucy_run">اجرای تست حلقه‌های Tucy</string>
+    <string name="vb_tucy_run">اجرای بنچمارک Tucy</string>
     <string name="vb_tucy_stage_loading">در حال بارگذاری فایل نهایی Tucy…</string>
     <string name="vb_tucy_loaded">بارگذاری %1$.1f ثانیه · آماده‌سازی شرط‌ها %2$.1f ثانیه</string>
     <string name="vb_tucy_stage">loop%1$d تمام شد</string>

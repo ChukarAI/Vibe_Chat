@@ -132,15 +132,6 @@
     <string name="vb_pick_model">डाउनलोड किए गए models</string>
     <string name="vb_no_models">models फ़ोल्डर में कोई .gguf फ़ाइल नहीं मिली। स्कैन और मिलान से एक डाउनलोड करें।</string>
     <string name="vb_run">Vibe Bench चलाएँ</string>
-    <string name="vb_sdt_title">SDT गति परीक्षण</string>
-    <string name="vb_sdt_detail">केवल गति। SDT PTQ फ़ाइलों का आकार चेकपॉइंट जैसा है, गुणवत्ता नहीं। समान आकार की SDT PTQ और Q4_K_M फ़ाइलें मॉडल फ़ोल्डर में रखें। pp128, tg64, 3 दोहराव, 4 और 6 थ्रेड।</string>
-    <string name="vb_sdt_run">SDT परीक्षण चलाएँ</string>
-    <string name="vb_sdt_running">SDT परीक्षण चल रहा है…</string>
-    <string name="vb_sdt_missing">समान आकार की SDT PTQ और Q4_K_M जोड़ी नहीं मिली।</string>
-    <string name="vb_sdt_no_engine">इस बिल्ड में SDT इंजन नहीं है।</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s थ्रेड</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d थ्रेड · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d थ्रेड · Q4_K_M की तुलना में SDT डिकोड: %3$+.1f%%</string>
     <string name="vb_budget_title">रन की अवधि</string>
     <string name="vb_backend_title">बैकएंड</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">अभी कोई model डाउनलोड नहीं हुआ।</string>
     <string name="picker_more_models">अधिक models</string>
     <string name="picker_thinking_effort">सोच प्रयास</string>
+    <string name="picker_tucy_loops">Tucy लूप</string>
+    <string name="picker_tucy_loops_value">Tucy लूप: %1$s</string>
     <string name="picker_thinking_effort_value">सोच प्रयास: %1$s। अगले स्तर के लिए टैप करें।</string>
     <string name="picker_thinking_standard">मानक</string>
     <string name="picker_thinking_harder">अधिक गहरा</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">पहले SDT मॉडल चुनें</string>
     <string name="vb_sdt_no_draft_run">SDT परीक्षण चलाएँ (कोई ड्राफ़्ट नहीं)</string>
     <string name="vb_sdt_final_same_prompt_run">अंतिम एक ही प्रॉम्प्ट परीक्षण चलाएँ (बंद, फिर चालू)</string>
-    <string name="vb_tucy_title">Tucy अंतिम फ़ाइल लूप</string>
+    <string name="vb_tucy_title">Tucy बेंचमार्क</string>
     <string name="vb_tucy_detail">tucy_next_final_rans.sdt को Vibe Chat मॉडल फ़ोल्डर में रखें। एक निश्चित अंग्रेज़ी प्रॉम्प्ट loop1, loop2 और loop4 पर 2 थ्रेड में चलता है; लोड, prefill और decode अलग बताए जाते हैं।</string>
-    <string name="vb_tucy_run">Tucy लूप परीक्षण चलाएँ</string>
+    <string name="vb_tucy_run">Tucy बेंचमार्क चलाएँ</string>
     <string name="vb_tucy_stage_loading">Tucy अंतिम फ़ाइल लोड हो रही है…</string>
     <string name="vb_tucy_loaded">%1$.1fs में लोड · कंडीशनिंग %2$.1fs</string>
     <string name="vb_tucy_stage">Loop%1$d पूरा</string>

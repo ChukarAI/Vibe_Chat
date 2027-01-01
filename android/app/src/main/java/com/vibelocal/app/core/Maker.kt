@@ -19,6 +19,10 @@ package com.vibelocal.app.core
  */
 enum class Maker(val displayName: String) {
     CHUKARAI("ChukarAI"),
+    // Tucy is ChukarAI's small/light model family; it carries
+    // its own pink robot-head mark (supplied artwork,
+    // 2027-01-01), not the ChukarAI bird.
+    TUCY("Tucy"),
     LIQUID_AI("Liquid AI"),
     QWEN("Qwen"),
     GOOGLE("Google"),
@@ -154,6 +158,7 @@ fun makerFromOrganization(organization: String?): Maker? {
     return when {
         // Finetuners / quantizers first: their names can embed the
         // base maker's name (e.g. an org string with "llama" in it).
+        org.hasAny("tucy") -> Maker.TUCY
         org.hasAny("chukar") -> Maker.CHUKARAI
         org.hasAny("dolphin", "cognitivecomputations", "dphn", "quixi") -> Maker.DOLPHIN
         org.hasAny("nous") -> Maker.NOUS_RESEARCH
@@ -277,6 +282,9 @@ fun makerFromModelName(name: String?): Maker? {
     val n = name?.lowercase()?.substringAfterLast('/')?.trim() ?: return null
     return when {
         // Finetune / distill / merge families.
+        // Tucy before ChukarAI: a Tucy file may carry both
+        // names, and the model family mark wins.
+        n.hasAny("tucy") -> Maker.TUCY
         n.hasAny("chukar") -> Maker.CHUKARAI
         n.hasAny("dolphin", "samantha") -> Maker.DOLPHIN
         n.hasAny("openhermes", "teknium") -> Maker.TEKNIUM
@@ -419,6 +427,6 @@ fun makerFromModelName(name: String?): Maker? {
  */
 fun makerForModel(organization: String?, modelName: String?): Maker? {
     val byName = makerFromModelName(modelName)
-    if (byName == Maker.VOLTRON) return byName
+    if (byName == Maker.VOLTRON || byName == Maker.TUCY) return byName
     return makerFromOrganization(organization) ?: byName
 }

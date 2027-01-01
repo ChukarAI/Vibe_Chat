@@ -59,6 +59,7 @@ fun MakerIcon(
     }
     val res = when (maker) {
         Maker.CHUKARAI -> R.drawable.ic_maker_chukarai
+        Maker.TUCY -> R.drawable.ic_maker_tucy
         Maker.LIQUID_AI -> R.drawable.ic_maker_liquidai
         Maker.QWEN -> R.drawable.ic_maker_qwen
         Maker.GOOGLE -> R.drawable.ic_maker_google

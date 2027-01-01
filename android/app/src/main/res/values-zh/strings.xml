@@ -132,15 +132,6 @@
     <string name="vb_pick_model">已下载的模型</string>
     <string name="vb_no_models">在模型文件夹中未找到 .gguf 文件。请从“扫描与匹配”下载一个。</string>
     <string name="vb_run">运行 Vibe Bench</string>
-    <string name="vb_sdt_title">SDT 速度测试</string>
-    <string name="vb_sdt_detail">仅测速度。SDT PTQ 文件与检查点形状和大小相同，但质量不是检查点质量。将相同大小的 SDT PTQ 和 Q4_K_M 放入模型文件夹。pp128、tg64、3 次重复、4 和 6 线程。</string>
-    <string name="vb_sdt_run">运行 SDT 速度测试</string>
-    <string name="vb_sdt_running">SDT 速度测试运行中…</string>
-    <string name="vb_sdt_missing">未找到相同大小的 SDT PTQ 和 Q4_K_M。</string>
-    <string name="vb_sdt_no_engine">此构建未包含 SDT 引擎。</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s 线程</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d 线程 · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d 线程 · SDT 解码相对 Q4_K_M：%3$+.1f%%</string>
     <string name="vb_budget_title">运行时长</string>
     <string name="vb_backend_title">后端</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">尚未下载任何模型。</string>
     <string name="picker_more_models">更多模型</string>
     <string name="picker_thinking_effort">思考强度</string>
+    <string name="picker_tucy_loops">Tucy 循环</string>
+    <string name="picker_tucy_loops_value">Tucy 循环：%1$s</string>
     <string name="picker_thinking_effort_value">思考强度：%1$s。点按切换到下一级。</string>
     <string name="picker_thinking_standard">标准</string>
     <string name="picker_thinking_harder">更努力思考</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">请先选择 SDT 模型</string>
     <string name="vb_sdt_no_draft_run">运行 SDT 测试（无草稿）</string>
     <string name="vb_sdt_final_same_prompt_run">运行最终同一提示测试（关，然后开）</string>
-    <string name="vb_tucy_title">Tucy 最终文件循环</string>
+    <string name="vb_tucy_title">Tucy 基准测试</string>
     <string name="vb_tucy_detail">将 tucy_next_final_rans.sdt 放入 Vibe Chat 模型文件夹。一个固定英文提示以 loop1、loop2 和 loop4 在 2 线程运行；加载、prefill 和 decode 分别报告。</string>
-    <string name="vb_tucy_run">运行 Tucy 循环测试</string>
+    <string name="vb_tucy_run">运行 Tucy 基准测试</string>
     <string name="vb_tucy_stage_loading">正在加载 Tucy 最终文件…</string>
     <string name="vb_tucy_loaded">加载 %1$.1f 秒 · 条件预计算 %2$.1f 秒</string>
     <string name="vb_tucy_stage">Loop%1$d 完成</string>

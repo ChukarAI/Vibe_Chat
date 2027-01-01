@@ -51,6 +51,24 @@ fun main() {
         "family name alone",
         makerForModel(null, "Qwen3-1.7B-Q4_K_M.gguf") == Maker.QWEN,
     )
+    // Tucy: pink robot-head mark; the .sdt inspect reports
+    // organization ChukarAI, so the family name must win.
+    check(
+        "tucy over ChukarAI org",
+        makerForModel(
+            "ChukarAI",
+            "tucy_next_final_rans.sdt",
+        ) == Maker.TUCY,
+    )
+    check(
+        "tucy display name",
+        makerForModel(null, "Tucy A Chat") == Maker.TUCY,
+    )
+    check(
+        "chukarai stays chukarai",
+        makerForModel("ChukarAI", "chukar-model.gguf") ==
+            Maker.CHUKARAI,
+    )
     check(
         "unknown stays unknown",
         makerForModel("null", "mystery-7B.gguf") == null,

@@ -2845,6 +2845,7 @@ fun ChatScreen(
                 onCancelLoad = viewModel::cancelLoad,
                 onSelectThinkingLevel = viewModel::setThinkingLevel,
                 onSelectAppBudget = viewModel::setAppBudgetLevel,
+                onSelectTucyLoops = viewModel::setTucyLoops,
                 onManageModels = {
                     if (onNavigateModels()) pickerSheet = false
                 },

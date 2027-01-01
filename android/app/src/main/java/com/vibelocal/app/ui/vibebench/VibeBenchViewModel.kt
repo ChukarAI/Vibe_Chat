@@ -65,9 +65,6 @@ import java.io.File
 import java.util.UUID
 import com.vibelocal.app.core.ModelFile
 import com.vibelocal.app.core.VibeBenchResult
-import com.vibelocal.app.core.SdtSpeedResult
-import com.vibelocal.app.core.parseSdtBenchJson
-import com.vibelocal.app.core.sdtModelPairs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.vibelocal.app.data.GenerationSettings
@@ -249,10 +246,6 @@ data class VibeBenchUiState(
      *  a submission and returns one. Never estimated offline. */
     val deviceScore: DeviceScore? = null,
     val deviceStats: List<DeviceSpeedStat> = emptyList(),
-    val sdtRunning: Boolean = false,
-    val sdtStage: String? = null,
-    val sdtResults: List<SdtSpeedResult> = emptyList(),
-    val sdtError: String? = null,
     /** SDT n-gram mode: auto (default, ordinary chat off,
      *  code/edit on), on, or off. */
     val sdtNgramMode: String = "auto",
@@ -321,99 +314,6 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
                             R.string.vb_hardware_summary,
                             hw.cpuModel, hw.cpuCores, hw.ramTotalMb,
                             hw.preferredBackend,
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    /**
-     * SDT phone speed test, inside the app with the packaged
-     * SDT llama-bench engine. Same binary and settings for the
-     * shape-identical SDT PTQ file and Q4_K_M of the same size:
-     * pp128, tg64, three repeats, 2 then 4 threads. Speed only;
-     * PTQ quality is not checkpoint quality.
-     */
-    fun runSdtSpeedTest() {
-        if (_state.value.running || _state.value.sdtRunning) return
-        val pairs = sdtModelPairs(_state.value.models)
-        if (pairs.isEmpty()) {
-            _state.update {
-                it.copy(sdtError = container.appContext.getString(R.string.vb_sdt_missing))
-            }
-            return
-        }
-        val binary = File(
-            container.appContext.applicationInfo.nativeLibraryDir ?: "",
-            "libllama_bench_sdt.so",
-        )
-        if (!binary.exists()) {
-            _state.update {
-                it.copy(sdtError = container.appContext.getString(R.string.vb_sdt_no_engine))
-            }
-            return
-        }
-        _state.update {
-            it.copy(sdtRunning = true, sdtResults = emptyList(), sdtError = null)
-        }
-        viewModelScope.launch {
-            try {
-                container.repository.unloadModel()
-                val results = mutableListOf<SdtSpeedResult>()
-                for (pair in pairs) {
-                    for ((kind, model) in listOf("SDT" to pair.sdt, "Q4_K_M" to pair.q4)) {
-                            _state.update {
-                                it.copy(
-                                    sdtStage = container.appContext.getString(
-                                        R.string.vb_sdt_stage,
-                                        pair.sizeLabel, kind, "2/4",
-                                    ),
-                                )
-                            }
-                            val started = System.nanoTime()
-                            val output = withContext(Dispatchers.IO) {
-                                val outFile = File.createTempFile("sdt-bench", ".log")
-                                val process = ProcessBuilder(
-                                    binary.absolutePath,
-                                    "-m", model.path,
-                                    "-p", "128",
-                                    "-n", "64",
-                                    "-r", "3",
-                                    "-t", "2,4",
-                                    "-o", "json",
-                                ).redirectErrorStream(true).redirectOutput(outFile).start()
-                                try {
-                                    val finished = process.waitFor(
-                                        20, java.util.concurrent.TimeUnit.MINUTES,
-                                    )
-                                    if (!finished) {
-                                        process.destroyForcibly()
-                                        error("SDT speed test timed out")
-                                    }
-                                    val text = outFile.readText()
-                                    check(process.exitValue() == 0) { text.takeLast(800) }
-                                    text
-                                } finally {
-                                    if (process.isAlive) process.destroyForcibly()
-                                    outFile.delete()
-                                }
-                            }
-                            results += parseSdtBenchJson(
-                                output, pair.sizeLabel, kind,
-                                (System.nanoTime() - started) / 1e9,
-                            )
-                            _state.update { it.copy(sdtResults = results.toList()) }
-                    }
-                }
-                _state.update { it.copy(sdtRunning = false, sdtStage = null) }
-            } catch (e: Exception) {
-                _state.update {
-                    it.copy(
-                        sdtRunning = false,
-                        sdtStage = null,
-                        sdtError = e.message ?: container.appContext.getString(
-                            R.string.common_unknown_error,
                         ),
                     )
                 }
@@ -1236,7 +1136,7 @@ class VibeBenchViewModel(private val container: AppContainer) : ViewModel() {
             _state.update { it.copy(error = container.appContext.getString(R.string.vb_select_model_first)) }
             return
         }
-        if (s.running || s.sdtRunning) return
+        if (s.running || s.tucyTestRunning) return
         val manualHybrid = mode == BenchRunMode.AUTOTUNE &&
             s.proMode && s.manualHybrid
         val autotune = mode == BenchRunMode.AUTOTUNE && !manualHybrid

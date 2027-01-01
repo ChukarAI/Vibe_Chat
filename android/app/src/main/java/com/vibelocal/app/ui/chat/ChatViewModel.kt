@@ -250,6 +250,10 @@ data class ChatUiState(
     /** Where the models list above was read from — shown in the picker sheet when it is empty. */
     val modelsFolder: DataDirManager.ModelsFolderInfo? = null,
     val selectedPath: String? = null,
+    /** Manual Tucy recurrent loops (1/2/4, default 2): the
+     *  picker wheel for a Tucy .sdt model; persisted in
+     *  AppPrefs and read by every Tucy load. */
+    val tucyLoops: Int = 2,
     val backendOverride: String = "",
     val ngl: Int = 0,
     val ctx: Int = 4096,
@@ -257,6 +261,10 @@ data class ChatUiState(
     val mmprojPath: String? = null,
     val embedding: Boolean = false,
     val loadingModel: Boolean = false,
+    /** Model load in flight, whoever started it (repository
+     *  flow): auto-load on entry and Models-page loads land
+     *  here too, so the picker Cancel disc always shows. */
+    val loadingPath: String? = null,
     /** Real load stage from the engine ("starting" / "loading" /
      * "ready") while [loadingModel]; null otherwise. The servers
      * expose no percentage, so the UI shows the stage plus elapsed
@@ -439,6 +447,7 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             reactionUsage = decodeReactionUsage(container.prefs.reactionUsage),
             aiReactionsEnabled = container.prefs.aiReactionsEnabled,
             previousModelPath = container.prefs.lastLoadedModelPath,
+            tucyLoops = container.prefs.tucyLoops,
             onlineSpeechRecognition = container.prefs.onlineSpeechRecognition,
             autoCompress = container.prefs.autoCompress,
             attachmentImageLimit = container.prefs.attachmentImageLimit,
@@ -627,6 +636,31 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
 
     init {
         refreshProMode()
+        viewModelScope.launch {
+            container.repository.loadingPath.collect { path ->
+                val wasLoading = _state.value.loadingPath != null
+                _state.update {
+                    it.copy(
+                        loadingPath = path,
+                        loadingModel = path != null,
+                        selectedPath = path ?: it.selectedPath,
+                        cancellingLoad = if (path == null) {
+                            false
+                        } else {
+                            it.cancellingLoad
+                        },
+                        loadingStartedAtMs = when {
+                            path == null -> 0L
+                            wasLoading -> it.loadingStartedAtMs
+                            it.loadingStartedAtMs > 0L ->
+                                it.loadingStartedAtMs
+                            else -> System.currentTimeMillis()
+                        },
+                    )
+                }
+                if (path == null && wasLoading) refreshStatus()
+            }
+        }
         viewModelScope.launch {
             ToolConfirmationGate.pending.collect { pending ->
                 _state.update {
@@ -4430,6 +4464,27 @@ class ChatViewModel(private val container: AppContainer) : ViewModel() {
             ))
         }
         persistCurrent()
+    }
+
+    /** Manual Tucy loops pick: [index] into 1/2/4. Persisted
+     *  at once; a resident Tucy runner reloads with the new
+     *  count (loops are a spawn argument), unless a reply is
+     *  generating — then it applies at the next load. */
+    fun setTucyLoops(index: Int) {
+        val loops = listOf(1, 2, 4)[index.coerceIn(0, 2)]
+        if (loops == _state.value.tucyLoops) return
+        container.prefs.tucyLoops = loops
+        _state.update { it.copy(tucyLoops = loops) }
+        val s = _state.value
+        val loaded = s.status?.loadedModel
+        if (loaded != null &&
+            loaded.endsWith(".sdt", ignoreCase = true) &&
+            !s.loadingModel && !s.unloadingModel &&
+            s.generatingSessionIds.isEmpty()
+        ) {
+            _state.update { it.copy(selectedPath = loaded) }
+            loadSelected()
+        }
     }
 
     /** Re-read the Pro mode toggle (My Profile may have

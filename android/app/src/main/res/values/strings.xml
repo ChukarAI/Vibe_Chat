@@ -146,15 +146,6 @@
     <string name="vb_pick_model">Downloaded models</string>
     <string name="vb_no_models">No .gguf files found in the models folder. Download one from Scan &amp; Match.</string>
     <string name="vb_run">Run Vibe Bench</string>
-    <string name="vb_sdt_title">SDT speed test</string>
-    <string name="vb_sdt_detail">Speed only. The SDT PTQ files have the same shape and size as the checkpoint, but their quality is not checkpoint quality. Put the SDT PTQ and Q4_K_M files of the same size in the models folder. pp128, tg64, 3 repeats, 4 and 6 threads.</string>
-    <string name="vb_sdt_run">Run SDT speed test</string>
-    <string name="vb_sdt_running">Running SDT speed test…</string>
-    <string name="vb_sdt_missing">No same-size SDT PTQ and Q4_K_M pair found in the models folder.</string>
-    <string name="vb_sdt_no_engine">SDT engine is not packaged in this build.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s threads</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d threads · SDT decode vs Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Run length</string>
     <string name="vb_backend_title">Backend</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -653,6 +644,8 @@
     <string name="picker_no_models">No models downloaded yet.</string>
     <string name="picker_more_models">More models</string>
     <string name="picker_thinking_effort">Thinking effort</string>
+    <string name="picker_tucy_loops">Tucy loops</string>
+    <string name="picker_tucy_loops_value">Tucy loops: %1$s</string>
     <string name="picker_thinking_effort_value">Thinking effort: %1$s. Tap for the next level.</string>
     <string name="picker_thinking_standard">Standard</string>
     <string name="picker_thinking_harder">Harder</string>
@@ -1869,9 +1862,9 @@
     <string name="vb_ngram_not_sdt">Pick an SDT model first</string>
     <string name="vb_sdt_no_draft_run">Run SDT test (no draft)</string>
     <string name="vb_sdt_final_same_prompt_run">Run final same-prompt test (off, then on)</string>
-    <string name="vb_tucy_title">Tucy final loops</string>
+    <string name="vb_tucy_title">Tucy benchmark</string>
     <string name="vb_tucy_detail">Put tucy_next_final_rans.sdt in the Vibe Chat models folder. One fixed English prompt runs at loop1, loop2 and loop4 on 2 threads; load, prefill and decode are reported separately.</string>
-    <string name="vb_tucy_run">Run Tucy loops test</string>
+    <string name="vb_tucy_run">Run Tucy benchmark</string>
     <string name="vb_tucy_stage_loading">Loading Tucy final file…</string>
     <string name="vb_tucy_loaded">Loaded in %1$.1fs · conditioning %2$.1fs</string>
     <string name="vb_tucy_stage">Loop%1$d finished</string>

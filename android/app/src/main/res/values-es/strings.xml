@@ -132,15 +132,6 @@
     <string name="vb_pick_model">Modelos descargados</string>
     <string name="vb_no_models">No se encontraron archivos .gguf en la carpeta de modelos. Descarga uno desde Escanear y emparejar.</string>
     <string name="vb_run">Ejecutar Vibe Bench</string>
-    <string name="vb_sdt_title">Prueba de velocidad SDT</string>
-    <string name="vb_sdt_detail">Solo velocidad. Los archivos SDT PTQ tienen la forma y el tamaño del checkpoint, pero no su calidad. Pon SDT PTQ y Q4_K_M del mismo tamaño en la carpeta de modelos. pp128, tg64, 3 repeticiones, 4 y 6 hilos.</string>
-    <string name="vb_sdt_run">Ejecutar prueba SDT</string>
-    <string name="vb_sdt_running">Ejecutando prueba SDT…</string>
-    <string name="vb_sdt_missing">No se encontró un par SDT PTQ y Q4_K_M del mismo tamaño.</string>
-    <string name="vb_sdt_no_engine">El motor SDT no está en esta compilación.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s hilos</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d hilos · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d hilos · decodificación SDT frente a Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Duración de la ejecución</string>
     <string name="vb_backend_title">Backend</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">Aún no hay modelos descargados.</string>
     <string name="picker_more_models">Más modelos</string>
     <string name="picker_thinking_effort">Esfuerzo de pensamiento</string>
+    <string name="picker_tucy_loops">Bucles de Tucy</string>
+    <string name="picker_tucy_loops_value">Bucles de Tucy: %1$s</string>
     <string name="picker_thinking_effort_value">Esfuerzo de pensamiento: %1$s. Toca para el siguiente nivel.</string>
     <string name="picker_thinking_standard">Estándar</string>
     <string name="picker_thinking_harder">Más intenso</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">Elige primero un modelo SDT</string>
     <string name="vb_sdt_no_draft_run">Ejecutar prueba SDT (sin borrador)</string>
     <string name="vb_sdt_final_same_prompt_run">Ejecutar prueba final con el mismo prompt (apagado, luego encendido)</string>
-    <string name="vb_tucy_title">Bucles del archivo final de Tucy</string>
+    <string name="vb_tucy_title">Benchmark de Tucy</string>
     <string name="vb_tucy_detail">Pon tucy_next_final_rans.sdt en la carpeta de modelos de Vibe Chat. Un prompt fijo en inglés se ejecuta en loop1, loop2 y loop4 con 2 hilos; carga, prefill y decode se informan por separado.</string>
-    <string name="vb_tucy_run">Ejecutar prueba de bucles de Tucy</string>
+    <string name="vb_tucy_run">Ejecutar benchmark de Tucy</string>
     <string name="vb_tucy_stage_loading">Cargando el archivo final de Tucy…</string>
     <string name="vb_tucy_loaded">Cargado en %1$.1fs · acondicionamiento %2$.1fs</string>
     <string name="vb_tucy_stage">Loop%1$d terminado</string>

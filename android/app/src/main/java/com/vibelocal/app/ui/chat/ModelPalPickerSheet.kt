@@ -200,6 +200,7 @@ fun ModelPalPickerSheet(
     onCancelLoad: () -> Unit,
     onSelectThinkingLevel: (Int) -> Unit,
     onSelectAppBudget: (Int) -> Unit,
+    onSelectTucyLoops: (Int) -> Unit,
     onManageModels: () -> Unit,
     onNavigateModelDefaults: () -> Unit,
     onAllowAccess: () -> Unit,
@@ -375,7 +376,12 @@ fun ModelPalPickerSheet(
             maxHeight * 0.88f,
             (maxHeight - 40.dp).coerceAtLeast(0.dp),
         )
-        val pinnedReserve = if (state.proMode) 344.dp else 232.dp
+        val tucyPinned = listOf(
+            state.selectedPath,
+            state.status?.loadedModel,
+        ).any { it?.endsWith(".sdt", ignoreCase = true) == true }
+        val pinnedReserve = (if (state.proMode) 344.dp else 232.dp) +
+            if (tucyPinned) 62.dp else 0.dp
         val listMaxHeight =
             (sheetMaxHeight - pinnedReserve).coerceAtLeast(96.dp)
         Surface(
@@ -519,6 +525,19 @@ fun ModelPalPickerSheet(
                 // on that row as a Load retry.
                 var actionPath by remember { mutableStateOf(loadedPath) }
                 LaunchedEffect(loadedPath) { actionPath = loadedPath }
+                // A load in flight owns the action disc, whoever
+                // started it: auto-load on entry and a manual
+                // load from the Models page used to leave the
+                // disc absent (actionPath was the not-yet-loaded
+                // model), so the load could not be cancelled
+                // here (2027-01-01). Follow the loading row.
+                LaunchedEffect(state.loadingPath, state.loadingModel) {
+                    val loading = state.loadingPath
+                        ?: state.selectedPath.takeIf {
+                            state.loadingModel
+                        }
+                    if (loading != null) actionPath = loading
+                }
                 val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
                 if (state.models.isEmpty()) {
                     Text(stringResource(R.string.picker_no_models))
@@ -662,7 +681,8 @@ fun ModelPalPickerSheet(
                         actionModel.path == loadedPath
                     val actionLoading = actionModel != null &&
                         state.loadingModel &&
-                        actionModel.path == state.selectedPath
+                        actionModel.path == (state.loadingPath
+                            ?: state.selectedPath)
                     val actionUnloading = actionLoaded &&
                         state.unloadingModel
                     val discKind = when {
@@ -792,7 +812,8 @@ fun ModelPalPickerSheet(
                         // one (loadSelected loads selectedPath), so
                         // the spinner lands on that row honestly.
                         val isLoading = state.loadingModel &&
-                            model.path == state.selectedPath
+                            model.path == (state.loadingPath
+                                ?: state.selectedPath)
                         val loadingStageText = if (isLoading) {
                             loadStageLabel(
                                 state.loadingStage,
@@ -1168,6 +1189,37 @@ fun ModelPalPickerSheet(
                             budgetLabels[budgetIndex],
                         ),
                         onSelect = onSelectAppBudget,
+                    )
+                }
+
+                // Tucy loops: manual 1/2/4 for a Tucy .sdt
+                // model (default loop2). Shown when the
+                // selected or loaded model is Tucy; changing
+                // it reloads a resident Tucy runner.
+                val tucyFocusPath = state.selectedPath
+                    ?.takeIf {
+                        it.endsWith(".sdt", ignoreCase = true)
+                    }
+                    ?: loadedPath?.takeIf {
+                        it.endsWith(".sdt", ignoreCase = true)
+                    }
+                if (tucyFocusPath != null) {
+                    val loopLabels = listOf("loop1", "loop2", "loop4")
+                    val loopIndex = listOf(1, 2, 4)
+                        .indexOf(state.tucyLoops)
+                        .takeIf { it >= 0 } ?: 1
+                    ThinkingLevelWheel(
+                        title = stringResource(
+                            R.string.picker_tucy_loops,
+                        ),
+                        subtitle = null,
+                        labels = loopLabels,
+                        selectedIndex = loopIndex,
+                        description = stringResource(
+                            R.string.picker_tucy_loops_value,
+                            loopLabels[loopIndex],
+                        ),
+                        onSelect = onSelectTucyLoops,
                     )
                 }
 

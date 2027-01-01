@@ -602,6 +602,7 @@ fun HubScreen(
                                             if (ok) onNavigateChat()
                                         }
                                     },
+                                    onCancelLoad = viewModel::cancelLoad,
                                     onInspect = {
                                         inspectModel = model
                                         viewModel.inspect(model.path)
@@ -1098,6 +1099,7 @@ private fun ReadyRow(
     model: ModelFile,
     loading: Boolean,
     onLoad: () -> Unit,
+    onCancelLoad: () -> Unit,
     onInspect: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
@@ -1112,6 +1114,9 @@ private fun ReadyRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (loading) {
                 CircularProgressIndicator(modifier = Modifier.padding(8.dp))
+                TextButton(onClick = onCancelLoad) {
+                    Text(stringResource(R.string.picker_cancel_load))
+                }
             } else {
                 VibePrimaryButton(onClick = onLoad) { Text(stringResource(R.string.models_load)) }
             }

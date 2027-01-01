@@ -132,15 +132,6 @@
     <string name="vb_pick_model">النماذج المنزلة</string>
     <string name="vb_no_models">لم يتم العثور على ملفات .gguf في مجلد النماذج. نزّل واحدًا من الفحص والمطابقة.</string>
     <string name="vb_run">تشغيل Vibe Bench</string>
-    <string name="vb_sdt_title">اختبار سرعة SDT</string>
-    <string name="vb_sdt_detail">السرعة فقط. ملفات SDT PTQ لها شكل وحجم نقطة الحفظ، لكن ليست بجودتها. ضع SDT PTQ وQ4_K_M بالحجم نفسه في مجلد النماذج. pp128 وtg64 و3 تكرارات و4 و6 خيوط.</string>
-    <string name="vb_sdt_run">تشغيل اختبار SDT</string>
-    <string name="vb_sdt_running">اختبار SDT قيد التشغيل…</string>
-    <string name="vb_sdt_missing">لم يتم العثور على زوج SDT PTQ وQ4_K_M بالحجم نفسه.</string>
-    <string name="vb_sdt_no_engine">محرك SDT غير موجود في هذا الإصدار.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s خيوط</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d خيوط · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d خيوط · فك ترميز SDT مقابل Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">مدة التشغيل</string>
     <string name="vb_backend_title">الخلفية</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">لا نماذج منزلة بعد.</string>
     <string name="picker_more_models">نماذج إضافية</string>
     <string name="picker_thinking_effort">جهد التفكير</string>
+    <string name="picker_tucy_loops">حلقات Tucy</string>
+    <string name="picker_tucy_loops_value">حلقات Tucy: %1$s</string>
     <string name="picker_thinking_effort_value">جهد التفكير: %1$s. اضغط للمستوى التالي.</string>
     <string name="picker_thinking_standard">قياسي</string>
     <string name="picker_thinking_harder">أصعب</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">اختر نموذج SDT أولا</string>
     <string name="vb_sdt_no_draft_run">تشغيل اختبار SDT (بدون مسودة)</string>
     <string name="vb_sdt_final_same_prompt_run">تشغيل الاختبار النهائي بنفس المطالبة (إيقاف ثم تشغيل)</string>
-    <string name="vb_tucy_title">حلقات ملف Tucy النهائي</string>
+    <string name="vb_tucy_title">معيار Tucy</string>
     <string name="vb_tucy_detail">ضع tucy_next_final_rans.sdt في مجلد نماذج Vibe Chat. تعمل مطالبة إنجليزية ثابتة واحدة عند loop1 وloop2 وloop4 على خيطين، ويُبلّغ عن التحميل وprefill وdecode منفصلة.</string>
-    <string name="vb_tucy_run">تشغيل اختبار حلقات Tucy</string>
+    <string name="vb_tucy_run">تشغيل معيار Tucy</string>
     <string name="vb_tucy_stage_loading">جارٍ تحميل ملف Tucy النهائي…</string>
     <string name="vb_tucy_loaded">حُمّل في %1$.1f ث · التهيئة %2$.1f ث</string>
     <string name="vb_tucy_stage">انتهى loop%1$d</string>

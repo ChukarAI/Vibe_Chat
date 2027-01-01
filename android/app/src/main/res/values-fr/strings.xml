@@ -132,15 +132,6 @@
     <string name="vb_pick_model">Modèles téléchargés</string>
     <string name="vb_no_models">Aucun fichier .gguf trouvé dans le dossier de modèles. Télécharges-en un depuis Analyser et associer.</string>
     <string name="vb_run">Lancer Vibe Bench</string>
-    <string name="vb_sdt_title">Test de vitesse SDT</string>
-    <string name="vb_sdt_detail">Vitesse uniquement. Les fichiers SDT PTQ ont la forme et la taille du checkpoint, pas sa qualité. Placez SDT PTQ et Q4_K_M de même taille dans le dossier des modèles. pp128, tg64, 3 répétitions, 4 et 6 threads.</string>
-    <string name="vb_sdt_run">Lancer le test SDT</string>
-    <string name="vb_sdt_running">Test SDT en cours…</string>
-    <string name="vb_sdt_missing">Aucune paire SDT PTQ et Q4_K_M de même taille trouvée.</string>
-    <string name="vb_sdt_no_engine">Le moteur SDT n’est pas dans cette version.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s threads</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d threads · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d threads · décodage SDT par rapport à Q4_K_M : %3$+.1f%%</string>
     <string name="vb_budget_title">Durée du test</string>
     <string name="vb_backend_title">Backend</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">Aucun modèle téléchargé pour l\'instant.</string>
     <string name="picker_more_models">Plus de modèles</string>
     <string name="picker_thinking_effort">Effort de réflexion</string>
+    <string name="picker_tucy_loops">Boucles Tucy</string>
+    <string name="picker_tucy_loops_value">Boucles Tucy : %1$s</string>
     <string name="picker_thinking_effort_value">Effort de réflexion : %1$s. Touche pour le niveau suivant.</string>
     <string name="picker_thinking_standard">Standard</string>
     <string name="picker_thinking_harder">Plus intense</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">Choisissez d\'abord un modèle SDT</string>
     <string name="vb_sdt_no_draft_run">Lancer le test SDT (sans brouillon)</string>
     <string name="vb_sdt_final_same_prompt_run">Lancer le test final même prompt (désactivé, puis activé)</string>
-    <string name="vb_tucy_title">Boucles du fichier final Tucy</string>
+    <string name="vb_tucy_title">Benchmark Tucy</string>
     <string name="vb_tucy_detail">Placez tucy_next_final_rans.sdt dans le dossier de modèles Vibe Chat. Un prompt anglais fixe tourne en loop1, loop2 et loop4 sur 2 threads ; chargement, prefill et decode sont rapportés séparément.</string>
-    <string name="vb_tucy_run">Lancer le test de boucles Tucy</string>
+    <string name="vb_tucy_run">Lancer le benchmark Tucy</string>
     <string name="vb_tucy_stage_loading">Chargement du fichier final Tucy…</string>
     <string name="vb_tucy_loaded">Chargé en %1$.1fs · conditionnement %2$.1fs</string>
     <string name="vb_tucy_stage">Loop%1$d terminé</string>

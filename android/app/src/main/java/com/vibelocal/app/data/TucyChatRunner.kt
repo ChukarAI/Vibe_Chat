@@ -31,10 +31,10 @@ import java.util.zip.GZIPInputStream
  * user turns silently (greedy package defaults make the
  * replay land on the same cache the original turns built).
  *
- * Loop count: `n_recurrent_loops` from `phone_config.json`
- * beside the model file is the default (user decision,
- * 2026-12-31); without that file the phone package default
- * (loop4) applies. The tokenizer is `tokenizer.json` beside
+ * Loop count: the user's manual picker choice (1/2/4,
+ * default loop2, user decision 2027-01-01) wins over the
+ * package config — phone_config.json said 4 while
+ * generation_config said 2, so neither file decides now. The tokenizer is `tokenizer.json` beside
  * the model when present, as in the phone package; a lone
  * `.sdt` file (the usual phone download, 2026-12-31 load
  * failure) falls back to the package tokenizer bundled in
@@ -137,13 +137,14 @@ class TucyChatRunner(private val context: Context) {
         path: String,
         nThreads: Int?,
         system: String?,
+        loops: Int = DEFAULT_LOOPS,
         onStage: ((String) -> Unit)? = null,
     ): Result<Unit> {
         stop()
         cancelRequested = false
         starting = true
         try {
-            return startLocked(path, nThreads, system, onStage)
+            return startLocked(path, nThreads, system, loops, onStage)
         } finally {
             starting = false
         }
@@ -153,6 +154,7 @@ class TucyChatRunner(private val context: Context) {
         path: String,
         nThreads: Int?,
         system: String?,
+        loops: Int,
         onStage: ((String) -> Unit)?,
     ): Result<Unit> {
         val binary = binaryFile()
@@ -183,7 +185,8 @@ class TucyChatRunner(private val context: Context) {
             )
         }
         val useThreads = (nThreads ?: 2).coerceIn(1, 8)
-        val useLoops = phoneConfigLoops(path) ?: DEFAULT_LOOPS
+        val useLoops = loops.takeIf { it in listOf(1, 2, 4) }
+            ?: DEFAULT_LOOPS
         val args = mutableListOf(
             binary.absolutePath,
             path,
@@ -557,10 +560,9 @@ class TucyChatRunner(private val context: Context) {
     }
 
     companion object {
-        /** Phone package loop default (`phone_config.json`
-         *  `n_recurrent_loops`) when no config sits beside
-         *  the model file. */
-        const val DEFAULT_LOOPS = 4
+        /** Manual loop default (user decision 2027-01-01):
+         *  loop2 unless the user picks 1 or 4 in the picker. */
+        const val DEFAULT_LOOPS = 2
 
         /** Exact size of the bundled package tokenizer.json
          *  (sha256 623c3456...b7, staging package

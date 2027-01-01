@@ -70,6 +70,14 @@ class VibeRepository(
     private val _modelLoaded = MutableStateFlow<Boolean?>(null)
     val modelLoaded: StateFlow<Boolean?> = _modelLoaded.asStateFlow()
 
+    /** Path of the model load in flight, whoever started it
+     *  (chat auto-load on entry, picker, Models page, cron):
+     *  the picker reads this so its Cancel disc lands on the
+     *  loading row for every load, not only chat-started
+     *  ones (2027-01-01: auto/manual load had no cancel). */
+    private val _loadingPath = MutableStateFlow<String?>(null)
+    val loadingPath: StateFlow<String?> = _loadingPath.asStateFlow()
+
     /** True while a generation (chat reply or bench run) is in
      * flight. Background guards — idle auto-unload, memory
      * trim — must never kill it (user, 2026-12-14: cropping a
@@ -186,7 +194,7 @@ class VibeRepository(
                 .put("sdt.container", true)
                 .put(
                     "tucy.loops_default",
-                    tucyChat.phoneConfigLoops(path) ?: TucyChatRunner.DEFAULT_LOOPS,
+                    prefs.tucyLoops,
                 )
             if (config.isFile) {
                 runCatching {
@@ -333,19 +341,56 @@ class VibeRepository(
         cacheTypeV: String? = null,
         sdtNgramEnabled: Boolean? = null,
         onStage: ((String) -> Unit)? = null,
+    ): Result<Unit> {
+        _loadingPath.value = path
+        try {
+            return loadModelLocked(
+                path, backend, ngl, ctx, draftModelPath, draftMax,
+                draftBackend, mmprojPath, embedding, nBatch, nUbatch,
+                nThreads, useMlock, useMmap, flashAttn, cacheTypeK,
+                cacheTypeV, sdtNgramEnabled, onStage,
+            )
+        } finally {
+            if (_loadingPath.value == path) _loadingPath.value = null
+        }
+    }
+
+    private suspend fun loadModelLocked(
+        path: String,
+        backend: String?,
+        ngl: Int,
+        ctx: Int,
+        draftModelPath: String? = null,
+        draftMax: Int? = null,
+        draftBackend: String? = null,
+        mmprojPath: String? = null,
+        embedding: Boolean = false,
+        nBatch: Int? = null,
+        nUbatch: Int? = null,
+        nThreads: Int? = null,
+        useMlock: Boolean? = null,
+        useMmap: Boolean? = null,
+        flashAttn: String? = null,
+        cacheTypeK: String? = null,
+        cacheTypeV: String? = null,
+        sdtNgramEnabled: Boolean? = null,
+        onStage: ((String) -> Unit)? = null,
     ): Result<Unit> =
         withContext(Dispatchers.IO) {
             // Raw .sdt containers chat through the packaged
             // Tucy runner in the normal model list; the GGUF
-            // chat server cannot serve them. Loop count comes
-            // from phone_config.json beside the model. Free
+            // chat server cannot serve them. Loop count is
+            // the manual picker choice (default loop2). Free
             // any resident GGUF model first, like a GGUF load
             // frees the previous one.
             if (path.endsWith(".sdt", ignoreCase = true)) {
                 if (nativeAvailable) {
                     runCatching { SafeBridge.unloadModel() }
                 }
-                val loaded = tucyChat.start(path, nThreads, system = null, onStage)
+                val loaded = tucyChat.start(
+                    path, nThreads, system = null,
+                    loops = prefs.tucyLoops, onStage = onStage,
+                )
                 if (loaded.isSuccess) _modelLoaded.value = true
                 return@withContext loaded
             }

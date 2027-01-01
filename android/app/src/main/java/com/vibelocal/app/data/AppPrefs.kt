@@ -248,6 +248,20 @@ class AppPrefs(context: Context) {
             .remove(KEY_SDT_NGRAM_ENABLED)
             .apply()
 
+    /** Tucy recurrent loops, manual picker control: 1, 2 or 4
+     *  (default 2, user decision 2027-01-01 — the phone
+     *  package config said 4 and generation_config said 2;
+     *  the manual choice wins over both). */
+    var tucyLoops: Int
+        get() = sp.getInt(KEY_TUCY_LOOPS, 2)
+            .takeIf { it in listOf(1, 2, 4) } ?: 2
+        set(value) = sp.edit()
+            .putInt(
+                KEY_TUCY_LOOPS,
+                value.takeIf { it in listOf(1, 2, 4) } ?: 2,
+            )
+            .apply()
+
     /** Draft length: one of 2/4/6/8 (default 4). */
     var draftLength: Int
         get() = sp.getInt(KEY_DRAFT_LENGTH, 4).takeIf { it in listOf(2, 4, 6, 8) } ?: 4
@@ -953,6 +967,7 @@ class AppPrefs(context: Context) {
         private const val KEY_SPECULATIVE_ENABLED = "speculative_enabled"
         private const val KEY_SDT_NGRAM_ENABLED = "sdt_ngram_enabled"
         private const val KEY_SDT_NGRAM_MODE = "sdt_ngram_mode"
+        private const val KEY_TUCY_LOOPS = "tucy_loops"
         private const val KEY_DRAFT_LENGTH = "draft_length"
         private const val KEY_DRAFT_BACKEND = "draft_backend"
         private const val KEY_COMPOSER_DRAFT_PREFIX = "composer_draft_"

@@ -132,15 +132,6 @@
     <string name="vb_pick_model">ダウンロード済みモデル</string>
     <string name="vb_no_models">モデルフォルダーに .gguf ファイルが見つかりません。スキャンとマッチからダウンロードしてください。</string>
     <string name="vb_run">Vibe Bench を実行</string>
-    <string name="vb_sdt_title">SDT速度テスト</string>
-    <string name="vb_sdt_detail">速度のみ。SDT PTQファイルはチェックポイントと同じ形状とサイズですが、品質は同じではありません。同じサイズのSDT PTQとQ4_K_Mをモデルフォルダーに入れてください。pp128、tg64、3回、4と6スレッド。</string>
-    <string name="vb_sdt_run">SDT速度テストを実行</string>
-    <string name="vb_sdt_running">SDT速度テスト実行中…</string>
-    <string name="vb_sdt_missing">同じサイズのSDT PTQとQ4_K_Mが見つかりません。</string>
-    <string name="vb_sdt_no_engine">このビルドにSDTエンジンはありません。</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$sスレッド</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$dスレッド · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$dスレッド · Q4_K_Mに対するSDTデコード: %3$+.1f%%</string>
     <string name="vb_budget_title">実行時間</string>
     <string name="vb_backend_title">バックエンド</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">まだモデルがダウンロードされていません。</string>
     <string name="picker_more_models">その他のモデル</string>
     <string name="picker_thinking_effort">思考の強さ</string>
+    <string name="picker_tucy_loops">Tucyループ</string>
+    <string name="picker_tucy_loops_value">Tucyループ: %1$s</string>
     <string name="picker_thinking_effort_value">思考の強さ: %1$s。タップすると次のレベルになります。</string>
     <string name="picker_thinking_standard">標準</string>
     <string name="picker_thinking_harder">より深く</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">まずSDTモデルを選んでください</string>
     <string name="vb_sdt_no_draft_run">SDTテストを実行（ドラフトなし）</string>
     <string name="vb_sdt_final_same_prompt_run">最終同一プロンプトテストを実行（オフ→オン）</string>
-    <string name="vb_tucy_title">Tucy最終ファイルのループ</string>
+    <string name="vb_tucy_title">Tucyベンチマーク</string>
     <string name="vb_tucy_detail">tucy_next_final_rans.sdtをVibe Chatのモデルフォルダーに入れてください。固定の英語プロンプトをloop1、loop2、loop4で2スレッド実行し、読み込み・prefill・decodeを分けて報告します。</string>
-    <string name="vb_tucy_run">Tucyループテストを実行</string>
+    <string name="vb_tucy_run">Tucyベンチマークを実行</string>
     <string name="vb_tucy_stage_loading">Tucy最終ファイルを読み込み中…</string>
     <string name="vb_tucy_loaded">読み込み%1$.1f秒 · 条件付け%2$.1f秒</string>
     <string name="vb_tucy_stage">Loop%1$d完了</string>

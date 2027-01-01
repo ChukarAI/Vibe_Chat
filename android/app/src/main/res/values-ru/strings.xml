@@ -132,15 +132,6 @@
     <string name="vb_pick_model">Скачанные модели</string>
     <string name="vb_no_models">В папке моделей нет файлов .gguf. Скачайте модель в разделе сканирования и подбора.</string>
     <string name="vb_run">Запустить Vibe Bench</string>
-    <string name="vb_sdt_title">Тест скорости SDT</string>
-    <string name="vb_sdt_detail">Только скорость. Файлы SDT PTQ имеют форму и размер чекпоинта, но не его качество. Поместите SDT PTQ и Q4_K_M одного размера в папку моделей. pp128, tg64, 3 повтора, 4 и 6 потоков.</string>
-    <string name="vb_sdt_run">Запустить тест SDT</string>
-    <string name="vb_sdt_running">Тест SDT выполняется…</string>
-    <string name="vb_sdt_missing">Пара SDT PTQ и Q4_K_M одного размера не найдена.</string>
-    <string name="vb_sdt_no_engine">Движок SDT отсутствует в этой сборке.</string>
-    <string name="vb_sdt_stage">%1$s %2$s · %3$s потоков</string>
-    <string name="vb_sdt_result">%1$s · %2$s · %3$d потоков · pp128 %4$.2f ± %5$.2f tok/s · tg64 %6$.2f ± %7$.2f tok/s · load %8$.1fs</string>
-    <string name="vb_sdt_compare">%1$s · %2$d потоков · декодирование SDT относительно Q4_K_M: %3$+.1f%%</string>
     <string name="vb_budget_title">Длительность запуска</string>
     <string name="vb_backend_title">Бэкенд</string>
     <string name="vb_backend_cpu">CPU</string>
@@ -615,6 +606,8 @@
     <string name="picker_no_models">Модели пока не скачаны.</string>
     <string name="picker_more_models">Ещё модели</string>
     <string name="picker_thinking_effort">Усилие рассуждений</string>
+    <string name="picker_tucy_loops">Циклы Tucy</string>
+    <string name="picker_tucy_loops_value">Циклы Tucy: %1$s</string>
     <string name="picker_thinking_effort_value">Усилие рассуждений: %1$s. Нажмите для следующего уровня.</string>
     <string name="picker_thinking_standard">Стандартное</string>
     <string name="picker_thinking_harder">Сильнее</string>
@@ -1784,9 +1777,9 @@
     <string name="vb_ngram_not_sdt">Сначала выберите модель SDT</string>
     <string name="vb_sdt_no_draft_run">Запустить тест SDT (без черновика)</string>
     <string name="vb_sdt_final_same_prompt_run">Запустить финальный тест одного промпта (выкл, затем вкл)</string>
-    <string name="vb_tucy_title">Циклы финального файла Tucy</string>
+    <string name="vb_tucy_title">Бенчмарк Tucy</string>
     <string name="vb_tucy_detail">Поместите tucy_next_final_rans.sdt в папку моделей Vibe Chat. Один фиксированный английский промпт выполняется в loop1, loop2 и loop4 на 2 потоках; загрузка, prefill и decode сообщаются отдельно.</string>
-    <string name="vb_tucy_run">Запустить тест циклов Tucy</string>
+    <string name="vb_tucy_run">Запустить бенчмарк Tucy</string>
     <string name="vb_tucy_stage_loading">Загрузка финального файла Tucy…</string>
     <string name="vb_tucy_loaded">Загружено за %1$.1f с · кондиционирование %2$.1f с</string>
     <string name="vb_tucy_stage">Loop%1$d завершён</string>

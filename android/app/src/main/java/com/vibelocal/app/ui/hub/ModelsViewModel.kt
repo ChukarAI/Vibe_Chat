@@ -921,6 +921,12 @@ class ModelsViewModel(private val container: AppContainer) : ViewModel() {
      * Loads a local model with the defaults from Settings (GPU layers,
      * context, draft model). The memory guard still applies.
      */
+    /** Cancel the in-flight load (Models page row + picker
+     *  share the repository load, so either cancel works). */
+    fun cancelLoad() {
+        container.repository.cancelLoad()
+    }
+
     fun loadModel(path: String, onDone: (Boolean) -> Unit) {
         val model = _state.value.models.firstOrNull { it.path == path }
         if (model == null) {
