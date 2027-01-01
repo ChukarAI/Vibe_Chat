@@ -58,6 +58,48 @@ object ModelFolderScan {
         val remaining: Int,
     )
 
+
+    private val nonChatTopFolders = setOf(
+        "text to speech", "voice", "tts",
+        "speech to text", "stt",
+        "image generation", "image-generation",
+        "video generation", "video-generation", "video",
+    )
+
+    private val speechToTextNameTokens = listOf(
+        "whisper", "parakeet", "moonshine", "sensevoice",
+        "sense-voice", "wav2vec", "speech-to-text",
+        "speech_to_text", "conformer-asr", "conformer_asr",
+    )
+
+    /**
+     * True when a discovered model belongs in the top chat
+     * picker. The scan deliberately finds GGUFs in every
+     * category folder (a file put in the wrong place still
+     * lists in Hub), but an STT/TTS/image/video model is not
+     * a chat model and must not sit in the chat picker
+     * (user, 2027-01-01). Chat/Vision folders, the root and
+     * author folders stay; a recognisable speech-to-text
+     * filename and a lone mmproj projector stay out wherever
+     * they were dropped.
+     */
+    fun isChatPickerModel(
+        relativePath: String,
+        filename: String,
+    ): Boolean {
+        val top = relativePath.replace('\\', '/')
+            .substringBefore('/').trim().lowercase()
+        if (top in nonChatTopFolders) return false
+        val name = filename.lowercase()
+        if ("mmproj" in name) return false
+        if (speechToTextNameTokens.any { it in name }) return false
+        val stem = name.removeSuffix(".gguf").removeSuffix(".sdt")
+        if (stem.split('-', '_', '.', ' ').any { it == "stt" }) {
+            return false
+        }
+        return true
+    }
+
     /**
      * Directories to scan under [root]. [priorityFolders] and
      * [otherFolders] are folder names (or relative paths such

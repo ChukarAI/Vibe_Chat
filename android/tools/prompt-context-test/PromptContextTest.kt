@@ -244,6 +244,73 @@ fun main() {
         "الان کجام" to PromptConnector.LOCATION,
     )) check("fa trigger $fa", want in promptContextNeeds(fa).connectors)
 
+
+    // Explicit web requests become a real tool call the app
+    // makes itself (2027-01-01: the model invented results
+    // under "[Searching...]" and denied browsing a bare URL,
+    // so the Allow dialog never appeared).
+    check(
+        "search about becomes web_search",
+        explicitWebToolCall("search about new AI news .") ==
+            ToolCall("web_search", mapOf("query" to "new AI news")),
+    )
+    check(
+        "search about on a site keeps the site",
+        explicitWebToolCall(
+            "Search about SDT by ChukarAI on Github.com",
+        ) == ToolCall(
+            "web_search",
+            mapOf("query" to "SDT by ChukarAI site:github.com"),
+        ),
+    )
+    check(
+        "bare URL becomes web_fetch",
+        explicitWebToolCall("https://chukarai.cv/") ==
+            ToolCall(
+                "web_fetch",
+                mapOf("url" to "https://chukarai.cv/"),
+            ),
+    )
+    check(
+        "capability question makes no call",
+        explicitWebToolCall(
+            "can you do a search on the internet with my " +
+                "internet browser ?",
+        ) == null,
+    )
+    check(
+        "connect request makes no call",
+        explicitWebToolCall("yes connect to internet now") == null,
+    )
+    check(
+        "allowance reply makes no call",
+        explicitWebToolCall("i will allow it") == null,
+    )
+    check(
+        "local photo search makes no web call",
+        explicitWebToolCall("Search my photos for a beach") == null,
+    )
+    check(
+        "binary search makes no web call",
+        explicitWebToolCall("Explain binary search simply.") == null,
+    )
+    check(
+        "refused search makes no call",
+        explicitWebToolCall(
+            "Search about news, but do not search",
+        ) == null,
+    )
+    check(
+        "persian search becomes web_search",
+        explicitWebToolCall("در اینترنت سرچ کن درباره کبک") ==
+            ToolCall("web_search", mapOf("query" to "کبک")),
+    )
+    check(
+        "search about admits web relevance",
+        PromptConnector.WEB in
+            promptContextNeeds("search about new AI news").connectors,
+    )
+
     println("prompt-context: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

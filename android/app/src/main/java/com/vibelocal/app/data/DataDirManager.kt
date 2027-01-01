@@ -699,6 +699,11 @@ class DataDirManager(
                             ModelFile(
                                 file.name, file.absolutePath,
                                 file.length(), saf = isSafKind,
+                                isChatModel = ModelFolderScan
+                                    .isChatPickerModel(
+                                        scanDir.relativePath,
+                                        file.name,
+                                    ),
                             ),
                         )
                     }
@@ -739,6 +744,11 @@ class DataDirManager(
                                     ?: doc.uri.toString(),
                                 sizeBytes = doc.length(),
                                 saf = true,
+                                isChatModel = ModelFolderScan
+                                    .isChatPickerModel(
+                                        scanDir.relativePath,
+                                        name,
+                                    ),
                             ),
                         )
                     }
@@ -1064,7 +1074,15 @@ class DataDirManager(
                     temp.delete()
                 }
                 check(target.exists() && target.length() > 0) { "Could not write $safeName" }
-                ModelFile(target.name, target.absolutePath, target.length(), saf = isSafKind)
+                ModelFile(
+                                target.name, target.absolutePath,
+                                target.length(), saf = isSafKind,
+                                isChatModel = ModelFolderScan
+                                    .isChatPickerModel(
+                                        category.folderName,
+                                        target.name,
+                                    ),
+                            )
             }.getOrNull()
             if (direct != null) {
                 deleteAllCopies(
@@ -1111,6 +1129,10 @@ class DataDirManager(
             path = info.dir?.let { File(File(it, category.folderName), safeName).absolutePath } ?: doc.uri.toString(),
             sizeBytes = doc.length(),
             saf = true,
+            isChatModel = ModelFolderScan.isChatPickerModel(
+                category.folderName,
+                doc.name ?: safeName,
+            ),
         )
         deleteAllCopies(
             info, safeName,

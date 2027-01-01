@@ -516,6 +516,12 @@ fun ModelPalPickerSheet(
                             enabled = draggingPath == null,
                         ),
                 ) {
+                // Top picker is chat only: STT/TTS/image/video
+                // category models (and lone mmproj projectors)
+                // live in Hub, not here (user, 2027-01-01).
+                val pickerModels = state.models.filter {
+                    it.isChatModel
+                }
                 val loadedPath = state.status?.loadedModel
                 // The one row whose action icon is showing. Starts
                 // on the loaded model; follows the loaded model
@@ -539,7 +545,7 @@ fun ModelPalPickerSheet(
                     if (loading != null) actionPath = loading
                 }
                 val loadNowMs = rememberLoadNowMs(state.loadingModel, state.loadingStartedAtMs)
-                if (state.models.isEmpty()) {
+                if (pickerModels.isEmpty()) {
                     Text(stringResource(R.string.picker_no_models))
                     // Which folder was actually read — without this, a model
                     // dropped into the shared folder while all-files access
@@ -675,7 +681,7 @@ fun ModelPalPickerSheet(
                     // in graphicsLayer, so no recomposition per
                     // frame. Reduced motion: no pop, disc snaps
                     // with the glider.
-                    val actionModel = state.models
+                    val actionModel = pickerModels
                         .firstOrNull { it.path == actionPath }
                     val actionLoaded = actionModel != null &&
                         actionModel.path == loadedPath
@@ -708,9 +714,9 @@ fun ModelPalPickerSheet(
                     // must not break the target maths). The target
                     // slot is the one whose top is nearest the
                     // lifted row's top.
-                    val modelPaths = state.models.map { it.path }
+                    val modelPaths = pickerModels.map { it.path }
                     val fallbackRowPx = with(density) { 64.dp.toPx() }
-                    val rowHeightsPx = state.models.map {
+                    val rowHeightsPx = pickerModels.map {
                         rowBounds[it.path]?.second ?: fallbackRowPx
                     }
                     val dragStartTopPx =
@@ -739,7 +745,7 @@ fun ModelPalPickerSheet(
                             }
                             top += height
                         }
-                        nearest.coerceIn(state.models.indices)
+                        nearest.coerceIn(pickerModels.indices)
                     }
                     // Edge auto-scroll while a lifted row is held
                     // near the list viewport's top or bottom, so a
@@ -786,7 +792,7 @@ fun ModelPalPickerSheet(
                             heightValue = { gliderHState.value },
                         )
                         Column {
-                    state.models.forEachIndexed { index, model ->
+                    pickerModels.forEachIndexed { index, model ->
                       key(model.path) {
                         val isDragged = draggingPath == model.path
                         val shiftPx = when {
@@ -835,7 +841,7 @@ fun ModelPalPickerSheet(
                             onLift = {
                                 if (!state.loadingModel &&
                                     !state.unloadingModel &&
-                                    state.models.size > 1
+                                    pickerModels.size > 1
                                 ) {
                                     draggingPath = model.path
                                     settlingPath = null
@@ -890,7 +896,7 @@ fun ModelPalPickerSheet(
                                 null
                             },
                             onMoveDown =
-                                if (index < state.models.lastIndex) {
+                                if (index < pickerModels.lastIndex) {
                                     {
                                         onReorderModels(
                                             moveModelPath(

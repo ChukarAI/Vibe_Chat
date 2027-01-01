@@ -126,6 +126,67 @@ fun main() {
         root.deleteRecursively()
     }
 
+    // Top chat picker: chat/vision/root/author models in,
+    // STT/TTS/image/video category models out.
+    check(
+        "chat folder model in picker",
+        ModelFolderScan.isChatPickerModel(
+            "Chat models", "qwen3-1.7b.gguf",
+        ),
+    )
+    check(
+        "vision folder model in picker",
+        ModelFolderScan.isChatPickerModel(
+            "Vision models", "lfm3-omni.gguf",
+        ),
+    )
+    check(
+        "root model in picker",
+        ModelFolderScan.isChatPickerModel("", "model.gguf"),
+    )
+    check(
+        "stt folder model out of picker",
+        !ModelFolderScan.isChatPickerModel(
+            "Speech to text", "parakeet.gguf",
+        ),
+    )
+    check(
+        "legacy stt folder model out of picker",
+        !ModelFolderScan.isChatPickerModel(
+            "stt", "model.gguf",
+        ),
+    )
+    check(
+        "nested stt folder model out of picker",
+        !ModelFolderScan.isChatPickerModel(
+            "Speech to text/small", "model.gguf",
+        ),
+    )
+    check(
+        "tts folder model out of picker",
+        !ModelFolderScan.isChatPickerModel(
+            "Text to speech", "voice.gguf",
+        ),
+    )
+    check(
+        "whisper filename out of picker anywhere",
+        !ModelFolderScan.isChatPickerModel(
+            "Chat models", "ggml-whisper-small.gguf",
+        ),
+    )
+    check(
+        "mmproj projector out of picker",
+        !ModelFolderScan.isChatPickerModel(
+            "Vision models", "mmproj-lfm3.gguf",
+        ),
+    )
+    check(
+        "tucy sdt in picker",
+        ModelFolderScan.isChatPickerModel(
+            "Chat models", "tucy_next_final_rans.sdt",
+        ),
+    )
+
     println("ModelFolderScanTest: $passed passed, $failed failed")
     if (failed > 0) kotlin.system.exitProcess(1)
 }

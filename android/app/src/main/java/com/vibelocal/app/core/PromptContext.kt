@@ -63,6 +63,128 @@ fun promptContextNeeds(
     return needs.withoutRefusedContext(latest)
 }
 
+/**
+ * A web action the user explicitly asked for, as a ready tool
+ * call — or null when they only asked whether searching is
+ * possible, talked about searching, or gave no topic.
+ *
+ * Small local models reliably fail this step on their own
+ * (2027-01-01): told Browser & search was available, LFM3
+ * answered "search about new AI news" with invented results
+ * under a literal "[Searching...]" line, and a bare URL with
+ * "I don't have live web browsing". The model never emitted
+ * the tool-call block, so the Allow dialog never appeared.
+ * An explicit request therefore does not wait for the model
+ * to volunteer the call: the app makes it, the existing
+ * per-search Allow dialog shows the exact query/URL, and the
+ * real result is handed to the model to answer from.
+ */
+fun explicitWebToolCall(rawText: String): ToolCall? {
+    val text = rawText.trim()
+    if (text.isEmpty()) return null
+    val lower = text.lowercase()
+    if (listOf(
+            "do not search", "don't search", "dont search",
+            "do not use connectors", "without searching",
+            "no internet", "offline only",
+            "سرچ نکن", "جستجو نکن", "بدون اینترنت",
+        ).any { it in lower }
+    ) return null
+    // Writing about a search/browser is not asking for one.
+    if (Regex(
+            "^(write|explain|describe|tell me about|what is|" +
+                "how does|how do)\\b",
+        ).containsMatchIn(lower) &&
+        !lower.startsWith("what is http")
+    ) return null
+
+    val url = Regex("""https?://[^\s<>"']+""")
+        .find(text)?.value
+        ?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}')
+    if (url != null) {
+        val rest = text.replace(url, " ").trim()
+            .trim('.', '!', '?', ' ')
+        val asksToRead = rest.isEmpty() || listOf(
+            "check", "open", "read", "fetch", "look", "search",
+            "visit", "summarize", "summarise", "what", "tell",
+            "ببین", "باز کن", "بخون", "بخوان", "چک کن",
+        ).any { it in rest.lowercase() }
+        if (asksToRead) {
+            return ToolCall("web_fetch", mapOf("url" to url))
+        }
+    }
+
+    // Local-data searches belong to their own connectors.
+    if (listOf(
+            "my photos", "my gallery", "my files", "my downloads",
+            "my documents", "my contacts", "my calendar",
+            "my email", "my inbox", "عکسام", "فایل هام",
+            "مخاطب هام", "تقویمم", "ایمیلم",
+        ).any { it in lower }
+    ) return null
+
+    val patterns = listOf(
+        Regex(
+            "(?i)^(?:please\\s+)?(?:can|could|would)\\s+you\\s+" +
+                "(?:please\\s+)?(?:do\\s+a\\s+)?search\\s+" +
+                "(?:about|for)\\s+(.+)$",
+        ),
+        Regex(
+            "(?i)^(?:please\\s+)?search\\s+(?:about|for)\\s+(.+)$",
+        ),
+        Regex(
+            "(?i)^(?:please\\s+)?(?:can|could|would)\\s+you\\s+" +
+                "(?:please\\s+)?search\\s+(.+?)\\s+(?:on|in|using|via)\\s+" +
+                "(?:the\\s+)?(?:internet|web|google|browser|" +
+                "[a-z0-9-]+\\.[a-z]{2,})\\b.*$",
+        ),
+        Regex(
+            "(?i)^(?:please\\s+)?search\\s+(.+?)\\s+" +
+                "(?:on|in|using|via)\\s+(?:the\\s+)?" +
+                "(?:internet|web|google|browser|" +
+                "[a-z0-9-]+\\.[a-z]{2,})\\b.*$",
+        ),
+        Regex("(?i)^(?:please\\s+)?google\\s+(.+)$"),
+        Regex(
+            "(?i)^(?:please\\s+)?look\\s+up\\s+(.+?)\\s+" +
+                "(?:online|on\\s+the\\s+(?:internet|web))\\b.*$",
+        ),
+        Regex(
+            "^(?:در\\s+اینترنت\\s+|تو\\s+اینترنت\\s+|آنلاین\\s+)?" +
+                "(?:سرچ|جستجو|جست‌وجو)\\s+کن\\s+" +
+                "(?:درباره\\s+|برای\\s+)?(.+)$",
+        ),
+        Regex("^(.+?)\\s+(?:رو|را)\\s+(?:سرچ|جستجو|جست‌وجو)\\s+کن.*$"),
+    )
+    for (pattern in patterns) {
+        val topic = pattern.find(text)?.groupValues?.getOrNull(1)
+            ?.let { cleanWebQuery(it) } ?: continue
+        if (topic.isNotBlank()) {
+            return ToolCall("web_search", mapOf("query" to topic))
+        }
+    }
+    return null
+}
+
+private fun cleanWebQuery(raw: String): String {
+    var query = raw.trim().trim('.', '!', '?', '،', '؟')
+    val site = Regex(
+        "(?i)\\s+(?:on|in|at)\\s+([a-z0-9-]+\\.[a-z]{2,})\\s*$",
+    ).find(query)
+    if (site != null) {
+        query = query.removeRange(site.range).trim() +
+            " site:" + site.groupValues[1].lowercase()
+    }
+    query = query.replace(
+        Regex(
+            "(?i)\\s+(?:on|in|using|via)\\s+(?:the\\s+)?" +
+                "(?:internet|web|google|browser|online)\\s*$",
+        ),
+        "",
+    ).trim().trim('.', '!', '?')
+    return query
+}
+
 private fun directNeeds(text: String): PromptContextNeeds {
     val connectors = mutableSetOf<PromptConnector>()
     val catalog = containsAny(
@@ -122,6 +244,8 @@ private fun directNeeds(text: String): PromptContextNeeds {
     if (containsAny(
             text,
             "search the web", "search online", "search the internet",
+            "search about", "search for", "connect to internet",
+            "connect to the internet",
             "search on the internet", "search in the internet",
             "search on internet", "search in internet",
             "search on the web", "search in the web",

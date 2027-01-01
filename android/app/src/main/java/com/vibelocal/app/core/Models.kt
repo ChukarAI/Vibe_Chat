@@ -488,6 +488,10 @@ data class ModelFile(
     val path: String,
     val sizeBytes: Long,
     val saf: Boolean,
+    /** Chat-capable: shown in the top chat picker. STT/TTS/
+     *  image/video category models and lone mmproj projectors
+     *  list in Hub but not there. */
+    val isChatModel: Boolean = true,
 )
 
 /** The engine's answer for one chat turn, beyond the text: usage and
