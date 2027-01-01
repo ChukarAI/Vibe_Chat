@@ -606,8 +606,6 @@
     <string name="picker_no_models">尚未下载任何模型。</string>
     <string name="picker_more_models">更多模型</string>
     <string name="picker_thinking_effort">思考强度</string>
-    <string name="picker_tucy_loops">Tucy 循环</string>
-    <string name="picker_tucy_loops_value">Tucy 循环：%1$s</string>
     <string name="picker_thinking_effort_value">思考强度：%1$s。点按切换到下一级。</string>
     <string name="picker_thinking_standard">标准</string>
     <string name="picker_thinking_harder">更努力思考</string>

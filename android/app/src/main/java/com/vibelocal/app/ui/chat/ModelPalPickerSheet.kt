@@ -1225,7 +1225,7 @@ fun ModelPalPickerSheet(
                     )
                 }
 
-                // Tucy loops: manual 1/2/4 for a Tucy .sdt
+                // Tucy Thinking effort: loop1/loop2/loop4 for a Tucy .sdt
                 // model (default loop2). Shown when the
                 // selected or loaded model is Tucy; changing
                 // it reloads a resident Tucy runner.
@@ -1242,13 +1242,13 @@ fun ModelPalPickerSheet(
                         .takeIf { it >= 0 } ?: 1
                     ThinkingLevelWheel(
                         title = stringResource(
-                            R.string.picker_tucy_loops,
+                            R.string.picker_thinking_effort,
                         ),
                         subtitle = null,
                         labels = loopLabels,
                         selectedIndex = loopIndex,
                         description = stringResource(
-                            R.string.picker_tucy_loops_value,
+                            R.string.picker_thinking_effort_value,
                             loopLabels[loopIndex],
                         ),
                         onSelect = onSelectTucyLoops,

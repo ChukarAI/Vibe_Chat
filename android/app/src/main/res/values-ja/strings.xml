@@ -606,8 +606,6 @@
     <string name="picker_no_models">まだモデルがダウンロードされていません。</string>
     <string name="picker_more_models">その他のモデル</string>
     <string name="picker_thinking_effort">思考の強さ</string>
-    <string name="picker_tucy_loops">Tucyループ</string>
-    <string name="picker_tucy_loops_value">Tucyループ: %1$s</string>
     <string name="picker_thinking_effort_value">思考の強さ: %1$s。タップすると次のレベルになります。</string>
     <string name="picker_thinking_standard">標準</string>
     <string name="picker_thinking_harder">より深く</string>

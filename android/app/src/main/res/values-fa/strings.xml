@@ -612,8 +612,6 @@
     <string name="picker_no_models">هنوز هیچ مدلی بارگیری نشده.</string>
     <string name="picker_more_models">مدل‌های بیشتر</string>
     <string name="picker_thinking_effort">میزان اندیشیدن</string>
-    <string name="picker_tucy_loops">حلقه‌های Tucy</string>
-    <string name="picker_tucy_loops_value">حلقه‌های Tucy: %1$s</string>
     <string name="picker_thinking_effort_value">میزان اندیشیدن: %1$s. برای سطح بعدی بزن.</string>
     <string name="picker_thinking_standard">استاندارد</string>
     <string name="picker_thinking_harder">بیشتر</string>
