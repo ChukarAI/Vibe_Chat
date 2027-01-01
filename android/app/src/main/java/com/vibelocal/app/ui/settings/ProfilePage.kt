@@ -43,27 +43,31 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.vibelocal.app.R
 import com.vibelocal.app.VibeLocalApp
 import com.vibelocal.app.core.SPECULATIVE_DRAFT_LENGTHS
+import com.vibelocal.app.data.AccentColor
 import com.vibelocal.app.data.UserProfile
 import com.vibelocal.app.ui.common.VibeDropdownMenu
 import com.vibelocal.app.ui.common.SectionCard
 import com.vibelocal.app.ui.common.VibePrimaryButton
 import com.vibelocal.app.ui.common.VibeSwitch
+import com.vibelocal.app.ui.theme.LocalVibeAccent
 import com.vibelocal.app.ui.theme.LocalVibeDark
 import com.vibelocal.app.ui.theme.VibeSpacing
 import java.io.File
@@ -579,15 +583,18 @@ private fun ProfileFields(
 }
 
 /**
- * Profile avatar: the stored photo when set, else a filled
- * neutral person silhouette. Colour and shape were both
- * rejected 2026-12-29 (accent pastel ground + thin outline),
- * so the empty state carries no theme colour at all: a soft
- * neutral silver ground with a solid grey silhouette, the
- * same in every accent theme, readable at 104 dp on the
- * profile page and 44 dp in the drawer. No initial letter.
- * Circular by default; the drawer profile card passes a
- * rounded square.
+ * Profile avatar: the stored photo when set, else the
+ * Wikimedia Commons "Default pfp" person mark recoloured
+ * from the selected accent (user, 2027-01-01). The deep
+ * accent shade is the disc and its pale bubble shade is
+ * the person, matching the supplied blue reference while
+ * following every theme in light and dark. BLACK uses its
+ * light dark-theme foreground for the person because its
+ * bubble shade is charcoal like the disc.
+ *
+ * The placeholder is always the circular disc from the
+ * reference, including in the drawer where a real photo
+ * uses a rounded square. No initial letter.
  */
 @Composable
 fun ProfileAvatar(
@@ -603,22 +610,34 @@ fun ProfileAvatar(
     }
     val ink = MaterialTheme.colorScheme.onSurface
     val dark = LocalVibeDark.current
+    val accent = LocalVibeAccent.current
     Box(
         modifier = modifier
             .size(size)
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    // Neutral silver ground, lighter at the top
-                    // in both modes; never the accent pastel.
-                    if (dark) {
-                        listOf(ink.copy(alpha = 0.16f), ink.copy(alpha = 0.09f))
-                    } else {
-                        listOf(ink.copy(alpha = 0.05f), ink.copy(alpha = 0.12f))
-                    },
-                ),
-            )
-            .border(1.dp, ink.copy(alpha = 0.10f), shape),
+            .then(
+                if (bitmap != null) {
+                    Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                if (dark) {
+                                    listOf(
+                                        ink.copy(alpha = 0.16f),
+                                        ink.copy(alpha = 0.09f),
+                                    )
+                                } else {
+                                    listOf(
+                                        ink.copy(alpha = 0.05f),
+                                        ink.copy(alpha = 0.12f),
+                                    )
+                                },
+                            ),
+                        )
+                        .border(1.dp, ink.copy(alpha = 0.10f), shape)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         when {
@@ -628,8 +647,13 @@ fun ProfileAvatar(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            else -> PersonSilhouettePlaceholder(
-                color = ink.copy(alpha = if (dark) 0.42f else 0.34f),
+            else -> DefaultProfilePlaceholder(
+                ground = accent.primaryLight,
+                person = if (accent == AccentColor.BLACK) {
+                    accent.primaryDark
+                } else {
+                    accent.bubble
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -637,49 +661,74 @@ fun ProfileAvatar(
 }
 
 /**
- * Empty-photo placeholder (redrawn 2026-12-29 after the thin
- * outline on the accent pastel was rejected for both colour
- * and shape): a solid silhouette, not a line drawing. A round
- * head with clear air above it, a gap of ground between head
- * and shoulders so the two shapes never merge into a bell,
- * and wide shallow shoulders cropped by the frame at the
- * bottom. Filled grey on neutral silver reads instantly at
- * drawer size, where a 1.5 dp outline disappeared.
+ * Default profile picture based on Wikimedia Commons
+ * File:Default_pfp.svg: a full circular ground, a pale
+ * round head, and a wide shallow shoulder ellipse with
+ * clear ground between head and shoulders and below the
+ * shoulders. Only the colours are theme-derived; the
+ * proportions stay fixed at drawer and profile sizes.
  */
 @Composable
-private fun PersonSilhouettePlaceholder(
-    color: Color,
+private fun DefaultProfilePlaceholder(
+    ground: Color,
+    person: Color,
     modifier: Modifier = Modifier,
 ) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        // Head: a plain circle, centred in the upper half.
+    val description = stringResource(R.string.profile_photo)
+    Canvas(
+        modifier = modifier.semantics {
+            contentDescription = description
+        },
+    ) {
+        val diameter = minOf(size.width, size.height)
+        val left = (size.width - diameter) / 2f
+        val top = (size.height - diameter) / 2f
+        val center = Offset(size.width / 2f, size.height / 2f)
+
+        // The reference has light falling from the upper
+        // left. Keep the shift small so the disc still
+        // reads as the exact selected theme colour.
         drawCircle(
-            color = color,
-            radius = w * 0.15f,
-            center = Offset(w * 0.5f, h * 0.35f),
-        )
-        // Shoulders: the top half of a wide ellipse whose
-        // centre sits below the frame, closed along the
-        // bottom edge; the frame crops the sides.
-        val shoulders = Path().apply {
-            arcTo(
-                rect = Rect(
-                    left = w * 0.10f,
-                    top = h * 0.38f,
-                    right = w * 0.90f,
-                    bottom = h * 1.18f,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    lerp(ground, person, 0.16f),
+                    ground,
+                    lerp(ground, Color.Black, 0.08f),
                 ),
-                startAngleDegrees = 180f,
-                sweepAngleDegrees = 180f,
-                forceMoveTo = true,
-            )
-            lineTo(w * 0.90f, h)
-            lineTo(w * 0.10f, h)
-            close()
-        }
-        drawPath(path = shoulders, color = color)
+                start = Offset(left, top),
+                end = Offset(left + diameter, top + diameter),
+            ),
+            radius = diameter / 2f,
+            center = center,
+        )
+        drawCircle(
+            color = person.copy(alpha = 0.55f),
+            radius = diameter * 0.492f,
+            center = center,
+            style = Stroke(width = diameter * 0.012f),
+        )
+
+        val personBrush = Brush.linearGradient(
+            colors = listOf(
+                lerp(person, Color.White, 0.38f),
+                person,
+            ),
+            start = Offset(left, top),
+            end = Offset(left + diameter, top + diameter),
+        )
+        drawCircle(
+            brush = personBrush,
+            radius = diameter * 0.145f,
+            center = Offset(center.x, top + diameter * 0.375f),
+        )
+        drawOval(
+            brush = personBrush,
+            topLeft = Offset(
+                left + diameter * 0.165f,
+                top + diameter * 0.625f,
+            ),
+            size = Size(diameter * 0.67f, diameter * 0.27f),
+        )
     }
 }
 
