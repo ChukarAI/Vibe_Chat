@@ -468,11 +468,13 @@ fn attempt_once(
                     resp,
                     spec,
                     options,
-                    0,
-                    known_total,
+                    StreamState {
+                        start_have: 0,
+                        known_total,
+                        attempt,
+                    },
                     cancel,
                     progress,
-                    attempt,
                 );
             }
             206 => {
@@ -497,11 +499,13 @@ fn attempt_once(
                     resp,
                     spec,
                     options,
-                    have,
-                    known_total,
+                    StreamState {
+                        start_have: have,
+                        known_total,
+                        attempt,
+                    },
                     cancel,
                     progress,
-                    attempt,
                 );
             }
             _ => return status_outcome(code, &resp, have, spec),
@@ -547,16 +551,25 @@ fn status_outcome(
     }
 }
 
+struct StreamState {
+    start_have: u64,
+    known_total: Option<u64>,
+    attempt: u32,
+}
+
 fn stream_body(
     resp: ureq::Response,
     spec: &DownloadSpec,
     options: &DownloadOptions,
-    start_have: u64,
-    known_total: Option<u64>,
+    state: StreamState,
     cancel: &AtomicBool,
     progress: Option<&ProgressCallback>,
-    attempt: u32,
 ) -> Result<Attempt, DownloadError> {
+    let StreamState {
+        start_have,
+        known_total,
+        attempt,
+    } = state;
     let total = known_total.unwrap_or(0);
     let mut reader = resp.into_reader();
     let mut file = OpenOptions::new()

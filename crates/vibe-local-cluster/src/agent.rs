@@ -515,9 +515,10 @@ impl Agent {
         };
         {
             let mut st = self.state.lock().unwrap();
-            st.command_results
-                .drain(..sent_results.min(st.command_results.len()));
-            st.logs.drain(..sent_logs.min(st.logs.len()));
+            let results_to_drop = sent_results.min(st.command_results.len());
+            st.command_results.drain(..results_to_drop);
+            let logs_to_drop = sent_logs.min(st.logs.len());
+            st.logs.drain(..logs_to_drop);
         }
         for cmd in &pr.commands {
             // Long commands (model load/download) run off the poll

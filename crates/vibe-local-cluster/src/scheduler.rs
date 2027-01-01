@@ -669,10 +669,6 @@ impl Queue {
         pruned
     }
 
-    fn can_execute(n: &NodeStat, t: &Task) -> bool {
-        Self::can_execute_job(n, t, None)
-    }
-
     fn can_execute_job(n: &NodeStat, t: &Task, job: Option<&Job>) -> bool {
         if t.kind == TASK_LLM_BATCH && !t.verify_mode {
             if !n.caps.has_local_llm {

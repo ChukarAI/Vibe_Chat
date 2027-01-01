@@ -1143,6 +1143,7 @@ dependencies = [
  "tiny_http",
  "ureq",
  "vibe-local-core",
+ "vibe-local-download",
  "vibe-local-engine",
 ]
 
